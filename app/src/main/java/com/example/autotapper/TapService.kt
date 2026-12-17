@@ -140,8 +140,10 @@ class TapService : AccessibilityService() {
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = p.overlayX; y = p.overlayY
+            // 화면 위쪽 가운데 기준 (x = 가운데에서 좌우로 얼마나 떨어졌는지)
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            val half = Util.screenSize(this@TapService).x / 2
+            x = p.overlayX.coerceIn(-half, half); y = p.overlayY
             if (Build.VERSION.SDK_INT >= 28)
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
@@ -159,7 +161,8 @@ class TapService : AccessibilityService() {
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> { downX = e.rawX; downY = e.rawY; startX = lp.x; startY = lp.y }
                 MotionEvent.ACTION_MOVE -> {
-                    lp.x = startX + (e.rawX - downX).toInt()
+                    val half = Util.screenSize(this@TapService).x / 2
+                    lp.x = (startX + (e.rawX - downX).toInt()).coerceIn(-half, half)
                     lp.y = (startY + (e.rawY - downY).toInt()).coerceAtLeast(0)
                     wm.updateViewLayout(layout, lp)
                 }
@@ -179,6 +182,13 @@ class TapService : AccessibilityService() {
         wm.addView(layout, lp)
         bar = layout
         refreshOverlay()
+    }
+
+    /** 위치를 화면 위쪽 가운데로 초기화하고 다시 띄우기 */
+    fun resetOverlay() {
+        Prefs(this).apply { overlayX = 0; overlayY = 0 }
+        hideOverlay()
+        showOverlay()
     }
 
     fun hideOverlay() {

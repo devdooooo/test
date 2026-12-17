@@ -87,8 +87,8 @@ class MainActivity : Activity() {
         button("▶ 시작") { start() }
         button("■ 일시정지") { Controller.pause(this); toast("일시정지"); refresh() }
         button("✕ 종료 (캡처·플로팅 바 끄기)") { Controller.exit(this); toast("종료됨"); refresh() }
-        button("플로팅 바 다시 표시") {
-            TapService.instance?.showOverlay() ?: toast("먼저 접근성에서 AutoTapper를 켜 주세요")
+        button("플로팅 바 다시 표시 (위쪽 가운데로)") {
+            TapService.instance?.resetOverlay() ?: toast("먼저 접근성에서 AutoTapper를 켜 주세요")
         }
         text("화면 맨 위 플로팅 바: ⠿ 끌어서 이동 · ▶ 실행 · ■ 일시정지 · ⚙ 이 설정창 · ✕ 종료\n" +
              "실행 중 볼륨 다운 = 일시정지", small = true)

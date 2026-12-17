@@ -38,7 +38,7 @@ class Prefs(ctx: Context) {
     var lastNoti: String get() = s("lastNoti", "-"); set(v) = sp.edit().putString("lastNoti", v).apply()
 
     // 플로팅 바 위치
-    var overlayX: Int get() = sp.getInt("overlayX", 1600); set(v) = sp.edit().putInt("overlayX", v).apply()
+    var overlayX: Int get() = sp.getInt("overlayX2", 0); set(v) = sp.edit().putInt("overlayX2", v).apply()
     var overlayY: Int get() = sp.getInt("overlayY", 0); set(v) = sp.edit().putInt("overlayY", v).apply()
 
     // 공통: 연속 터치 사이 간격
