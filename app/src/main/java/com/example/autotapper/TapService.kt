@@ -1,0 +1,228 @@
+package com.example.autotapper
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+
+/**
+ * 접근성 서비스
+ * - 실제 화면 터치 수행 + 오토클릭 루프
+ * - 화면 최상단 플로팅 바 (▶ 실행 / ■ 일시정지 / ⚙ 설정 / ✕ 종료)
+ * - 볼륨 다운 = 일시정지
+ */
+class TapService : AccessibilityService() {
+
+    companion object {
+        @Volatile var instance: TapService? = null
+    }
+
+    private val h = Handler(Looper.getMainLooper())
+    private var autoRunning = false
+    private var autoPausedUntil = 0L
+
+    override fun onServiceConnected() {
+        instance = this
+        showOverlay()
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        hideOverlay()
+        instance = null
+        return super.onUnbind(intent)
+    }
+
+    override fun onDestroy() {
+        hideOverlay()
+        instance = null
+        stopAuto()
+        super.onDestroy()
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    override fun onInterrupt() {}
+
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        if (Prefs(this).running && event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && event.action == KeyEvent.ACTION_DOWN) {
+            Controller.pause(this)
+            Toast.makeText(this, "AutoTapper 일시정지", Toast.LENGTH_SHORT).show()
+            return true
+        }
+        return false
+    }
+
+    // ---------- 터치 ----------
+    private fun tap(x: Float, y: Float) {
+        val path = Path().apply { moveTo(x, y) }
+        val g = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 50))
+            .build()
+        dispatchGesture(g, null, null)
+    }
+
+    private fun runSequence(points: List<Pair<Float, Float>>) {
+        val gap = Prefs(this).tapGap
+        points.forEachIndexed { i, (x, y) -> h.postDelayed({ tap(x, y) }, i * gap) }
+    }
+
+    /** 이벤트(색 변화/알림)로 인한 터치: 오토클릭보다 우선 */
+    fun triggerTaps(points: List<Pair<Float, Float>>) {
+        if (points.isEmpty()) return
+        val gap = Prefs(this).tapGap
+        autoPausedUntil = SystemClock.uptimeMillis() + points.size * gap + 500
+        h.post { runSequence(points) }
+    }
+
+    // ---------- 1. 오토클릭 ----------
+    private val autoLoop = object : Runnable {
+        override fun run() {
+            if (!autoRunning) return
+            val p = Prefs(this@TapService)
+            if (SystemClock.uptimeMillis() >= autoPausedUntil) runSequence(Util.parseTaps(p.autoTaps))
+            h.postDelayed(this, p.autoInterval.coerceAtLeast(100))
+        }
+    }
+
+    fun startAuto() {
+        if (autoRunning) return
+        autoRunning = true
+        h.post(autoLoop)
+    }
+
+    fun stopAuto() {
+        autoRunning = false
+        h.removeCallbacksAndMessages(null)
+    }
+
+    // ---------- 화면 최상단 플로팅 바 ----------
+    private var bar: LinearLayout? = null
+    private var playBtn: TextView? = null
+
+    @SuppressLint("ClickableViewAccessibility")
+    fun showOverlay() {
+        if (bar != null) return
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        val p = Prefs(this)
+        val dp = resources.displayMetrics.density
+
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply {
+                setColor(0xDD2A2A2A.toInt()); cornerRadius = 26 * dp
+            }
+            setPadding((10 * dp).toInt(), 0, (10 * dp).toInt(), 0)
+        }
+
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = p.overlayX; y = p.overlayY
+            if (Build.VERSION.SDK_INT >= 28)
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+
+        fun btn(label: String, color: Int, onClick: () -> Unit) = TextView(this).apply {
+            text = label; textSize = 22f; setTextColor(color); gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams((52 * dp).toInt(), (48 * dp).toInt())
+            setOnClickListener { onClick() }
+        }.also { layout.addView(it) }
+
+        // ⠿ 손잡이: 끌어서 위치 이동
+        val handle = btn("⠿", Color.GRAY) {}
+        var downX = 0f; var downY = 0f; var startX = 0; var startY = 0
+        handle.setOnTouchListener { _, e ->
+            when (e.action) {
+                MotionEvent.ACTION_DOWN -> { downX = e.rawX; downY = e.rawY; startX = lp.x; startY = lp.y }
+                MotionEvent.ACTION_MOVE -> {
+                    lp.x = startX + (e.rawX - downX).toInt()
+                    lp.y = (startY + (e.rawY - downY).toInt()).coerceAtLeast(0)
+                    wm.updateViewLayout(layout, lp)
+                }
+                MotionEvent.ACTION_UP -> { p.overlayX = lp.x; p.overlayY = lp.y }
+            }
+            true
+        }
+        playBtn = btn("▶", Color.WHITE) {
+            if (Controller.start(this)) Toast.makeText(this, "실행", Toast.LENGTH_SHORT).show()
+        }
+        btn("■", Color.WHITE) { Controller.pause(this) }
+        btn("⚙", Color.WHITE) {
+            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        btn("✕", 0xFFFF6B6B.toInt()) { Controller.exit(this) }
+
+        wm.addView(layout, lp)
+        bar = layout
+        refreshOverlay()
+    }
+
+    fun hideOverlay() {
+        bar?.let { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(it) }
+        bar = null; playBtn = null
+    }
+
+    /** 실행 중이면 ▶ 를 초록색으로 */
+    fun refreshOverlay() {
+        playBtn?.setTextColor(if (Prefs(this).running) 0xFF2EE66B.toInt() else Color.WHITE)
+    }
+}
+
+/** 실행 / 일시정지 / 종료 — 앱 화면, 플로팅 바, 볼륨키, 알림에서 공통으로 사용 */
+object Controller {
+
+    fun start(ctx: Context): Boolean {
+        val svc = TapService.instance
+        if (svc == null) {
+            Toast.makeText(ctx, "먼저 접근성에서 AutoTapper를 켜 주세요", Toast.LENGTH_SHORT).show()
+            return false
+        }
+        val p = Prefs(ctx)
+        p.running = true
+        if (p.autoEnabled) svc.startAuto() else svc.stopAuto()
+        // 색 감지를 쓰는데 화면 캡처가 아직 없으면 녹화 허용 창 띄우기 (종료 전까지 한 번만)
+        if (p.colorEnabled && !CaptureService.active) {
+            ctx.startActivity(Intent(ctx, ProjectionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        svc.refreshOverlay()
+        return true
+    }
+
+    /** 일시정지: 터치는 멈추고 화면 캡처는 유지 (다시 ▶ 누를 때 녹화 허용 안 물어봄) */
+    fun pause(ctx: Context) {
+        Prefs(ctx).running = false
+        TapService.instance?.stopAuto()
+        TapService.instance?.refreshOverlay()
+    }
+
+    /** 완전 종료: 캡처 끄고 플로팅 바도 닫기 (⚙ 앱에서 '플로팅 바 표시'로 다시 띄움) */
+    fun exit(ctx: Context) {
+        pause(ctx)
+        ctx.stopService(Intent(ctx, CaptureService::class.java))
+        TapService.instance?.hideOverlay()
+    }
+}

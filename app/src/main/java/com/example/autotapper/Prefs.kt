@@ -1,0 +1,88 @@
+package com.example.autotapper
+
+import android.content.Context
+import android.graphics.Point
+import android.os.Build
+import android.util.DisplayMetrics
+import android.view.WindowManager
+
+/** 모든 설정값 저장소 */
+class Prefs(ctx: Context) {
+    private val sp = ctx.applicationContext.getSharedPreferences("cfg", Context.MODE_PRIVATE)
+
+    private fun s(k: String, d: String) = sp.getString(k, d) ?: d
+    private fun b(k: String, d: Boolean) = sp.getBoolean(k, d)
+    private fun l(k: String, d: Long) = sp.getLong(k, d)
+
+    var running: Boolean get() = b("running", false); set(v) = sp.edit().putBoolean("running", v).apply()
+
+    // 1. 오토클릭
+    var autoEnabled: Boolean get() = b("autoEnabled", false); set(v) = sp.edit().putBoolean("autoEnabled", v).apply()
+    var autoTaps: String get() = s("autoTaps", "540,1200"); set(v) = sp.edit().putString("autoTaps", v).apply()
+    var autoInterval: Long get() = l("autoInterval", 1000); set(v) = sp.edit().putLong("autoInterval", v).apply()
+
+    // 2. 색 감지 (빨강 -> 회색)
+    var colorEnabled: Boolean get() = b("colorEnabled", false); set(v) = sp.edit().putBoolean("colorEnabled", v).apply()
+    var colorPoint: String get() = s("colorPoint", "1014,968"); set(v) = sp.edit().putString("colorPoint", v).apply()
+    var colorTaps: String get() = s("colorTaps", "2200,802"); set(v) = sp.edit().putString("colorTaps", v).apply()
+    var colorInterval: Long get() = l("colorInterval", 200); set(v) = sp.edit().putLong("colorInterval", v).apply()
+    var colorCooldown: Long get() = l("colorCooldown", 1000); set(v) = sp.edit().putLong("colorCooldown", v).apply()
+    var lastColor: String get() = s("lastColor", "-"); set(v) = sp.edit().putString("lastColor", v).apply()
+
+    // 3. 푸시 알림 감지
+    var notiEnabled: Boolean get() = b("notiEnabled", false); set(v) = sp.edit().putBoolean("notiEnabled", v).apply()
+    var notiPackage: String get() = s("notiPackage", ""); set(v) = sp.edit().putString("notiPackage", v).apply()
+    var notiKeywords: String get() = s("notiKeywords", "공격"); set(v) = sp.edit().putString("notiKeywords", v).apply()
+    var notiTaps: String get() = s("notiTaps", "900,1800"); set(v) = sp.edit().putString("notiTaps", v).apply()
+    var notiCooldown: Long get() = l("notiCooldown", 3000); set(v) = sp.edit().putLong("notiCooldown", v).apply()
+    var lastNoti: String get() = s("lastNoti", "-"); set(v) = sp.edit().putString("lastNoti", v).apply()
+
+    // 플로팅 바 위치
+    var overlayX: Int get() = sp.getInt("overlayX", 1600); set(v) = sp.edit().putInt("overlayX", v).apply()
+    var overlayY: Int get() = sp.getInt("overlayY", 0); set(v) = sp.edit().putInt("overlayY", v).apply()
+
+    // 공통: 연속 터치 사이 간격
+    var tapGap: Long get() = l("tapGap", 150); set(v) = sp.edit().putLong("tapGap", v).apply()
+}
+
+/**
+ * 리니지 클래식(퍼플 원격 플레이) HP바 기준값 — 2576x1189 스크린샷 기준, 대략값.
+ * HP바는 x=841(왼쪽 끝) ~ 1188(오른쪽 끝, 가운데 장식 쪽), y=968 줄을 감시.
+ * HP가 줄면 왼쪽부터 회색이 차오름 → 특정 x 지점이 빨강→회색이 되면 "HP가 그 % 아래로 떨어짐".
+ *   빨강(HP 있음)  ≈ RGB(112~120, 24~37, 2~17)  어두운 빨강
+ *   회색(HP 빈칸)  ≈ RGB(116, 107, 112)
+ */
+object HpBar {
+    const val LEFT = 841
+    const val RIGHT = 1188
+    const val Y = 968
+    /** HP pct% 지점 좌표 (이 점이 회색이 되면 HP < pct%) */
+    fun point(pct: Int): String = "${RIGHT - (RIGHT - LEFT) * pct / 100},$Y"
+}
+
+object Util {
+    /** "x,y;x,y" 형식을 좌표 목록으로 */
+    fun parseTaps(s: String): List<Pair<Float, Float>> =
+        s.split(';', '\n').mapNotNull { part ->
+            val xy = part.trim().split(',').map { it.trim() }
+            if (xy.size != 2) return@mapNotNull null
+            val x = xy[0].toFloatOrNull(); val y = xy[1].toFloatOrNull()
+            if (x == null || y == null) null else x to y
+        }
+
+    fun parsePoint(s: String): Point? = parseTaps(s).firstOrNull()?.let { Point(it.first.toInt(), it.second.toInt()) }
+
+    /** 현재 화면의 실제 해상도 (회전 반영) */
+    @Suppress("DEPRECATION")
+    fun screenSize(ctx: Context): Point {
+        val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        return if (Build.VERSION.SDK_INT >= 30) {
+            val b = wm.currentWindowMetrics.bounds
+            Point(b.width(), b.height())
+        } else {
+            val m = DisplayMetrics(); wm.defaultDisplay.getRealMetrics(m); Point(m.widthPixels, m.heightPixels)
+        }
+    }
+
+    fun densityDpi(ctx: Context) = ctx.resources.displayMetrics.densityDpi
+}
