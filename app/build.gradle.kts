@@ -10,8 +10,10 @@ android {
         applicationId = "com.example.autotapper"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        // GitHub Actions 빌드 번호로 버전 자동 증가 (업데이트 설치 가능하게)
+        val run = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
+        versionCode = run
+        versionName = "1.$run"
     }
     buildTypes {
         release { isMinifyEnabled = false }
