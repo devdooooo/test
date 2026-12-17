@@ -47,10 +47,23 @@ class MainActivity : Activity() {
         // 권한 상태
         header("권한")
         status = text("")
-        button("① 접근성 설정 열기 (AutoTapper 켜기)") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-        button("② 알림 접근 설정 열기 (AutoTapper 허용)") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-        if (Build.VERSION.SDK_INT >= 33) button("③ 알림 표시 권한 허용") {
-            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
+        button("① 알림 접근 설정 열기 (AutoTapper 허용)") {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+        button("② 애플리케이션 등록 (앱 정보 → ⋮ → 제한된 설정 허용)") {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                android.net.Uri.parse("package:$packageName")))
+        }
+        button("③ 접근성 설정 열기 (설치된 앱 → AutoTapper 켜기)") {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+        button("④ 알림 표시 권한 허용") {
+            if (Build.VERSION.SDK_INT >= 33) {
+                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
+            } else {
+                startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+            }
         }
         text("좌표 확인: 설정 > 개발자 옵션 > '포인터 위치' 켜고 게임 화면을 터치하면 상단에 X/Y가 보입니다. " +
              "좌표 여러 개는 x,y;x,y 처럼 ; 로 구분 (순서대로 터치).", small = true)
