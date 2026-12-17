@@ -112,6 +112,10 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         loadFields()   // 🎯 화면에서 바꾼 위치 반영
+        // 업데이트 후 알림 감지 연결이 끊겼을 수 있어 다시 연결 요청
+        if (Build.VERSION.SDK_INT >= 24) runCatching {
+            android.service.notification.NotificationListenerService.requestRebind(ComponentName(this, NotiWatcher::class.java))
+        }
         ui.post(refresher)
     }
 
@@ -140,7 +144,7 @@ class MainActivity : Activity() {
         status.text = "접근성: ${if (a11y) "✅" else "❌"}   알림 접근: ${if (notiOk) "✅" else "❌"}   " +
                 "상태: ${if (p.running) "실행 중" else "정지"}\n플로팅 바: $barState"
         colorLive.text = "감시 좌표 현재 색: ${p.lastColor}"
-        notiLive.text = "마지막 알림(패키지 | 제목): ${p.lastNoti}"
+        notiLive.text = "마지막 알림과 판정:\n${p.lastNoti}"
     }
 
     private fun loadFields() {

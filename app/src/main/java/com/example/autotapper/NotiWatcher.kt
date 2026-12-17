@@ -5,6 +5,8 @@ import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.widget.Toast
+import android.content.ComponentName
+import android.os.Build
 
 /** 3. 푸시 알림 감지 -> 지정 좌표 터치 */
 class NotiWatcher : NotificationListenerService() {
@@ -25,35 +27,45 @@ class NotiWatcher : NotificationListenerService() {
             Notification.EXTRA_BIG_TEXT, Notification.EXTRA_SUB_TEXT
         ).joinToString(" ") { ex.getCharSequence(it)?.toString() ?: "" }
 
-        // 설정 화면에서 패키지명 확인용 (패키지 + 제목만 기록)
-        p.lastNoti = "${sbn.packageName} | $title"
+        val head = "${sbn.packageName} | $title"
+        fun result(r: String) { p.lastNoti = "$head\n→ $r" }
 
         // 테스트 알림은 실행 상태/앱 필터를 건너뛰고 키워드만 검사
         if (!isTest) {
-            if (!p.running || !p.notiEnabled) return
+            if (!p.notiEnabled) return result("❌ 3번 알림 감지 '사용'이 꺼져 있음")
+            if (!p.running) return result("❌ 실행 중이 아님 (플로팅 바 ▶ 를 누르세요)")
             val pkg = p.notiPackage.trim()
-            if (pkg.isNotEmpty() && !sbn.packageName.contains(pkg, ignoreCase = true)) return
+            if (pkg.isNotEmpty() && !sbn.packageName.contains(pkg, ignoreCase = true))
+                return result("❌ 앱 패키지 불일치 (설정값: $pkg)")
         }
 
         val keywords = p.notiKeywords.split(',').map { it.trim() }.filter { it.isNotEmpty() }
         val hit = keywords.firstOrNull { text.contains(it, ignoreCase = true) }
         if (keywords.isNotEmpty() && hit == null) {
             if (isTest) toast("테스트: 키워드(${p.notiKeywords}) 없음 → 터치 안 함")
-            return
+            return result("❌ 키워드(${p.notiKeywords}) 없음")
         }
 
         val now = SystemClock.uptimeMillis()
-        if (!isTest && now - lastFired < p.notiCooldown) return
+        if (!isTest && now - lastFired < p.notiCooldown) return result("⏸ 재실행 대기 시간 중")
         lastFired = now
 
         val taps = Util.parseTaps(p.notiTaps)
         val svc = TapService.instance
-        if (isTest) toast(when {
-            svc == null -> "테스트: 접근성이 꺼져 있어 터치 불가"
-            taps.isEmpty() -> "테스트: '${hit ?: "알림"}' 감지! 그런데 알림 터치 위치가 없어요 (🎯 +알림터치)"
-            else -> "테스트: '${hit ?: "알림"}' 감지 → ${taps.size}곳 터치"
-        })
+        val msg = when {
+            svc == null -> "❌ 접근성이 꺼져 있어 터치 불가"
+            taps.isEmpty() -> "❌ '${hit ?: "알림"}' 감지했지만 알림 터치 위치(N)가 없음 (🎯 +알림터치)"
+            else -> "✅ '${hit ?: "알림"}' 감지 → ${taps.size}곳 터치 (${p.notiTaps})"
+        }
+        result(msg)
+        toast((if (isTest) "테스트: " else "") + msg)
         svc?.triggerTaps(taps)
+    }
+
+    /** 앱 업데이트 등으로 연결이 끊기면 다시 연결 요청 */
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        if (Build.VERSION.SDK_INT >= 24) requestRebind(ComponentName(this, NotiWatcher::class.java))
     }
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
