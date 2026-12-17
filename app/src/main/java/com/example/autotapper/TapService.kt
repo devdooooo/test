@@ -113,6 +113,7 @@ class TapService : AccessibilityService() {
 
     // ---------- 화면 최상단 플로팅 바 ----------
     private var bar: LinearLayout? = null
+    private val editor by lazy { MarkerEditor(this) }
     private var playBtn: TextView? = null
 
     @SuppressLint("ClickableViewAccessibility")
@@ -171,12 +172,14 @@ class TapService : AccessibilityService() {
             true
         }
         playBtn = btn("▶", Color.WHITE) {
+            editor.close()
             if (Controller.start(this)) Toast.makeText(this, "실행", Toast.LENGTH_SHORT).show()
         }
         btn("■", Color.WHITE) { Controller.pause(this) }
         btn("⚙", Color.WHITE) {
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
+        btn("🎯", Color.WHITE) { editor.toggle() }   // 터치 위치 편집
         btn("✕", 0xFFFF6B6B.toInt()) { Controller.exit(this) }
 
         wm.addView(layout, lp)
@@ -192,6 +195,7 @@ class TapService : AccessibilityService() {
     }
 
     fun hideOverlay() {
+        editor.close()
         bar?.let { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(it) }
         bar = null; playBtn = null
     }

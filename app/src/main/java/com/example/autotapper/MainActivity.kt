@@ -90,12 +90,14 @@ class MainActivity : Activity() {
         button("플로팅 바 다시 표시 (위쪽 가운데로)") {
             TapService.instance?.resetOverlay() ?: toast("먼저 접근성에서 AutoTapper를 켜 주세요")
         }
-        text("화면 맨 위 플로팅 바: ⠿ 끌어서 이동 · ▶ 실행 · ■ 일시정지 · ⚙ 이 설정창 · ✕ 종료\n" +
+        text("화면 맨 위 플로팅 바: ⠿ 이동 · ▶ 실행 · ■ 일시정지 · ⚙ 설정 · 🎯 위치 편집 · ✕ 종료\n" +
+             "🎯: 마커를 끌어서 위치 지정, 길게 누르면 삭제 (초록=오토, 노랑=감시, 빨강=색터치, 파랑=알림터치)\n" +
              "실행 중 볼륨 다운 = 일시정지", small = true)
     }
 
     override fun onResume() {
         super.onResume()
+        loadFields()   // 🎯 화면에서 바꾼 위치 반영
         ui.post(refresher)
     }
 
@@ -117,6 +119,13 @@ class MainActivity : Activity() {
                 "상태: ${if (p.running) "실행 중" else "정지"}"
         colorLive.text = "감시 좌표 현재 색: ${p.lastColor}"
         notiLive.text = "마지막 알림(패키지 | 제목): ${p.lastNoti}"
+    }
+
+    private fun loadFields() {
+        etAutoTaps.setText(p.autoTaps)
+        etColorPt.setText(p.colorPoint)
+        etColorTaps.setText(p.colorTaps)
+        etNotiTaps.setText(p.notiTaps)
     }
 
     private fun save() {
