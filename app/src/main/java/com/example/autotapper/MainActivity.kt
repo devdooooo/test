@@ -104,7 +104,8 @@ class MainActivity : Activity() {
         }
         text("화면 맨 위 플로팅 바: ⠿ 이동 · ▶ 실행 · ■ 일시정지 · ⚙ 설정 · 🎯 위치 편집 · 🗑 위치 삭제 · 👁 위치 표시/숨김 · ✕ 종료\n" +
              "🎯: 마커를 끌어서 위치 지정 (초록=오토, 노랑=감시, 빨강=색터치, 파랑=알림터치)\n" +
-             "🗑: 마커를 탭하면 삭제 · 👁: 실행 중에도 위치만 표시 (터치는 통과)\n" +
+             "🗑: 마커를 탭하면 삭제 (감시 지점은 탭하면 ON/OFF) · 👁: 실행 중에도 위치만 표시 (터치는 통과)\n" +
+             "감시 지점 ON/OFF: 🎯 패널의 '감시 ON/OFF' 버튼, 또는 감시 마커 길게 누르기\n" +
              "실행 중 볼륨 다운 = 일시정지", small = true)
     }
 
@@ -143,6 +144,7 @@ class MainActivity : Activity() {
     }
 
     private fun loadFields() {
+        swColor.isChecked = p.colorEnabled
         etAutoTaps.setText(p.autoTaps)
         etColorPt.setText(p.colorPoint)
         etColorTaps.setText(p.colorTaps)

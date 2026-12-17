@@ -82,6 +82,7 @@ class MarkerEditor(private val ctx: Context) {
         clearMarkers()
         panel?.let { runCatching { wm.removeView(it) } }
         panel = null
+        watchBtn = null
         mode = m
         if (m == Mode.EDIT || m == Mode.DELETE) {
             Controller.pause(ctx)   // 편집 중에는 터치 실행 안 함
@@ -134,16 +135,22 @@ class MarkerEditor(private val ctx: Context) {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun addMarker(kind: Kind, index: Int, pt: Pair<Float, Float>) {
-        val label = if (kind == Kind.WATCH) kind.prefix else "${kind.prefix}${index + 1}"
-        val v = MarkerView(ctx, label, deleting = mode == Mode.DELETE && kind != Kind.WATCH)
+        val watchOn = Prefs(ctx).colorEnabled
+        val label = when {
+            kind != Kind.WATCH -> "${kind.prefix}${index + 1}"
+            watchOn -> "감시ON"
+            else -> "감시OFF"
+        }
+        val v = MarkerView(ctx, label,
+            deleting = mode == Mode.DELETE && kind != Kind.WATCH,
+            dim = kind == Kind.WATCH && !watchOn)
         val lp = params(pt.first.toInt(), pt.second.toInt())
         centers += Triple(v, pt.first.toInt(), pt.second.toInt())
 
         if (mode == Mode.VIEW) { wm.addView(v, lp); markers += v; return }
         if (mode == Mode.DELETE) {
             v.setOnClickListener {
-                if (kind == Kind.WATCH) Toast.makeText(ctx, "감시 지점은 삭제할 수 없어요 (🎯로 이동)", Toast.LENGTH_SHORT).show()
-                else delete(kind, index)
+                if (kind == Kind.WATCH) toggleWatch() else delete(kind, index)
             }
             wm.addView(v, lp); markers += v; return
         }
@@ -165,6 +172,8 @@ class MarkerEditor(private val ctx: Context) {
                     val held = SystemClock.uptimeMillis() - downT
                     if (moved < 15 * dp && held > 700 && kind != Kind.WATCH) {
                         delete(kind, index)
+                    } else if (moved < 15 * dp && held > 700 && kind == Kind.WATCH) {
+                        toggleWatch()   // 감시 지점은 길게 누르면 ON/OFF
                     } else {
                         save(kind, index, lp.x + size / 2, lp.y + size / 2)
                     }
@@ -200,6 +209,19 @@ class MarkerEditor(private val ctx: Context) {
         write(kind, pts)
         rebuild()
     }
+
+    /** 색 감시 ON/OFF (2번 기능 사용 여부) */
+    private var watchBtn: TextView? = null
+    private fun toggleWatch() {
+        val p = Prefs(ctx)
+        p.colorEnabled = !p.colorEnabled
+        Toast.makeText(ctx,
+            if (p.colorEnabled) "색 감시 ON — ▶ 실행 시 화면 녹화 허용이 필요할 수 있어요" else "색 감시 OFF",
+            Toast.LENGTH_SHORT).show()
+        watchBtn?.text = watchLabel()
+        rebuild()
+    }
+    private fun watchLabel() = if (Prefs(ctx).colorEnabled) "감시 ON" else "감시 OFF"
 
     /** 감시 지점을 뺀 모든 터치 위치 삭제 — 실수 방지로 2번 눌러야 실행 */
     private var clearArmedAt = 0L
@@ -247,6 +269,7 @@ class MarkerEditor(private val ctx: Context) {
             btn("🗑 탭해서 삭제", 0xFFFF8A8A.toInt()) {}
             btn("전체삭제", 0xFFFF5C5C.toInt()) { clearAll() }
         }
+        watchBtn = btn(watchLabel(), Kind.WATCH.color) { toggleWatch() }
         btn("완료", Color.WHITE) { setMode(baseMode()) }
 
         val lp = WindowManager.LayoutParams(
@@ -268,10 +291,11 @@ class MarkerEditor(private val ctx: Context) {
  *  자동 터치되면 0.3초 동안 밝게 반짝임 */
 class MarkerView(
     ctx: Context, private val label: String,
-    private val deleting: Boolean = false
+    private val deleting: Boolean = false,
+    private val dim: Boolean = false      // 꺼진 감시 지점: 회색 점선 느낌으로 흐리게
 ) : View(ctx) {
     private val dp = ctx.resources.displayMetrics.density
-    private val green = 0x00E676
+    private val green = if (dim) 0x9E9E9E else 0x00E676
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.5f * dp; color = 0xAA000000.toInt() or green }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x3D000000 or green }
     private val cross = Paint().apply { strokeWidth = 1.5f * dp; color = 0xCC000000.toInt() or green }
@@ -293,6 +317,7 @@ class MarkerView(
 
     override fun onDraw(c: Canvas) {
         val cx = width / 2f; val cy = height / 2f; val r = width / 2f - 3 * dp
+        if (dim) alpha = 0.6f
         c.drawCircle(cx, cy, r, if (lit) flashFill else fill)
         c.drawCircle(cx, cy, r, if (lit) flashRing else ring)
         val gap = 4 * dp   // 가운데는 비워서 실제 픽셀이 보이게
