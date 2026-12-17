@@ -90,8 +90,9 @@ class MainActivity : Activity() {
         button("플로팅 바 다시 표시 (위쪽 가운데로)") {
             TapService.instance?.resetOverlay() ?: toast("먼저 접근성에서 AutoTapper를 켜 주세요")
         }
-        text("화면 맨 위 플로팅 바: ⠿ 이동 · ▶ 실행 · ■ 일시정지 · ⚙ 설정 · 🎯 위치 편집 · ✕ 종료\n" +
-             "🎯: 마커를 끌어서 위치 지정, 길게 누르면 삭제 (초록=오토, 노랑=감시, 빨강=색터치, 파랑=알림터치)\n" +
+        text("화면 맨 위 플로팅 바: ⠿ 이동 · ▶ 실행 · ■ 일시정지 · ⚙ 설정 · 🎯 위치 편집 · 🗑 위치 삭제 · 👁 위치 표시/숨김 · ✕ 종료\n" +
+             "🎯: 마커를 끌어서 위치 지정 (초록=오토, 노랑=감시, 빨강=색터치, 파랑=알림터치)\n" +
+             "🗑: 마커를 탭하면 삭제 · 👁: 실행 중에도 위치만 표시 (터치는 통과)\n" +
              "실행 중 볼륨 다운 = 일시정지", small = true)
     }
 
@@ -104,6 +105,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         save()
+        TapService.instance?.refreshMarkers()
         ui.removeCallbacks(refresher)
     }
 

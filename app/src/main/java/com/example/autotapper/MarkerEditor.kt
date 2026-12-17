@@ -19,11 +19,11 @@ import android.widget.Toast
 import kotlin.math.abs
 
 /**
- * 🎯 위치 편집 모드
- * - 모든 터치 위치를 화면에 동그란 표시(마커)로 보여줌
- * - 마커를 끌어서 옮기면 바로 저장
- * - 마커를 길게(0.7초) 누르면 삭제 (감시 지점 제외)
- * - 상단 패널에서 터치 위치 추가 / 완료
+ * 터치 위치(target) 마커 관리
+ * - 👁 VIEW  : 마커만 표시 (터치는 통과 → 매크로 실행 중에도 표시 가능)
+ * - 🎯 EDIT  : 끌어서 이동, 길게 누르면 삭제, 패널에서 추가
+ * - 🗑 DELETE: 마커를 탭하면 삭제
+ * 편집/삭제 중에는 매크로 자동 일시정지
  */
 class MarkerEditor(private val ctx: Context) {
 
@@ -39,26 +39,48 @@ class MarkerEditor(private val ctx: Context) {
     private val size = (64 * dp).toInt()
     private val markers = mutableListOf<View>()
     private var panel: View? = null
-    var active = false
+    enum class Mode { OFF, VIEW, EDIT, DELETE }
+
+    var mode = Mode.OFF
         private set
+    /** 👁 표시 켜짐 여부 (편집/삭제 끝나면 이 상태로 돌아감) */
+    var viewOn = Prefs(ctx).markersVisible
+        private set
+    /** 모드가 바뀔 때 플로팅 바 버튼 색 갱신용 */
+    var onChange: () -> Unit = {}
 
-    fun toggle() = if (active) close() else open()
+    private fun baseMode() = if (viewOn) Mode.VIEW else Mode.OFF
 
-    fun open() {
-        if (active) return
-        active = true
-        Controller.pause(ctx)   // 편집 중에는 터치 실행 안 함
-        showPanel()
-        rebuild()
-        Toast.makeText(ctx, "끌어서 이동 · 길게 누르면 삭제", Toast.LENGTH_SHORT).show()
+    fun toggleEdit() = setMode(if (mode == Mode.EDIT) baseMode() else Mode.EDIT)
+    fun toggleDelete() = setMode(if (mode == Mode.DELETE) baseMode() else Mode.DELETE)
+    fun toggleView() {
+        viewOn = !viewOn
+        Prefs(ctx).markersVisible = viewOn
+        if (mode == Mode.OFF || mode == Mode.VIEW) setMode(baseMode()) else onChange()
     }
+    /** 편집/삭제 모드만 끝내기 (▶ 누를 때) */
+    fun endEditing() { if (mode == Mode.EDIT || mode == Mode.DELETE) setMode(baseMode()) }
+    /** 플로팅 바를 다시 띄울 때 👁 상태 복원 */
+    fun restoreView() { if (viewOn && mode == Mode.OFF) setMode(Mode.VIEW) }
+    /** 완전히 닫기 (✕ 종료) */
+    fun close() = setMode(Mode.OFF)
+    /** 표시 중이면 다시 그리기 (설정 화면에서 좌표를 바꿨을 때 등) */
+    fun refresh() { if (mode != Mode.OFF) rebuild() }
 
-    fun close() {
-        if (!active) return
-        active = false
+    private fun setMode(m: Mode) {
         clearMarkers()
-        panel?.let { wm.removeView(it) }
+        panel?.let { runCatching { wm.removeView(it) } }
         panel = null
+        mode = m
+        if (m == Mode.EDIT || m == Mode.DELETE) {
+            Controller.pause(ctx)   // 편집 중에는 터치 실행 안 함
+            showPanel(m)
+            Toast.makeText(ctx,
+                if (m == Mode.EDIT) "끌어서 이동 · 길게 누르면 삭제" else "지울 마커를 탭하세요",
+                Toast.LENGTH_SHORT).show()
+        }
+        if (m != Mode.OFF) rebuild()
+        onChange()
     }
 
     // ---------- 마커 ----------
@@ -81,7 +103,9 @@ class MarkerEditor(private val ctx: Context) {
         WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            // 표시 전용일 때는 터치가 마커를 통과해서 게임/매크로 터치를 막지 않음
+            (if (mode == Mode.VIEW) WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else 0),
         PixelFormat.TRANSLUCENT
     ).apply {
         gravity = Gravity.TOP or Gravity.START
@@ -99,8 +123,17 @@ class MarkerEditor(private val ctx: Context) {
     @SuppressLint("ClickableViewAccessibility")
     private fun addMarker(kind: Kind, index: Int, pt: Pair<Float, Float>) {
         val label = if (kind == Kind.WATCH) kind.prefix else "${kind.prefix}${index + 1}"
-        val v = MarkerView(ctx, label, kind.color)
+        val v = MarkerView(ctx, label, kind.color, deleting = mode == Mode.DELETE && kind != Kind.WATCH)
         val lp = params(pt.first.toInt(), pt.second.toInt())
+
+        if (mode == Mode.VIEW) { wm.addView(v, lp); markers += v; return }
+        if (mode == Mode.DELETE) {
+            v.setOnClickListener {
+                if (kind == Kind.WATCH) Toast.makeText(ctx, "감시 지점은 삭제할 수 없어요 (🎯로 이동)", Toast.LENGTH_SHORT).show()
+                else delete(kind, index)
+            }
+            wm.addView(v, lp); markers += v; return
+        }
 
         var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var downT = 0L
         v.setOnTouchListener { _, e ->
@@ -155,6 +188,20 @@ class MarkerEditor(private val ctx: Context) {
         rebuild()
     }
 
+    /** 감시 지점을 뺀 모든 터치 위치 삭제 — 실수 방지로 2번 눌러야 실행 */
+    private var clearArmedAt = 0L
+    private fun clearAll() {
+        val now = SystemClock.uptimeMillis()
+        if (now - clearArmedAt > 2500) {
+            clearArmedAt = now
+            Toast.makeText(ctx, "한 번 더 누르면 모든 터치 위치가 삭제됩니다", Toast.LENGTH_SHORT).show()
+            return
+        }
+        clearArmedAt = 0
+        listOf(Kind.AUTO, Kind.COLOR, Kind.NOTI).forEach { write(it, emptyList()) }
+        rebuild()
+    }
+
     private fun add(kind: Kind) {
         val s = Util.screenSize(ctx)
         val pts = Util.parseTaps(current(kind)).toMutableList()
@@ -166,7 +213,7 @@ class MarkerEditor(private val ctx: Context) {
     }
 
     // ---------- 상단 패널 ----------
-    private fun showPanel() {
+    private fun showPanel(m: Mode) {
         val bar = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -179,10 +226,15 @@ class MarkerEditor(private val ctx: Context) {
             setOnClickListener { onClick() }
         }.also { bar.addView(it) }
 
-        btn("+오토", Kind.AUTO.color) { add(Kind.AUTO) }
-        btn("+색터치", Kind.COLOR.color) { add(Kind.COLOR) }
-        btn("+알림터치", Kind.NOTI.color) { add(Kind.NOTI) }
-        btn("완료", Color.WHITE) { close() }
+        if (m == Mode.EDIT) {
+            btn("+오토", Kind.AUTO.color) { add(Kind.AUTO) }
+            btn("+색터치", Kind.COLOR.color) { add(Kind.COLOR) }
+            btn("+알림터치", Kind.NOTI.color) { add(Kind.NOTI) }
+        } else {
+            btn("🗑 탭해서 삭제", 0xFFFF8A8A.toInt()) {}
+            btn("전체삭제", 0xFFFF5C5C.toInt()) { clearAll() }
+        }
+        btn("완료", Color.WHITE) { setMode(baseMode()) }
 
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
@@ -200,7 +252,10 @@ class MarkerEditor(private val ctx: Context) {
 }
 
 /** 마커 모양: 테두리 원 + 가운데 십자선 (가운데 점이 실제 터치/감시 위치) + 이름표 */
-class MarkerView(ctx: Context, private val label: String, private val color: Int) : View(ctx) {
+class MarkerView(
+    ctx: Context, private val label: String, private val color: Int,
+    private val deleting: Boolean = false
+) : View(ctx) {
     private val dp = ctx.resources.displayMetrics.density
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3 * dp; this.color = color }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = (color and 0x00FFFFFF) or 0x33000000 }
@@ -218,5 +273,10 @@ class MarkerView(ctx: Context, private val label: String, private val color: Int
         c.drawLine(cx - r, cy, cx - gap, cy, cross); c.drawLine(cx + gap, cy, cx + r, cy, cross)
         c.drawLine(cx, cy - r, cx, cy - gap, cross); c.drawLine(cx, cy + gap, cx, cy + r, cross)
         c.drawText(label, cx, cy - r * 0.45f, text)
+        if (deleting) {   // 삭제 모드: 빨간 X
+            val x = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = 0xFFFF3B3B.toInt(); strokeWidth = 3 * dp }
+            val d = r * 0.55f
+            c.drawLine(cx - d, cy - d, cx + d, cy + d, x); c.drawLine(cx + d, cy - d, cx - d, cy + d, x)
+        }
     }
 }

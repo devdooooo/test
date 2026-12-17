@@ -41,6 +41,7 @@ class Prefs(ctx: Context) {
     var overlayX: Int get() = sp.getInt("overlayX2", 0); set(v) = sp.edit().putInt("overlayX2", v).apply()
     var overlayY: Int get() = sp.getInt("overlayY", 0); set(v) = sp.edit().putInt("overlayY", v).apply()
 
+    var markersVisible: Boolean get() = b("markersVisible", false); set(v) = sp.edit().putBoolean("markersVisible", v).apply()
     var overlayError: String get() = s("overlayError", ""); set(v) = sp.edit().putString("overlayError", v).apply()
 
     // 공통: 연속 터치 사이 간격

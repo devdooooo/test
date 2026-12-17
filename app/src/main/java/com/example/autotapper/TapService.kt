@@ -113,8 +113,11 @@ class TapService : AccessibilityService() {
 
     // ---------- 화면 최상단 플로팅 바 ----------
     private var bar: LinearLayout? = null
-    private val editor by lazy { MarkerEditor(this) }
+    private val editor by lazy { MarkerEditor(this).also { it.onChange = { refreshOverlay() } } }
     private var playBtn: TextView? = null
+    private var editBtn: TextView? = null
+    private var delBtn: TextView? = null
+    private var viewBtn: TextView? = null
 
     val overlayShown get() = bar != null
 
@@ -165,8 +168,8 @@ class TapService : AccessibilityService() {
         }
 
         fun btn(label: String, color: Int, onClick: () -> Unit) = TextView(this).apply {
-            text = label; textSize = 22f; setTextColor(color); gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams((52 * dp).toInt(), (48 * dp).toInt())
+            text = label; textSize = 20f; setTextColor(color); gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams((44 * dp).toInt(), (46 * dp).toInt())
             setOnClickListener { onClick() }
         }.also { layout.addView(it) }
 
@@ -187,18 +190,21 @@ class TapService : AccessibilityService() {
             true
         }
         playBtn = btn("▶", Color.WHITE) {
-            editor.close()
+            editor.endEditing()
             if (Controller.start(this)) Toast.makeText(this, "실행", Toast.LENGTH_SHORT).show()
         }
         btn("■", Color.WHITE) { Controller.pause(this) }
         btn("⚙", Color.WHITE) {
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
-        btn("🎯", Color.WHITE) { editor.toggle() }   // 터치 위치 편집
+        editBtn = btn("🎯", Color.WHITE) { editor.toggleEdit() }     // 위치 편집 (끌어서 이동/추가)
+        delBtn = btn("🗑", Color.WHITE) { editor.toggleDelete() }    // 위치 삭제 (탭해서 삭제)
+        viewBtn = btn("👁", Color.WHITE) { editor.toggleView() }     // 위치 표시/숨김
         btn("✕", 0xFFFF6B6B.toInt()) { Controller.exit(this) }
 
         wm.addView(layout, lp)
         bar = layout
+        editor.restoreView()   // 👁 켜 둔 상태였으면 마커 다시 표시
         refreshOverlay()
     }
 
@@ -212,13 +218,27 @@ class TapService : AccessibilityService() {
     fun hideOverlay() {
         editor.close()
         bar?.let { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(it) }
-        bar = null; playBtn = null
+        bar = null; playBtn = null; editBtn = null; delBtn = null; viewBtn = null
     }
 
     /** 실행 중이면 ▶ 를 초록색으로 */
     fun refreshOverlay() {
         playBtn?.setTextColor(if (Prefs(this).running) 0xFF2EE66B.toInt() else Color.WHITE)
+        // 켜진 모드 버튼은 노란 배경으로 강조
+        fun mark(v: TextView?, on: Boolean) {
+            v?.background = if (on) GradientDrawable().apply {
+                setColor(0x66FFD43B); cornerRadius = 14 * resources.displayMetrics.density
+            } else null
+        }
+        if (bar != null) {
+            mark(editBtn, editor.mode == MarkerEditor.Mode.EDIT)
+            mark(delBtn, editor.mode == MarkerEditor.Mode.DELETE)
+            mark(viewBtn, editor.viewOn)
+        }
     }
+
+    /** 앱 설정 화면에서 좌표가 바뀌면 표시 중인 마커 갱신 */
+    fun refreshMarkers() { if (bar != null) editor.refresh() }
 }
 
 /** 실행 / 일시정지 / 종료 — 앱 화면, 플로팅 바, 볼륨키, 알림에서 공통으로 사용 */
