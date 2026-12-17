@@ -18,6 +18,8 @@ class NotiWatcher : NotificationListenerService() {
         val isTest = sbn.packageName == packageName &&
             sbn.notification.extras.getBoolean(TestNoti.EXTRA_TEST, false)
         if (sbn.packageName == packageName && !isTest) return
+        // 묶음 알림의 요약(그룹 헤더)은 내용이 없어서 건너뜀
+        if (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         val p = Prefs(this)
 
         val ex = sbn.notification.extras
