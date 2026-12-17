@@ -116,9 +116,24 @@ class TapService : AccessibilityService() {
     private val editor by lazy { MarkerEditor(this) }
     private var playBtn: TextView? = null
 
-    @SuppressLint("ClickableViewAccessibility")
+    val overlayShown get() = bar != null
+
+    /** 플로팅 바 표시 — 실패하면 오류 내용을 저장해서 앱 화면에 보여줌 */
     fun showOverlay() {
         if (bar != null) return
+        try {
+            buildOverlay()
+            Prefs(this).overlayError = ""
+        } catch (e: Throwable) {
+            bar = null
+            val msg = "${e.javaClass.simpleName}: ${e.message}"
+            Prefs(this).overlayError = msg
+            Toast.makeText(this, "플로팅 바 오류: $msg", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun buildOverlay() {
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val p = Prefs(this)
         val dp = resources.displayMetrics.density

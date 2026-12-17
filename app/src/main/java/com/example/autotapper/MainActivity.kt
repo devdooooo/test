@@ -115,8 +115,15 @@ class MainActivity : Activity() {
         val a11y = TapService.instance != null
         val notiOk = Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
             ?.contains(ComponentName(this, NotiWatcher::class.java).flattenToString()) == true
+        val svc = TapService.instance
+        val barState = when {
+            svc == null -> "❌ (접근성이 꺼져 있음)"
+            svc.overlayShown -> "✅"
+            p.overlayError.isNotEmpty() -> "❌ 오류: ${p.overlayError}"
+            else -> "❌ (✕ 종료됨 — 아래 '플로팅 바 다시 표시')"
+        }
         status.text = "접근성: ${if (a11y) "✅" else "❌"}   알림 접근: ${if (notiOk) "✅" else "❌"}   " +
-                "상태: ${if (p.running) "실행 중" else "정지"}"
+                "상태: ${if (p.running) "실행 중" else "정지"}\n플로팅 바: $barState"
         colorLive.text = "감시 좌표 현재 색: ${p.lastColor}"
         notiLive.text = "마지막 알림(패키지 | 제목): ${p.lastNoti}"
     }
