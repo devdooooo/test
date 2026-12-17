@@ -38,6 +38,8 @@ class MarkerEditor(private val ctx: Context) {
     private val dp = ctx.resources.displayMetrics.density
     private val size = (64 * dp).toInt()
     private val markers = mutableListOf<View>()
+    /** 표시 중인 마커와 그 중심 좌표 (자동 터치 하이라이트용) */
+    private val centers = mutableListOf<Triple<MarkerView, Int, Int>>()
     private var panel: View? = null
     enum class Mode { OFF, VIEW, EDIT, DELETE }
 
@@ -60,6 +62,15 @@ class MarkerEditor(private val ctx: Context) {
     }
     /** 편집/삭제 모드만 끝내기 (▶ 누를 때) */
     fun endEditing() { if (mode == Mode.EDIT || mode == Mode.DELETE) setMode(baseMode()) }
+    /** 자동 터치가 일어난 위치의 마커를 잠깐 반짝이게 (👁 표시 중일 때만) */
+    fun flash(x: Float, y: Float) {
+        if (mode != Mode.VIEW) return
+        val half = size / 2
+        centers.forEach { (v, cx, cy) ->
+            if (abs(cx - x) <= half && abs(cy - y) <= half) v.flash()
+        }
+    }
+
     /** 플로팅 바를 다시 띄울 때 👁 상태 복원 */
     fun restoreView() { if (viewOn && mode == Mode.OFF) setMode(Mode.VIEW) }
     /** 완전히 닫기 (✕ 종료) */
@@ -96,6 +107,7 @@ class MarkerEditor(private val ctx: Context) {
     private fun clearMarkers() {
         markers.forEach { runCatching { wm.removeView(it) } }
         markers.clear()
+        centers.clear()
     }
 
     private fun params(cx: Int, cy: Int) = WindowManager.LayoutParams(
@@ -123,8 +135,9 @@ class MarkerEditor(private val ctx: Context) {
     @SuppressLint("ClickableViewAccessibility")
     private fun addMarker(kind: Kind, index: Int, pt: Pair<Float, Float>) {
         val label = if (kind == Kind.WATCH) kind.prefix else "${kind.prefix}${index + 1}"
-        val v = MarkerView(ctx, label, kind.color, deleting = mode == Mode.DELETE && kind != Kind.WATCH)
+        val v = MarkerView(ctx, label, deleting = mode == Mode.DELETE && kind != Kind.WATCH)
         val lp = params(pt.first.toInt(), pt.second.toInt())
+        centers += Triple(v, pt.first.toInt(), pt.second.toInt())
 
         if (mode == Mode.VIEW) { wm.addView(v, lp); markers += v; return }
         if (mode == Mode.DELETE) {
@@ -251,30 +264,43 @@ class MarkerEditor(private val ctx: Context) {
     }
 }
 
-/** 마커 모양: 테두리 원 + 가운데 십자선 (가운데 점이 실제 터치/감시 위치) + 이름표 */
+/** 마커 모양: 투명한 초록 원 + 가운데 십자선 (가운데 점이 실제 터치/감시 위치) + 이름표
+ *  자동 터치되면 0.3초 동안 밝게 반짝임 */
 class MarkerView(
-    ctx: Context, private val label: String, private val color: Int,
+    ctx: Context, private val label: String,
     private val deleting: Boolean = false
 ) : View(ctx) {
     private val dp = ctx.resources.displayMetrics.density
-    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3 * dp; this.color = color }
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = (color and 0x00FFFFFF) or 0x33000000 }
-    private val cross = Paint().apply { strokeWidth = 1.5f * dp; this.color = color }
+    private val green = 0x00E676
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.5f * dp; color = 0xAA000000.toInt() or green }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x3D000000 or green }
+    private val cross = Paint().apply { strokeWidth = 1.5f * dp; color = 0xCC000000.toInt() or green }
+    // 하이라이트용
+    private val flashFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xCC000000.toInt() or green }
+    private val flashRing = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 4 * dp; color = Color.WHITE }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        this.color = Color.WHITE; textSize = 11 * dp; textAlign = Paint.Align.CENTER; isFakeBoldText = true
+        color = Color.WHITE; textSize = 11 * dp; textAlign = Paint.Align.CENTER; isFakeBoldText = true
         setShadowLayer(3 * dp, 0f, 0f, Color.BLACK)
     }
+    private var lit = false
+
+    fun flash() {
+        lit = true; invalidate()
+        removeCallbacks(unlight)
+        postDelayed(unlight, 300)
+    }
+    private val unlight = Runnable { lit = false; invalidate() }
 
     override fun onDraw(c: Canvas) {
         val cx = width / 2f; val cy = height / 2f; val r = width / 2f - 3 * dp
-        c.drawCircle(cx, cy, r, fill)
-        c.drawCircle(cx, cy, r, ring)
+        c.drawCircle(cx, cy, r, if (lit) flashFill else fill)
+        c.drawCircle(cx, cy, r, if (lit) flashRing else ring)
         val gap = 4 * dp   // 가운데는 비워서 실제 픽셀이 보이게
         c.drawLine(cx - r, cy, cx - gap, cy, cross); c.drawLine(cx + gap, cy, cx + r, cy, cross)
         c.drawLine(cx, cy - r, cx, cy - gap, cross); c.drawLine(cx, cy + gap, cx, cy + r, cross)
         c.drawText(label, cx, cy - r * 0.45f, text)
         if (deleting) {   // 삭제 모드: 빨간 X
-            val x = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = 0xFFFF3B3B.toInt(); strokeWidth = 3 * dp }
+            val x = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFF3B3B.toInt(); strokeWidth = 3 * dp }
             val d = r * 0.55f
             c.drawLine(cx - d, cy - d, cx + d, cy + d, x); c.drawLine(cx + d, cy - d, cx - d, cy + d, x)
         }

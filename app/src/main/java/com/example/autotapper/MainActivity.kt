@@ -80,6 +80,18 @@ class MainActivity : Activity() {
         etNotiTaps = field("감지 시 터치할 좌표", p.notiTaps)
         etNotiCd = field("재실행 대기 (ms)", p.notiCooldown.toString(), number = true)
         notiLive = text("", small = true)
+        button("🔔 테스트: 5초 뒤 \"공격받고 있습니다\" 알림 보내기") {
+            save()
+            if (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
+                toast("알림 권한을 허용한 뒤 다시 눌러 주세요")
+            } else {
+                TestNoti.sendDelayed(this)
+                moveTaskToBack(true)
+            }
+        }
+        text("테스트는 실행(▶) 안 해도 동작합니다. 키워드에 '공격'이 있고, 🎯로 파란 N 위치를 정해 두세요.", small = true)
 
         header("공통")
         etGap = field("연속 터치 사이 간격 (ms)", p.tapGap.toString(), number = true)

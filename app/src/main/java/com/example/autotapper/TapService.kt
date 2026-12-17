@@ -75,6 +75,7 @@ class TapService : AccessibilityService() {
             .addStroke(GestureDescription.StrokeDescription(path, 0, 50))
             .build()
         dispatchGesture(g, null, null)
+        editor.flash(x, y)   // 👁 표시 중이면 해당 마커 반짝
     }
 
     private fun runSequence(points: List<Pair<Float, Float>>) {
