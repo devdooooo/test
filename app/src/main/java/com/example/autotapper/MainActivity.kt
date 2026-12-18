@@ -48,7 +48,6 @@ class MainActivity : Activity() {
 
     private lateinit var statusText: TextView
     private lateinit var colorLive: TextView
-    private lateinit var notiLive: TextView
 
     private lateinit var swAuto: Switch; private lateinit var etGap: EditText
     private lateinit var swNoti: Switch; private lateinit var etNotiPkg: EditText; private lateinit var etNotiCd: EditText
@@ -131,7 +130,6 @@ class MainActivity : Activity() {
                     "위치는 🎯 에서 N 마커로 지정합니다.")
             etNotiPkg = field(body, "앱 패키지 (비워 두기 권장)", p.notiPackage)
             etNotiCd = field(body, "③ 재실행 대기 (ms)", p.notiCooldown.toString(), number = true)
-            notiLive = info(body)
             pill(body, "🔔  5초 뒤 테스트 알림 \"캐릭터가 공격받고 있습니다\"", ACCENT_SOFT, ACCENT) { sendTest() }
             hint(body, "테스트는 ▶ 실행 없이도 동작합니다.")
         }!!
@@ -256,7 +254,7 @@ class MainActivity : Activity() {
         guide(body,
             "실행 중 볼륨 다운 = 일시정지",
             "🎯·🗑 편집 중에는 자동으로 일시정지 → 끝나면 ▶",
-            "푸쉬알림이 동작 안 하면 2번을 펼쳐 '마지막 알림과 판정' 확인")
+            "푸쉬알림이 동작 안 하면 2번의 테스트 알림으로 확인 (결과가 토스트로 표시)")
     }
 
     // =========================================================
@@ -468,7 +466,6 @@ class MainActivity : Activity() {
                 (if (p.running) "●  실행 중" else "○  정지")
         statusText.setTextColor(if (p.running) OK else SUB)
         colorLive.text = "감시 지점 현재 색\n${p.lastColor}"
-        notiLive.text = "마지막 알림과 판정\n${p.lastNoti}"
     }
 
     private fun loadFields() {
