@@ -7,7 +7,7 @@ android {
     namespace = "com.example.autotapper"
     compileSdk = 35
     defaultConfig {
-        applicationId = "com.example.autotapper"
+        applicationId = "com.devdooooo.dudu"   // 개발자 인증 등록용 고유 ID
         minSdk = 26
         targetSdk = 35
         // GitHub Actions 빌드 번호로 버전 자동 증가 (업데이트 설치 가능하게)

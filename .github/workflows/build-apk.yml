@@ -20,34 +20,23 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      # 고정 서명 키: 처음 한 번만 만들고 Actions 캐시에 보관 (저장소에는 올리지 않음)
-      - name: Restore signing key
-        id: kscache
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/ks
-          key: autotapper-signing-key-v2
-      - name: Create signing key (first time only)
-        if: steps.kscache.outputs.cache-hit != 'true'
+      # 서명 키: 저장소 Secret(KEYSTORE_B64)에 등록된 영구 키 사용 (키 파일은 저장소에 올리지 않음)
+      - name: Load signing key from secret
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
         run: |
           mkdir -p ~/ks
-          keytool -genkeypair -keystore ~/ks/autotapper.jks -storepass "$KS_PASS" -keypass "$KS_PASS" \
-            -alias autotapper -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=AutoTapper"
-        env:
-          KS_PASS: autotapper-local
-      - name: Save signing key
-        if: steps.kscache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: ~/ks
-          key: autotapper-signing-key-v2
-      - name: Show signing key fingerprint
-        run: keytool -list -keystore ~/ks/autotapper.jks -storepass autotapper-local | grep -i sha
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::KEYSTORE_B64 secret 이 없습니다. 저장소 Settings > Secrets and variables > Actions 에 등록하세요."
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | tr -d ' \n\r' | base64 -d > ~/ks/autotapper.jks
+          keytool -list -v -keystore ~/ks/autotapper.jks -storepass dudu-sign-key | grep "SHA256:"
       - name: Build debug APK
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-          KS_PATH="$HOME/ks/autotapper.jks" KS_PASS=autotapper-local gradle assembleDebug --stacktrace
+          KS_PATH="$HOME/ks/autotapper.jks" KS_PASS=dudu-sign-key gradle assembleDebug --stacktrace
       - name: Rename APK
         run: cp app/build/outputs/apk/debug/app-debug.apk AutoTapper.apk
       - name: Publish release
