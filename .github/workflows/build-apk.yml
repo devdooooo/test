@@ -20,17 +20,34 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      # 같은 디버그 서명 키를 계속 재사용 (키는 저장소에 올리지 않고 Actions 캐시에만 보관)
-      - name: Reuse debug signing key
-        uses: actions/cache@v4
+      # 고정 서명 키: 처음 한 번만 만들고 Actions 캐시에 보관 (저장소에는 올리지 않음)
+      - name: Restore signing key
+        id: kscache
+        uses: actions/cache/restore@v4
         with:
-          path: ~/.android/debug.keystore
-          key: autotapper-debug-keystore-v1
+          path: ~/ks
+          key: autotapper-signing-key-v2
+      - name: Create signing key (first time only)
+        if: steps.kscache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/ks
+          keytool -genkeypair -keystore ~/ks/autotapper.jks -storepass "$KS_PASS" -keypass "$KS_PASS" \
+            -alias autotapper -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=AutoTapper"
+        env:
+          KS_PASS: autotapper-local
+      - name: Save signing key
+        if: steps.kscache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/ks
+          key: autotapper-signing-key-v2
+      - name: Show signing key fingerprint
+        run: keytool -list -keystore ~/ks/autotapper.jks -storepass autotapper-local | grep -i sha
       - name: Build debug APK
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-          gradle assembleDebug --stacktrace
+          KS_PATH="$HOME/ks/autotapper.jks" KS_PASS=autotapper-local gradle assembleDebug --stacktrace
       - name: Rename APK
         run: cp app/build/outputs/apk/debug/app-debug.apk AutoTapper.apk
       - name: Publish release

@@ -15,7 +15,18 @@ android {
         versionCode = run
         versionName = "1.$run"
     }
+    // 빌드 서버에서는 고정 키(KS_PATH)로 서명 → 매번 지우지 않고 업데이트 가능
+    val ksPath = System.getenv("KS_PATH")
+    signingConfigs {
+        if (ksPath != null) create("fixed") {
+            storeFile = file(ksPath)
+            storePassword = System.getenv("KS_PASS")
+            keyAlias = "autotapper"
+            keyPassword = System.getenv("KS_PASS")
+        }
+    }
     buildTypes {
+        getByName("debug") { if (ksPath != null) signingConfig = signingConfigs.getByName("fixed") }
         release { isMinifyEnabled = false }
     }
     compileOptions {
