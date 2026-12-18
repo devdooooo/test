@@ -32,12 +32,15 @@ import kotlin.math.abs
  */
 class MarkerEditor(private val ctx: Context) {
 
-    enum class Kind(val prefix: String) { AUTO("A"), WATCH("W"), COLOR("C"), NOTI("N") }
+    /** 마커 색: 오토=초록, 감시(W)=파랑, 감시 터치(C)=하늘색, 알림=빨강 */
+    enum class Kind(val prefix: String, val color: Int) {
+        AUTO("A", 0x00E676), WATCH("W", 0x2F7BFF), COLOR("C", 0x5CB8FF), NOTI("N", 0xFF4D4D)
+    }
     enum class Mode { OFF, VIEW, EDIT, DELETE, PICK }
 
     private val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val dp = ctx.resources.displayMetrics.density
-    private val size = (40 * dp).toInt()   // 창(터치 영역) 크기 — 원 자체는 지름 20dp
+    private val size = (46 * dp).toInt()   // 창(터치 영역) 크기 — 원 자체는 지름 23dp
     private val markers = mutableListOf<View>()
     private val centers = mutableListOf<Triple<MarkerView, Int, Int>>()
     private var panel: View? = null
@@ -99,7 +102,47 @@ class MarkerEditor(private val ctx: Context) {
         Rules.noti(ctx).forEachIndexed { i, r -> addMarker(Kind.NOTI, i, r.x, r.y) }
     }
 
+    // ---------- W 색 정보 칩 (편집/스포이드 중) ----------
+    private data class Chip(val view: ColorChip, val lp: WindowManager.LayoutParams, val index: Int)
+    private val chips = mutableListOf<Chip>()
+    private val ui = android.os.Handler(android.os.Looper.getMainLooper())
+    private val chipTick = object : Runnable {
+        override fun run() {
+            if (chips.isEmpty()) return
+            val rules = Rules.watch(ctx)
+            chips.forEach { c -> c.view.set(CaptureService.latest[c.index], rules.getOrNull(c.index)?.ref) }
+            ui.postDelayed(this, 400)
+        }
+    }
+
+    private fun chipPos(lp: WindowManager.LayoutParams, x: Int, y: Int) {
+        lp.x = x + size / 2 - (6 * dp).toInt()
+        lp.y = y - (14 * dp).toInt()
+    }
+
+    private fun addChip(index: Int, x: Int, y: Int) {
+        val v = ColorChip(ctx)
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START; cutout() }
+        chipPos(lp, x, y)
+        wm.addView(v, lp)
+        chips += Chip(v, lp, index)
+        if (chips.size == 1) { ui.removeCallbacks(chipTick); ui.post(chipTick) }
+    }
+
+    private fun moveChip(index: Int, x: Int, y: Int) {
+        chips.firstOrNull { it.index == index }?.let { chipPos(it.lp, x, y); runCatching { wm.updateViewLayout(it.view, it.lp) } }
+    }
+
     private fun clearMarkers() {
+        ui.removeCallbacks(chipTick)
+        chips.forEach { runCatching { wm.removeView(it.view) } }
+        chips.clear()
         markers.forEach { runCatching { wm.removeView(it) } }
         markers.clear(); centers.clear()
     }
@@ -132,7 +175,7 @@ class MarkerEditor(private val ctx: Context) {
             if (kind == Kind.WATCH && ref) append(" 색")
             if (!on && (kind == Kind.WATCH || kind == Kind.COLOR)) append(" OFF")
         }
-        val v = MarkerView(ctx, label, deleting = mode == Mode.DELETE, dim = !on)
+        val v = MarkerView(ctx, label, deleting = mode == Mode.DELETE, dim = !on, base = kind.color)
         val lp = params(x, y)
         centers += Triple(v, x, y)
 
@@ -160,6 +203,7 @@ class MarkerEditor(private val ctx: Context) {
                             lp.x = startX + (e.rawX - downX).toInt()
                             lp.y = startY + (e.rawY - downY).toInt()
                             wm.updateViewLayout(v, lp)
+                            if (kind == Kind.WATCH) moveChip(index, lp.x + size / 2, lp.y + size / 2)
                         }
                         MotionEvent.ACTION_UP -> {
                             val moved = abs(e.rawX - downX) + abs(e.rawY - downY)
@@ -177,6 +221,7 @@ class MarkerEditor(private val ctx: Context) {
         }
         wm.addView(v, lp)
         markers += v
+        if (kind == Kind.WATCH && (mode == Mode.EDIT || mode == Mode.PICK)) addChip(index, x, y)
     }
 
     // ---------- 저장 / 추가 / 삭제 ----------
@@ -294,10 +339,11 @@ class MarkerEditor(private val ctx: Context) {
 class MarkerView(
     ctx: Context, private val label: String,
     private val deleting: Boolean = false,
-    private val dim: Boolean = false      // 꺼진 감시 지점: 회색 점선 느낌으로 흐리게
+    private val dim: Boolean = false,     // 꺼진 감시 지점: 회색으로 흐리게
+    base: Int = 0x00E676                  // 종류별 색 (0xRRGGBB)
 ) : View(ctx) {
     private val dp = ctx.resources.displayMetrics.density
-    private val green = if (dim) 0x9E9E9E else 0x00E676
+    private val green = if (dim) 0x9E9E9E else base
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.5f * dp; color = 0xAA000000.toInt() or green }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x3D000000 or green }
     private val cross = Paint().apply { strokeWidth = 1f * dp; color = 0xCC000000.toInt() or green }
@@ -305,7 +351,7 @@ class MarkerView(
     private val flashFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xCC000000.toInt() or green }
     private val flashRing = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.5f * dp; color = Color.WHITE }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE; textSize = 8 * dp; textAlign = Paint.Align.CENTER; isFakeBoldText = true
+        color = Color.WHITE; textSize = 9.2f * dp; textAlign = Paint.Align.CENTER; isFakeBoldText = true
         setShadowLayer(3 * dp, 0f, 0f, Color.BLACK)
     }
     private var lit = false
@@ -318,8 +364,8 @@ class MarkerView(
     private val unlight = Runnable { lit = false; invalidate() }
 
     override fun onDraw(c: Canvas) {
-        // 원은 지름 20dp (예전 64dp의 약 30%), 이름표는 원 위쪽
-        val cx = width / 2f; val cy = height / 2f; val r = 10 * dp   // 원 중심 = 실제 좌표
+        // 원은 지름 23dp, 이름표는 원 위쪽
+        val cx = width / 2f; val cy = height / 2f; val r = 11.5f * dp   // 원 중심 = 실제 좌표
         c.drawCircle(cx, cy, r, if (lit) flashFill else fill)
         c.drawCircle(cx, cy, r, if (lit) flashRing else ring)
         val gap = 2.5f * dp   // 가운데는 비워서 실제 픽셀이 보이게
@@ -331,5 +377,44 @@ class MarkerView(
             val d = r * 0.6f
             c.drawLine(cx - d, cy - d, cx + d, cy + d, x); c.drawLine(cx + d, cy - d, cx - d, cy + d, x)
         }
+    }
+}
+
+/** W 옆에 붙는 작은 색 정보: [■ 지금 r,g,b] [■ 기준 r,g,b] */
+class ColorChip(ctx: Context) : LinearLayout(ctx) {
+    private val dp = ctx.resources.displayMetrics.density
+    private val nowSw = swatch(); private val nowTx = label()
+    private val refSw = swatch(); private val refTx = label()
+
+    init {
+        orientation = VERTICAL
+        background = GradientDrawable().apply { setColor(0xDD111111.toInt()); cornerRadius = 6 * dp }
+        setPadding((5 * dp).toInt(), (3 * dp).toInt(), (6 * dp).toInt(), (3 * dp).toInt())
+        addView(row(nowSw, nowTx)); addView(row(refSw, refTx))
+        set(null, null)
+    }
+
+    private fun swatch() = View(context).apply {
+        layoutParams = LayoutParams((9 * dp).toInt(), (9 * dp).toInt()).apply { rightMargin = (4 * dp).toInt() }
+    }
+    private fun label() = TextView(context).apply { textSize = 8.5f; setTextColor(Color.WHITE) }
+    private fun row(sw: View, tx: TextView) = LinearLayout(context).apply {
+        orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        addView(sw); addView(tx)
+    }
+    private fun paint(sw: View, c: Int?) {
+        sw.background = GradientDrawable().apply {
+            setColor(if (c == null) 0x00000000 else (0xFF000000.toInt() or c))
+            setStroke((1 * dp).toInt(), Color.WHITE)
+        }
+    }
+    private fun rgb(c: Int) = "${(c shr 16) and 0xff},${(c shr 8) and 0xff},${c and 0xff}"
+
+    /** now: 지금 감지된 색, ref: 스포이드 기준색 (없으면 빨강→회색 판정) */
+    fun set(now: Int?, ref: Int?) {
+        paint(nowSw, now)
+        nowTx.text = if (now == null) "지금 — (녹화 꺼짐)" else "지금 ${rgb(now)}"
+        paint(refSw, ref)
+        refTx.text = if (ref == null) "기준 빨강→회색" else "기준 ${rgb(ref)}"
     }
 }
