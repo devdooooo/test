@@ -47,17 +47,21 @@ class MainActivity : Activity() {
         // 권한 상태
         header("권한")
         status = text("")
-        button("① 알림 접근 설정 열기 (AutoTapper 허용)") {
+        text("처음 설정은 위에서부터 순서대로 하세요.", small = true)
+        button("① 알림 접근 켜보기 (\"제한된 설정\"으로 막히면 확인 누르고 ②로)") {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         }
-        button("② 애플리케이션 등록 (앱 정보 → ⋮ → 제한된 설정 허용)") {
+        button("② 애플리케이션 등록 (⋮ → 제한된 설정 허용 · 메뉴 없으면 ③으로)") {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 android.net.Uri.parse("package:$packageName")))
         }
-        button("③ 접근성 설정 열기 (설치된 앱 → AutoTapper 켜기)") {
+        button("③ 알림 접근 다시 켜기 (AutoTapper 허용)") {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+        button("④ 접근성 켜기 (설치된 앱 → AutoTapper)") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
-        button("④ 알림 표시 권한 허용") {
+        button("⑤ 알림 표시 권한 허용") {
             if (Build.VERSION.SDK_INT >= 33) {
                 requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
             } else {
@@ -65,6 +69,8 @@ class MainActivity : Activity() {
                     .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
             }
         }
+        text("완료되면 맨 위 상태가 '접근성 ✅ 알림 접근 ✅ 플로팅 바 ✅' 가 됩니다. " +
+             "업데이트 설치는 다시 할 필요 없고, 삭제 후 재설치하면 처음부터 다시 하세요.", small = true)
         text("좌표 확인: 설정 > 개발자 옵션 > '포인터 위치' 켜고 게임 화면을 터치하면 상단에 X/Y가 보입니다. " +
              "좌표 여러 개는 x,y;x,y 처럼 ; 로 구분 (순서대로 터치).", small = true)
 
