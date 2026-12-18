@@ -96,6 +96,15 @@ class TapService : AccessibilityService() {
         h.post { runSequence(points) }
     }
 
+    /** 같은 위치를 times 번, delayMs 간격으로 반복 터치 (알림 감지용). 그동안 오토클릭은 잠시 멈춤 */
+    fun triggerRepeat(x: Float, y: Float, times: Int, delayMs: Long) {
+        val n = times.coerceIn(1, 50)
+        val d = delayMs.coerceAtLeast(100)
+        autoPausedUntil = SystemClock.uptimeMillis() + n * d + 500
+        Feedback.fire(this)
+        repeat(n) { i -> h.postDelayed({ tap(x, y) }, i * d) }
+    }
+
     // ---------- 1. 오토클릭 ----------
     /** 위치마다 각자 간격으로 터치. 동시에 몰리면 '연속 터치 간격'만큼 띄워서 하나씩 */
     private val autoLoop = object : Runnable {

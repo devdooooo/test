@@ -62,6 +62,8 @@ class MainActivity : Activity() {
     private lateinit var watchRows: LinearLayout
     private val autoMs = mutableListOf<EditText>()
     private val notiKw = mutableListOf<EditText>()
+    private val notiTimes = mutableListOf<EditText>()
+    private val notiDelay = mutableListOf<EditText>()
     private val watchOn = mutableListOf<Switch>()
 
     private var built = false
@@ -107,12 +109,15 @@ class MainActivity : Activity() {
 
         // ---- 2. 푸쉬알림감지 ----
         swNoti = section("2. 푸쉬알림감지", "키워드마다 다른 위치 터치", p.notiEnabled) { body ->
-            label(body, "키워드별 터치 위치 (위에서부터 먼저 맞는 것 하나)")
+            label(body, "① 알림 감지 → ② 터치 × 반복 (위에서부터 먼저 맞는 규칙 하나)")
             notiRows = rows(body)
             pill(body, "+  키워드 추가", ACCENT_SOFT, ACCENT) { addRule("noti") }
-            hint(body, "키워드를 비우면 모든 알림에 반응합니다. 위치는 🎯 에서 N 마커로 지정.")
+            hint(body, "① 알림 감지: 키워드가 들어간 알림 (비우면 모든 알림)\n" +
+                    "② 터치 × 반복: N 위치를 정한 횟수만큼, 정한 간격으로 터치 (최대 50회, 최소 100ms)\n" +
+                    "③ 재실행 대기: 아래 시간 안에 같은 알림이 또 와도 무시\n" +
+                    "위치는 🎯 에서 N 마커로 지정합니다.")
             etNotiPkg = field(body, "앱 패키지 (비워 두기 권장)", p.notiPackage)
-            etNotiCd = field(body, "재실행 대기 (ms)", p.notiCooldown.toString(), number = true)
+            etNotiCd = field(body, "③ 재실행 대기 (ms)", p.notiCooldown.toString(), number = true)
             notiLive = info(body)
             pill(body, "🔔  5초 뒤 테스트 알림 \"캐릭터가 공격받고 있습니다\"", ACCENT_SOFT, ACCENT) { sendTest() }
             hint(body, "테스트는 ▶ 실행 없이도 동작합니다.")
@@ -515,18 +520,36 @@ class MainActivity : Activity() {
             autoRows.addView(r)
         }
         // 알림
-        notiRows.removeAllViews(); notiKw.clear()
+        notiRows.removeAllViews(); notiKw.clear(); notiTimes.clear(); notiDelay.clear()
         val noti = Rules.noti(this)
         if (noti.isEmpty()) empty(notiRows, "키워드가 없습니다.")
         noti.forEachIndexed { i, n ->
-            val r = rowBox()
-            r.addView(tag("N${i + 1}"))
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = rounded(0xFFF9FAFB.toInt(), 10, LINE)
+                setPadding(dp(10), dp(8), dp(8), dp(10))
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
+            }
+            // ① 알림 감지: 키워드
+            val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            top.addView(tag("N${i + 1}"))
             val e = input(n.kw, "키워드 (비우면 모든 알림)", false)
             notiKw += e
-            r.addView(e)
-            r.addView(small("  (${n.x}, ${n.y})"))
-            r.addView(xBtn { removeRule("noti", i) })
-            notiRows.addView(r)
+            top.addView(e)
+            top.addView(xBtn { removeRule("noti", i) })
+            box.addView(top)
+            // ② 터치 × 반복
+            val rep = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(8), 0, 0)
+            }
+            rep.addView(small("터치 (${n.x}, ${n.y})  ×", 1f))
+            val t = input(n.times.toString(), "1", true, w = 52); notiTimes += t
+            rep.addView(t); rep.addView(small(" 회   간격 "))
+            val d = input(n.delayMs.toString(), "300", true, w = 70); notiDelay += d
+            rep.addView(d); rep.addView(small(" ms"))
+            box.addView(rep)
+            notiRows.addView(box)
         }
         // 색 감시
         watchRows.removeAllViews(); watchOn.clear()
@@ -679,7 +702,14 @@ class MainActivity : Activity() {
 
         // 목록 행의 간격 / 키워드 / ON-OFF (위치는 🎯 에서 저장됨)
         Rules.auto(this).also { l -> autoMs.forEachIndexed { i, e -> if (i < l.size) l[i].ms = e.text.toString().toLongOrNull() ?: l[i].ms }; Rules.saveAuto(this, l) }
-        Rules.noti(this).also { l -> notiKw.forEachIndexed { i, e -> if (i < l.size) l[i].kw = e.text.toString().trim() }; Rules.saveNoti(this, l) }
+        Rules.noti(this).also { l ->
+            l.forEachIndexed { i, n ->
+                notiKw.getOrNull(i)?.let { n.kw = it.text.toString().trim() }
+                notiTimes.getOrNull(i)?.let { n.times = (it.text.toString().toIntOrNull() ?: n.times).coerceIn(1, 50) }
+                notiDelay.getOrNull(i)?.let { n.delayMs = (it.text.toString().toLongOrNull() ?: n.delayMs).coerceAtLeast(100) }
+            }
+            Rules.saveNoti(this, l)
+        }
         Rules.watch(this).also { l -> watchOn.forEachIndexed { i, s -> if (i < l.size) l[i].on = s.isChecked }; Rules.saveWatch(this, l) }
     }
 

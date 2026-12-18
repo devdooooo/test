@@ -62,10 +62,10 @@ class NotiWatcher : NotificationListenerService() {
         val svc = TapService.instance
         val what = if (rule.kw.isBlank()) "모든 알림" else "'${rule.kw}'"
         val msg = if (svc == null) "❌ 접근성이 꺼져 있어 터치 불가"
-                  else "✅ $what 감지 → N${idx + 1} (${rule.x},${rule.y}) 터치"
+                  else "✅ $what 감지 → N${idx + 1} (${rule.x},${rule.y}) ${rule.times}회 터치 (간격 ${rule.delayMs}ms)"
         result(msg)
         toast((if (isTest) "테스트: " else "") + msg)
-        svc?.triggerTaps(listOf(rule.x.toFloat() to rule.y.toFloat()))
+        svc?.triggerRepeat(rule.x.toFloat(), rule.y.toFloat(), rule.times, rule.delayMs)
     }
 
     /** 앱 업데이트 등으로 연결이 끊기면 다시 연결 요청 */

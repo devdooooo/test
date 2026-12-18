@@ -20,8 +20,8 @@ data class AutoT(var x: Int, var y: Int, var ms: Long)
  */
 data class WatchR(var x: Int, var y: Int, var tx: Int, var ty: Int, var on: Boolean = true, var ref: Int? = null)
 
-/** 알림 규칙 1개: 키워드가 들어간 알림이 오면 N(x,y) 터치 (키워드 비우면 모든 알림) */
-data class NotiR(var kw: String, var x: Int, var y: Int)
+/** 알림 규칙 1개: 키워드가 들어간 알림이 오면 N(x,y) 를 times 번, delayMs 간격으로 터치 (키워드 비우면 모든 알림) */
+data class NotiR(var kw: String, var x: Int, var y: Int, var times: Int = 1, var delayMs: Long = 300)
 
 object Rules {
     private const val K_AUTO = "autoList"
@@ -85,12 +85,16 @@ object Rules {
             return mutableListOf(NotiR(kw, t.first.toInt(), t.second.toInt()))
         }
         val a = JSONArray(js)
-        return MutableList(a.length()) { i -> a.getJSONObject(i).run { NotiR(optString("kw"), getInt("x"), getInt("y")) } }
+        return MutableList(a.length()) { i ->
+            a.getJSONObject(i).run { NotiR(optString("kw"), getInt("x"), getInt("y"), optInt("times", 1), optLong("delay", 300)) }
+        }
     }
 
     fun saveNoti(ctx: Context, list: List<NotiR>) {
         val a = JSONArray()
-        list.forEach { a.put(JSONObject().put("kw", it.kw).put("x", it.x).put("y", it.y)) }
+        list.forEach {
+            a.put(JSONObject().put("kw", it.kw).put("x", it.x).put("y", it.y).put("times", it.times).put("delay", it.delayMs))
+        }
         sp(ctx).edit().putString(K_NOTI, a.toString()).apply()
     }
 
