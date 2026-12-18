@@ -29,8 +29,8 @@ class NotiWatcher : NotificationListenerService() {
             Notification.EXTRA_BIG_TEXT, Notification.EXTRA_SUB_TEXT
         ).joinToString(" ") { ex.getCharSequence(it)?.toString() ?: "" }
 
-        val head = "${sbn.packageName} | $title"
-        fun result(r: String) { p.lastNoti = "$head\n→ $r" }
+        // 판정 메시지는 더 이상 기록하지 않음 (테스트 알림 결과만 토스트로 표시)
+        fun result(@Suppress("UNUSED_PARAMETER") r: String) {}
 
         // 테스트 알림은 실행 상태/앱 필터를 건너뛰고 키워드만 검사
         if (!isTest) {
