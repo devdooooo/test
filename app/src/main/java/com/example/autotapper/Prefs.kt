@@ -35,6 +35,10 @@ class Prefs(ctx: Context) {
     var notiKeywords: String get() = s("notiKeywords", "캐릭터가 공격받고 있습니다"); set(v) = sp.edit().putString("notiKeywords", v).apply()
     var notiTaps: String get() = s("notiTaps", "900,1800"); set(v) = sp.edit().putString("notiTaps", v).apply()
     var notiCooldown: Long get() = l("notiCooldown", 3000); set(v) = sp.edit().putLong("notiCooldown", v).apply()
+    /** 알림이 이 시간(초) 동안 안 와야 다음 알림에 다시 실행 — 계속 오는 알림에 무한 실행 방지 */
+    var notiQuietSec: Long get() = l("notiQuietSec", 60); set(v) = sp.edit().putLong("notiQuietSec", v).apply()
+    /** 처리한 알림(키워드 맞은 알림)을 알림창에서 자동으로 지우기 */
+    var notiDismiss: Boolean get() = b("notiDismiss", true); set(v) = sp.edit().putBoolean("notiDismiss", v).apply()
     var lastNoti: String get() = s("lastNoti", "-"); set(v) = sp.edit().putString("lastNoti", v).apply()
 
     // 플로팅 바 위치

@@ -51,6 +51,7 @@ class MainActivity : Activity() {
 
     private lateinit var swAuto: Switch; private lateinit var etGap: EditText
     private lateinit var swNoti: Switch; private lateinit var etNotiPkg: EditText; private lateinit var etNotiCd: EditText
+    private lateinit var etNotiQuiet: EditText; private lateinit var swNotiDismiss: Switch
     private lateinit var swColor: Switch; private lateinit var etColorInt: EditText; private lateinit var etColorCd: EditText
     private lateinit var swVib: Switch; private lateinit var swSound: Switch
     private lateinit var profileText: TextView
@@ -126,10 +127,14 @@ class MainActivity : Activity() {
             pill(body, "+  키워드 추가", ACCENT_SOFT, ACCENT) { addRule("noti") }
             hint(body, "① 알림 감지: 키워드가 들어간 알림 (비우면 모든 알림)\n" +
                     "② 터치 × 반복: N 위치를 정한 횟수만큼, 정한 간격으로 터치 (최대 50회, 최소 100ms)\n" +
-                    "③ 재실행 대기: 아래 시간 안에 같은 알림이 또 와도 무시\n" +
+                    "③ 재실행 대기: 실행 후 이 시간 안에는 다시 실행 안 함\n" +
+                    "④ 연속 알림 무시: 공격 알림이 계속 오는 동안은 한 번만 실행\n" +
                     "위치는 🎯 에서 N 마커로 지정합니다.")
             etNotiPkg = field(body, "앱 패키지 (비워 두기 권장)", p.notiPackage)
             etNotiCd = field(body, "③ 재실행 대기 (ms)", p.notiCooldown.toString(), number = true)
+            etNotiQuiet = field(body, "④ 연속 알림 무시 — 알림이 이 시간(초) 동안 안 와야 다시 실행",
+                p.notiQuietSec.toString(), number = true)
+            swNotiDismiss = toggleRow(body, "처리한 알림 자동으로 지우기", p.notiDismiss)
             pill(body, "🔔  5초 뒤 테스트 알림 \"캐릭터가 공격받고 있습니다\"", ACCENT_SOFT, ACCENT) { sendTest() }
             hint(body, "테스트는 ▶ 실행 없이도 동작합니다.")
         }!!
@@ -704,6 +709,8 @@ class MainActivity : Activity() {
         p.notiEnabled = swNoti.isChecked
         p.notiPackage = etNotiPkg.text.toString()
         p.notiCooldown = etNotiCd.text.toString().toLongOrNull() ?: 3000
+        p.notiQuietSec = (etNotiQuiet.text.toString().toLongOrNull() ?: 60).coerceAtLeast(0)
+        p.notiDismiss = swNotiDismiss.isChecked
         p.colorEnabled = swColor.isChecked
         p.colorInterval = etColorInt.text.toString().toLongOrNull() ?: 200
         p.colorCooldown = etColorCd.text.toString().toLongOrNull() ?: 1000

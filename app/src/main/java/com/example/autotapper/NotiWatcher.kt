@@ -12,6 +12,7 @@ import android.os.Build
 class NotiWatcher : NotificationListenerService() {
 
     private var lastFired = 0L
+    private var lastMatched = 0L   // 키워드 맞는 알림이 마지막으로 온 시각
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         // 우리 앱 알림은 무시 — 단, "테스트 알림"은 통과
@@ -56,18 +57,29 @@ class NotiWatcher : NotificationListenerService() {
         val rule = rules[idx]
 
         val now = SystemClock.uptimeMillis()
-        if (!isTest && now - lastFired < p.notiCooldown) return result("⏸ 재실행 대기 시간 중")
+        val prevMatch = lastMatched
+        lastMatched = now
+
+        // 처리한 알림은 알림창에서 지움 (같은 알림이 쌓이지 않게)
+        if (p.notiDismiss && !isTest) runCatching { cancelNotification(sbn.key) }
+
+        if (!isTest) {
+            if (now - lastFired < p.notiCooldown) return
+            // 알림이 계속 오는 중이면 무시: 마지막 알림 후 정한 시간 동안 조용해야 다시 실행
+            if (lastFired != 0L && now - prevMatch < p.notiQuietSec * 1000) return
+        }
         lastFired = now
 
         val svc = TapService.instance
-        val what = if (rule.kw.isBlank()) "모든 알림" else "'${rule.kw}'"
-        val scr = Util.screenSize(this)
-        val off = rule.x !in 0 until scr.x || rule.y !in 0 until scr.y
-        val msg = if (svc == null) "❌ 접근성이 꺼져 있어 터치 불가"
-                  else if (off) "⚠ $what 감지했지만 N${idx + 1} (${rule.x},${rule.y})이 지금 화면(${scr.x}×${scr.y}) 밖 — 🎯 → 모으기로 옮기세요"
-                  else "✅ $what 감지 → N${idx + 1} (${rule.x},${rule.y}) ${rule.times}회 터치 (간격 ${rule.delayMs}ms)"
-        result(msg)
-        toast((if (isTest) "테스트: " else "") + msg)
+        if (isTest) {
+            val scr = Util.screenSize(this)
+            val off = rule.x !in 0 until scr.x || rule.y !in 0 until scr.y
+            toast(when {
+                svc == null -> "테스트: 접근성이 꺼져 있어 터치 불가"
+                off -> "테스트: N${idx + 1} (${rule.x},${rule.y})이 지금 화면 밖 — 🎯 → 모으기"
+                else -> "테스트: 감지 → N${idx + 1} ${rule.times}회 터치"
+            })
+        }
         svc?.triggerRepeat(rule.x.toFloat(), rule.y.toFloat(), rule.times, rule.delayMs)
     }
 
