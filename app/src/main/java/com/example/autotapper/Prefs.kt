@@ -42,6 +42,13 @@ class Prefs(ctx: Context) {
     var overlayY: Int get() = sp.getInt("overlayY", 0); set(v) = sp.edit().putInt("overlayY", v).apply()
 
     var markersVisible: Boolean get() = b("markersVisible", false); set(v) = sp.edit().putBoolean("markersVisible", v).apply()
+    // 알림 효과 / 프로필 / 플로팅 바 접기 / 스포이드 허용 오차
+    var vibrate: Boolean get() = b("vibrate", true); set(v) = sp.edit().putBoolean("vibrate", v).apply()
+    var sound: Boolean get() = b("sound", false); set(v) = sp.edit().putBoolean("sound", v).apply()
+    var profileName: String get() = s("profileName", ""); set(v) = sp.edit().putString("profileName", v).apply()
+    var barCollapsed: Boolean get() = b("barCollapsed", false); set(v) = sp.edit().putBoolean("barCollapsed", v).apply()
+    var colorTolerance: Long get() = l("colorTolerance", 40); set(v) = sp.edit().putLong("colorTolerance", v).apply()
+
     var overlayError: String get() = s("overlayError", ""); set(v) = sp.edit().putString("overlayError", v).apply()
 
     // 공통: 연속 터치 사이 간격
@@ -61,6 +68,7 @@ object HpBar {
     const val Y = 968
     /** HP pct% 지점 좌표 (이 점이 회색이 되면 HP < pct%) */
     fun point(pct: Int): String = "${RIGHT - (RIGHT - LEFT) * pct / 100},$Y"
+    fun xy(pct: Int): Pair<Int, Int> = (RIGHT - (RIGHT - LEFT) * pct / 100) to Y
 }
 
 object Util {

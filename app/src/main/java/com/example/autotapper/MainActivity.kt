@@ -50,12 +50,23 @@ class MainActivity : Activity() {
     private lateinit var colorLive: TextView
     private lateinit var notiLive: TextView
 
-    private lateinit var swAuto: Switch; private lateinit var etAutoTaps: EditText; private lateinit var etAutoInt: EditText
-    private lateinit var etGap: EditText
-    private lateinit var swNoti: Switch; private lateinit var etNotiPkg: EditText; private lateinit var etNotiKw: EditText
-    private lateinit var etNotiTaps: EditText; private lateinit var etNotiCd: EditText
-    private lateinit var swColor: Switch; private lateinit var etColorPt: EditText; private lateinit var etColorTaps: EditText
-    private lateinit var etColorInt: EditText; private lateinit var etColorCd: EditText
+    private lateinit var swAuto: Switch; private lateinit var etGap: EditText
+    private lateinit var swNoti: Switch; private lateinit var etNotiPkg: EditText; private lateinit var etNotiCd: EditText
+    private lateinit var swColor: Switch; private lateinit var etColorInt: EditText; private lateinit var etColorCd: EditText
+    private lateinit var etTol: EditText
+    private lateinit var swVib: Switch; private lateinit var swSound: Switch
+    private lateinit var profileText: TextView
+
+    // 목록형 행 (위치마다 한 줄)
+    private lateinit var autoRows: LinearLayout
+    private lateinit var notiRows: LinearLayout
+    private lateinit var watchRows: LinearLayout
+    private val autoMs = mutableListOf<EditText>()
+    private val notiKw = mutableListOf<EditText>()
+    private val watchOn = mutableListOf<Switch>()
+
+    private var built = false
+    private var skipSave = false
 
     /** 펼침/접힘 대상 (본문, 화살표) */
     private val sections = mutableListOf<Pair<View, TextView>>()
@@ -87,17 +98,21 @@ class MainActivity : Activity() {
         section("📖  사용설명서", "처음 설정 · 사용 방법", null) { body -> manual(body) }
 
         // ---- 1. 오토클릭 ----
-        swAuto = section("1. 오토클릭", "설정한 위치를 반복 터치", p.autoEnabled) { body ->
-            etAutoTaps = field(body, "터치 위치 (🎯 로 지정 권장)", p.autoTaps)
-            etAutoInt = field(body, "반복 간격 (ms)", p.autoInterval.toString(), number = true)
-            etGap = field(body, "여러 위치 연속 터치 간격 (ms)", p.tapGap.toString(), number = true)
+        swAuto = section("1. 오토클릭", "위치마다 각자 간격으로 반복 터치", p.autoEnabled) { body ->
+            label(body, "터치 위치와 간격")
+            autoRows = rows(body)
+            pill(body, "+  위치 추가", ACCENT_SOFT, ACCENT) { addRule("auto") }
+            hint(body, "위치는 플로팅 바 🎯 에서 A 마커를 끌어서 지정하세요.")
+            etGap = field(body, "동시에 몰릴 때 터치 사이 간격 (ms)", p.tapGap.toString(), number = true)
         }!!
 
         // ---- 2. 푸쉬알림감지 ----
-        swNoti = section("2. 푸쉬알림감지", "알림이 오면 N 위치 터치", p.notiEnabled) { body ->
-            etNotiKw = field(body, "키워드 (쉼표로 구분, 비우면 모든 알림)", p.notiKeywords)
+        swNoti = section("2. 푸쉬알림감지", "키워드마다 다른 위치 터치", p.notiEnabled) { body ->
+            label(body, "키워드별 터치 위치 (위에서부터 먼저 맞는 것 하나)")
+            notiRows = rows(body)
+            pill(body, "+  키워드 추가", ACCENT_SOFT, ACCENT) { addRule("noti") }
+            hint(body, "키워드를 비우면 모든 알림에 반응합니다. 위치는 🎯 에서 N 마커로 지정.")
             etNotiPkg = field(body, "앱 패키지 (비워 두기 권장)", p.notiPackage)
-            etNotiTaps = field(body, "감지 시 터치할 위치 (N)", p.notiTaps)
             etNotiCd = field(body, "재실행 대기 (ms)", p.notiCooldown.toString(), number = true)
             notiLive = info(body)
             pill(body, "🔔  5초 뒤 테스트 알림 \"공격받고 있습니다\"", ACCENT_SOFT, ACCENT) { sendTest() }
@@ -105,15 +120,38 @@ class MainActivity : Activity() {
         }!!
 
         // ---- 3. 색감지 ----
-        swColor = section("3. 색감지", "감시 지점이 빨강 → 회색이면 C 위치 터치", p.colorEnabled) { body ->
-            etColorPt = field(body, "감시 지점 x,y", p.colorPoint)
-            hint(body, "HP바 프리셋 (리니지 클래식, 2576×1189 기준)")
-            chips(body, listOf(70, 50, 30, 20).map { pct -> "HP $pct%" to { etColorPt.setText(HpBar.point(pct)) } })
-            etColorTaps = field(body, "감지 시 터치할 위치 (C)", p.colorTaps)
+        swColor = section("3. 색감지", "감시 지점(W) 색이 바뀌면 짝(C) 위치 터치", p.colorEnabled) { body ->
+            label(body, "감시 지점 W → 터치 위치 C")
+            watchRows = rows(body)
+            pill(body, "+  감시 지점 추가", ACCENT_SOFT, ACCENT) { addRule("watch") }
+            hint(body, "판정: 기본은 빨강→회색 (HP바). 🎯 → 💧스포이드로 W를 탭하면 그 색을 기준색으로 저장하고, " +
+                    "기준색에서 벗어나면 터치합니다.")
+            etTol = field(body, "기준색 허용 오차 (0~255, 클수록 둔감)", p.colorTolerance.toString(), number = true)
             etColorInt = field(body, "검사 간격 (ms)", p.colorInterval.toString(), number = true)
             etColorCd = field(body, "재실행 대기 (ms)", p.colorCooldown.toString(), number = true)
             colorLive = info(body)
         }!!
+
+        // ---- 4. 알림 효과 ----
+        section("4. 알림 효과", "감지되어 터치할 때 진동 · 소리", null) { body ->
+            swVib = toggleRow(body, "진동", p.vibrate)
+            swSound = toggleRow(body, "소리 (삐 소리)", p.sound)
+            hint(body, "오토클릭 반복 터치에는 울리지 않고, 알림·색 감지로 터치할 때만 울립니다.")
+        }
+
+        // ---- 5. 프로필 ----
+        section("5. 프로필", "사냥터·캐릭터별 설정 저장 / 불러오기", null) { body ->
+            profileText = info(body)
+            val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(12), 0, 0) }
+            body.addView(r)
+            pill(r, "저장", ACCENT, Color.WHITE, weight = true) { saveProfileDialog() }
+            gap(r)
+            pill(r, "불러오기", CARD, TEXT, weight = true, stroke = true) { loadProfileDialog() }
+            gap(r)
+            pill(r, "삭제", CARD, DANGER, weight = true, stroke = true) { deleteProfileDialog() }
+            hint(body, "위치·키워드·간격·스위치 등 모든 설정이 함께 저장됩니다.")
+        }
+        built = true
 
         // ---- 실행 버튼 ----
         val actions = LinearLayout(this).apply {
@@ -175,14 +213,16 @@ class MainActivity : Activity() {
             "🎯  위치 편집 — 마커를 끌어서 위치 지정, +버튼으로 추가",
             "🗑  위치 삭제 — 마커를 탭하면 삭제",
             "👁  위치 표시/숨김 — 실행 중에도 표시, 자동 터치 시 반짝임",
-            "✕  종료 (캡처·플로팅 바 끄기)")
+            "✕  종료 (캡처·플로팅 바 끄기)",
+            "‹ / ›  바 접기·펼치기 (접으면 ⠿ ▶ ■ 만 표시)")
 
         label(body, "마커 이름")
         guide(body,
-            "A1, A2…  오토클릭 위치",
-            "N1…  푸쉬알림 감지 시 터치",
-            "감시ON / 감시OFF  색 감시 지점 (길게 누르면 ON/OFF)",
-            "C1…  색 변화 감지 시 터치")
+            "A1, A2…  오토클릭 위치 (위치마다 간격 따로)",
+            "N1, N2…  키워드별 알림 터치 위치",
+            "W1 → C1  색 감시 지점과 그 짝 터치 위치 (W 길게 누르면 ON/OFF)",
+            "W1 색  스포이드로 기준색을 저장한 감시 지점",
+            "💧 스포이드: 🎯 패널 → 💧 → W 탭 → 지금 색이 기준색")
 
         label(body, "팁")
         guide(body,
@@ -404,28 +444,235 @@ class MainActivity : Activity() {
 
     private fun loadFields() {
         swColor.isChecked = p.colorEnabled
-        etAutoTaps.setText(p.autoTaps)
-        etColorPt.setText(p.colorPoint)
-        etColorTaps.setText(p.colorTaps)
-        etNotiTaps.setText(p.notiTaps)
+        buildRows()
+        profileText.text = "현재 프로필: ${p.profileName.ifEmpty { "(없음)" }}\n" +
+                "저장된 프로필: ${Profiles.names(this).joinToString(", ").ifEmpty { "없음" }}"
+    }
+
+    // ---------- 목록 행 ----------
+    private fun rows(parent: LinearLayout) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+    }.also { parent.addView(it) }
+
+    private fun tag(s: String) = TextView(this).apply {
+        text = s; textSize = 12.5f; setTextColor(ACCENT); setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+        background = rounded(ACCENT_SOFT, 8)
+        setPadding(dp(8), dp(4), dp(8), dp(4))
+        layoutParams = LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(10) }
+    }
+
+    private fun small(s: String, w: Float = 0f) = TextView(this).apply {
+        text = s; textSize = 12f; setTextColor(SUB)
+        layoutParams = if (w > 0) LinearLayout.LayoutParams(0, -2, w) else LinearLayout.LayoutParams(-2, -2)
+    }
+
+    private fun xBtn(onClick: () -> Unit) = TextView(this).apply {
+        text = "✕"; textSize = 15f; setTextColor(SUB); setPadding(dp(10), dp(6), dp(4), dp(6))
+        setOnClickListener { onClick() }
+    }
+
+    private fun rowBox() = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        background = rounded(0xFFF9FAFB.toInt(), 10, LINE)
+        setPadding(dp(10), dp(8), dp(8), dp(8))
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
+    }
+
+    private fun input(value: String, hintText: String, number: Boolean, w: Int = 0) = EditText(this).apply {
+        setText(value); hint = hintText; textSize = 14f; setTextColor(TEXT); isSingleLine = true
+        background = rounded(CARD, 8, LINE)
+        setPadding(dp(10), dp(6), dp(10), dp(6))
+        if (number) inputType = InputType.TYPE_CLASS_NUMBER
+        layoutParams = if (w > 0) LinearLayout.LayoutParams(dp(w), -2) else LinearLayout.LayoutParams(0, -2, 1f)
+    }
+
+    private fun empty(parent: LinearLayout, s: String) = parent.addView(small(s).apply { setPadding(0, dp(8), 0, 0) })
+
+    private fun buildRows() {
+        // 오토클릭
+        autoRows.removeAllViews(); autoMs.clear()
+        val auto = Rules.auto(this)
+        if (auto.isEmpty()) empty(autoRows, "위치가 없습니다.")
+        auto.forEachIndexed { i, t ->
+            val r = rowBox()
+            r.addView(tag("A${i + 1}"))
+            r.addView(small("(${t.x}, ${t.y})", 1f))
+            val e = input(t.ms.toString(), "ms", true, w = 84)
+            autoMs += e
+            r.addView(e); r.addView(small(" ms"))
+            r.addView(xBtn { removeRule("auto", i) })
+            autoRows.addView(r)
+        }
+        // 알림
+        notiRows.removeAllViews(); notiKw.clear()
+        val noti = Rules.noti(this)
+        if (noti.isEmpty()) empty(notiRows, "키워드가 없습니다.")
+        noti.forEachIndexed { i, n ->
+            val r = rowBox()
+            r.addView(tag("N${i + 1}"))
+            val e = input(n.kw, "키워드 (비우면 모든 알림)", false)
+            notiKw += e
+            r.addView(e)
+            r.addView(small("  (${n.x}, ${n.y})"))
+            r.addView(xBtn { removeRule("noti", i) })
+            notiRows.addView(r)
+        }
+        // 색 감시
+        watchRows.removeAllViews(); watchOn.clear()
+        val watch = Rules.watch(this)
+        if (watch.isEmpty()) empty(watchRows, "감시 지점이 없습니다.")
+        watch.forEachIndexed { i, w ->
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = rounded(0xFFF9FAFB.toInt(), 10, LINE)
+                setPadding(dp(10), dp(8), dp(8), dp(10))
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
+            }
+            val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            top.addView(tag("W${i + 1} → C${i + 1}"))
+            val ref = w.ref
+            top.addView(small(if (ref == null) "빨강→회색" else "기준색 ${Rules.rgb(ref)}", 1f))
+            val sw = Switch(this).apply {
+                isChecked = w.on
+                val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+                thumbTintList = ColorStateList(states, intArrayOf(Color.WHITE, Color.WHITE))
+                trackTintList = ColorStateList(states, intArrayOf(ACCENT, 0xFFD1D5DB.toInt()))
+            }
+            watchOn += sw
+            top.addView(sw)
+            top.addView(xBtn { removeRule("watch", i) })
+            box.addView(top)
+            box.addView(small("W (${w.x}, ${w.y})   ·   C (${w.tx}, ${w.ty})").apply { setPadding(0, dp(4), 0, 0) })
+
+            // HP 프리셋 + 판정 초기화
+            val items = mutableListOf<Pair<String, () -> Unit>>()
+            listOf(70, 50, 30).forEach { pct ->
+                items += "HP$pct%" to { setWatch(i) { val (x, y) = HpBar.xy(pct); it.x = x; it.y = y; it.ref = null } }
+            }
+            if (ref != null) items += "빨강→회색" to { setWatch(i) { it.ref = null } }
+            chips(box, items)
+            watchRows.addView(box)
+        }
+    }
+
+    private fun setWatch(i: Int, f: (WatchR) -> Unit) {
+        save()
+        val list = Rules.watch(this)
+        if (i < list.size) { f(list[i]); Rules.saveWatch(this, list) }
+        buildRows(); TapService.instance?.refreshMarkers()
+    }
+
+    private fun center(n: Int): Pair<Int, Int> {
+        val s = Util.screenSize(this)
+        val off = dp((n % 6) * 36)
+        return (s.x / 2 + off) to (s.y / 2 + off)
+    }
+
+    private fun addRule(kind: String) {
+        save()
+        when (kind) {
+            "auto" -> Rules.auto(this).also { val (x, y) = center(it.size); it += AutoT(x, y, 1000); Rules.saveAuto(this, it) }
+            "noti" -> Rules.noti(this).also { val (x, y) = center(it.size); it += NotiR(if (it.isEmpty()) "공격" else "", x, y); Rules.saveNoti(this, it) }
+            "watch" -> Rules.watch(this).also { val (x, y) = center(it.size); it += WatchR(x, y, x + dp(60), y); Rules.saveWatch(this, it) }
+        }
+        buildRows(); TapService.instance?.refreshMarkers()
+        toast("추가됨 — 플로팅 바 🎯 에서 위치를 옮겨 주세요")
+    }
+
+    private fun removeRule(kind: String, i: Int) {
+        save()
+        when (kind) {
+            "auto" -> Rules.auto(this).also { if (i < it.size) { it.removeAt(i); Rules.saveAuto(this, it) } }
+            "noti" -> Rules.noti(this).also { if (i < it.size) { it.removeAt(i); Rules.saveNoti(this, it) } }
+            "watch" -> Rules.watch(this).also { if (i < it.size) { it.removeAt(i); Rules.saveWatch(this, it) } }
+        }
+        buildRows(); TapService.instance?.refreshMarkers()
+    }
+
+    private fun toggleRow(parent: LinearLayout, label: String, on: Boolean): Switch {
+        val r = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, 0)
+        }
+        r.addView(TextView(this).apply {
+            text = label; textSize = 15f; setTextColor(TEXT)
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        })
+        val sw = Switch(this).apply {
+            isChecked = on
+            val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+            thumbTintList = ColorStateList(states, intArrayOf(Color.WHITE, Color.WHITE))
+            trackTintList = ColorStateList(states, intArrayOf(ACCENT, 0xFFD1D5DB.toInt()))
+            setOnCheckedChangeListener { _, _ -> save() }
+        }
+        r.addView(sw)
+        parent.addView(r)
+        return sw
+    }
+
+    // ---------- 프로필 ----------
+    private fun saveProfileDialog() {
+        save()
+        val e = EditText(this).apply { setText(p.profileName); hint = "예: 안타라스 HP50" }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("프로필 저장")
+            .setView(e)
+            .setPositiveButton("저장") { _, _ ->
+                val name = e.text.toString().trim()
+                if (name.isEmpty()) { toast("이름을 입력하세요"); return@setPositiveButton }
+                Profiles.save(this, name); toast("'$name' 저장됨"); loadFields()
+            }
+            .setNegativeButton("취소", null).show()
+    }
+
+    private fun loadProfileDialog() {
+        val names = Profiles.names(this)
+        if (names.isEmpty()) { toast("저장된 프로필이 없습니다"); return }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("프로필 불러오기")
+            .setItems(names.toTypedArray()) { _, i ->
+                Controller.pause(this)
+                Profiles.load(this, names[i])
+                TapService.instance?.refreshMarkers()
+                toast("'${names[i]}' 불러옴")
+                skipSave = true   // 화면의 예전 값으로 덮어쓰지 않게
+                recreate()
+            }
+            .setNegativeButton("취소", null).show()
+    }
+
+    private fun deleteProfileDialog() {
+        val names = Profiles.names(this)
+        if (names.isEmpty()) { toast("저장된 프로필이 없습니다"); return }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("프로필 삭제")
+            .setItems(names.toTypedArray()) { _, i ->
+                android.app.AlertDialog.Builder(this)
+                    .setMessage("'${names[i]}' 프로필을 삭제할까요?")
+                    .setPositiveButton("삭제") { _, _ -> Profiles.delete(this, names[i]); loadFields() }
+                    .setNegativeButton("취소", null).show()
+            }
+            .setNegativeButton("취소", null).show()
     }
 
     private fun save() {
-        if (!::etColorCd.isInitialized) return   // 화면 만드는 중
+        if (!built || skipSave) return
         p.autoEnabled = swAuto.isChecked
-        p.autoTaps = etAutoTaps.text.toString()
-        p.autoInterval = etAutoInt.text.toString().toLongOrNull() ?: 1000
         p.tapGap = etGap.text.toString().toLongOrNull() ?: 150
         p.notiEnabled = swNoti.isChecked
         p.notiPackage = etNotiPkg.text.toString()
-        p.notiKeywords = etNotiKw.text.toString()
-        p.notiTaps = etNotiTaps.text.toString()
         p.notiCooldown = etNotiCd.text.toString().toLongOrNull() ?: 3000
         p.colorEnabled = swColor.isChecked
-        p.colorPoint = etColorPt.text.toString()
-        p.colorTaps = etColorTaps.text.toString()
         p.colorInterval = etColorInt.text.toString().toLongOrNull() ?: 200
         p.colorCooldown = etColorCd.text.toString().toLongOrNull() ?: 1000
+        p.colorTolerance = (etTol.text.toString().toLongOrNull() ?: 40).coerceIn(0, 255)
+        p.vibrate = swVib.isChecked
+        p.sound = swSound.isChecked
+
+        // 목록 행의 간격 / 키워드 / ON-OFF (위치는 🎯 에서 저장됨)
+        Rules.auto(this).also { l -> autoMs.forEachIndexed { i, e -> if (i < l.size) l[i].ms = e.text.toString().toLongOrNull() ?: l[i].ms }; Rules.saveAuto(this, l) }
+        Rules.noti(this).also { l -> notiKw.forEachIndexed { i, e -> if (i < l.size) l[i].kw = e.text.toString().trim() }; Rules.saveNoti(this, l) }
+        Rules.watch(this).also { l -> watchOn.forEachIndexed { i, s -> if (i < l.size) l[i].on = s.isChecked }; Rules.saveWatch(this, l) }
     }
 
     private fun sendTest() {

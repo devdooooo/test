@@ -16,6 +16,7 @@ import android.os.SystemClock
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.widget.LinearLayout
@@ -37,6 +38,8 @@ class TapService : AccessibilityService() {
     private val h = Handler(Looper.getMainLooper())
     private var autoRunning = false
     private var autoPausedUntil = 0L
+    private var lastTap = 0L
+    private val nextDue = HashMap<Int, Long>()
 
     override fun onServiceConnected() {
         instance = this
@@ -75,6 +78,7 @@ class TapService : AccessibilityService() {
             .addStroke(GestureDescription.StrokeDescription(path, 0, 50))
             .build()
         dispatchGesture(g, null, null)
+        lastTap = SystemClock.uptimeMillis()
         editor.flash(x, y)   // 👁 표시 중이면 해당 마커 반짝
     }
 
@@ -88,22 +92,35 @@ class TapService : AccessibilityService() {
         if (points.isEmpty()) return
         val gap = Prefs(this).tapGap
         autoPausedUntil = SystemClock.uptimeMillis() + points.size * gap + 500
+        Feedback.fire(this)   // 진동/소리
         h.post { runSequence(points) }
     }
 
     // ---------- 1. 오토클릭 ----------
+    /** 위치마다 각자 간격으로 터치. 동시에 몰리면 '연속 터치 간격'만큼 띄워서 하나씩 */
     private val autoLoop = object : Runnable {
         override fun run() {
             if (!autoRunning) return
             val p = Prefs(this@TapService)
-            if (SystemClock.uptimeMillis() >= autoPausedUntil) runSequence(Util.parseTaps(p.autoTaps))
-            h.postDelayed(this, p.autoInterval.coerceAtLeast(100))
+            val now = SystemClock.uptimeMillis()
+            if (now >= autoPausedUntil && now - lastTap >= p.tapGap) {
+                val list = Rules.auto(this@TapService)
+                for ((i, t) in list.withIndex()) {
+                    if (now >= (nextDue[i] ?: 0L)) {
+                        tap(t.x.toFloat(), t.y.toFloat())
+                        nextDue[i] = now + t.ms.coerceAtLeast(100)
+                        break   // 한 번에 하나만
+                    }
+                }
+            }
+            h.postDelayed(this, 50)
         }
     }
 
     fun startAuto() {
         if (autoRunning) return
         autoRunning = true
+        nextDue.clear()
         h.post(autoLoop)
     }
 
@@ -195,13 +212,27 @@ class TapService : AccessibilityService() {
             if (Controller.start(this)) Toast.makeText(this, "실행", Toast.LENGTH_SHORT).show()
         }
         btn("■", Color.WHITE) { Controller.pause(this) }
-        btn("⚙", Color.WHITE) {
+        val gear = btn("⚙", Color.WHITE) {
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
         editBtn = btn("🎯", Color.WHITE) { editor.toggleEdit() }     // 위치 편집 (끌어서 이동/추가)
         delBtn = btn("🗑", Color.WHITE) { editor.toggleDelete() }    // 위치 삭제 (탭해서 삭제)
         viewBtn = btn("👁", Color.WHITE) { editor.toggleView() }     // 위치 표시/숨김
-        btn("✕", 0xFFFF6B6B.toInt()) { Controller.exit(this) }
+        val close = btn("✕", 0xFFFF6B6B.toInt()) { Controller.exit(this) }
+
+        // 접기/펼치기: 접으면 ⠿ ▶ ■ › 만 남김
+        val extras = listOf(gear, editBtn!!, delBtn!!, viewBtn!!, close)
+        lateinit var fold: TextView
+        fun applyFold() {
+            val c = p.barCollapsed
+            extras.forEach { it.visibility = if (c) View.GONE else View.VISIBLE }
+            fold.text = if (c) "›" else "‹"
+        }
+        fold = btn("‹", Color.GRAY) {
+            p.barCollapsed = !p.barCollapsed
+            applyFold()
+        }
+        applyFold()
 
         wm.addView(layout, lp)
         bar = layout

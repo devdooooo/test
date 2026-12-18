@@ -20,38 +20,36 @@ import kotlin.math.abs
 
 /**
  * 터치 위치(target) 마커 관리
- * - 👁 VIEW  : 마커만 표시 (터치는 통과 → 매크로 실행 중에도 표시 가능)
- * - 🎯 EDIT  : 끌어서 이동, 길게 누르면 삭제, 패널에서 추가
- * - 🗑 DELETE: 마커를 탭하면 삭제
- * 편집/삭제 중에는 매크로 자동 일시정지
+ *  A1..  오토클릭 위치 (위치별 간격)
+ *  W1..  색 감시 지점 / C1.. 그 감시 지점이 바뀌면 터치할 곳 (W1↔C1 한 쌍)
+ *  N1..  알림 키워드 규칙별 터치 위치
+ *
+ * 모드
+ *  👁 VIEW  : 표시만 (터치 통과, 자동 터치 시 반짝)
+ *  🎯 EDIT  : 끌어서 이동 · 길게 누르면 삭제 (W는 길게 = ON/OFF) · 패널에서 추가
+ *  🗑 DELETE: 탭하면 삭제 (W/C 는 짝 같이 삭제)
+ *  💧 PICK  : W 를 탭하면 지금 그 자리 색을 기준색으로 저장
  */
 class MarkerEditor(private val ctx: Context) {
 
-    enum class Kind(val prefix: String, val color: Int) {
-        AUTO("A", 0xFF2EE66B.toInt()),      // 오토클릭 위치 (초록)
-        WATCH("감시", 0xFFFFD43B.toInt()),   // 색 감시 지점 (노랑)
-        COLOR("C", 0xFFFF5C5C.toInt()),     // 색 변화 시 터치 (빨강)
-        NOTI("N", 0xFF4DA3FF.toInt())       // 알림 감지 시 터치 (파랑)
-    }
+    enum class Kind(val prefix: String) { AUTO("A"), WATCH("W"), COLOR("C"), NOTI("N") }
+    enum class Mode { OFF, VIEW, EDIT, DELETE, PICK }
 
     private val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val dp = ctx.resources.displayMetrics.density
     private val size = (40 * dp).toInt()   // 창(터치 영역) 크기 — 원 자체는 지름 20dp
     private val markers = mutableListOf<View>()
-    /** 표시 중인 마커와 그 중심 좌표 (자동 터치 하이라이트용) */
     private val centers = mutableListOf<Triple<MarkerView, Int, Int>>()
     private var panel: View? = null
-    enum class Mode { OFF, VIEW, EDIT, DELETE }
 
     var mode = Mode.OFF
         private set
-    /** 👁 표시 켜짐 여부 (편집/삭제 끝나면 이 상태로 돌아감) */
     var viewOn = Prefs(ctx).markersVisible
         private set
-    /** 모드가 바뀔 때 플로팅 바 버튼 색 갱신용 */
     var onChange: () -> Unit = {}
 
     private fun baseMode() = if (viewOn) Mode.VIEW else Mode.OFF
+    private fun toast(s: String) = Toast.makeText(ctx, s, Toast.LENGTH_SHORT).show()
 
     fun toggleEdit() = setMode(if (mode == Mode.EDIT) baseMode() else Mode.EDIT)
     fun toggleDelete() = setMode(if (mode == Mode.DELETE) baseMode() else Mode.DELETE)
@@ -60,36 +58,31 @@ class MarkerEditor(private val ctx: Context) {
         Prefs(ctx).markersVisible = viewOn
         if (mode == Mode.OFF || mode == Mode.VIEW) setMode(baseMode()) else onChange()
     }
-    /** 편집/삭제 모드만 끝내기 (▶ 누를 때) */
-    fun endEditing() { if (mode == Mode.EDIT || mode == Mode.DELETE) setMode(baseMode()) }
-    /** 자동 터치가 일어난 위치의 마커를 잠깐 반짝이게 (👁 표시 중일 때만) */
+    fun endEditing() { if (mode != Mode.OFF && mode != Mode.VIEW) setMode(baseMode()) }
+    fun restoreView() { if (viewOn && mode == Mode.OFF) setMode(Mode.VIEW) }
+    fun close() = setMode(Mode.OFF)
+    fun refresh() { if (mode != Mode.OFF) rebuild() }
+
     fun flash(x: Float, y: Float) {
         if (mode != Mode.VIEW) return
         val half = size / 2
-        centers.forEach { (v, cx, cy) ->
-            if (abs(cx - x) <= half && abs(cy - y) <= half) v.flash()
-        }
+        centers.forEach { (v, cx, cy) -> if (abs(cx - x) <= half && abs(cy - y) <= half) v.flash() }
     }
-
-    /** 플로팅 바를 다시 띄울 때 👁 상태 복원 */
-    fun restoreView() { if (viewOn && mode == Mode.OFF) setMode(Mode.VIEW) }
-    /** 완전히 닫기 (✕ 종료) */
-    fun close() = setMode(Mode.OFF)
-    /** 표시 중이면 다시 그리기 (설정 화면에서 좌표를 바꿨을 때 등) */
-    fun refresh() { if (mode != Mode.OFF) rebuild() }
 
     private fun setMode(m: Mode) {
         clearMarkers()
         panel?.let { runCatching { wm.removeView(it) } }
         panel = null
-        watchBtn = null
         mode = m
-        if (m == Mode.EDIT || m == Mode.DELETE) {
-            Controller.pause(ctx)   // 편집 중에는 터치 실행 안 함
-            showPanel(m)
-            Toast.makeText(ctx,
-                if (m == Mode.EDIT) "끌어서 이동 · 길게 누르면 삭제" else "지울 마커를 탭하세요",
-                Toast.LENGTH_SHORT).show()
+        when (m) {
+            Mode.EDIT -> { Controller.pause(ctx); showPanel(m); toast("끌어서 이동 · 길게 누르면 삭제 (W는 ON/OFF)") }
+            Mode.DELETE -> { Controller.pause(ctx); showPanel(m); toast("지울 마커를 탭하세요") }
+            Mode.PICK -> {
+                Controller.pause(ctx); showPanel(m)
+                toast(if (CaptureService.active) "색을 저장할 W 마커를 탭하세요"
+                      else "화면 녹화가 꺼져 있어요 — 3번 색감지를 켜고 ▶ 한 번 실행 후 다시 시도")
+            }
+            else -> {}
         }
         if (m != Mode.OFF) rebuild()
         onChange()
@@ -98,32 +91,17 @@ class MarkerEditor(private val ctx: Context) {
     // ---------- 마커 ----------
     private fun rebuild() {
         clearMarkers()
-        val p = Prefs(ctx)
-        Util.parseTaps(p.autoTaps).forEachIndexed { i, pt -> addMarker(Kind.AUTO, i, pt) }
-        Util.parsePoint(p.colorPoint)?.let { addMarker(Kind.WATCH, 0, it.x.toFloat() to it.y.toFloat()) }
-        Util.parseTaps(p.colorTaps).forEachIndexed { i, pt -> addMarker(Kind.COLOR, i, pt) }
-        Util.parseTaps(p.notiTaps).forEachIndexed { i, pt -> addMarker(Kind.NOTI, i, pt) }
+        Rules.auto(ctx).forEachIndexed { i, t -> addMarker(Kind.AUTO, i, t.x, t.y) }
+        Rules.watch(ctx).forEachIndexed { i, r ->
+            addMarker(Kind.WATCH, i, r.x, r.y, on = r.on, ref = r.ref != null)
+            addMarker(Kind.COLOR, i, r.tx, r.ty, on = r.on)
+        }
+        Rules.noti(ctx).forEachIndexed { i, r -> addMarker(Kind.NOTI, i, r.x, r.y) }
     }
 
     private fun clearMarkers() {
         markers.forEach { runCatching { wm.removeView(it) } }
-        markers.clear()
-        centers.clear()
-    }
-
-    private fun params(cx: Int, cy: Int) = WindowManager.LayoutParams(
-        size, size,
-        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-            // 표시 전용일 때는 터치가 마커를 통과해서 게임/매크로 터치를 막지 않음
-            (if (mode == Mode.VIEW) WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else 0),
-        PixelFormat.TRANSLUCENT
-    ).apply {
-        gravity = Gravity.TOP or Gravity.START
-        x = cx - size / 2; y = cy - size / 2
-        cutout()
+        markers.clear(); centers.clear()
     }
 
     private fun WindowManager.LayoutParams.cutout() {
@@ -133,117 +111,132 @@ class MarkerEditor(private val ctx: Context) {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
     }
 
+    private fun params(cx: Int, cy: Int) = WindowManager.LayoutParams(
+        size, size,
+        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            (if (mode == Mode.VIEW) WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else 0),
+        PixelFormat.TRANSLUCENT
+    ).apply {
+        gravity = Gravity.TOP or Gravity.START
+        x = cx - size / 2; y = cy - size / 2
+        cutout()
+    }
+
     @SuppressLint("ClickableViewAccessibility")
-    private fun addMarker(kind: Kind, index: Int, pt: Pair<Float, Float>) {
-        val watchOn = Prefs(ctx).colorEnabled
-        val label = when {
-            kind != Kind.WATCH -> "${kind.prefix}${index + 1}"
-            watchOn -> "감시ON"
-            else -> "감시OFF"
+    private fun addMarker(kind: Kind, index: Int, x: Int, y: Int, on: Boolean = true, ref: Boolean = false) {
+        val label = buildString {
+            append(kind.prefix).append(index + 1)
+            if (kind == Kind.WATCH && ref) append(" 색")
+            if (!on && (kind == Kind.WATCH || kind == Kind.COLOR)) append(" OFF")
         }
-        val v = MarkerView(ctx, label,
-            deleting = mode == Mode.DELETE && kind != Kind.WATCH,
-            dim = kind == Kind.WATCH && !watchOn)
-        val lp = params(pt.first.toInt(), pt.second.toInt())
-        centers += Triple(v, pt.first.toInt(), pt.second.toInt())
+        val v = MarkerView(ctx, label, deleting = mode == Mode.DELETE, dim = !on)
+        val lp = params(x, y)
+        centers += Triple(v, x, y)
 
-        if (mode == Mode.VIEW) { wm.addView(v, lp); markers += v; return }
-        if (mode == Mode.DELETE) {
-            v.setOnClickListener {
-                if (kind == Kind.WATCH) toggleWatch() else delete(kind, index)
+        when (mode) {
+            Mode.VIEW -> {}
+            Mode.DELETE -> v.setOnClickListener { delete(kind, index) }
+            Mode.PICK -> v.setOnClickListener {
+                if (kind != Kind.WATCH) { toast("W 마커를 탭하세요"); return@setOnClickListener }
+                val c = CaptureService.latest[index]
+                if (c == null) { toast("아직 색을 읽지 못했어요 — 화면 녹화(▶ 실행) 상태인지 확인"); return@setOnClickListener }
+                val list = Rules.watch(ctx)
+                if (index < list.size) { list[index].ref = c; Rules.saveWatch(ctx, list) }
+                toast("W${index + 1} 기준색 ${Rules.rgb(c)} 저장 — 이 색에서 벗어나면 C${index + 1} 터치")
+                rebuild()
             }
-            wm.addView(v, lp); markers += v; return
-        }
-
-        var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var downT = 0L
-        v.setOnTouchListener { _, e ->
-            when (e.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    downX = e.rawX; downY = e.rawY; startX = lp.x; startY = lp.y
-                    downT = SystemClock.uptimeMillis()
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    lp.x = startX + (e.rawX - downX).toInt()
-                    lp.y = startY + (e.rawY - downY).toInt()
-                    wm.updateViewLayout(v, lp)
-                }
-                MotionEvent.ACTION_UP -> {
-                    val moved = abs(e.rawX - downX) + abs(e.rawY - downY)
-                    val held = SystemClock.uptimeMillis() - downT
-                    if (moved < 15 * dp && held > 700 && kind != Kind.WATCH) {
-                        delete(kind, index)
-                    } else if (moved < 15 * dp && held > 700 && kind == Kind.WATCH) {
-                        toggleWatch()   // 감시 지점은 길게 누르면 ON/OFF
-                    } else {
-                        save(kind, index, lp.x + size / 2, lp.y + size / 2)
+            else -> {   // EDIT: 끌기 / 길게 누르기
+                var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var downT = 0L
+                v.setOnTouchListener { _, e ->
+                    when (e.action) {
+                        MotionEvent.ACTION_DOWN -> {
+                            downX = e.rawX; downY = e.rawY; startX = lp.x; startY = lp.y
+                            downT = SystemClock.uptimeMillis()
+                        }
+                        MotionEvent.ACTION_MOVE -> {
+                            lp.x = startX + (e.rawX - downX).toInt()
+                            lp.y = startY + (e.rawY - downY).toInt()
+                            wm.updateViewLayout(v, lp)
+                        }
+                        MotionEvent.ACTION_UP -> {
+                            val moved = abs(e.rawX - downX) + abs(e.rawY - downY)
+                            val held = SystemClock.uptimeMillis() - downT
+                            when {
+                                moved < 15 * dp && held > 700 && kind == Kind.WATCH -> toggleWatch(index)
+                                moved < 15 * dp && held > 700 -> delete(kind, index)
+                                else -> save(kind, index, lp.x + size / 2, lp.y + size / 2)
+                            }
+                        }
                     }
+                    true
                 }
             }
-            true
         }
         wm.addView(v, lp)
         markers += v
     }
 
     // ---------- 저장 / 추가 / 삭제 ----------
-    private fun current(kind: Kind) = Prefs(ctx).run {
-        when (kind) { Kind.AUTO -> autoTaps; Kind.COLOR -> colorTaps; Kind.NOTI -> notiTaps; Kind.WATCH -> colorPoint }
-    }
-
-    private fun write(kind: Kind, pts: List<Pair<Float, Float>>) {
-        val s = pts.joinToString(";") { "${it.first.toInt()},${it.second.toInt()}" }
-        Prefs(ctx).apply {
-            when (kind) { Kind.AUTO -> autoTaps = s; Kind.COLOR -> colorTaps = s; Kind.NOTI -> notiTaps = s; Kind.WATCH -> colorPoint = s }
+    private fun save(kind: Kind, i: Int, x: Int, y: Int) {
+        when (kind) {
+            Kind.AUTO -> Rules.auto(ctx).also { if (i < it.size) { it[i].x = x; it[i].y = y; Rules.saveAuto(ctx, it) } }
+            Kind.WATCH -> Rules.watch(ctx).also { if (i < it.size) { it[i].x = x; it[i].y = y; Rules.saveWatch(ctx, it) } }
+            Kind.COLOR -> Rules.watch(ctx).also { if (i < it.size) { it[i].tx = x; it[i].ty = y; Rules.saveWatch(ctx, it) } }
+            Kind.NOTI -> Rules.noti(ctx).also { if (i < it.size) { it[i].x = x; it[i].y = y; Rules.saveNoti(ctx, it) } }
         }
     }
 
-    private fun save(kind: Kind, index: Int, x: Int, y: Int) {
-        val pts = Util.parseTaps(current(kind)).toMutableList()
-        if (index < pts.size) pts[index] = x.toFloat() to y.toFloat() else pts += x.toFloat() to y.toFloat()
-        write(kind, pts)
-    }
-
-    private fun delete(kind: Kind, index: Int) {
-        val pts = Util.parseTaps(current(kind)).toMutableList()
-        if (index < pts.size) pts.removeAt(index)
-        write(kind, pts)
-        rebuild()
-    }
-
-    /** 색 감시 ON/OFF (2번 기능 사용 여부) */
-    private var watchBtn: TextView? = null
-    private fun toggleWatch() {
-        val p = Prefs(ctx)
-        p.colorEnabled = !p.colorEnabled
-        Toast.makeText(ctx,
-            if (p.colorEnabled) "색 감시 ON — ▶ 실행 시 화면 녹화 허용이 필요할 수 있어요" else "색 감시 OFF",
-            Toast.LENGTH_SHORT).show()
-        watchBtn?.text = watchLabel()
-        rebuild()
-    }
-    private fun watchLabel() = if (Prefs(ctx).colorEnabled) "감시 ON" else "감시 OFF"
-
-    /** 감시 지점을 뺀 모든 터치 위치 삭제 — 실수 방지로 2번 눌러야 실행 */
-    private var clearArmedAt = 0L
-    private fun clearAll() {
-        val now = SystemClock.uptimeMillis()
-        if (now - clearArmedAt > 2500) {
-            clearArmedAt = now
-            Toast.makeText(ctx, "한 번 더 누르면 모든 터치 위치가 삭제됩니다", Toast.LENGTH_SHORT).show()
-            return
+    private fun delete(kind: Kind, i: Int) {
+        when (kind) {
+            Kind.AUTO -> Rules.auto(ctx).also { if (i < it.size) { it.removeAt(i); Rules.saveAuto(ctx, it) } }
+            Kind.WATCH, Kind.COLOR -> Rules.watch(ctx).also {
+                if (i < it.size) { it.removeAt(i); Rules.saveWatch(ctx, it); toast("W${i + 1}·C${i + 1} 한 쌍 삭제") }
+            }
+            Kind.NOTI -> Rules.noti(ctx).also { if (i < it.size) { it.removeAt(i); Rules.saveNoti(ctx, it) } }
         }
-        clearArmedAt = 0
-        listOf(Kind.AUTO, Kind.COLOR, Kind.NOTI).forEach { write(it, emptyList()) }
         rebuild()
+    }
+
+    private fun toggleWatch(i: Int) {
+        val list = Rules.watch(ctx)
+        if (i >= list.size) return
+        list[i].on = !list[i].on
+        Rules.saveWatch(ctx, list)
+        toast("W${i + 1} 감시 ${if (list[i].on) "ON" else "OFF"}")
+        rebuild()
+    }
+
+    private fun center(n: Int): Pair<Int, Int> {
+        val s = Util.screenSize(ctx)
+        val off = ((n % 6) * 36 * dp).toInt()
+        return (s.x / 2 + off) to (s.y / 2 + off)
     }
 
     private fun add(kind: Kind) {
-        val s = Util.screenSize(ctx)
-        val pts = Util.parseTaps(current(kind)).toMutableList()
-        // 화면 가운데 근처에 새 마커 (겹치지 않게 조금씩 비켜서)
-        val off = (pts.size * 40 * dp)
-        pts += (s.x / 2f + off) to (s.y / 2f + off)
-        write(kind, pts)
+        when (kind) {
+            Kind.AUTO -> Rules.auto(ctx).also {
+                val (x, y) = center(it.size); it += AutoT(x, y, Prefs(ctx).autoInterval); Rules.saveAuto(ctx, it)
+            }
+            Kind.WATCH, Kind.COLOR -> Rules.watch(ctx).also {
+                val (x, y) = center(it.size); it += WatchR(x, y, x + (60 * dp).toInt(), y); Rules.saveWatch(ctx, it)
+            }
+            Kind.NOTI -> Rules.noti(ctx).also {
+                val (x, y) = center(it.size); it += NotiR(if (it.isEmpty()) "공격" else "", x, y); Rules.saveNoti(ctx, it)
+                if (it.size > 1) toast("N${it.size} 추가 — 키워드는 설정 화면 2번에서 입력")
+            }
+        }
+        rebuild()
+    }
+
+    private var clearArmedAt = 0L
+    private fun clearAll() {
+        val now = SystemClock.uptimeMillis()
+        if (now - clearArmedAt > 2500) { clearArmedAt = now; toast("한 번 더 누르면 모든 위치가 삭제됩니다"); return }
+        clearArmedAt = 0
+        Rules.saveAuto(ctx, emptyList()); Rules.saveWatch(ctx, emptyList()); Rules.saveNoti(ctx, emptyList())
         rebuild()
     }
 
@@ -255,22 +248,31 @@ class MarkerEditor(private val ctx: Context) {
             background = GradientDrawable().apply { setColor(0xEE1E1E1E.toInt()); cornerRadius = 22 * dp }
             setPadding((8 * dp).toInt(), (4 * dp).toInt(), (8 * dp).toInt(), (4 * dp).toInt())
         }
-        fun btn(label: String, color: Int, onClick: () -> Unit) = TextView(ctx).apply {
-            text = label; textSize = 14f; setTextColor(color); gravity = Gravity.CENTER
-            setPadding((10 * dp).toInt(), (8 * dp).toInt(), (10 * dp).toInt(), (8 * dp).toInt())
+        fun btn(label: String, color: Int = Color.WHITE, onClick: () -> Unit) = TextView(ctx).apply {
+            text = label; textSize = 13.5f; setTextColor(color); gravity = Gravity.CENTER
+            setPadding((9 * dp).toInt(), (8 * dp).toInt(), (9 * dp).toInt(), (8 * dp).toInt())
             setOnClickListener { onClick() }
         }.also { bar.addView(it) }
+        val G = 0xFF5BE38C.toInt()
 
-        if (m == Mode.EDIT) {
-            btn("+오토", Kind.AUTO.color) { add(Kind.AUTO) }
-            btn("+색터치", Kind.COLOR.color) { add(Kind.COLOR) }
-            btn("+알림터치", Kind.NOTI.color) { add(Kind.NOTI) }
-        } else {
-            btn("🗑 탭해서 삭제", 0xFFFF8A8A.toInt()) {}
-            btn("전체삭제", 0xFFFF5C5C.toInt()) { clearAll() }
+        when (m) {
+            Mode.EDIT -> {
+                btn("+오토", G) { add(Kind.AUTO) }
+                btn("+감시", G) { add(Kind.WATCH) }
+                btn("+알림", G) { add(Kind.NOTI) }
+                btn("💧스포이드", 0xFF8FD3FF.toInt()) { setMode(Mode.PICK) }
+            }
+            Mode.DELETE -> {
+                btn("🗑 탭해서 삭제", 0xFFFF8A8A.toInt()) {}
+                btn("전체삭제", 0xFFFF5C5C.toInt()) { clearAll() }
+            }
+            Mode.PICK -> {
+                btn("💧 W 마커 탭 → 지금 색 저장", 0xFF8FD3FF.toInt()) {}
+                btn("◀ 편집", G) { setMode(Mode.EDIT) }
+            }
+            else -> {}
         }
-        watchBtn = btn(watchLabel(), Kind.WATCH.color) { toggleWatch() }
-        btn("완료", Color.WHITE) { setMode(baseMode()) }
+        btn("완료") { setMode(baseMode()) }
 
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,

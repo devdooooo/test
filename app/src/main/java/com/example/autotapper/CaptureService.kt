@@ -19,6 +19,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import android.os.SystemClock
+import kotlin.math.abs
 
 /**
  * 2. 화면 색 감지: 지정 좌표 색이 빨강 -> 회색으로 바뀌면 지정 좌표 터치.
@@ -32,6 +33,8 @@ class CaptureService : Service() {
         const val ACTION_STOP = "stop"
         private const val CH = "autotapper"
         @Volatile var active = false
+        /** 감시 지점별 최근 색 (스포이드용) — index → 0xRRGGBB */
+        val latest = java.util.concurrent.ConcurrentHashMap<Int, Int>()
     }
 
     private enum class C { RED, GRAY, OTHER }
@@ -43,8 +46,8 @@ class CaptureService : Service() {
     private var reader: ImageReader? = null
     private var curW = 0
     private var curH = 0
-    private var prev = C.OTHER
-    private var lastFired = 0L
+    private val prev = HashMap<Int, C>()
+    private val lastFired = HashMap<Int, Long>()
     private var lastUiWrite = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -146,29 +149,53 @@ class CaptureService : Service() {
     }
 
     private fun check(p: Prefs) {
-        val pt = Util.parsePoint(p.colorPoint) ?: return
+        val rules = Rules.watch(this)
+        if (rules.isEmpty()) return
         val img = reader?.acquireLatestImage() ?: return  // 화면 변화가 없으면 새 프레임이 없음
         try {
-            if (pt.x !in 0 until img.width || pt.y !in 0 until img.height) return
             val plane = img.planes[0]
             val buf = plane.buffer
-            val off = pt.y * plane.rowStride + pt.x * plane.pixelStride
-            val r = buf.get(off).toInt() and 0xff
-            val g = buf.get(off + 1).toInt() and 0xff
-            val b = buf.get(off + 2).toInt() and 0xff
-            val now = classify(r, g, b)
-
             val t = SystemClock.uptimeMillis()
+            val lines = mutableListOf<String>()
+            val tol = p.colorTolerance.toInt()
+
+            rules.forEachIndexed { i, r ->
+                if (r.x !in 0 until img.width || r.y !in 0 until img.height) {
+                    lines += "W${i + 1}: 화면 밖"; return@forEachIndexed
+                }
+                val off = r.y * plane.rowStride + r.x * plane.pixelStride
+                val rr = buf.get(off).toInt() and 0xff
+                val gg = buf.get(off + 1).toInt() and 0xff
+                val bb = buf.get(off + 2).toInt() and 0xff
+                latest[i] = (rr shl 16) or (gg shl 8) or bb
+
+                // 판정: RED/GRAY = 정상/바뀜 상태로 통일 (RED=정상, GRAY=바뀜)
+                val now: C
+                val name: String
+                val ref = r.ref
+                if (ref == null) {
+                    now = classify(rr, gg, bb)
+                    name = when (now) { C.RED -> "빨강"; C.GRAY -> "회색"; else -> "기타" }
+                } else {
+                    val d = maxOf(abs(rr - ((ref shr 16) and 0xff)), abs(gg - ((ref shr 8) and 0xff)), abs(bb - (ref and 0xff)))
+                    now = if (d <= tol) C.RED else C.GRAY
+                    name = if (now == C.RED) "기준색" else "바뀜(차이 $d)"
+                }
+                lines += "W${i + 1}${if (r.on) "" else " OFF"}: ${Rules.rgb(latest[i]!!)} → $name"
+
+                val before = prev[i] ?: C.OTHER
+                if (p.running && p.colorEnabled && r.on && before == C.RED && now == C.GRAY &&
+                    t - (lastFired[i] ?: 0L) >= p.colorCooldown) {
+                    lastFired[i] = t
+                    TapService.instance?.triggerTaps(listOf(r.tx.toFloat() to r.ty.toFloat()))
+                }
+                if (now != C.OTHER) prev[i] = now  // 중간 색(전환 중)은 무시
+            }
+
             if (t - lastUiWrite > 1000) {
-                p.lastColor = "RGB($r,$g,$b) → ${when (now) { C.RED -> "빨강"; C.GRAY -> "회색"; else -> "기타" }}"
+                p.lastColor = lines.joinToString("\n")
                 lastUiWrite = t
             }
-
-            if (p.running && p.colorEnabled && prev == C.RED && now == C.GRAY && t - lastFired >= p.colorCooldown) {
-                lastFired = t
-                TapService.instance?.triggerTaps(Util.parseTaps(p.colorTaps))
-            }
-            if (now != C.OTHER) prev = now  // 중간 색(전환 중)은 무시
         } finally {
             img.close()
         }
