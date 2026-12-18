@@ -61,7 +61,10 @@ class NotiWatcher : NotificationListenerService() {
 
         val svc = TapService.instance
         val what = if (rule.kw.isBlank()) "모든 알림" else "'${rule.kw}'"
+        val scr = Util.screenSize(this)
+        val off = rule.x !in 0 until scr.x || rule.y !in 0 until scr.y
         val msg = if (svc == null) "❌ 접근성이 꺼져 있어 터치 불가"
+                  else if (off) "⚠ $what 감지했지만 N${idx + 1} (${rule.x},${rule.y})이 지금 화면(${scr.x}×${scr.y}) 밖 — 🎯 → 모으기로 옮기세요"
                   else "✅ $what 감지 → N${idx + 1} (${rule.x},${rule.y}) ${rule.times}회 터치 (간격 ${rule.delayMs}ms)"
         result(msg)
         toast((if (isTest) "테스트: " else "") + msg)

@@ -46,6 +46,12 @@ class TapService : AccessibilityService() {
         showOverlay()
     }
 
+    /** 화면 회전(퍼플 스트리밍 가로 전환 등) 시 마커를 새 화면 크기에 맞게 다시 그림 */
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        h.postDelayed({ if (bar != null) editor.refresh() }, 300)
+    }
+
     override fun onUnbind(intent: Intent?): Boolean {
         hideOverlay()
         instance = null

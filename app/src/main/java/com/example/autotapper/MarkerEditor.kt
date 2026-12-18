@@ -162,12 +162,19 @@ class MarkerEditor(private val ctx: Context) {
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun addMarker(kind: Kind, index: Int, x: Int, y: Int, on: Boolean = true) {
+    private fun addMarker(kind: Kind, index: Int, rawX: Int, rawY: Int, on: Boolean = true) {
+        // 화면 밖 좌표(예: 세로 화면에서 정한 위치가 가로 화면에서는 밖)는 화면 가장자리에 붙여서 보여줌
+        val scr = Util.screenSize(ctx)
+        val m = size / 2
+        val out = rawX !in 0 until scr.x || rawY !in 0 until scr.y
+        val x = rawX.coerceIn(m, scr.x - m)
+        val y = rawY.coerceIn(m, scr.y - m)
         val label = buildString {
             append(kind.prefix).append(index + 1)
-            if (!on && (kind == Kind.WATCH || kind == Kind.COLOR)) append(" OFF")
+            if (out) append(" 밖!")
+            else if (!on && (kind == Kind.WATCH || kind == Kind.COLOR)) append(" OFF")
         }
-        val v = MarkerView(ctx, label, deleting = mode == Mode.DELETE, dim = !on, base = kind.color)
+        val v = MarkerView(ctx, label, deleting = mode == Mode.DELETE, dim = !on || out, base = kind.color)
         val lp = params(x, y)
         centers += Triple(v, x, y)
 
@@ -259,6 +266,23 @@ class MarkerEditor(private val ctx: Context) {
         rebuild()
     }
 
+    /** 화면 밖에 있는 위치를 모두 지금 화면 안(가장자리)으로 옮겨 저장 */
+    private fun gather() {
+        val scr = Util.screenSize(ctx)
+        val m = size / 2
+        fun cx(v: Int) = v.coerceIn(m, scr.x - m)
+        fun cy(v: Int) = v.coerceIn(m, scr.y - m)
+        var moved = 0
+        Rules.auto(ctx).also { l -> l.forEach { if (it.x != cx(it.x) || it.y != cy(it.y)) { it.x = cx(it.x); it.y = cy(it.y); moved++ } }; Rules.saveAuto(ctx, l) }
+        Rules.watch(ctx).also { l -> l.forEach {
+            if (it.x != cx(it.x) || it.y != cy(it.y)) { it.x = cx(it.x); it.y = cy(it.y); moved++ }
+            if (it.tx != cx(it.tx) || it.ty != cy(it.ty)) { it.tx = cx(it.tx); it.ty = cy(it.ty); moved++ }
+        }; Rules.saveWatch(ctx, l) }
+        Rules.noti(ctx).also { l -> l.forEach { if (it.x != cx(it.x) || it.y != cy(it.y)) { it.x = cx(it.x); it.y = cy(it.y); moved++ } }; Rules.saveNoti(ctx, l) }
+        toast(if (moved == 0) "화면 밖 위치가 없어요" else "화면 밖 위치 ${moved}개를 안으로 옮겼어요 — 끌어서 맞춰 주세요")
+        rebuild()
+    }
+
     private var clearArmedAt = 0L
     private fun clearAll() {
         val now = SystemClock.uptimeMillis()
@@ -288,6 +312,7 @@ class MarkerEditor(private val ctx: Context) {
                 btn("+오토", G) { add(Kind.AUTO) }
                 btn("+감시", G) { add(Kind.WATCH) }
                 btn("+알림", G) { add(Kind.NOTI) }
+                btn("모으기", 0xFFFFD43B.toInt()) { gather() }
             }
             Mode.DELETE -> {
                 btn("🗑 탭해서 삭제", 0xFFFF8A8A.toInt()) {}
