@@ -84,7 +84,20 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(20), dp(16), dp(32))
         }
-        setContentView(ScrollView(this).apply { setBackgroundColor(BG); addView(root) })
+        val scroll = ScrollView(this).apply { setBackgroundColor(BG); addView(root) }
+        setContentView(scroll)
+        // Android 15 전체 화면(edge-to-edge): 상태바·내비게이션 바 높이만큼 여백을 줘서 글이 가려지지 않게
+        scroll.setOnApplyWindowInsetsListener { _, insets ->
+            val top: Int; val bottom: Int
+            if (Build.VERSION.SDK_INT >= 30) {
+                val b = insets.getInsets(android.view.WindowInsets.Type.systemBars())
+                top = b.top; bottom = b.bottom
+            } else {
+                @Suppress("DEPRECATION") run { top = insets.systemWindowInsetTop; bottom = insets.systemWindowInsetBottom }
+            }
+            root.setPadding(dp(16), dp(20) + top, dp(16), dp(32) + bottom)
+            insets
+        }
 
         // ---- 제목 + 상태 ----
         root.addView(TextView(this).apply {
