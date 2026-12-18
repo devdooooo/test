@@ -1,4 +1,4 @@
 <resources>
-    <string name="app_name">AutoTapper</string>
+    <string name="app_name">두두 오토클릭커</string>
     <string name="a11y_desc">설정한 좌표를 대신 터치하기 위해 사용합니다. (오토클릭 / 색 감지 / 알림 감지 동작)</string>
 </resources>

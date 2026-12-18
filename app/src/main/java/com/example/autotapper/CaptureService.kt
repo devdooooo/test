@@ -82,7 +82,7 @@ class CaptureService : Service() {
     private fun startFg() {
         val nm = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) {
-            nm.createNotificationChannel(NotificationChannel(CH, "AutoTapper", NotificationManager.IMPORTANCE_LOW))
+            nm.createNotificationChannel(NotificationChannel(CH, "두두 오토클릭커", NotificationManager.IMPORTANCE_LOW))
         }
         val stopPi = PendingIntent.getService(
             this, 1, Intent(this, CaptureService::class.java).setAction(ACTION_STOP),
@@ -93,7 +93,7 @@ class CaptureService : Service() {
         )
         val n = Notification.Builder(this, CH)
             .setSmallIcon(android.R.drawable.ic_menu_compass)
-            .setContentTitle("AutoTapper 실행 중")
+            .setContentTitle("두두 오토클릭커 실행 중")
             .setContentText("색 감지 동작 중 · 볼륨 다운 = 일시정지")
             .setContentIntent(openPi)
             .addAction(Notification.Action.Builder(null, "종료", stopPi).build())

@@ -32,7 +32,7 @@ class Prefs(ctx: Context) {
     // 3. 푸시 알림 감지
     var notiEnabled: Boolean get() = b("notiEnabled", false); set(v) = sp.edit().putBoolean("notiEnabled", v).apply()
     var notiPackage: String get() = s("notiPackage", ""); set(v) = sp.edit().putString("notiPackage", v).apply()
-    var notiKeywords: String get() = s("notiKeywords", "공격"); set(v) = sp.edit().putString("notiKeywords", v).apply()
+    var notiKeywords: String get() = s("notiKeywords", "캐릭터가 공격받고 있습니다"); set(v) = sp.edit().putString("notiKeywords", v).apply()
     var notiTaps: String get() = s("notiTaps", "900,1800"); set(v) = sp.edit().putString("notiTaps", v).apply()
     var notiCooldown: Long get() = l("notiCooldown", 3000); set(v) = sp.edit().putLong("notiCooldown", v).apply()
     var lastNoti: String get() = s("lastNoti", "-"); set(v) = sp.edit().putString("lastNoti", v).apply()

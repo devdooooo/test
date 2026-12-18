@@ -87,7 +87,7 @@ class MainActivity : Activity() {
 
         // ---- 제목 + 상태 ----
         root.addView(TextView(this).apply {
-            text = "AutoTapper"; textSize = 24f; setTextColor(TEXT); setTypeface(null, Typeface.BOLD)
+            text = "두두 오토클릭커"; textSize = 24f; setTextColor(TEXT); setTypeface(null, Typeface.BOLD)
         })
         statusText = TextView(this).apply {
             textSize = 13f; setTextColor(SUB); setPadding(0, dp(4), 0, dp(14)); setLineSpacing(dp(2).toFloat(), 1f)
@@ -115,7 +115,7 @@ class MainActivity : Activity() {
             etNotiPkg = field(body, "앱 패키지 (비워 두기 권장)", p.notiPackage)
             etNotiCd = field(body, "재실행 대기 (ms)", p.notiCooldown.toString(), number = true)
             notiLive = info(body)
-            pill(body, "🔔  5초 뒤 테스트 알림 \"공격받고 있습니다\"", ACCENT_SOFT, ACCENT) { sendTest() }
+            pill(body, "🔔  5초 뒤 테스트 알림 \"캐릭터가 공격받고 있습니다\"", ACCENT_SOFT, ACCENT) { sendTest() }
             hint(body, "테스트는 ▶ 실행 없이도 동작합니다.")
         }!!
 
@@ -173,7 +173,7 @@ class MainActivity : Activity() {
             textSize = 13f; setTextColor(ACCENT); gravity = Gravity.CENTER
             setPadding(0, dp(14), 0, dp(4))
             setOnClickListener {
-                TapService.instance?.resetOverlay() ?: toast("먼저 접근성에서 AutoTapper를 켜 주세요")
+                TapService.instance?.resetOverlay() ?: toast("먼저 접근성에서 두두 오토클릭커를 켜 주세요")
             }
         })
     }
@@ -190,10 +190,10 @@ class MainActivity : Activity() {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 android.net.Uri.parse("package:$packageName")))
         }
-        step(body, "3", "알림 접근 다시 켜기", "목록에서 AutoTapper 허용") {
+        step(body, "3", "알림 접근 다시 켜기", "목록에서 두두 오토클릭커 허용") {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         }
-        step(body, "4", "접근성 켜기", "설치된 앱 → AutoTapper") {
+        step(body, "4", "접근성 켜기", "설치된 앱 → 두두 오토클릭커") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
         step(body, "5", "알림 표시 권한 허용", "테스트 알림과 실행 알림 표시용") {
@@ -572,7 +572,7 @@ class MainActivity : Activity() {
         save()
         when (kind) {
             "auto" -> Rules.auto(this).also { val (x, y) = center(it.size); it += AutoT(x, y, 1000); Rules.saveAuto(this, it) }
-            "noti" -> Rules.noti(this).also { val (x, y) = center(it.size); it += NotiR(if (it.isEmpty()) "공격" else "", x, y); Rules.saveNoti(this, it) }
+            "noti" -> Rules.noti(this).also { val (x, y) = center(it.size); it += NotiR(if (it.isEmpty()) "캐릭터가 공격받고 있습니다" else "", x, y); Rules.saveNoti(this, it) }
             "watch" -> Rules.watch(this).also { val (x, y) = center(it.size); it += WatchR(x, y, x + dp(60), y); Rules.saveWatch(this, it) }
         }
         buildRows(); TapService.instance?.refreshMarkers()

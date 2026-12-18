@@ -17,7 +17,7 @@ object TestNoti {
 
     fun sendDelayed(ctx: Context, delaySec: Int = 5) {
         val app = ctx.applicationContext
-        Toast.makeText(app, "${delaySec}초 뒤 테스트 알림 \"공격받고 있습니다\" — 게임 화면으로 전환하세요", Toast.LENGTH_LONG).show()
+        Toast.makeText(app, "${delaySec}초 뒤 테스트 알림 \"캐릭터가 공격받고 있습니다\" — 게임 화면으로 전환하세요", Toast.LENGTH_LONG).show()
         Handler(Looper.getMainLooper()).postDelayed({ send(app) }, delaySec * 1000L)
     }
 
@@ -31,7 +31,7 @@ object TestNoti {
         val n = Notification.Builder(ctx, CH)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
             .setContentTitle("리니지 클래식 (테스트)")
-            .setContentText("공격받고 있습니다")
+            .setContentText("캐릭터가 공격받고 있습니다.")
             .setExtras(Bundle().apply { putBoolean(EXTRA_TEST, true) })
             .setAutoCancel(true)
             .build()

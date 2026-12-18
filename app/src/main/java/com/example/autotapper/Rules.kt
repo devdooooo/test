@@ -81,7 +81,7 @@ object Rules {
         if (js == null) {
             val p = Prefs(ctx)
             val t = Util.parseTaps(p.notiTaps).firstOrNull() ?: return mutableListOf()
-            val kw = p.notiKeywords.split(',').map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: "공격"
+            val kw = p.notiKeywords.split(',').map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: "캐릭터가 공격받고 있습니다"
             return mutableListOf(NotiR(kw, t.first.toInt(), t.second.toInt()))
         }
         val a = JSONArray(js)

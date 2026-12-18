@@ -65,7 +65,7 @@ class TapService : AccessibilityService() {
     override fun onKeyEvent(event: KeyEvent): Boolean {
         if (Prefs(this).running && event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && event.action == KeyEvent.ACTION_DOWN) {
             Controller.pause(this)
-            Toast.makeText(this, "AutoTapper 일시정지", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "두두 오토클릭커 일시정지", Toast.LENGTH_SHORT).show()
             return true
         }
         return false
@@ -279,7 +279,7 @@ object Controller {
     fun start(ctx: Context): Boolean {
         val svc = TapService.instance
         if (svc == null) {
-            Toast.makeText(ctx, "먼저 접근성에서 AutoTapper를 켜 주세요", Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, "먼저 접근성에서 두두 오토클릭커를 켜 주세요", Toast.LENGTH_SHORT).show()
             return false
         }
         val p = Prefs(ctx)

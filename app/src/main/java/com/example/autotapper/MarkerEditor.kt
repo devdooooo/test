@@ -224,7 +224,7 @@ class MarkerEditor(private val ctx: Context) {
                 val (x, y) = center(it.size); it += WatchR(x, y, x + (60 * dp).toInt(), y); Rules.saveWatch(ctx, it)
             }
             Kind.NOTI -> Rules.noti(ctx).also {
-                val (x, y) = center(it.size); it += NotiR(if (it.isEmpty()) "공격" else "", x, y); Rules.saveNoti(ctx, it)
+                val (x, y) = center(it.size); it += NotiR(if (it.isEmpty()) "캐릭터가 공격받고 있습니다" else "", x, y); Rules.saveNoti(ctx, it)
                 if (it.size > 1) toast("N${it.size} 추가 — 키워드는 설정 화면 2번에서 입력")
             }
         }
