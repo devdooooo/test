@@ -28,7 +28,6 @@ import kotlin.math.abs
  *  👁 VIEW  : 표시만 (터치 통과, 자동 터치 시 반짝)
  *  🎯 EDIT  : 끌어서 이동 · 길게 누르면 삭제 (W는 길게 = ON/OFF) · 패널에서 추가
  *  🗑 DELETE: 탭하면 삭제 (W/C 는 짝 같이 삭제)
- *  💧 PICK  : W 를 탭하면 지금 그 자리 색을 기준색으로 저장
  */
 class MarkerEditor(private val ctx: Context) {
 
@@ -36,11 +35,11 @@ class MarkerEditor(private val ctx: Context) {
     enum class Kind(val prefix: String, val color: Int) {
         AUTO("A", 0x00E676), WATCH("W", 0x2F7BFF), COLOR("C", 0x5CB8FF), NOTI("N", 0xFF4D4D)
     }
-    enum class Mode { OFF, VIEW, EDIT, DELETE, PICK }
+    enum class Mode { OFF, VIEW, EDIT, DELETE }
 
     private val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val dp = ctx.resources.displayMetrics.density
-    private val size = (46 * dp).toInt()   // 창(터치 영역) 크기 — 원 자체는 지름 23dp
+    private val size = (53 * dp).toInt()   // 창(터치 영역) 크기 — 원 자체는 지름 26.5dp
     private val markers = mutableListOf<View>()
     private val centers = mutableListOf<Triple<MarkerView, Int, Int>>()
     private var panel: View? = null
@@ -80,11 +79,6 @@ class MarkerEditor(private val ctx: Context) {
         when (m) {
             Mode.EDIT -> { Controller.pause(ctx); showPanel(m); toast("끌어서 이동 · 길게 누르면 삭제 (W는 ON/OFF)") }
             Mode.DELETE -> { Controller.pause(ctx); showPanel(m); toast("지울 마커를 탭하세요") }
-            Mode.PICK -> {
-                Controller.pause(ctx); showPanel(m)
-                toast(if (CaptureService.active) "색을 저장할 W 마커를 탭하세요"
-                      else "화면 녹화가 꺼져 있어요 — 3번 색감지를 켜고 ▶ 한 번 실행 후 다시 시도")
-            }
             else -> {}
         }
         if (m != Mode.OFF) rebuild()
@@ -96,21 +90,20 @@ class MarkerEditor(private val ctx: Context) {
         clearMarkers()
         Rules.auto(ctx).forEachIndexed { i, t -> addMarker(Kind.AUTO, i, t.x, t.y) }
         Rules.watch(ctx).forEachIndexed { i, r ->
-            addMarker(Kind.WATCH, i, r.x, r.y, on = r.on, ref = r.ref != null)
+            addMarker(Kind.WATCH, i, r.x, r.y, on = r.on)
             addMarker(Kind.COLOR, i, r.tx, r.ty, on = r.on)
         }
         Rules.noti(ctx).forEachIndexed { i, r -> addMarker(Kind.NOTI, i, r.x, r.y) }
     }
 
-    // ---------- W 색 정보 칩 (편집/스포이드 중) ----------
+    // ---------- W 색 정보 칩 (편집 중) ----------
     private data class Chip(val view: ColorChip, val lp: WindowManager.LayoutParams, val index: Int)
     private val chips = mutableListOf<Chip>()
     private val ui = android.os.Handler(android.os.Looper.getMainLooper())
     private val chipTick = object : Runnable {
         override fun run() {
             if (chips.isEmpty()) return
-            val rules = Rules.watch(ctx)
-            chips.forEach { c -> c.view.set(CaptureService.latest[c.index], rules.getOrNull(c.index)?.ref) }
+            chips.forEach { c -> c.view.set(CaptureService.latest[c.index]) }
             ui.postDelayed(this, 400)
         }
     }
@@ -169,10 +162,9 @@ class MarkerEditor(private val ctx: Context) {
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun addMarker(kind: Kind, index: Int, x: Int, y: Int, on: Boolean = true, ref: Boolean = false) {
+    private fun addMarker(kind: Kind, index: Int, x: Int, y: Int, on: Boolean = true) {
         val label = buildString {
             append(kind.prefix).append(index + 1)
-            if (kind == Kind.WATCH && ref) append(" 색")
             if (!on && (kind == Kind.WATCH || kind == Kind.COLOR)) append(" OFF")
         }
         val v = MarkerView(ctx, label, deleting = mode == Mode.DELETE, dim = !on, base = kind.color)
@@ -182,15 +174,6 @@ class MarkerEditor(private val ctx: Context) {
         when (mode) {
             Mode.VIEW -> {}
             Mode.DELETE -> v.setOnClickListener { delete(kind, index) }
-            Mode.PICK -> v.setOnClickListener {
-                if (kind != Kind.WATCH) { toast("W 마커를 탭하세요"); return@setOnClickListener }
-                val c = CaptureService.latest[index]
-                if (c == null) { toast("아직 색을 읽지 못했어요 — 화면 녹화(▶ 실행) 상태인지 확인"); return@setOnClickListener }
-                val list = Rules.watch(ctx)
-                if (index < list.size) { list[index].ref = c; Rules.saveWatch(ctx, list) }
-                toast("W${index + 1} 기준색 ${Rules.rgb(c)} 저장 — 이 색에서 벗어나면 C${index + 1} 터치")
-                rebuild()
-            }
             else -> {   // EDIT: 끌기 / 길게 누르기
                 var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var downT = 0L
                 v.setOnTouchListener { _, e ->
@@ -221,7 +204,7 @@ class MarkerEditor(private val ctx: Context) {
         }
         wm.addView(v, lp)
         markers += v
-        if (kind == Kind.WATCH && (mode == Mode.EDIT || mode == Mode.PICK)) addChip(index, x, y)
+        if (kind == Kind.WATCH && mode == Mode.EDIT) addChip(index, x, y)
     }
 
     // ---------- 저장 / 추가 / 삭제 ----------
@@ -305,15 +288,10 @@ class MarkerEditor(private val ctx: Context) {
                 btn("+오토", G) { add(Kind.AUTO) }
                 btn("+감시", G) { add(Kind.WATCH) }
                 btn("+알림", G) { add(Kind.NOTI) }
-                btn("💧스포이드", 0xFF8FD3FF.toInt()) { setMode(Mode.PICK) }
             }
             Mode.DELETE -> {
                 btn("🗑 탭해서 삭제", 0xFFFF8A8A.toInt()) {}
                 btn("전체삭제", 0xFFFF5C5C.toInt()) { clearAll() }
-            }
-            Mode.PICK -> {
-                btn("💧 W 마커 탭 → 지금 색 저장", 0xFF8FD3FF.toInt()) {}
-                btn("◀ 편집", G) { setMode(Mode.EDIT) }
             }
             else -> {}
         }
@@ -351,7 +329,7 @@ class MarkerView(
     private val flashFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xCC000000.toInt() or green }
     private val flashRing = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.5f * dp; color = Color.WHITE }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE; textSize = 9.2f * dp; textAlign = Paint.Align.CENTER; isFakeBoldText = true
+        color = Color.WHITE; textSize = 10.6f * dp; textAlign = Paint.Align.CENTER; isFakeBoldText = true
         setShadowLayer(3 * dp, 0f, 0f, Color.BLACK)
     }
     private var lit = false
@@ -364,8 +342,8 @@ class MarkerView(
     private val unlight = Runnable { lit = false; invalidate() }
 
     override fun onDraw(c: Canvas) {
-        // 원은 지름 23dp, 이름표는 원 위쪽
-        val cx = width / 2f; val cy = height / 2f; val r = 11.5f * dp   // 원 중심 = 실제 좌표
+        // 원은 지름 26.5dp, 이름표는 원 위쪽
+        val cx = width / 2f; val cy = height / 2f; val r = 13.25f * dp   // 원 중심 = 실제 좌표
         c.drawCircle(cx, cy, r, if (lit) flashFill else fill)
         c.drawCircle(cx, cy, r, if (lit) flashRing else ring)
         val gap = 2.5f * dp   // 가운데는 비워서 실제 픽셀이 보이게
@@ -380,41 +358,31 @@ class MarkerView(
     }
 }
 
-/** W 옆에 붙는 작은 색 정보: [■ 지금 r,g,b] [■ 기준 r,g,b] */
+/** W 옆에 붙는 작은 색 정보: [■ 115,30,10]  빨강 ✓ */
 class ColorChip(ctx: Context) : LinearLayout(ctx) {
     private val dp = ctx.resources.displayMetrics.density
-    private val nowSw = swatch(); private val nowTx = label()
-    private val refSw = swatch(); private val refTx = label()
-
-    init {
-        orientation = VERTICAL
-        background = GradientDrawable().apply { setColor(0xDD111111.toInt()); cornerRadius = 6 * dp }
-        setPadding((5 * dp).toInt(), (3 * dp).toInt(), (6 * dp).toInt(), (3 * dp).toInt())
-        addView(row(nowSw, nowTx)); addView(row(refSw, refTx))
-        set(null, null)
-    }
-
-    private fun swatch() = View(context).apply {
+    private val sw = View(ctx).apply {
         layoutParams = LayoutParams((9 * dp).toInt(), (9 * dp).toInt()).apply { rightMargin = (4 * dp).toInt() }
     }
-    private fun label() = TextView(context).apply { textSize = 8.5f; setTextColor(Color.WHITE) }
-    private fun row(sw: View, tx: TextView) = LinearLayout(context).apply {
+    private val tx = TextView(ctx).apply { textSize = 8.5f; setTextColor(Color.WHITE) }
+
+    init {
         orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        background = GradientDrawable().apply { setColor(0xDD111111.toInt()); cornerRadius = 6 * dp }
+        setPadding((5 * dp).toInt(), (3 * dp).toInt(), (6 * dp).toInt(), (3 * dp).toInt())
         addView(sw); addView(tx)
+        set(null)
     }
-    private fun paint(sw: View, c: Int?) {
+
+    /** now: 지금 감지된 색 (0xRRGGBB) */
+    fun set(now: Int?) {
         sw.background = GradientDrawable().apply {
-            setColor(if (c == null) 0x00000000 else (0xFF000000.toInt() or c))
+            setColor(if (now == null) 0x00000000 else (0xFF000000.toInt() or now))
             setStroke((1 * dp).toInt(), Color.WHITE)
         }
-    }
-    private fun rgb(c: Int) = "${(c shr 16) and 0xff},${(c shr 8) and 0xff},${c and 0xff}"
-
-    /** now: 지금 감지된 색, ref: 스포이드 기준색 (없으면 빨강→회색 판정) */
-    fun set(now: Int?, ref: Int?) {
-        paint(nowSw, now)
-        nowTx.text = if (now == null) "지금 — (녹화 꺼짐)" else "지금 ${rgb(now)}"
-        paint(refSw, ref)
-        refTx.text = if (ref == null) "기준 빨강→회색" else "기준 ${rgb(ref)}"
+        if (now == null) { tx.text = "화면 녹화 꺼짐"; return }
+        val r = (now shr 16) and 0xff; val g = (now shr 8) and 0xff; val b = now and 0xff
+        val red = r >= 70 && r - maxOf(g, b) >= 50
+        tx.text = "$r,$g,$b  ${if (red) "빨강 ✓" else "빨강 아님"}"
     }
 }

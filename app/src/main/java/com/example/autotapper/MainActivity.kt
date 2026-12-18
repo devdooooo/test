@@ -53,7 +53,6 @@ class MainActivity : Activity() {
     private lateinit var swAuto: Switch; private lateinit var etGap: EditText
     private lateinit var swNoti: Switch; private lateinit var etNotiPkg: EditText; private lateinit var etNotiCd: EditText
     private lateinit var swColor: Switch; private lateinit var etColorInt: EditText; private lateinit var etColorCd: EditText
-    private lateinit var etTol: EditText
     private lateinit var swVib: Switch; private lateinit var swSound: Switch
     private lateinit var profileText: TextView
 
@@ -124,9 +123,8 @@ class MainActivity : Activity() {
             label(body, "감시 지점 W → 터치 위치 C")
             watchRows = rows(body)
             pill(body, "+  감시 지점 추가", ACCENT_SOFT, ACCENT) { addRule("watch") }
-            hint(body, "판정: 기본은 빨강→회색 (HP바). 🎯 → 💧스포이드로 W를 탭하면 그 색을 기준색으로 저장하고, " +
-                    "기준색에서 벗어나면 터치합니다.")
-            etTol = field(body, "기준색 허용 오차 (0~255, 클수록 둔감)", p.colorTolerance.toString(), number = true)
+            hint(body, "판정: W 지점이 빨강 계열(R이 G·B보다 50 이상 큼)이었다가 빨강이 아니게 되면 C 를 터치합니다. " +
+                    "🎯 편집 중 W 옆에 지금 색(RGB)과 빨강 여부가 표시됩니다. 화면 녹화가 켜져 있어야 동작해요.")
             etColorInt = field(body, "검사 간격 (ms)", p.colorInterval.toString(), number = true)
             etColorCd = field(body, "재실행 대기 (ms)", p.colorCooldown.toString(), number = true)
             colorLive = info(body)
@@ -204,7 +202,20 @@ class MainActivity : Activity() {
                     .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
             }
         }
+        step(body, "6", "화면 녹화 켜기 (3번 색감지용)", "팝업에서 '전체 화면' 선택 → 시작") {
+            if (CaptureService.active) toast("이미 화면 녹화가 켜져 있어요")
+            else { save(); startActivity(Intent(this, ProjectionActivity::class.java)) }
+        }
         hint(body, "업데이트 설치 후에는 다시 할 필요 없고, 삭제 후 재설치하면 처음부터 다시 하세요.")
+
+        label(body, "화면 녹화 켜기 (색감지에 필요)")
+        guide(body,
+            "3번 색감지 스위치를 켜고 ▶ 시작 (또는 위 6번 버튼)",
+            "\"녹화 또는 전송을 시작할까요?\" 팝업이 뜨면",
+            "Android 14 이상: '단일 앱'이 아니라 '전체 화면'을 선택 → 시작",
+            "상단 알림에 '두두 오토클릭커 실행 중'이 보이면 켜진 것",
+            "■ 일시정지해도 녹화는 유지 · ✕ 종료하면 꺼짐 (다음 ▶ 때 다시 허용)",
+            "녹화 중에는 상태바에 녹화 아이콘이 표시될 수 있어요")
 
         label(body, "플로팅 바")
         guide(body,
@@ -221,8 +232,7 @@ class MainActivity : Activity() {
             "A1, A2…  오토클릭 위치 (위치마다 간격 따로)",
             "N1, N2…  키워드별 알림 터치 위치",
             "W1 → C1  색 감시 지점과 그 짝 터치 위치 (W 길게 누르면 ON/OFF)",
-            "W1 색  스포이드로 기준색을 저장한 감시 지점",
-            "💧 스포이드: 🎯 패널 → 💧 → W 탭 → 지금 색이 기준색")
+            "W 옆 작은 칩: 지금 색 RGB · 빨강 ✓ / 빨강 아님 (🎯 편집 중)")
 
         label(body, "팁")
         guide(body,
@@ -436,6 +446,7 @@ class MainActivity : Activity() {
             else -> "❌ (종료됨)"
         }
         statusText.text = "접근성 ${mark(svc != null)}   ·   알림 접근 ${mark(notiOk)}   ·   플로팅 바 $bar\n" +
+                "화면 녹화 ${mark(CaptureService.active)}   ·   " +
                 (if (p.running) "●  실행 중" else "○  정지")
         statusText.setTextColor(if (p.running) OK else SUB)
         colorLive.text = "감시 지점 현재 색\n${p.lastColor}"
@@ -530,8 +541,7 @@ class MainActivity : Activity() {
             }
             val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             top.addView(tag("W${i + 1} → C${i + 1}"))
-            val ref = w.ref
-            top.addView(small(if (ref == null) "빨강→회색" else "기준색 ${Rules.rgb(ref)}", 1f))
+            top.addView(small("빨강 계열 감지", 1f))
             val sw = Switch(this).apply {
                 isChecked = w.on
                 val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
@@ -549,7 +559,6 @@ class MainActivity : Activity() {
             listOf(70, 50, 30).forEach { pct ->
                 items += "HP$pct%" to { setWatch(i) { val (x, y) = HpBar.xy(pct); it.x = x; it.y = y; it.ref = null } }
             }
-            if (ref != null) items += "빨강→회색" to { setWatch(i) { it.ref = null } }
             chips(box, items)
             watchRows.addView(box)
         }
@@ -665,7 +674,6 @@ class MainActivity : Activity() {
         p.colorEnabled = swColor.isChecked
         p.colorInterval = etColorInt.text.toString().toLongOrNull() ?: 200
         p.colorCooldown = etColorCd.text.toString().toLongOrNull() ?: 1000
-        p.colorTolerance = (etTol.text.toString().toLongOrNull() ?: 40).coerceIn(0, 255)
         p.vibrate = swVib.isChecked
         p.sound = swSound.isChecked
 

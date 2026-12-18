@@ -33,7 +33,7 @@ class CaptureService : Service() {
         const val ACTION_STOP = "stop"
         private const val CH = "autotapper"
         @Volatile var active = false
-        /** 감시 지점별 최근 색 (스포이드용) — index → 0xRRGGBB */
+        /** 감시 지점별 최근 색 (편집 중 색 칩 표시용) — index → 0xRRGGBB */
         val latest = java.util.concurrent.ConcurrentHashMap<Int, Int>()
     }
 
@@ -46,7 +46,8 @@ class CaptureService : Service() {
     private var reader: ImageReader? = null
     private var curW = 0
     private var curH = 0
-    private val prev = HashMap<Int, C>()
+    private val redSeen = HashMap<Int, Boolean>()
+    private val miss = HashMap<Int, Int>()
     private val lastFired = HashMap<Int, Long>()
     private var lastUiWrite = 0L
 
@@ -157,7 +158,6 @@ class CaptureService : Service() {
             val buf = plane.buffer
             val t = SystemClock.uptimeMillis()
             val lines = mutableListOf<String>()
-            val tol = p.colorTolerance.toInt()
 
             rules.forEachIndexed { i, r ->
                 if (r.x !in 0 until img.width || r.y !in 0 until img.height) {
@@ -169,27 +169,17 @@ class CaptureService : Service() {
                 val bb = buf.get(off + 2).toInt() and 0xff
                 latest[i] = (rr shl 16) or (gg shl 8) or bb
 
-                // 판정: RED/GRAY = 정상/바뀜 상태로 통일 (RED=정상, GRAY=바뀜)
-                val now: C
-                val name: String
-                val ref = r.ref
-                if (ref == null) {
-                    now = classify(rr, gg, bb)
-                    name = when (now) { C.RED -> "빨강"; C.GRAY -> "회색"; else -> "기타" }
-                } else {
-                    val d = maxOf(abs(rr - ((ref shr 16) and 0xff)), abs(gg - ((ref shr 8) and 0xff)), abs(bb - (ref and 0xff)))
-                    now = if (d <= tol) C.RED else C.GRAY
-                    name = if (now == C.RED) "기준색" else "바뀜(차이 $d)"
-                }
-                lines += "W${i + 1}${if (r.on) "" else " OFF"}: ${Rules.rgb(latest[i]!!)} → $name"
+                // 판정: 빨강 계열인지만 봄. 빨강이었다가 빨강이 아니게 되면(2프레임 연속) C 터치
+                val red = rr >= 70 && rr - maxOf(gg, bb) >= 50
+                if (red) { redSeen[i] = true; miss[i] = 0 } else miss[i] = (miss[i] ?: 0) + 1
+                lines += "W${i + 1}${if (r.on) "" else " OFF"}: ${Rules.rgb(latest[i]!!)} → ${if (red) "빨강 ✓" else "빨강 아님"}"
 
-                val before = prev[i] ?: C.OTHER
-                if (p.running && p.colorEnabled && r.on && before == C.RED && now == C.GRAY &&
+                if (p.running && p.colorEnabled && r.on && redSeen[i] == true && miss[i] == 2 &&
                     t - (lastFired[i] ?: 0L) >= p.colorCooldown) {
                     lastFired[i] = t
+                    redSeen[i] = false   // 다시 빨강이 된 뒤에만 다음 감지
                     TapService.instance?.triggerTaps(listOf(r.tx.toFloat() to r.ty.toFloat()))
                 }
-                if (now != C.OTHER) prev[i] = now  // 중간 색(전환 중)은 무시
             }
 
             if (t - lastUiWrite > 1000) {
