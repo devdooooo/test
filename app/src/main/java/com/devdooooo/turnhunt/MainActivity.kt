@@ -121,6 +121,11 @@ class MainActivity : Activity() {
         toggle(cfg, "여관열쇠 쓰기 전에 ATS 끄기", p.atsOffBeforeReturn) { p.atsOffBeforeReturn = it }
         toggle(cfg, "멈추면 진동", p.vibrate) { p.vibrate = it }
 
+        // ---- ATS 리포트 ----
+        val rep = card("ATS 리포트")
+        rep.addView(sub("턴마다 화면 왼쪽 아래 경험치 %를 읽어서 1회당 · 시간당 · 일간 · 주간으로 보여줘요. 플로팅 바 [리포트]로도 열 수 있어요."))
+        button(rep, "리포트 보기") { startActivity(Intent(this, ReportActivity::class.java)) }
+
         // ---- 디버그 기록 ----
         val dbg = card("디버그 기록 (실패 원인 찾기)")
         dbg.addView(sub("턴마다 단계·터치 좌표·이미지 일치율·MP/HP/존/ATS 판독을 기록하고, 이미지를 못 찾거나 멈출 때 화면을 저장해요. 문제가 생기면 [Claude에게 보내기]로 공유 → Claude 앱을 골라 보내 주세요."))

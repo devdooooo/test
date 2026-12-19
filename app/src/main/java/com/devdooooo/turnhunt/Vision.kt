@@ -243,6 +243,53 @@ object Vision {
         return out.sortedByDescending { it.score }
     }
 
+    // ---------- 경험치 % 읽기 (LEV 칸 오른쪽 '73.5405%') ----------
+    private val expTpl = HashMap<Char, Mat>()
+
+    /**
+     * 화면 왼쪽 아래 경험치 % 숫자 읽기. 퍼플 녹화로 만든 숫자 템플릿(0~9, .)을 흰색 정도(min(R,G,B)) 이미지에서 찾아
+     * x 순서로 이어 붙인 뒤 '숫자.숫자4개' 를 찾음. 못 읽으면 null
+     */
+    fun readExp(ctx: Context): Double? {
+        if (!init(ctx)) return null
+        val part: android.graphics.Bitmap
+        synchronized(CaptureService.lock) {
+            val b = CaptureService.bmp ?: return null
+            val s = CaptureService.bmpW / BASE_W.toFloat()
+            val x = (560 * s).toInt(); val y = (868 * s).toInt()
+            val w = (145 * s).toInt(); val h = (28 * s).toInt()
+            if (x + w > b.width || y + h > b.height) return null
+            part = android.graphics.Bitmap.createBitmap(b, x, y, w, h)
+        }
+        val rgba = Mat(); Utils.bitmapToMat(part, rgba); part.recycle()
+        val small = Mat(); Imgproc.resize(rgba, small, Size(145.0, 28.0), 0.0, 0.0, Imgproc.INTER_AREA); rgba.release()
+        val ch = ArrayList<Mat>(); Core.split(small, ch); small.release()
+        val mn = Mat(); Core.min(ch[0], ch[1], mn); Core.min(mn, ch[2], mn); ch.forEach { it.release() }
+        val wf = Mat(); mn.convertTo(wf, CvType.CV_32F); mn.release()
+        synchronized(expTpl) {
+            if (expTpl.isEmpty()) for (c in "0123456789.") {
+                val m = tpl(ctx, "EXP_" + if (c == '.') "DOT" else c.toString()) ?: continue
+                val f = Mat(); m.convertTo(f, CvType.CV_32F); expTpl[c] = f
+            }
+        }
+        data class Cand(val sc: Float, val x: Int, val c: Char)
+        val cands = ArrayList<Cand>()
+        val res = Mat()
+        for ((c, t) in expTpl) {
+            if (t.cols() > wf.cols() || t.rows() > wf.rows()) continue
+            Imgproc.matchTemplate(wf, t, res, Imgproc.TM_CCOEFF_NORMED)
+            val arr = FloatArray(res.rows() * res.cols()); res.get(0, 0, arr)
+            for (i in arr.indices) if (arr[i] >= 0.6f) cands += Cand(arr[i], i % res.cols(), c)
+        }
+        res.release(); wf.release()
+        val pick = ArrayList<Cand>()
+        for (c in cands.sortedByDescending { it.sc }) if (pick.none { abs(it.x - c.x) < 7 }) pick += c
+        val txt = pick.sortedBy { it.x }.joinToString("") { it.c.toString() }
+        val m = Regex("(\\d{1,3})\\.(\\d{4})").find(txt)
+        last["EXP"] = txt
+        return m?.value?.toDoubleOrNull()?.takeIf { it in 0.0..100.0 }
+    }
+
     /** 기준 이상으로 맞는 곳을 모두 (위에서 아래 순서). 같은 줄이 여러 개인 대화 선택지용 */
     fun findAll(ctx: Context, name: String, thr: Double? = null): List<Hit> {
         if (!init(ctx)) return emptyList()

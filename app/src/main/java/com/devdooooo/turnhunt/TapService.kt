@@ -267,6 +267,9 @@ class TapService : AccessibilityService() {
         playBtn = btn(BarIcon.PLAY, "실행", Color.WHITE) { Controller.start(this) }
         btn(BarIcon.PAUSE, "정지", Color.WHITE) { Controller.pause(this) }
         val scanBtn = btn(BarIcon.EYE, "키찾기", 0xFF9BE7FF.toInt()) { scanKeys() }
+        val reportBtn = btn(BarIcon.AREA, "리포트", 0xFFFFD43B.toInt()) {
+            startActivity(Intent(this, ReportActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
         editBtn = btn(BarIcon.TARGET, "위치", Color.WHITE) {
             if (hunter.running) Controller.pause(this)
             editor.toggle()
@@ -279,6 +282,8 @@ class TapService : AccessibilityService() {
         }
         val close = btn(BarIcon.CLOSE, "종료", 0xFFFF6B6B.toInt()) { Controller.exit(this) }
         runHide = listOf(handle, playBtn!!, scanBtn, editBtn!!, gear, close)
+        // 리포트는 실행 중에도 보이게 (왼쪽 아래 작은 바에 정지와 같이)
+        reportBtn.visibility = View.VISIBLE
 
         statusView = TextView(this).apply {
             textSize = 10f; setTextColor(Color.WHITE); maxLines = 2

@@ -37,6 +37,22 @@ class Hunter(private val svc: TapService) {
     private var keys: Map<Key, Vision.Hit> = emptyMap()
     /** 이번 턴에 마나회복 세트로 바꿨는지 (F9 처럼 한 키로 번갈아 바뀌는 경우 짝 맞추기) */
     private var manaSet = false
+    // 리포트용: 턴 시작(직전 턴 끝) 시각, 사냥 시작·끝 시각, 사냥 시작 때 경험치 %
+    private var turnStartAt = 0L
+    private var huntStartAt = 0L
+    private var huntEndAt = 0L
+    private var expStart: Double? = null
+
+    /** 경험치 % 를 3번 읽어 가장 많이 나온 값 */
+    private suspend fun readExpStable(): Double? {
+        val v = ArrayList<Double>()
+        repeat(3) {
+            withContext(Dispatchers.Default) { Vision.readExp(svc) }?.let { v += it }
+            pause(250)
+        }
+        if (v.isEmpty()) { DLog.i("  경험치 못 읽음 (${Vision.last["EXP"]})"); return null }
+        return v.groupingBy { it }.eachCount().maxByOrNull { it.value }!!.key
+    }
 
     val running get() = job?.isActive == true
     /** 사냥터 밖(이동·입장 중) HP 감시 켜짐 */
@@ -192,6 +208,7 @@ class Hunter(private val svc: TapService) {
         val first = read()
         DLog.i("  첫 판독: ${first.text()}")
         DLog.shot("start", force = true)
+        turnStartAt = now(); expStart = null
         locateKeys()
         val needKeys = Spot.values().filter { it.isAction }.map { p.key(it) }.filter { it.tpl != null }.toSet()
         val lost = needKeys.filter { it !in keys }
@@ -219,10 +236,19 @@ class Hunter(private val svc: TapService) {
                         Phase.REST
                     } finally { guardOn = false }
                 }
-                Phase.HUNT -> { hunt(); Phase.BACK }
+                Phase.HUNT -> { hunt(); huntEndAt = now(); Phase.BACK }
                 Phase.BACK -> {
                     goBack()
                     turn++
+                    // 리포트: 여관 도착 후 경험치 읽어서 이번 턴 획득량 기록
+                    val e0 = expStart
+                    val e1 = if (e0 != null) readExpStable() else null
+                    if (e0 != null && e1 != null) {
+                        val g = Report.gain(e0, e1)
+                        Report.add(svc, Report.Turn(System.currentTimeMillis(), now() - turnStartAt, (huntEndAt - huntStartAt).coerceAtLeast(0), g))
+                        DLog.i("  리포트: 경험치 $e0 → $e1 (%+.4f%%) 턴 %d초 사냥 %d초".format(g, (now() - turnStartAt) / 1000, (huntEndAt - huntStartAt) / 1000))
+                    }
+                    turnStartAt = now(); expStart = null
                     if (p.maxTurns in 1..turn) throw Stop("목표 ${turn}턴 완료", done = true)
                     Phase.REST
                 }
@@ -430,6 +456,10 @@ class Hunter(private val svc: TapService) {
         ensureAts()
         // ATS 켜면서 바로 지능 세트 (마나 세트로 바꿨던 턴만 — 같은 키 번갈아 바뀜 대비)
         if (manaSet && press(Spot.INT_SET, 300)) { manaSet = false; DLog.i("  지능 세트로 변경"); setStatus("턴 ${turn + 1} · 지능 세트") }
+        // 리포트: 사냥 시작 경험치 (텔포보다 먼저, 빠르게 한 번)
+        huntStartAt = now()
+        expStart = withContext(Dispatchers.Default) { Vision.readExp(svc) } ?: readExpStable()
+        DLog.i("  사냥 시작 경험치 $expStart%")
         val pr = p
         var lowMp = 0; var lowHp = 0; var dead = 0
         var outSince = 0L; var atsOffSince = 0L; var atsRetry = 0
