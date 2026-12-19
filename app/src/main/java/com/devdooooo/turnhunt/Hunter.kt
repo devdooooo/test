@@ -30,6 +30,23 @@ class Hunter(private val svc: TapService) {
 
     private enum class Phase { REST, GO, ENTER, HUNT, BACK }
 
+    /** 체험 턴 서버 기록 (백그라운드) */
+    private var licJob: Job? = null
+    /** 여관 도착 후 마나 세트·메디를 이미 시작했는지 */
+    private var recovering = false
+    private var mediOn = false
+
+    /** 여관 도착 즉시: MP가 모자라면 마나회복 세트 → 메디테이션 (기다림 최소) */
+    private suspend fun startRecover() {
+        val pr = p
+        val mp = read().mp
+        if (mp >= pr.mpFull) return
+        if (!manaSet && press(Spot.MANA_SET, 400)) { manaSet = true; DLog.i("  MP ${mp}% → 마나회복 세트로 변경") }
+        mediOn = press(Spot.MEDITATE, 500)
+        recovering = true
+        setStatus("턴 ${turn + 1} · MP 회복 시작")
+    }
+
     /** 오류가 이어진 시작 시각 (단계를 하나 끝내면 0으로) */
     private var errSince = 0L
     private val ERR_LIMIT_MS = 30_000L
@@ -102,7 +119,7 @@ class Hunter(private val svc: TapService) {
     fun start() {
         if (running) return
         turn = 0
-        manaSet = false
+        manaSet = false; recovering = false; mediOn = false
         errSince = 0L
         // 녹화 켜 둔 상태면 처음부터 한 사이클 끝날 때까지 녹화
         if (Recorder.armed && !Recorder.on) Recorder.start(svc)
@@ -267,8 +284,11 @@ class Hunter(private val svc: TapService) {
         while (true) {
             phase = when (phase) {
                 Phase.REST -> {
+                    if (turn == 0 && !License.canRun(svc)) throw Stop("🔑 ${License.statusText(svc)}")
+                    rest()
+                    licJob?.join(); licJob = null
                     if (!License.canRun(svc)) throw Stop("🔑 ${License.statusText(svc)}")
-                    rest(); Phase.GO
+                    Phase.GO
                 }
                 Phase.GO, Phase.ENTER -> {
                     guardOn = true
@@ -285,9 +305,11 @@ class Hunter(private val svc: TapService) {
                 Phase.HUNT -> { hunt(); huntEndAt = now(); Phase.BACK }
                 Phase.BACK -> {
                     goBack()
+                    // 여관 도착 즉시 마나 세트 + 메디 (경험치 기록·서버 확인은 그 다음)
+                    startRecover()
                     turn++
                     if (Recorder.on && Recorder.armed) { Recorder.armed = false; Recorder.stop(); DLog.i("  🎥 한 사이클 완료 → 녹화 끝") }
-                    withContext(Dispatchers.IO) { License.addTrialTurn(svc) }
+                    licJob = scope.launch(Dispatchers.IO) { runCatching { License.addTrialTurn(svc) } }   // 기다리지 않음
                     if (!License.isLicensed(svc)) DLog.i("  체험 ${License.trialUsed(svc)}/${License.TRIAL_TURNS}턴")
                     // 리포트: 여관 도착 후 경험치 읽어서 이번 턴 획득량 기록
                     val e0 = expStart
@@ -321,11 +343,14 @@ class Hunter(private val svc: TapService) {
         val pr = p
         // 시작은 지능 세트로 가정. MP가 가득이면 세트 안 바꾸고 바로 출발,
         // 모자라면 마나회복 세트로 한 번 바꾸고 → 가득 차면 지능 세트로 바꾼 뒤 축순
-        if (read().mp >= pr.mpFull) DLog.i("  MP 가득 ${read().mp}% → 세트 그대로(지능) 바로 출발")
-        else {
-            if (!manaSet && press(Spot.MANA_SET, pr.buffGap.toLong())) { manaSet = true; DLog.i("  MP ${read().mp}% → 마나회복 세트로 변경") }
-            setStatus("턴 ${turn + 1} · MP 회복 준비")
-            val medi = press(Spot.MEDITATE, 1500)
+        if (read().mp >= pr.mpFull) {
+            recovering = false
+            if (manaSet && press(Spot.INT_SET, 400)) { manaSet = false; DLog.i("  MP 가득 → 지능 세트로 변경") }
+            else DLog.i("  MP 가득 ${read().mp}% → 세트 그대로(지능) 바로 출발")
+        } else {
+            if (!recovering) startRecover()
+            recovering = false
+            val medi = mediOn
             val end = now() + pr.restMaxMin * 60_000L
             var full = 0
             var best = 0
@@ -348,7 +373,7 @@ class Hunter(private val svc: TapService) {
                 if (now() > end) throw Stop("MP가 ${pr.restMaxMin}분 안에 다 차지 않았어요")
             }
             // 가득 참 → 지능 세트로 되돌리고 출발
-            if (manaSet && press(Spot.INT_SET, pr.buffGap.toLong())) { manaSet = false; DLog.i("  MP 가득 → 지능 세트로 변경"); setStatus("턴 ${turn + 1} · 지능 세트") }
+            if (manaSet && press(Spot.INT_SET, 400)) { manaSet = false; DLog.i("  MP 가득 → 지능 세트로 변경"); setStatus("턴 ${turn + 1} · 지능 세트") }
         }
         for (b in Spot.BUFFS) if (press(b, 0)) { setStatus(b.label); pause(pr.buffGap.toLong()) }
     }
