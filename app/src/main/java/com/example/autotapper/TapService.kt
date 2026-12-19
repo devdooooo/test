@@ -62,6 +62,7 @@ class TapService : AccessibilityService() {
         if (bar == null) return
         if (Util.isLandscape(this)) editor.restoreView() else editor.close()
         barLayout()
+        clampBarSoon()
         barLp?.let { lp ->
             lp.x = 0; lp.y = 0
             Prefs(this).apply { overlayX = 0; overlayY = 0 }
@@ -233,8 +234,8 @@ class TapService : AccessibilityService() {
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> { downX = e.rawX; downY = e.rawY; startX = lp.x; startY = lp.y }
                 MotionEvent.ACTION_MOVE -> {
-                    val half = Util.screenSize(this@TapService).x / 2
-                    lp.x = (startX + (e.rawX - downX).toInt()).coerceIn(-half, half)
+                    val maxX = barMaxX(layout)
+                    lp.x = (startX + (e.rawX - downX).toInt()).coerceIn(-maxX, maxX)
                     lp.y = (startY + (e.rawY - downY).toInt()).coerceAtLeast(0)
                     wm.updateViewLayout(layout, lp)
                 }
@@ -269,12 +270,14 @@ class TapService : AccessibilityService() {
         fold = btn(BarIcon.CHEVRON_L, "접기", Color.GRAY) {
             p.barCollapsed = !p.barCollapsed
             barLayout()
+            clampBarSoon()   // 펼치면 넓어지므로 화면 밖으로 나가지 않게 다시 맞춤
         }
         barLayout()
 
         wm.addView(layout, lp)
         bar = layout
         barLp = lp
+        clampBarSoon()
         if (Util.isLandscape(this)) editor.restoreView()   // 👁 켜 둔 상태였으면 마커 다시 표시 (가로 화면만)
         refreshOverlay()
     }
@@ -290,6 +293,28 @@ class TapService : AccessibilityService() {
         editor.close()
         bar?.let { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(it) }
         bar = null; playBtn = null; editBtn = null; delBtn = null; viewBtn = null; areaBtn = null; barLp = null
+    }
+
+    /** 바 전체가 화면 안에 들어오는 최대 x (가운데 기준 좌우 이동 거리) */
+    private fun barMaxX(v: View): Int {
+        val sw = Util.screenSize(this).x
+        val bw = if (v.width > 0) v.width else { v.measure(0, 0); v.measuredWidth }
+        return ((sw - bw) / 2).coerceAtLeast(0)
+    }
+
+    /** 바 크기가 바뀐 뒤(접기·펼치기, 회전) 화면 밖으로 잘리지 않게 위치를 다시 맞춤 */
+    private fun clampBarSoon() {
+        val v = bar ?: return
+        v.post {
+            val lp = barLp ?: return@post
+            val maxX = barMaxX(v)
+            val nx = lp.x.coerceIn(-maxX, maxX)
+            if (nx != lp.x) {
+                lp.x = nx
+                Prefs(this).overlayX = nx
+                runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).updateViewLayout(v, lp) }
+            }
+        }
     }
 
     /** 실행 중이면 ▶ 를 초록색으로 */
