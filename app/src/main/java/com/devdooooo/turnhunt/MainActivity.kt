@@ -63,6 +63,9 @@ class MainActivity : Activity() {
         statusText = sub("")
         root.addView(statusText)
 
+        // ---- 자동 업데이트 (화면 열 때 새 버전 확인 → 누르면 받아서 바로 설치) ----
+        updateBtn = button(root, "업데이트 확인 중…") { checkUpdate(install = true) }
+
         // ---- 처음 설정 ----
         val setup = card("처음 설정 (한 번만)")
         setup.addView(sub(
@@ -118,15 +121,14 @@ class MainActivity : Activity() {
         spotText = sub("")
         sp.addView(spotText)
 
-        // ---- 업데이트 ----
-        val up = card("업데이트")
-        up.addView(sub("지금 버전 v0.${Updater.currentCode(this)}"))
-        updateBtn = button(up, "업데이트 확인") { checkUpdate() }
     }
 
     override fun onResume() {
         super.onResume()
         refresh()
+        // 화면을 열 때마다 새 버전 확인 (10분에 한 번)
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastAutoCheck > 10 * 60_000L || lastAutoCheck == 0L) { lastAutoCheck = now; checkUpdate(install = false) }
     }
 
     private fun refresh() {
@@ -203,19 +205,44 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun checkUpdate() {
+    private var lastAutoCheck = 0L
+    private var newCode = 0L
+
+    private fun showNew(code: Long) {
+        newCode = code
+        updateBtn.text = "⬆ 새 버전 v0.$code — 눌러서 업데이트"
+        updateBtn.setTextColor(Color.WHITE)
+        (updateBtn.background as? GradientDrawable)?.setColor(DANGER)
+    }
+
+    private fun showLatest(cur: Long) {
+        updateBtn.text = "✓ 최신 버전 v0.$cur (눌러서 다시 확인)"
+        updateBtn.setTextColor(ACCENT)
+        (updateBtn.background as? GradientDrawable)?.setColor(0xFFEFF4FF.toInt())
+    }
+
+    /** install=false: 확인만 (새 버전이면 버튼을 빨갛게), install=true: 새 버전이면 바로 받아서 설치 화면 */
+    private fun checkUpdate(install: Boolean) {
         if (updating) return
+        if (install && newCode > 0) {
+            if (!Updater.canInstall(this)) {
+                Toast.makeText(this, "'이 출처의 앱 설치'를 허용한 뒤 다시 눌러 주세요", Toast.LENGTH_LONG).show()
+                Updater.openInstallPermission(this); return
+            }
+            updating = true; download(newCode); return
+        }
         updating = true
-        updateBtn.text = "확인 중…"
+        updateBtn.text = "업데이트 확인 중…"
         Thread {
             val latest = Updater.latestCode()
             val cur = Updater.currentCode(this)
             ui.post {
                 when {
-                    latest == null -> { updating = false; updateBtn.text = "업데이트 확인 (확인 실패 — 다시 시도)" }
-                    latest <= cur -> { updating = false; updateBtn.text = "최신 버전이에요 (v0.$cur)" }
+                    latest == null -> { updating = false; updateBtn.text = "업데이트 확인 실패 — 눌러서 다시 시도" }
+                    latest <= cur -> { updating = false; showLatest(cur) }
+                    !install -> { updating = false; showNew(latest) }
                     !Updater.canInstall(this) -> {
-                        updating = false; updateBtn.text = "업데이트 확인"
+                        updating = false; showNew(latest)
                         Toast.makeText(this, "'이 출처의 앱 설치'를 허용한 뒤 다시 눌러 주세요", Toast.LENGTH_LONG).show()
                         Updater.openInstallPermission(this)
                     }
@@ -231,8 +258,8 @@ class MainActivity : Activity() {
             val f = Updater.download(this) { pct -> ui.post { updateBtn.text = "v0.$code 받는 중… $pct%" } }
             ui.post {
                 updating = false
-                if (f == null) updateBtn.text = "업데이트 확인 (받기 실패 — 다시 시도)"
-                else { updateBtn.text = "업데이트 확인"; Updater.install(this, f) }
+                if (f == null) updateBtn.text = "받기 실패 — 눌러서 다시 시도"
+                else { showNew(code); Updater.install(this, f) }
             }
         }.start()
     }
