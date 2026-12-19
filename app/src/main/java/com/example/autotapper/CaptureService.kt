@@ -132,7 +132,7 @@ class CaptureService : Service() {
     private fun classify(r: Int, g: Int, b: Int): C {
         val mx = maxOf(r, g, b); val mn = minOf(r, g, b)
         // 빨강: 리니지 HP바는 어두운 빨강(≈115,30,10)이라 기준을 낮게 잡음
-        if (r >= 70 && r - maxOf(g, b) >= 50) return C.RED
+        if (Util.isRed(r, g, b)) return C.RED
         val avg = (r + g + b) / 3
         if (mx - mn <= 30 && avg in 40..230) return C.GRAY  // HP 빈칸 회색 ≈(116,107,112)
         return C.OTHER
@@ -174,7 +174,7 @@ class CaptureService : Service() {
                 latest[i] = (rr shl 16) or (gg shl 8) or bb
 
                 // 판정: 빨강 계열인지만 봄. 빨강이었다가 빨강이 아니게 되면(2프레임 연속) C 터치
-                val red = rr >= 70 && rr - maxOf(gg, bb) >= 50
+                val red = Util.isRed(rr, gg, bb)
                 if (red) { redSeen[i] = true; miss[i] = 0 } else miss[i] = (miss[i] ?: 0) + 1
                 lines += "W${i + 1}${if (r.on) "" else " OFF"}: ${Rules.rgb(latest[i]!!)} → ${if (red) "빨강 ✓" else "빨강 아님"}"
 

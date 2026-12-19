@@ -111,6 +111,12 @@ object Util {
 
     fun densityDpi(ctx: Context) = ctx.resources.displayMetrics.densityDpi
 
+    /**
+     * 빨강 계열 판정 (넓게): R이 50 이상이고 G·B 중 큰 값보다 30 이상 크면 빨강.
+     * 예전 기준(R≥70, 차이≥50)보다 어둡거나 덜 진한 빨강도 포함. 회색 빈칸(≈116,107,112, 차이 4)은 여전히 빨강 아님.
+     */
+    fun isRed(r: Int, g: Int, b: Int) = r >= 50 && r - maxOf(g, b) >= 30
+
     /** 가로 화면(게임 중)인지 */
     fun isLandscape(ctx: Context): Boolean = screenSize(ctx).let { it.x > it.y }
 }

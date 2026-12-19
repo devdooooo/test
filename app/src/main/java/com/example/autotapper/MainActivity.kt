@@ -175,7 +175,7 @@ class MainActivity : Activity() {
             label(body, "감시 지점 W → 터치 위치 C")
             watchRows = rows(body)
             pill(body, "+  감시 지점 추가", ACCENT_SOFT, ACCENT) { addRule("watch") }
-            hint(body, "판정: W 지점이 빨강 계열(R이 G·B보다 50 이상 큼)이었다가 빨강이 아니게 되면 C 를 터치합니다. " +
+            hint(body, "판정: W 지점이 빨강 계열(R이 50 이상, G·B보다 30 이상 큼)이었다가 빨강이 아니게 되면 C 를 터치합니다. " +
                     "🎯 편집 중 W 옆에 지금 색(RGB)과 빨강 여부가 표시됩니다. 화면 녹화가 켜져 있어야 동작해요.")
             etColorInt = field(body, "검사 간격 (ms)", p.colorInterval.toString(), number = true)
             etColorCd = field(body, "재실행 대기 (ms)", p.colorCooldown.toString(), number = true)

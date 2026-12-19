@@ -502,7 +502,7 @@ class ColorChip(ctx: Context) : LinearLayout(ctx) {
         }
         if (now == null) { tx.text = "화면 녹화 꺼짐"; return }
         val r = (now shr 16) and 0xff; val g = (now shr 8) and 0xff; val b = now and 0xff
-        val red = r >= 70 && r - maxOf(g, b) >= 50
+        val red = Util.isRed(r, g, b)
         tx.text = "$r,$g,$b  ${if (red) "빨강 ✓" else "빨강 아님"}"
     }
 }
