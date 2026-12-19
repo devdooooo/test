@@ -36,6 +36,9 @@ class Editor(private val ctx: Context) {
     private var panel: LinearLayout? = null
     private var info: TextView? = null
     private val tabs = HashMap<Group, TextView>()
+    /** 이미지 등록 모드: 마커를 탭하면 그 자리 화면을 잘라 찾기용 이미지로 저장 */
+    private var capture = false
+    private var capBtn: TextView? = null
 
     val isOpen get() = panel != null
 
@@ -53,7 +56,7 @@ class Editor(private val ctx: Context) {
         h.removeCallbacks(liveTick)
         clearMarkers()
         panel?.let { runCatching { wm.removeView(it) } }
-        panel = null; info = null; tabs.clear()
+        panel = null; info = null; tabs.clear(); capBtn = null; capture = false
         TapService.instance?.refreshPlay()
     }
 
@@ -62,7 +65,7 @@ class Editor(private val ctx: Context) {
     private fun color(g: Group) = when (g) {
         Group.ENTER -> 0xFF2EE66B.toInt()
         Group.TOWN -> 0xFF5BC0FF.toInt()
-        Group.BUY -> 0xFFFFA94D.toInt()
+        Group.INN -> 0xFFFFA94D.toInt()
         Group.SENSE -> 0xFFFF7EDB.toInt()
     }
 
@@ -90,9 +93,12 @@ class Editor(private val ctx: Context) {
         val p = Prefs(ctx)
         val scr = Util.screenSize(ctx)
         for (s in Spot.values().filter { it.group == group }) {
-            val mv = MarkerView(ctx, s.short, color(group))
+            // 퍼플 버튼 키를 쓰는 행동은 이미지로 찾으므로 마커 없음 (키 = '위치 마커'일 때만)
+            if (s.isAction && p.key(s) != Key.POS) continue
+            val label = s.short + if (s.tpl != null && Vision.hasUser(ctx, s.tpl)) " ★" else ""
+            val mv = MarkerView(ctx, label, color(group))
             mv.on = p.isOn(s)
-            mv.unset = !p.isSet(s)
+            mv.unset = s.isAction && !p.isSet(s)
             val w = mv.w; val hh = mv.h
             val lp = params(w, hh)
             lp.x = (p.px(s, scr.x) - w / 2f).toInt()
@@ -122,13 +128,15 @@ class Editor(private val ctx: Context) {
                         val scr = Util.screenSize(ctx)
                         p.setPos(s, (lp.x + mv.w / 2f) / scr.x, (lp.y + mv.cy) / scr.y)
                         mv.unset = false; mv.invalidate()
+                    } else if (capture && s.tpl != null) {
+                        grabImage(s)
                     } else if (s.optional) {
                         val on = !p.isOn(s)
                         p.setOn(s, on)
                         mv.on = on; mv.invalidate()
                         Toast.makeText(ctx, "${s.label} ${if (on) "켜짐" else "꺼짐"}", Toast.LENGTH_SHORT).show()
                     } else {
-                        Toast.makeText(ctx, s.label, Toast.LENGTH_SHORT).show()
+                        Toast.makeText(ctx, s.label + if (s.tpl != null) " — 화면에서 이미지로 찾고, 못 찾으면 이 위치" else "", Toast.LENGTH_SHORT).show()
                     }
                     updateInfo()
                 }
@@ -153,10 +161,23 @@ class Editor(private val ctx: Context) {
         for (g in Group.values()) {
             tabs[g] = btn(g.label, color(g)) { group = g; markTabs(); showMarkers(); updateInfo() }
         }
+        capBtn = btn("📷 이미지 등록: 끔", 0xFFFFD43B.toInt()) {
+            capture = !capture
+            if (capture && !CaptureService.active) {
+                CaptureService.startAfterReady = false
+                ctx.startActivity(android.content.Intent(ctx, ProjectionActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            capBtn?.text = "📷 이미지 등록: " + if (capture) "켬" else "끔"
+            updateInfo()
+        }
         btn("이 묶음 기본값", 0xFFBDBDBD.toInt()) {
             val p = Prefs(ctx)
-            Spot.values().filter { it.group == group }.forEach { p.resetPos(it) }
+            Spot.values().filter { it.group == group }.forEach { s ->
+                p.resetPos(s)
+                s.tpl?.let { Vision.clearUser(ctx, it) }
+            }
             showMarkers(); updateInfo()
+            Toast.makeText(ctx, "위치·등록 이미지를 기본값으로 되돌렸어요", Toast.LENGTH_SHORT).show()
         }
         btn("닫기", 0xFFFF6B6B.toInt()) { close() }
         info = TextView(ctx).apply {
@@ -173,6 +194,24 @@ class Editor(private val ctx: Context) {
         markTabs(); updateInfo()
     }
 
+    /** 마커·패널을 잠깐 숨기고 (화면 녹화에 찍히지 않게) 그 자리 화면을 잘라 저장 */
+    private fun grabImage(s: Spot) {
+        if (!CaptureService.active) { Toast.makeText(ctx, "화면 녹화를 먼저 허용해 주세요", Toast.LENGTH_SHORT).show(); return }
+        markers.forEach { it.visibility = View.INVISIBLE }
+        panel?.visibility = View.INVISIBLE
+        h.postDelayed({
+            Thread {
+                val ok = runCatching { Vision.saveUser(ctx, s) }.getOrDefault(false)
+                h.post {
+                    markers.forEach { it.visibility = View.VISIBLE }
+                    panel?.visibility = View.VISIBLE
+                    Toast.makeText(ctx, if (ok) "${s.label} 이미지 등록 ★" else "이미지 등록 실패", Toast.LENGTH_SHORT).show()
+                    showMarkers()
+                }
+            }.start()
+        }, 700)
+    }
+
     private fun markTabs() {
         tabs.forEach { (g, v) ->
             v.background = if (g == group) GradientDrawable().apply { setColor(0x44FFFFFF); cornerRadius = 8 * dp } else null
@@ -186,14 +225,13 @@ class Editor(private val ctx: Context) {
     private fun updateInfo() {
         val v = info ?: return
         val p = Prefs(ctx)
-        val lines = mutableListOf("끌기 = 옮기기")
+        val lines = mutableListOf(if (capture) "📷 켬: 대상이 화면에 보일 때 마커를 그 위에 두고 탭 → 그 자리 이미지 저장(★)" else "끌기 = 옮기기")
         if (Spot.values().any { it.group == group && it.optional }) lines += "탭 = 켜기/끄기 (흐린 것 = 꺼짐)"
-        val unset = Spot.values().filter { it.group == group && p.isOn(it) && !p.isSet(it) }
-        if (unset.isNotEmpty()) lines += "빨간 테두리 = 아직 안 옮김: " + unset.joinToString(", ") { it.short }
+        lines += "글자·NPC는 이미지로 자동으로 찾아 누르고, 마커는 못 찾았을 때만 씀. 퍼플 버튼은 설정에서 키(F1~F12 등)를 고르면 자동"
         when (group) {
-            Group.ENTER -> lines += "순간이동·ATS는 퍼플 버튼, 북마크는 목록 첫 줄, 대화는 선택지 글자 위에"
-            Group.TOWN -> lines += "열쇠·메디·세트·버프는 퍼플 버튼이나 게임 단축창 칸 위에"
-            Group.BUY -> lines += "구매 1~5: 말섬 여관 도착 후 누를 곳을 순서대로 (여관 주인 → 선택지 → 수량 → 확인)"
+            Group.ENTER -> lines += "북마크 이름이 ##버땅12시와 다르면: 목록을 열고 📷 켜고 북마크 마커를 그 줄에 두고 탭"
+            Group.TOWN -> lines += "여기 마커는 설정에서 키를 '위치 마커'로 고른 것만 보여요"
+            Group.INN -> lines += "추가 1~3: 방을 대여할 때 확인 창 등이 더 뜨면 누를 곳 (탭해서 켜기)"
             Group.SENSE -> {
                 lines += "MP·HP바 양 끝, 존 글자, ATS 아이콘 위에 맞추기"
                 lines += "지금: " + (CaptureService.reading?.text() ?: if (CaptureService.active) "읽는 중…" else "▶ 실행 전엔 화면 녹화가 꺼져 있어요")

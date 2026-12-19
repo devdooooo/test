@@ -10,46 +10,66 @@ import android.view.WindowManager
 enum class Group(val label: String) {
     ENTER("입장·사냥"),
     TOWN("여관·정비"),
-    BUY("열쇠 구매"),
+    INN("여관 가기"),
     SENSE("감지")
 }
 
+/** 퍼플 화면 버튼 (이미지로 찾아서 누름). POS = 직접 정한 위치, NONE = 안 씀 */
+enum class Key(val label: String, val tpl: String?) {
+    NONE("안 씀", null),
+    POS("위치 마커", null),
+    ALTG("Alt+G", "KEY_ALTG"),
+    ATS("ATS", "KEY_ATS"),
+    ESC("ESC", "KEY_ESC"),
+    F1("F1", "KEY_F1"), F2("F2", "KEY_F2"), F3("F3", "KEY_F3"),
+    F5("F5", "KEY_F5"), F6("F6", "KEY_F6"), F7("F7", "KEY_F7"), F8("F8", "KEY_F8"),
+    F9("F9", "KEY_F9"), F10("F10", "KEY_F10"), F11("F11", "KEY_F11"), F12("F12", "KEY_F12");
+
+    companion object { val BUTTONS = values().filter { it.tpl != null } }
+}
+
 /**
- * 터치 위치 / 감지 위치.
- * 기본값은 퍼플 가로 화면 녹화(2340x1080) 기준 비율 — 같은 비율 화면이면 그대로 맞음.
- * known=false 인 위치는 기본값을 알 수 없어서 직접 옮겨야(설정해야) 실행 가능.
- * optional=true 인 위치는 켜고 끌 수 있음 (꺼 두면 그 단계 건너뜀).
+ * 누를 곳.
+ *  - key != null : 행동 (퍼플 버튼 키를 정해 두면 그 버튼을 이미지로 찾아 누름)
+ *  - tpl != null : 화면에서 이미지(글자·NPC)를 찾아 누름. 못 찾으면 마커 위치
+ *  - 둘 다 없음  : 마커 위치 (구매 추가 단계, 감지 위치)
+ * 위치 기본값은 퍼플 가로 화면 녹화(2340x1080) 기준 비율.
  */
 enum class Spot(
     val label: String, val short: String, val group: Group,
     px: Int, py: Int,
-    val known: Boolean = true, val optional: Boolean = false, val defaultOn: Boolean = true
+    val key: Key? = null,
+    val tpl: String? = null,
+    val required: Boolean = false,
+    val optional: Boolean = false
 ) {
     // 입장·사냥
-    TELEPORT("순간이동 (퍼플 F9 등)", "순간이동", Group.ENTER, 2176, 750),
-    BOOKMARK("북마크 첫 줄 (##버땅12시)", "북마크", Group.ENTER, 545, 56),
-    PORTAL("공간의 일그러짐", "일그러짐", Group.ENTER, 1250, 550),
-    OPT_LAND("대화: 버림받은 자들의 땅", "버땅선택", Group.ENTER, 580, 484),
-    OPT_STEP("대화: 발을 내딛는다", "발을내딛음", Group.ENTER, 560, 364),
-    ATS("ATS 켜기/끄기 (퍼플 ATS)", "ATS", Group.ENTER, 2074, 280),
+    TELEPORT("순간이동", "순간이동", Group.ENTER, 2176, 750, key = Key.F9, required = true),
+    BOOKMARK("북마크 첫 줄 (##버땅12시)", "북마크", Group.ENTER, 542, 56, tpl = "BOOKMARK"),
+    PORTAL("공간의 일그러짐", "일그러짐", Group.ENTER, 1250, 540, tpl = "PORTAL"),
+    OPT_LAND("대화: 버림받은 자들의 땅", "버땅선택", Group.ENTER, 590, 492, tpl = "OPT_LAND"),
+    OPT_STEP("대화: 발을 내딛는다", "발을내딛음", Group.ENTER, 559, 363, tpl = "OPT_STEP"),
+    ATS("ATS 켜기/끄기", "ATS", Group.ENTER, 2266, 626, key = Key.ALTG, required = true),
 
     // 여관·정비
-    INN_KEY("여관열쇠 (F10)", "여관열쇠", Group.TOWN, 1836, 978, known = false),
-    MANA_SET("마나회복 세트 (F7)", "마나세트", Group.TOWN, 1998, 728, optional = true),
-    MEDITATE("메디테이션", "메디", Group.TOWN, 1760, 902, known = false),
-    INT_SET("인트 세트", "인트세트", Group.TOWN, 2042, 874, optional = true, defaultOn = false),
-    BUFF1("버프 1", "버프1", Group.TOWN, 1620, 902, optional = true, defaultOn = false),
-    BUFF2("버프 2", "버프2", Group.TOWN, 1690, 902, optional = true, defaultOn = false),
-    BUFF3("버프 3", "버프3", Group.TOWN, 1690, 978, optional = true, defaultOn = false),
+    INN_KEY("여관열쇠", "여관열쇠", Group.TOWN, 2229, 637, key = Key.F10, required = true),
+    MANA_SET("마나회복 세트", "마나세트", Group.TOWN, 2234, 432, key = Key.F7),
+    MEDITATE("메디테이션", "메디", Group.TOWN, 1760, 902, key = Key.NONE),
+    INT_SET("인트 세트", "인트세트", Group.TOWN, 2042, 874, key = Key.NONE),
+    BUFF1("버프 1", "버프1", Group.TOWN, 1620, 902, key = Key.NONE),
+    BUFF2("버프 2", "버프2", Group.TOWN, 1690, 902, key = Key.NONE),
+    BUFF3("버프 3", "버프3", Group.TOWN, 1690, 978, key = Key.NONE),
 
-    // 열쇠 구매 (열쇠가 없을 때만)
-    RETURN("귀환 주문서", "귀환", Group.BUY, 1620, 978, known = false),
-    TALK_SCROLL("말하는 두루마리 (F8)", "말두", Group.BUY, 1760, 978, known = false),
-    BUY1("구매 1 (여관 주인)", "구매1", Group.BUY, 1170, 420, optional = true, defaultOn = false),
-    BUY2("구매 2", "구매2", Group.BUY, 600, 300, optional = true, defaultOn = false),
-    BUY3("구매 3", "구매3", Group.BUY, 600, 360, optional = true, defaultOn = false),
-    BUY4("구매 4", "구매4", Group.BUY, 600, 420, optional = true, defaultOn = false),
-    BUY5("구매 5", "구매5", Group.BUY, 600, 480, optional = true, defaultOn = false),
+    // 여관 가기 (여관열쇠가 안 될 때: 귀환 → 말하는 두루마리 → 말섬 여관 → 셀레나)
+    RETURN("귀환 주문서", "귀환", Group.INN, 1620, 978, key = Key.NONE),
+    TALK_SCROLL("말하는 두루마리", "말두", Group.INN, 1961, 641, key = Key.F8),
+    TALK_INN("두루마리 목록: 말하는 섬 여관", "말섬여관", Group.INN, 507, 316, tpl = "TALK_INN"),
+    INNKEEPER("여관 주인 셀레나", "셀레나", Group.INN, 721, 476, tpl = "INNKEEPER"),
+    RENT("대화: 방을 대여한다", "방대여", Group.INN, 569, 259, tpl = "RENT"),
+    BUY1("대여 후 추가 터치 1", "추가1", Group.INN, 600, 420, optional = true),
+    BUY2("대여 후 추가 터치 2", "추가2", Group.INN, 600, 480, optional = true),
+    BUY3("대여 후 추가 터치 3", "추가3", Group.INN, 600, 540, optional = true),
+    ENTER_ROOM("대화: 방 또는 홀로 들어간다", "방입장", Group.INN, 614, 336, tpl = "ENTER_ROOM"),
 
     // 감지 (화면 색을 읽는 곳)
     MP_L("MP바 왼쪽 끝", "MP◀", Group.SENSE, 1200, 880),
@@ -61,10 +81,10 @@ enum class Spot(
 
     val fx = px / 2340f
     val fy = py / 1080f
-    val buyStep get() = this == BUY1 || this == BUY2 || this == BUY3 || this == BUY4 || this == BUY5
+    val isAction get() = key != null
 
     companion object {
-        val BUYS = listOf(BUY1, BUY2, BUY3, BUY4, BUY5)
+        val EXTRAS = listOf(BUY1, BUY2, BUY3)
         val BUFFS = listOf(BUFF1, BUFF2, BUFF3)
     }
 }
@@ -85,36 +105,34 @@ class Prefs(ctx: Context) {
         sp.edit().putFloat("x_${s.name}", fx.coerceIn(0f, 1f)).putFloat("y_${s.name}", fy.coerceIn(0f, 1f))
             .putBoolean("set_${s.name}", true).apply()
     }
-    /** 직접 옮긴 적 있는지 (기본값을 모르는 위치는 이게 true 여야 실행 가능) */
-    fun isSet(s: Spot) = s.known || b("set_${s.name}", false)
-    fun isOn(s: Spot) = !s.optional || b("on_${s.name}", s.defaultOn)
-    fun setOn(s: Spot, v: Boolean) = pb("on_${s.name}", v)
+    fun isSet(s: Spot) = b("set_${s.name}", false)
     fun resetPos(s: Spot) { sp.edit().remove("x_${s.name}").remove("y_${s.name}").remove("set_${s.name}").apply() }
-
-    /** 화면 좌표(px) */
     fun px(s: Spot, w: Int) = fx(s) * w
     fun py(s: Spot, h: Int) = fy(s) * h
 
+    /** 행동에 쓸 퍼플 버튼 */
+    fun key(s: Spot): Key = s.key?.let { d -> runCatching { Key.valueOf(sp.getString("key_${s.name}", d.name)!!) }.getOrDefault(d) } ?: Key.NONE
+    fun setKey(s: Spot, k: Key) = sp.edit().putString("key_${s.name}", k.name).apply()
+
+    /** 켜짐: 행동은 키가 '안 씀'이 아니면, 추가 터치는 스위치 */
+    fun isOn(s: Spot) = when {
+        s.isAction -> key(s) != Key.NONE
+        s.optional -> b("on_${s.name}", false)
+        else -> true
+    }
+    fun setOn(s: Spot, v: Boolean) = pb("on_${s.name}", v)
+
     // ---- 턴 설정 ----
-    /** MP가 이 % 이하이면 귀환 */
     var mpReturn: Int get() = i("mpReturn", 5); set(v) = pi("mpReturn", v)
-    /** HP가 이 % 이하이면 위험 귀환 */
     var hpReturn: Int get() = i("hpReturn", 35); set(v) = pi("hpReturn", v)
-    /** MP가 이 % 이상이면 '가득' */
     var mpFull: Int get() = i("mpFull", 97); set(v) = pi("mpFull", v)
-    /** 북마크 줄 탭 횟수 (한 번 누르면 바로 이동이면 1, 두 번 눌러야 하면 2) */
     var bookmarkTaps: Int get() = i("bookmarkTaps", 1); set(v) = pi("bookmarkTaps", v)
-    /** MP 회복 최대 대기(분) — 넘으면 정지 */
     var restMaxMin: Int get() = i("restMaxMin", 15); set(v) = pi("restMaxMin", v)
-    /** 구매 단계 사이 간격(ms) */
     var buyGap: Int get() = i("buyGap", 1500); set(v) = pi("buyGap", v)
-    /** 말하는 두루마리 사용 후 도착 대기(ms) */
-    var talkWait: Int get() = i("talkWait", 4000); set(v) = pi("talkWait", v)
-    /** 버프·세트 사이 간격(ms) */
+    /** 말하는 두루마리로 여관 도착까지 대기(ms) */
+    var talkWait: Int get() = i("talkWait", 3000); set(v) = pi("talkWait", v)
     var buffGap: Int get() = i("buffGap", 1500); set(v) = pi("buffGap", v)
-    /** 최대 턴 수 (0 = 무제한) */
     var maxTurns: Int get() = i("maxTurns", 0); set(v) = pi("maxTurns", v)
-    /** 여관열쇠 쓰기 전에 ATS 끄기 */
     var atsOffBeforeReturn: Boolean get() = b("atsOff", true); set(v) = pb("atsOff", v)
     var vibrate: Boolean get() = b("vibrate", true); set(v) = pb("vibrate", v)
 
@@ -124,19 +142,13 @@ class Prefs(ctx: Context) {
     var overlayY: Int get() = i("overlayY", 0); set(v) = pi("overlayY", v)
     var lastStop: String get() = sp.getString("lastStop", "") ?: ""; set(v) = sp.edit().putString("lastStop", v).apply()
 
-    /** 실행 전에 꼭 정해야 하는데 아직 안 정한 위치 */
-    fun missingSpots(): List<Spot> = Spot.values().filter { s ->
-        if (!isOn(s) || isSet(s)) false
-        else when (s.group) {
-            Group.BUY -> anyBuyOn()      // 구매를 안 쓰면 귀환·말두 위치도 필요 없음
-            else -> true
-        }
-    }
-    fun anyBuyOn() = Spot.BUYS.any { isOn(it) }
+    /** 실행 전에 꼭 정해야 하는데 안 된 것 */
+    fun missing(): List<String> = Spot.values().filter { s ->
+        s.isAction && ((s.required && key(s) == Key.NONE) || (key(s) == Key.POS && !isSet(s)))
+    }.map { if (key(it) == Key.POS) "${it.short}(위치)" else "${it.short}(버튼)" }
 }
 
 object Util {
-    /** 현재 화면의 실제 해상도 (회전 반영) */
     @Suppress("DEPRECATION")
     fun screenSize(ctx: Context): Point {
         val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -150,6 +162,5 @@ object Util {
 
     fun densityDpi(ctx: Context) = ctx.resources.displayMetrics.densityDpi
 
-    /** 가로 화면(게임 중)인지 */
     fun isLandscape(ctx: Context): Boolean = screenSize(ctx).let { it.x > it.y }
 }

@@ -39,6 +39,11 @@ class CaptureService : Service() {
         @Volatile var aliveAt = 0L
         /** 녹화 허용 후 바로 턴사냥 시작 */
         @Volatile var startAfterReady = false
+        /** 최근 화면 그림 (이미지 찾기용) — lock 으로 보호, seq 는 새 프레임마다 증가 */
+        val lock = Any()
+        var bmp: android.graphics.Bitmap? = null
+        var bmpW = 0
+        @Volatile var seq = 0L
     }
 
     private lateinit var thread: HandlerThread
@@ -140,6 +145,7 @@ class CaptureService : Service() {
                     try {
                         // 세로 화면(다른 앱)에서는 판독하지 않음
                         reading = if (img.width > img.height) Screen.read(img, Prefs(this@CaptureService)) else null
+                        keepFrame(img)
                     } finally { img.close() }
                 }
                 aliveAt = SystemClock.uptimeMillis()
@@ -148,7 +154,30 @@ class CaptureService : Service() {
         }
     }
 
+    /** 이미지 찾기용으로 화면 복사 (줄 끝 여백 포함 폭, 버퍼에 다 들어가는 줄까지만) */
+    private fun keepFrame(img: android.media.Image) {
+        val plane = img.planes[0]
+        val buf = plane.buffer
+        val rowPx = plane.rowStride / plane.pixelStride
+        val rows = minOf(img.height, buf.capacity() / plane.rowStride)
+        if (rows <= 0) return
+        synchronized(lock) {
+            var b = bmp
+            if (b == null || b.width != rowPx || b.height != rows) {
+                b?.recycle()
+                b = android.graphics.Bitmap.createBitmap(rowPx, rows, android.graphics.Bitmap.Config.ARGB_8888)
+                bmp = b
+            }
+            buf.rewind()
+            b!!.copyPixelsFromBuffer(buf)
+            buf.rewind()
+            bmpW = img.width
+            seq++
+        }
+    }
+
     override fun onDestroy() {
+        synchronized(lock) { bmp?.recycle(); bmp = null }
         active = false
         reading = null
         if (::h.isInitialized) h.removeCallbacksAndMessages(null)

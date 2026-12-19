@@ -161,12 +161,16 @@ class TapService : AccessibilityService() {
     private var editBtn: BarButton? = null
     private var statusView: TextView? = null
     private var fixedStatus: String? = null
+    /** 실행 중에는 숨기는 버튼 (바를 왼쪽 아래 검은 여백으로 작게 옮겨서 대화창·버튼을 가리지 않게) */
+    private var runHide: List<View> = emptyList()
+    private var compact = false
 
     val overlayShown get() = bar != null
 
     private val statusTick = object : Runnable {
         override fun run() {
             updateStatusText()
+            refreshPlay()
             h.postDelayed(this, 700)
         }
     }
@@ -245,23 +249,25 @@ class TapService : AccessibilityService() {
             editor.toggle()
             refreshPlay()
         }
-        btn(BarIcon.SETTINGS, "설정", Color.WHITE) {
+        val gear = btn(BarIcon.SETTINGS, "설정", Color.WHITE) {
             if (hunter.running) Controller.pause(this)
             editor.close()
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
-        btn(BarIcon.CLOSE, "종료", 0xFFFF6B6B.toInt()) { Controller.exit(this) }
+        val close = btn(BarIcon.CLOSE, "종료", 0xFFFF6B6B.toInt()) { Controller.exit(this) }
+        runHide = listOf(handle, playBtn!!, editBtn!!, gear, close)
 
         statusView = TextView(this).apply {
             textSize = 10f; setTextColor(Color.WHITE); maxLines = 2
             setPadding((6 * dp).toInt(), 0, 0, 0)
-            minWidth = (150 * dp).toInt()
+            minWidth = (120 * dp).toInt()
         }
         layout.addView(statusView)
 
         wm.addView(layout, lp)
         bar = layout
         barLp = lp
+        compact = false
         refreshPlay()
         updateStatusText()
     }
@@ -279,7 +285,18 @@ class TapService : AccessibilityService() {
 
     /** 실행 중이면 ▶ 초록, 위치 편집 중이면 노란 배경 */
     fun refreshPlay() {
-        playBtn?.tint = if (hunter.running) 0xFF2EE66B.toInt() else Color.WHITE
+        val run = hunter.running
+        val v = bar; val lp = barLp
+        if (v != null && lp != null && run != compact) {
+            compact = run
+            runHide.forEach { it.visibility = if (run) View.GONE else View.VISIBLE }
+            val p = Prefs(this)
+            if (run) { lp.gravity = Gravity.BOTTOM or Gravity.LEFT; lp.x = 0; lp.y = 0 }
+            else { lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; lp.x = p.overlayX; lp.y = p.overlayY }
+            statusView?.maxWidth = ((if (run) 170 else 400) * resources.displayMetrics.density).toInt()
+            runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).updateViewLayout(v, lp) }
+        }
+        playBtn?.tint = if (run) 0xFF2EE66B.toInt() else Color.WHITE
         editBtn?.background = if (editor.isOpen) GradientDrawable().apply {
             setColor(0x66FFD43B); cornerRadius = 14 * resources.displayMetrics.density
         } else null
@@ -303,9 +320,9 @@ object Controller {
             return false
         }
         val p = Prefs(ctx)
-        val miss = p.missingSpots()
+        val miss = p.missing()
         if (miss.isNotEmpty()) {
-            Toast.makeText(ctx, "위치를 먼저 정해 주세요: " + miss.joinToString(", ") { it.short }, Toast.LENGTH_LONG).show()
+            Toast.makeText(ctx, "먼저 정해 주세요: " + miss.joinToString(", "), Toast.LENGTH_LONG).show()
             return false
         }
         if (!Util.isLandscape(ctx)) {

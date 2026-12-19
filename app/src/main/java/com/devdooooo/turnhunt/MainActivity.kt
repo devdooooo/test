@@ -85,17 +85,19 @@ class MainActivity : Activity() {
         // ---- 사용 순서 ----
         val guide = card("사용 순서")
         guide.addView(sub(
-            "1. 게임 안에서 북마크(기억) 이름을 ##버땅12시 처럼 ##로 시작하게 해서 목록 첫 줄에 오게 하기\n" +
-            "2. 퍼플 게임 화면에서 플로팅 바 [위치] → 묶음마다 마커를 끌어서 맞추기\n" +
-            "   · 입장·사냥: 순간이동, 북마크 첫 줄, 공간의 일그러짐, 대화 선택지 2개, ATS\n" +
-            "   · 여관·정비: 여관열쇠, 메디테이션 (+ 마나·인트 세트, 버프는 탭해서 켜기)\n" +
-            "   · 열쇠 구매: 귀환, 말하는 두루마리, 구매 1~5 (말섬 여관에서 누를 곳 순서대로)\n" +
-            "   · 감지: 기본값이 맞는지 '지금:' 줄로 확인 (MP·HP %, 존, ATS)\n" +
-            "3. 여관·사냥터·오렌 설벽 어디서든 ▶ 실행 — 지금 위치를 보고 이어서 시작\n" +
-            "4. 정지: 플로팅 바 ■ 또는 볼륨 다운 키. 문제가 생기면 스스로 멈추고 알림\n\n" +
-            "턴 순서: MP 가득 → 순간이동 → 일그러짐 입장 → ATS 사냥 → MP 부족·HP 위험 → 여관열쇠 → 메디 → 반복\n" +
-            "여관열쇠가 없으면: 귀환 → 말하는 두루마리 → 구매 1~5 → 여관열쇠"
+            "1. 아래 '퍼플 버튼'에서 행동마다 누를 퍼플 키(F1~F12, Alt+G 등)를 고르기 — 버튼은 화면에서 글자로 찾아 눌러요\n" +
+            "2. 북마크 이름을 ##버땅12시 로 (다른 이름이면 [위치] › 📷 이미지 등록)\n" +
+            "3. 대화 선택지·두루마리 목록·셀레나·공간의 일그러짐은 이미지로 자동으로 찾아요\n" +
+            "4. 여관·사냥터·오렌 설벽 어디서든 ▶ 실행 — 지금 위치를 보고 이어서 시작\n" +
+            "5. 정지: 플로팅 바 ■ 또는 볼륨 다운 키. 문제가 생기면 스스로 멈추고 알림\n\n" +
+            "턴: MP 가득 → 순간이동 → 일그러짐 입장 → ATS 사냥 → MP 부족·HP 위험 → 여관열쇠 → 메디 → 반복\n" +
+            "여관열쇠로 안 들어가지면: 귀환 → 말하는 두루마리 › 말하는 섬 여관 → 셀레나 › 방을 대여한다 (이미 빌렸으면 건너뜀) → 셀레나 › 방 또는 홀로 들어간다"
         ))
+
+        // ---- 퍼플 버튼 ----
+        val keyCard = card("퍼플 버튼 (행동마다 누를 키)")
+        keyCard.addView(sub("탭해서 바꾸기. '안 씀'이면 그 단계를 건너뛰어요 (순간이동·ATS·여관열쇠는 꼭 필요)"))
+        for (sp in Spot.values().filter { it.isAction }) keyRow(keyCard, sp)
 
         // ---- 턴 설정 ----
         val cfg = card("턴 설정")
@@ -106,13 +108,13 @@ class MainActivity : Activity() {
         num(cfg, "북마크 탭 횟수 (1 또는 2)", p.bookmarkTaps) { p.bookmarkTaps = it.coerceIn(1, 3) }
         num(cfg, "세트·버프 사이 간격 (ms)", p.buffGap) { p.buffGap = it.coerceIn(300, 10000) }
         num(cfg, "말하는 두루마리 후 대기 (ms)", p.talkWait) { p.talkWait = it.coerceIn(1000, 20000) }
-        num(cfg, "구매 단계 사이 간격 (ms)", p.buyGap) { p.buyGap = it.coerceIn(300, 10000) }
+        num(cfg, "대여 후 추가 터치 간격 (ms)", p.buyGap) { p.buyGap = it.coerceIn(300, 10000) }
         num(cfg, "최대 턴 수 (0 = 무제한)", p.maxTurns) { p.maxTurns = it.coerceIn(0, 999) }
         toggle(cfg, "여관열쇠 쓰기 전에 ATS 끄기", p.atsOffBeforeReturn) { p.atsOffBeforeReturn = it }
         toggle(cfg, "멈추면 진동", p.vibrate) { p.vibrate = it }
 
         // ---- 위치 상태 ----
-        val sp = card("위치 상태 (편집은 게임 화면의 플로팅 바 [위치])")
+        val sp = card("이미지로 찾는 것 (등록은 플로팅 바 [위치] › 📷)")
         spotText = sub("")
         sp.addView(spotText)
 
@@ -132,22 +134,47 @@ class MainActivity : Activity() {
         val lines = mutableListOf<String>()
         lines += if (a11y) "✓ 접근성 켜짐" else "✗ 접근성 꺼짐 — ① 부터 해 주세요"
         if (a11y) lines += if (TapService.instance?.overlayShown == true) "✓ 플로팅 바 표시 중" else "플로팅 바 숨김 — '플로팅 바 다시 띄우기'"
-        val miss = p.missingSpots()
-        lines += if (miss.isEmpty()) "✓ 필요한 위치 모두 설정됨" else "✗ 위치 미설정: " + miss.joinToString(", ") { it.short }
+        val miss = p.missing()
+        lines += if (miss.isEmpty()) "✓ 필요한 버튼 모두 설정됨" else "✗ 정해 주세요: " + miss.joinToString(", ")
         if (p.lastStop.isNotEmpty()) lines += "마지막 정지: ${p.lastStop}"
         statusText.text = lines.joinToString("\n")
         statusText.setTextColor(if (a11y && miss.isEmpty()) OK else DANGER)
 
-        spotText.text = Group.values().joinToString("\n\n") { g ->
-            "[${g.label}]\n" + Spot.values().filter { it.group == g }.joinToString("\n") { s ->
-                val st = when {
-                    !p.isOn(s) -> "꺼짐"
-                    !p.isSet(s) -> "✗ 미설정"
-                    else -> "✓"
-                }
-                "  ${s.label} — $st"
+        spotText.text = Spot.values().filter { it.tpl != null || it.optional }.joinToString("\n") { s ->
+            val st = when {
+                s.optional -> if (p.isOn(s)) "켜짐" else "꺼짐"
+                Vision.hasUser(this, s.tpl!!) -> "★ 내가 등록한 이미지"
+                else -> "기본 이미지"
+            }
+            "  ${s.label} — $st"
+        }
+        keyButtons.forEach { (sp, tv) -> tv.text = p.key(sp).label }
+    }
+
+    private val keyButtons = LinkedHashMap<Spot, TextView>()
+
+    private fun keyRow(parent: LinearLayout, sp: Spot) {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(4), 0, px(4)) }
+        row.addView(TextView(this).apply { text = sp.label + if (sp.required) " *" else ""; textSize = 14f; setTextColor(TEXT) },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val tv = TextView(this).apply {
+            text = p.key(sp).label; textSize = 14f; setTextColor(ACCENT); gravity = Gravity.CENTER
+            background = GradientDrawable().apply { setColor(0xFFEFF4FF.toInt()); cornerRadius = 8 * dp }
+            setPadding(px(10), px(6), px(10), px(6))
+            setOnClickListener {
+                val opts = Key.values()
+                android.app.AlertDialog.Builder(this@MainActivity)
+                    .setTitle(sp.label)
+                    .setItems(opts.map { it.label }.toTypedArray()) { _, i ->
+                        p.setKey(sp, opts[i])
+                        if (opts[i] == Key.POS) Toast.makeText(this@MainActivity, "게임 화면의 플로팅 바 [위치]에서 마커를 옮겨 주세요", Toast.LENGTH_LONG).show()
+                        refresh()
+                    }.show()
             }
         }
+        keyButtons[sp] = tv
+        row.addView(tv, LinearLayout.LayoutParams(px(110), LinearLayout.LayoutParams.WRAP_CONTENT))
+        parent.addView(row)
     }
 
     private fun isA11yOn(): Boolean {
