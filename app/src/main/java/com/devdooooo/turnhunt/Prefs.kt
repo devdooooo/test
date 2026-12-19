@@ -51,6 +51,7 @@ enum class Spot(
     OPT_ABYSS("대화: 버림받은 자들의 땅:심연", "심연선택", Group.ENTER, 620, 544, tpl = "OPT_ABYSS"),
     OPT_STEP("대화: 발을 내딛는다", "발을내딛음", Group.ENTER, 559, 363, tpl = "OPT_STEP"),
     ATS("ATS 켜기/끄기", "ATS", Group.ENTER, 2266, 626, key = Key.ALTG, required = true),
+    TELE("텔레포트 (적 찾기)", "텔포", Group.ENTER, 2042, 874, key = Key.F11),
 
     // 여관·정비
     INN_KEY("여관열쇠", "여관열쇠", Group.TOWN, 2229, 637, key = Key.F10, required = true),
@@ -133,6 +134,8 @@ class Prefs(ctx: Context) {
     /** 말하는 두루마리로 여관 도착까지 대기(ms) */
     var talkWait: Int get() = i("talkWait", 3000); set(v) = pi("talkWait", v)
     var buffGap: Int get() = i("buffGap", 1500); set(v) = pi("buffGap", v)
+    /** ATS 중 이 초 동안 MP가 안 줄면(= 싸우는 중 아님) 텔레포트 */
+    var teleIdleSec: Int get() = i("teleIdleSec", 3); set(v) = pi("teleIdleSec", v)
     var maxTurns: Int get() = i("maxTurns", 0); set(v) = pi("maxTurns", v)
     /** 입장할 사냥터: false = 버림받은 자들의 땅, true = 버림받은 자들의 땅:심연 */
     var huntAbyss: Boolean get() = b("huntAbyss", false); set(v) = pb("huntAbyss", v)

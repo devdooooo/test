@@ -328,12 +328,27 @@ class Hunter(private val svc: TapService) {
         var lowMp = 0; var lowHp = 0; var dead = 0
         var outSince = 0L; var atsOffSince = 0L; var atsRetry = 0
         var last: Reading? = null
+        // 적 찾기 텔레포트: ATS가 켜지면 바로 한 번, 그 뒤 N초 동안 MP가 안 줄면(안 싸우면) 또
+        val teleOn = pr.isOn(Spot.TELE)
+        val idleMs = pr.teleIdleSec.coerceIn(1, 60) * 1000L
+        var lastMp = -1
+        var lastDrop = now()
+        var lastTele = 0L
+        var teles = 0
+        if (teleOn && read().ats) {
+            setStatus("턴 ${turn + 1} · 텔레포트 (적 찾기)")
+            press(Spot.TELE, 300); lastTele = now(); lastDrop = now(); teles++
+        }
         while (true) {
             delay(500)
             val r = CaptureService.reading ?: continue
             if (r === last) continue
             last = r
-            setStatus("턴 ${turn + 1} · 사냥 · MP ${r.mp}% HP ${r.hp}%${if (r.ats) "" else " · ATS 꺼짐"}")
+            setStatus("턴 ${turn + 1} · 사냥 · MP ${r.mp}% HP ${r.hp}%${if (r.ats) "" else " · ATS 꺼짐"}${if (teleOn) " · 텔포 $teles" else ""}")
+
+            // MP가 줄었으면 싸우는 중
+            if (lastMp >= 0 && r.mp < lastMp) lastDrop = now()
+            lastMp = r.mp
 
             if (r.zone == Zone.COMBAT || r.zone == Zone.UNKNOWN) outSince = 0
             else if (outSince == 0L) outSince = now()
@@ -342,6 +357,12 @@ class Hunter(private val svc: TapService) {
             if (r.hp <= 3) { if (++dead >= 6) throw Stop("HP가 0이에요 — 사망한 것 같아요") } else dead = 0
             if (r.hp in 4..pr.hpReturn) { if (++lowHp >= 2) { setStatus("HP 위험 → 귀환"); return } } else lowHp = 0
             if (r.mp <= pr.mpReturn) { if (++lowMp >= 3) { setStatus("MP 부족 → 귀환"); return } } else lowMp = 0
+
+            // ATS 켜져 있는데 N초 동안 MP 그대로 → 텔레포트로 적 찾기
+            if (teleOn && r.ats && r.zone == Zone.COMBAT && now() - lastDrop >= idleMs && now() - lastTele >= idleMs) {
+                press(Spot.TELE, 300)
+                lastTele = now(); lastDrop = now(); lastMp = -1; teles++
+            }
 
             if (!r.ats) {
                 if (atsOffSince == 0L) atsOffSince = now()
