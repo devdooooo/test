@@ -165,11 +165,11 @@ class TapService : AccessibilityService() {
     // ---------- 화면 최상단 플로팅 바 ----------
     private var bar: LinearLayout? = null
     private val editor by lazy { MarkerEditor(this).also { it.onChange = { refreshOverlay() } } }
-    private var playBtn: TextView? = null
-    private var editBtn: TextView? = null
-    private var delBtn: TextView? = null
-    private var viewBtn: TextView? = null
-    private var areaBtn: TextView? = null
+    private var playBtn: BarButton? = null
+    private var editBtn: BarButton? = null
+    private var delBtn: BarButton? = null
+    private var viewBtn: BarButton? = null
+    private var areaBtn: BarButton? = null
     private var barLp: WindowManager.LayoutParams? = null
     /** 접기 상태·화면 방향에 맞게 바 버튼 보이기/숨기기 */
     private var barLayout: () -> Unit = {}
@@ -202,7 +202,7 @@ class TapService : AccessibilityService() {
             background = GradientDrawable().apply {
                 setColor(0xDD2A2A2A.toInt()); cornerRadius = 26 * dp
             }
-            setPadding((10 * dp).toInt(), 0, (10 * dp).toInt(), 0)
+            setPadding((8 * dp).toInt(), (2 * dp).toInt(), (8 * dp).toInt(), (2 * dp).toInt())
         }
 
         val lp = WindowManager.LayoutParams(
@@ -222,14 +222,12 @@ class TapService : AccessibilityService() {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
 
-        fun btn(label: String, color: Int, onClick: () -> Unit) = TextView(this).apply {
-            text = label; textSize = 20f; setTextColor(color); gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams((44 * dp).toInt(), (46 * dp).toInt())
+        fun btn(icon: BarIcon, label: String, color: Int, onClick: () -> Unit) = BarButton(this, icon, label, color).apply {
             setOnClickListener { onClick() }
         }.also { layout.addView(it) }
 
-        // ⠿ 손잡이: 끌어서 위치 이동
-        val handle = btn("⠿", Color.GRAY) {}
+        // 손잡이: 끌어서 위치 이동
+        val handle = btn(BarIcon.GRIP, "이동", Color.GRAY) {}
         var downX = 0f; var downY = 0f; var startX = 0; var startY = 0
         handle.setOnTouchListener { _, e ->
             when (e.action) {
@@ -244,31 +242,31 @@ class TapService : AccessibilityService() {
             }
             true
         }
-        playBtn = btn("▶", Color.WHITE) {
+        playBtn = btn(BarIcon.PLAY, "실행", Color.WHITE) {
             editor.endEditing()
             if (Controller.start(this)) Toast.makeText(this, "실행", Toast.LENGTH_SHORT).show()
         }
-        btn("■", Color.WHITE) { Controller.pause(this) }
-        val gear = btn("⚙", Color.WHITE) {
+        btn(BarIcon.PAUSE, "정지", Color.WHITE) { Controller.pause(this) }
+        val gear = btn(BarIcon.SETTINGS, "설정", Color.WHITE) {
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
-        editBtn = btn("🎯", Color.WHITE) { editor.toggleEdit() }     // 위치 편집 (끌어서 이동/추가)
-        delBtn = btn("🗑", Color.WHITE) { editor.toggleDelete() }    // 위치 삭제 (탭해서 삭제)
-        viewBtn = btn("👁", Color.WHITE) { editor.toggleView() }     // 위치 표시/숨김
-        areaBtn = btn("▣", 0xFFFF9FE3.toInt()) { editor.toggleArea() } // 디버프 검색 영역 설정
-        val close = btn("✕", 0xFFFF6B6B.toInt()) { Controller.exit(this) }
+        editBtn = btn(BarIcon.TARGET, "위치", Color.WHITE) { editor.toggleEdit() }        // 위치 편집 (끌어서 이동/추가)
+        delBtn = btn(BarIcon.TRASH, "삭제", Color.WHITE) { editor.toggleDelete() }        // 위치 삭제 (탭해서 삭제)
+        viewBtn = btn(BarIcon.EYE, "보기", Color.WHITE) { editor.toggleView() }           // 위치 표시/숨김
+        areaBtn = btn(BarIcon.AREA, "영역", 0xFFFF9FE3.toInt()) { editor.toggleArea() }    // 디버프 검색 영역 설정
+        val close = btn(BarIcon.CLOSE, "종료", 0xFFFF6B6B.toInt()) { Controller.exit(this) }
 
         // 접기/펼치기: 접으면 ⠿ ▶ ■ › 만 남김. 세로 화면에서는 🎯🗑👁▣ 숨김
         val extras = listOf(gear, editBtn!!, delBtn!!, viewBtn!!, areaBtn!!, close)
         val landOnly = setOf(editBtn!!, delBtn!!, viewBtn!!, areaBtn!!)
-        lateinit var fold: TextView
+        lateinit var fold: BarButton
         barLayout = {
             val c = p.barCollapsed
             val land = Util.isLandscape(this)
             extras.forEach { it.visibility = if (!c && (it !in landOnly || land)) View.VISIBLE else View.GONE }
-            fold.text = if (c) "›" else "‹"
+            if (c) fold.set(BarIcon.CHEVRON_R, "펼치기") else fold.set(BarIcon.CHEVRON_L, "접기")
         }
-        fold = btn("‹", Color.GRAY) {
+        fold = btn(BarIcon.CHEVRON_L, "접기", Color.GRAY) {
             p.barCollapsed = !p.barCollapsed
             barLayout()
         }
@@ -296,9 +294,9 @@ class TapService : AccessibilityService() {
 
     /** 실행 중이면 ▶ 를 초록색으로 */
     fun refreshOverlay() {
-        playBtn?.setTextColor(if (Prefs(this).running) 0xFF2EE66B.toInt() else Color.WHITE)
+        playBtn?.tint = if (Prefs(this).running) 0xFF2EE66B.toInt() else Color.WHITE
         // 켜진 모드 버튼은 노란 배경으로 강조
-        fun mark(v: TextView?, on: Boolean) {
+        fun mark(v: View?, on: Boolean) {
             v?.background = if (on) GradientDrawable().apply {
                 setColor(0x66FFD43B); cornerRadius = 14 * resources.displayMetrics.density
             } else null
