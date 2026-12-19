@@ -68,7 +68,8 @@ class MainActivity : Activity() {
 
     // 7. 디버프 감지
     private lateinit var swDebuff: Switch; private lateinit var debuffRows: LinearLayout
-    private lateinit var etDebThr: EditText; private lateinit var etDebInt: EditText
+    private lateinit var etDebInt: EditText
+    private val debThr = mutableListOf<EditText>()
     private lateinit var etDebCd: EditText
     private val debOn = mutableListOf<Switch>()
     private val debTimes = mutableListOf<EditText>()
@@ -182,7 +183,6 @@ class MainActivity : Activity() {
         swDebuff = section("6. 디버프 감지", "위쪽 버프 줄·오른쪽 줄에 디버프 아이콘이 하나라도 보이면 D 터치", p.debuffEnabled) { body ->
             label(body, "디버프별 터치 (D1·D2·D3 위치는 🎯 에서 지정)")
             debuffRows = rows(body)
-            etDebThr = field(body, "일치율 기준 (%, 높을수록 엄격)", p.debuffThreshold.toString(), number = true)
             etDebInt = field(body, "검사 간격 (ms)", p.debuffInterval.toString(), number = true)
             etDebCd = field(body, "같은 디버프 재실행 대기 (ms)", p.debuffCooldown.toString(), number = true)
             pill(body, "🧪  5초 뒤 10초 동안 디버프 일치율 보기", ACCENT_SOFT, ACCENT) { debuffTest() }
@@ -190,7 +190,8 @@ class MainActivity : Activity() {
                     "🎯 편집 중 분홍 점선 사각형의 모서리를 끌어서 범위를 조절하세요.\n" +
                     "• 화면 녹화가 필요하고, 가로 화면에서만 동작해요.\n" +
                     "• 2번 연속으로 보이면 발동하고, 디버프가 계속 걸려 있으면 재실행 대기마다 다시 터치합니다.\n" +
-                    "• 처음엔 테스트로 일치율을 확인하세요: 디버프가 없을 때 기준보다 낮고, 걸렸을 때 높게 나와야 합니다.")
+                    "• 일치율 기준은 디버프마다 따로 있어요. 권장값은 디버프 없는 화면 82장에서 오감지 0이면서 가장 잘 잡히도록 계산한 값입니다.\n" +
+                    "• 테스트로 확인하세요: 디버프가 없을 때 기준보다 낮고, 걸렸을 때 높게 나와야 합니다.")
         }!!
         built = true
 
@@ -628,7 +629,7 @@ class MainActivity : Activity() {
     }
 
     private fun buildDebuffRows() {
-        debuffRows.removeAllViews(); debOn.clear(); debTimes.clear(); debDelay.clear()
+        debuffRows.removeAllViews(); debOn.clear(); debTimes.clear(); debDelay.clear(); debThr.clear()
         Debuff.list(this).forEachIndexed { i, d ->
             val box = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -663,6 +664,14 @@ class MainActivity : Activity() {
             val dl = input(d.delayMs.toString(), "300", true, w = 70); debDelay += dl
             rep.addView(dl); rep.addView(small(" ms"))
             box.addView(rep)
+            // 디버프별 일치율 기준
+            val th = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, 0)
+            }
+            th.addView(small("일치율 기준 (권장 ${Debuff.DEFAULT_THR[i]}%)", 1f))
+            val te = input(d.thr.toString(), "${Debuff.DEFAULT_THR[i]}", true, w = 60); debThr += te
+            th.addView(te); th.addView(small(" %"))
+            box.addView(th)
             debuffRows.addView(box)
         }
     }
@@ -792,7 +801,6 @@ class MainActivity : Activity() {
         p.colorInterval = etColorInt.text.toString().toLongOrNull() ?: 200
         p.colorCooldown = etColorCd.text.toString().toLongOrNull() ?: 1000
         p.debuffEnabled = swDebuff.isChecked
-        p.debuffThreshold = (etDebThr.text.toString().toLongOrNull() ?: 70).coerceIn(50, 99)
         p.debuffInterval = (etDebInt.text.toString().toLongOrNull() ?: 300).coerceAtLeast(100)
         p.debuffCooldown = (etDebCd.text.toString().toLongOrNull() ?: 3000).coerceAtLeast(300)
         Debuff.list(this).also { l ->
@@ -800,6 +808,7 @@ class MainActivity : Activity() {
                 debOn.getOrNull(i)?.let { d.on = it.isChecked }
                 debTimes.getOrNull(i)?.let { d.times = (it.text.toString().toIntOrNull() ?: d.times).coerceIn(1, 50) }
                 debDelay.getOrNull(i)?.let { d.delayMs = (it.text.toString().toLongOrNull() ?: d.delayMs).coerceAtLeast(100) }
+                debThr.getOrNull(i)?.let { d.thr = (it.text.toString().toIntOrNull() ?: d.thr).coerceIn(50, 99) }
             }
             Debuff.save(this, l)
         }

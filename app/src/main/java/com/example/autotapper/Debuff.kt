@@ -14,7 +14,7 @@ import org.opencv.imgproc.Imgproc
 
 /** 디버프 1개: 아이콘이 버프 줄에 보이면 (x,y) 를 times 번, delayMs 간격으로 터치 */
 data class DebuffR(val key: String, val name: String, var on: Boolean, var x: Int, var y: Int,
-                   var times: Int = 1, var delayMs: Long = 300)
+                   var times: Int = 1, var delayMs: Long = 300, var thr: Int = 70)
 
 /**
  * 7. 디버프 감지
@@ -23,6 +23,12 @@ data class DebuffR(val key: String, val name: String, var on: Boolean, var x: In
  *  한 번 찾은 크기는 기억해서 다음부터 빠르게 비교.
  */
 object Debuff {
+    /**
+     * 디버프별 일치율 기준 기본값 (%) — 디버프 없는 화면 82장에서 오감지 0, 합성 디버프 화면에서 감지율 최대가 되도록 계산
+     *  사일런스 70 (없는 화면 최고 53%, 감지율 100%) / 커스 패럴라이즈 82 (최고 73%, 100%) / 디케이 포션 70 (최고 63%, 88%)
+     */
+    val DEFAULT_THR = intArrayOf(70, 82, 70)
+
     val TYPES = listOf(
         "silence" to "사일런스",
         "curse_paralyze" to "커스 패럴라이즈",
@@ -43,8 +49,8 @@ object Debuff {
         return TYPES.mapIndexed { i, (key, name) ->
             val o = (0 until (saved?.length() ?: 0)).map { saved!!.getJSONObject(it) }.firstOrNull { it.optString("key") == key }
             if (o != null) DebuffR(key, name, o.optBoolean("on", true), o.getInt("x"), o.getInt("y"),
-                o.optInt("times", 1), o.optLong("delay", 300))
-            else DebuffR(key, name, true, (w * 0.80).toInt(), (h * (0.45 + 0.08 * i)).toInt())
+                o.optInt("times", 1), o.optLong("delay", 300), o.optInt("thr2", DEFAULT_THR[i]))
+            else DebuffR(key, name, true, (w * 0.80).toInt(), (h * (0.45 + 0.08 * i)).toInt(), thr = DEFAULT_THR[i])
         }.toMutableList()
     }
 
@@ -52,7 +58,7 @@ object Debuff {
         val a = JSONArray()
         list.forEach {
             a.put(JSONObject().put("key", it.key).put("on", it.on).put("x", it.x).put("y", it.y)
-                .put("times", it.times).put("delay", it.delayMs))
+                .put("times", it.times).put("delay", it.delayMs).put("thr2", it.thr))
         }
         ctx.applicationContext.getSharedPreferences("cfg", Context.MODE_PRIVATE).edit().putString(K, a.toString()).apply()
     }

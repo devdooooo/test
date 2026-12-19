@@ -246,18 +246,18 @@ class CaptureService : Service() {
 
     private fun onDebuff(sc: DoubleArray, p: Prefs) {
         val now = SystemClock.uptimeMillis()
-        val thr = p.debuffThreshold / 100.0
+        val list = Debuff.list(this)
         if (Debuff.testActive(now)) {
-            toastOnce("디버프 일치율 (기준 ${p.debuffThreshold}%)\n" + Debuff.TYPES.indices.joinToString(" · ") {
-                "${Debuff.TYPES[it].second} ${(sc[it] * 100).toInt()}%${if (sc[it] >= thr) " ✓" else ""}"
+            toastOnce("디버프 일치율 (지금 / 기준)\n" + Debuff.TYPES.indices.joinToString(" · ") {
+                val t = list.getOrNull(it)?.thr ?: Debuff.DEFAULT_THR[it]
+                "${Debuff.TYPES[it].second} ${(sc[it] * 100).toInt()}/$t%${if (sc[it] * 100 >= t) " ✓" else ""}"
             })
             return
         }
         if (!p.running || !p.debuffEnabled) return
-        val list = Debuff.list(this)
         for (i in sc.indices) {
             val d = list.getOrNull(i) ?: continue
-            if (d.on && sc[i] >= thr) debuffHits[i]++ else debuffHits[i] = 0
+            if (d.on && sc[i] * 100 >= d.thr) debuffHits[i]++ else debuffHits[i] = 0
             // 2번 연속으로 보여야 발동 (순간 오인식 방지), 계속 걸려 있으면 재실행 대기마다 다시 발동
             if (debuffHits[i] >= 2 && now - debuffFired[i] >= p.debuffCooldown) {
                 debuffFired[i] = now
