@@ -32,6 +32,32 @@ class Hunter(private val svc: TapService) {
 
     private enum class Phase { REST, GO, ENTER, HUNT, BACK }
 
+    /** 화면의 '장비 1/2' 아이콘으로 지금 세트 읽기 (1 = 지능, 2 = 엠틱). 못 읽으면 null */
+    private suspend fun readSet(): Int? {
+        CaptureService.wantAt = now(); pause(250)
+        val a = find("EQUIP1"); val b = find("EQUIP2")
+        val r = when {
+            a != null && (b == null || a.score >= b.score) -> 1
+            b != null -> 2
+            else -> null
+        }
+        DLog.i("  장비 세트 읽기: ${r ?: "?"} (1=${Vision.last["EQUIP1"]} 2=${Vision.last["EQUIP2"]})")
+        return r
+    }
+
+    /** 세트 바꾸기 + 아이콘으로 확인 (안 바뀌었으면 한 번 더) */
+    private suspend fun switchSet(want: Int) {
+        val spot = if (want == 2) Spot.MANA_SET else Spot.INT_SET
+        val name = if (want == 2) "마나회복(엠틱) 세트" else "지능 세트"
+        repeat(2) { n ->
+            if (!press(spot, 500)) return
+            val cur = readSet()
+            if (cur == want || cur == null) { manaSet = want == 2; DLog.i("  → $name ${if (cur == null) "(아이콘 확인 못 함)" else "✓"}"); return }
+            DLog.i("  $name 로 안 바뀜 (지금 $cur) → 다시 ${n + 1}")
+        }
+        manaSet = want == 2
+    }
+
     /** 체험 턴 서버 기록 (백그라운드) */
     private var licJob: Job? = null
     /** 여관 도착 후 마나 세트·메디를 이미 시작했는지 */
@@ -43,7 +69,7 @@ class Hunter(private val svc: TapService) {
         val pr = p
         val mp = read().mp
         if (mp >= pr.mpFull) return
-        if (!manaSet && press(Spot.MANA_SET, 400)) { manaSet = true; DLog.i("  MP ${mp}% → 마나회복 세트로 변경") }
+        if (!manaSet) { DLog.i("  MP ${mp}% → 마나회복 세트로"); switchSet(2) }
         mediOn = press(Spot.MEDITATE, 500)
         recovering = true
         setStatus("턴 ${turn + 1} · MP 회복 시작")
@@ -312,6 +338,12 @@ class Hunter(private val svc: TapService) {
         if (lost.isNotEmpty()) {
             throw Stop("퍼플 버튼을 못 찾았어요: ${lost.joinToString(", ") { it.label }} — 퍼플 버튼 배치를 확인하거나 설정에서 다른 키를 고르세요")
         }
+        // 출발점 세트: '장비 1/2' 아이콘을 찾아서 (1 = 지능, 2 = 엠틱)
+        when (readSet()) {
+            2 -> { manaSet = true; DLog.i("  시작 세트: 2 (엠틱)") }
+            1 -> { manaSet = false; DLog.i("  시작 세트: 1 (지능)") }
+            else -> DLog.i("  시작 세트 아이콘을 못 찾음 → ${if (manaSet) "엠틱" else "지능"}으로 봄")
+        }
         var phase = when (first.zone) {
             Zone.COMBAT -> Phase.HUNT
             Zone.NORMAL -> Phase.ENTER
@@ -382,7 +414,7 @@ class Hunter(private val svc: TapService) {
         // 모자라면 마나회복 세트로 한 번 바꾸고 → 가득 차면 지능 세트로 바꾼 뒤 축순
         if (read().mp >= pr.mpFull) {
             recovering = false
-            if (manaSet && press(Spot.INT_SET, 400)) { manaSet = false; DLog.i("  MP 가득 → 지능 세트로 변경") }
+            if (manaSet) { DLog.i("  MP 가득 → 지능 세트로"); switchSet(1) }
             else DLog.i("  MP 가득 ${read().mp}% → 세트 그대로(지능) 바로 출발")
         } else {
             if (!recovering) startRecover()
@@ -410,7 +442,7 @@ class Hunter(private val svc: TapService) {
                 if (now() > end) throw Stop("MP가 ${pr.restMaxMin}분 안에 다 차지 않았어요")
             }
             // 가득 참 → 지능 세트로 되돌리고 출발
-            if (manaSet && press(Spot.INT_SET, 400)) { manaSet = false; DLog.i("  MP 가득 → 지능 세트로 변경"); setStatus("턴 ${turn + 1} · 지능 세트") }
+            if (manaSet) { setStatus("턴 ${turn + 1} · 지능 세트"); switchSet(1) }
         }
         for (b in Spot.BUFFS) if (press(b, 0)) { setStatus(b.label); pause(pr.buffGap.toLong()) }
     }
@@ -721,7 +753,7 @@ class Hunter(private val svc: TapService) {
     private suspend fun hunt() {
         ensureAts()
         // ATS 켜면서 바로 지능 세트 (마나 세트로 바꿨던 턴만 — 같은 키 번갈아 바뀜 대비)
-        if (manaSet && press(Spot.INT_SET, 300)) { manaSet = false; DLog.i("  지능 세트로 변경"); setStatus("턴 ${turn + 1} · 지능 세트") }
+        if (manaSet) { setStatus("턴 ${turn + 1} · 지능 세트"); switchSet(1) }
         // 리포트: 사냥 시작 경험치 (텔포보다 먼저, 빠르게 한 번)
         huntStartAt = now()
         expStart = readExpStable()

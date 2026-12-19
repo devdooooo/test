@@ -48,7 +48,10 @@ object Vision {
         put("YES_NO", Spec(intArrayOf(1100, 940, 1700, 1075), 0.88, tx = 36, ty = 12))  // 아래 채팅줄 'Yes/ No' → Yes
         put("SHOP_ROW", Spec(DIALOG, 0.93, tx = 67, ty = 28, topmost = true))  // 상점 창의 축순 줄: 그림 + '순간이동 주문서' (뒤 [수량] 숫자는 빼고)
         put("BUY_BTN", Spec(intArrayOf(430, 560, 1000, 700), 0.88, tx = 38, ty = 15)) // 'Buy'
-        put("SCROLL_ICON", Spec(DIALOG, 0.90))                                // 축순 그림만 (한 번 더 확인)
+        put("SCROLL_ICON", Spec(DIALOG, 0.90))
+        // 장비 세트 아이콘 (오른쪽 아래 단축 칸) — 1 = 지능, 2 = 엠틱. 두 개 점수를 비교해서 높은 쪽
+        put("EQUIP1", Spec(intArrayOf(1450, 820, 1900, 1080), 0.82))
+        put("EQUIP2", Spec(intArrayOf(1450, 820, 1900, 1080), 0.82))                                // 축순 그림만 (한 번 더 확인)
         put("BUY_OK", Spec(intArrayOf(450, 900, 1700, 1080), 0.88))            // '개인 상점: 구매에 성공하였습니다.'
         put("QTY_OK", Spec(DIALOG, 0.80, tx = 30, ty = 16))  // 열쇠 개수 창 아래 OK·CANCEL 줄 → OK
         put("RENTED", Spec(DIALOG, 0.85))                     // '대여 기간은 4시간이며' (대여 완료)
