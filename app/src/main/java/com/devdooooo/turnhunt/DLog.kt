@@ -1,0 +1,141 @@
+package com.devdooooo.turnhunt
+
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.core.content.FileProvider
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.Executors
+
+/**
+ * 디버그 기록: 실패 원인을 찾기 위한 로그 + 화면 캡처.
+ *  - files/log/log.txt : 시간 · 단계 · 터치 좌표 · 이미지 일치율 · 판독값(존/MP/HP/ATS)
+ *  - files/log/*.jpg   : 이미지를 못 찾았을 때 / 멈췄을 때 화면 (최근 12장)
+ * 설정 화면에서 [다운로드] (Download/TurnHunt 폴더) 또는 [Claude에게 보내기] (공유)
+ */
+object DLog {
+    private const val MAX_BYTES = 1_500_000L
+    private const val MAX_SHOTS = 12
+    private val io = Executors.newSingleThreadExecutor()
+    private val tf = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.KOREA)
+    private val ff = SimpleDateFormat("MMdd_HHmmss", Locale.KOREA)
+    @Volatile private var dir: File? = null
+    @Volatile var enabled = true
+    private var lastShot = 0L
+
+    fun init(ctx: Context) {
+        if (dir == null) dir = File(ctx.applicationContext.filesDir, "log").apply { mkdirs() }
+        enabled = Prefs(ctx).debugLog
+    }
+
+    private fun logFile() = dir?.let { File(it, "log.txt") }
+
+    fun i(msg: String) {
+        if (!enabled) return
+        val line = "${tf.format(Date())} $msg\n"
+        io.execute {
+            runCatching {
+                val f = logFile() ?: return@runCatching
+                if (f.length() > MAX_BYTES) {
+                    // 오래된 앞부분 절반을 버림
+                    val keep = f.readText().takeLast((MAX_BYTES / 2).toInt())
+                    f.writeText("…(앞부분 생략)\n" + keep.substringAfter('\n'))
+                }
+                f.appendText(line)
+            }
+        }
+    }
+
+    /** 지금 화면을 jpg 로 저장 (가로 1170 으로 줄임). 같은 이유로 너무 자주 찍지 않게 3초 간격 */
+    fun shot(tag: String, force: Boolean = false) {
+        if (!enabled) return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastShot < 3000) return
+        lastShot = now
+        val copy: Bitmap
+        synchronized(CaptureService.lock) {
+            val b = CaptureService.bmp ?: return
+            val w = CaptureService.bmpW.coerceAtMost(b.width)
+            copy = Bitmap.createBitmap(b, 0, 0, w, b.height)
+        }
+        val name = "${ff.format(Date(now))}_$tag.jpg"
+        i("📷 화면 저장: $name")
+        io.execute {
+            runCatching {
+                val d = dir ?: return@runCatching
+                val sw = 1170
+                val sh = (copy.height * sw / copy.width.toFloat()).toInt()
+                val small = Bitmap.createScaledBitmap(copy, sw, sh, true)
+                File(d, name).outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 82, it) }
+                if (small !== copy) small.recycle()
+                copy.recycle()
+                d.listFiles { f -> f.name.endsWith(".jpg") }?.sortedByDescending { it.name }?.drop(MAX_SHOTS)?.forEach { it.delete() }
+            }
+        }
+    }
+
+    fun files(): List<File> {
+        val d = dir ?: return emptyList()
+        val txt = listOfNotNull(logFile()?.takeIf { it.exists() })
+        val jpg = d.listFiles { f -> f.name.endsWith(".jpg") }?.sortedByDescending { it.name } ?: emptyList()
+        return txt + jpg
+    }
+
+    fun sizeText(): String {
+        val fs = files()
+        val kb = fs.sumOf { it.length() } / 1024
+        return "기록 ${logFile()?.takeIf { it.exists() }?.let { it.length() / 1024 } ?: 0}KB · 화면 ${fs.count { it.name.endsWith(".jpg") }}장 (합계 ${kb}KB)"
+    }
+
+    fun clear() {
+        io.execute { dir?.listFiles()?.forEach { it.delete() } }
+    }
+
+    /** Download/TurnHunt 폴더에 복사. 복사한 파일 수 */
+    fun download(ctx: Context): Int {
+        val stamp = ff.format(Date())
+        var n = 0
+        for (f in files()) {
+            val outName = if (f.name == "log.txt") "turnhunt_log_$stamp.txt" else f.name
+            val mime = if (f.name.endsWith(".txt")) "text/plain" else "image/jpeg"
+            runCatching {
+                if (Build.VERSION.SDK_INT >= 29) {
+                    val cv = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, outName)
+                        put(MediaStore.Downloads.MIME_TYPE, mime)
+                        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/TurnHunt")
+                    }
+                    val uri = ctx.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv) ?: return@runCatching
+                    ctx.contentResolver.openOutputStream(uri)?.use { o -> f.inputStream().use { it.copyTo(o) } }
+                } else {
+                    @Suppress("DEPRECATION")
+                    val d = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "TurnHunt").apply { mkdirs() }
+                    f.copyTo(File(d, outName), overwrite = true)
+                }
+                n++
+            }
+        }
+        return n
+    }
+
+    /** 공유 화면 (Claude 앱 등으로 보내기): 로그 + 최근 화면 6장 */
+    fun share(ctx: Context) {
+        val fs = files().let { all -> all.filter { it.name.endsWith(".txt") } + all.filter { it.name.endsWith(".jpg") }.take(6) }
+        if (fs.isEmpty()) return
+        val uris = ArrayList(fs.map { FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", it) })
+        val i = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = "*/*"
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            putExtra(Intent.EXTRA_TEXT, "두두 턴사냥 디버그 기록 — 실패 원인 찾아줘")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        ctx.startActivity(Intent.createChooser(i, "디버그 기록 보내기").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+}

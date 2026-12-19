@@ -60,6 +60,7 @@ class Hunter(private val svc: TapService) {
     }
 
     private fun setStatus(s: String) {
+        if (s != status && !s.contains("사냥 · MP") && !s.contains("MP 회복 ")) DLog.i("▶ $s")
         status = s
         svc.onStatus()
     }
@@ -87,6 +88,7 @@ class Hunter(private val svc: TapService) {
             }
             delay(250)
         }
+        DLog.i("  기다림 ${ms}ms 시간 초과 — 판독 ${CaptureService.reading?.text()}")
         return false
     }
 
@@ -96,6 +98,7 @@ class Hunter(private val svc: TapService) {
     private suspend fun locateKeys() {
         setStatus("퍼플 버튼 찾는 중…")
         keys = withContext(Dispatchers.Default) { Vision.locateKeys(svc) }
+        DLog.i("  퍼플 버튼: " + keys.entries.joinToString(" ") { (k, h) -> "%s=%.2f@(%.0f,%.0f)".format(k.label, h.score, h.x, h.y) })
     }
 
     /**
@@ -105,11 +108,12 @@ class Hunter(private val svc: TapService) {
     private suspend fun press(s: Spot, after: Long = 700): Boolean {
         when (val k = p.key(s)) {
             Key.NONE -> return false
-            Key.POS -> svc.tapSpot(s)
+            Key.POS -> { DLog.i("  [${s.short}] 위치 마커"); svc.tapSpot(s) }
             else -> {
                 var h = keys[k]
                 if (h == null) { locateKeys(); h = keys[k] }
                 if (h == null) throw Stop("퍼플 '${k.label}' 버튼을 화면에서 못 찾았어요 — 퍼플 버튼 배치에 ${k.label}가 있는지, 설정의 ${s.label} 버튼을 확인하세요")
+                DLog.i("  [${s.short}] 퍼플 ${k.label}")
                 svc.tap(h.x, h.y)
             }
         }
@@ -126,6 +130,7 @@ class Hunter(private val svc: TapService) {
         while (true) {
             val h = find(name)
             if (h != null) {
+                DLog.i("  [${s.short}] 이미지 찾음 %.2f".format(h.score))
                 if (double) svc.doubleTap(h.x, h.y) else svc.tap(h.x, h.y)
                 delay(after)
                 return true
@@ -133,6 +138,8 @@ class Hunter(private val svc: TapService) {
             if (now() >= end) break
             delay(300)
         }
+        DLog.i("  [${s.short}] 이미지 못 찾음 ${timeout}ms — 최고 ${Vision.last[name]}")
+        DLog.shot("notfound_$name")
         if (!fallback) return false
         setStatus("$status (이미지 못 찾음 → 마커 위치)")
         if (double) svc.doubleTapSpot(s) else svc.tapSpot(s)
@@ -142,7 +149,14 @@ class Hunter(private val svc: TapService) {
 
     // ---------- 전체 흐름 ----------
     private suspend fun run() {
+        val pr0 = p
+        val scr = Util.screenSize(svc)
+        DLog.i("===== 시작 v0.${Updater.currentCode(svc)} 화면 ${scr.x}x${scr.y} · 키 " +
+            Spot.values().filter { it.isAction }.joinToString(" ") { "${it.short}=${pr0.key(it).label}" } +
+            " · MP귀환${pr0.mpReturn} HP귀환${pr0.hpReturn} 가득${pr0.mpFull} 심연${pr0.huntAbyss} 텔포${pr0.teleIdleSec}s")
         val first = read()
+        DLog.i("  첫 판독: ${first.text()}")
+        DLog.shot("start", force = true)
         locateKeys()
         val needKeys = Spot.values().filter { it.isAction }.map { p.key(it) }.filter { it.tpl != null }.toSet()
         val lost = needKeys.filter { it !in keys }
@@ -183,10 +197,12 @@ class Hunter(private val svc: TapService) {
             var best = 0
             var bestAt = now()
             var recast = 0
+            var lastLog = 0L
             while (true) {
                 delay(1000)
                 val r = CaptureService.reading ?: continue
                 setStatus("턴 ${turn + 1} · MP 회복 ${r.mp}% / ${pr.mpFull}%")
+                if (now() - lastLog > 10_000) { lastLog = now(); DLog.i("  회복 판독 ${r.text()}") }
                 if (r.mp >= pr.mpFull) { if (++full >= 2) break } else full = 0
                 if (r.mp > best) { best = r.mp; bestAt = now() }
                 // 90초 동안 MP가 안 오르면 메디테이션 다시
@@ -250,6 +266,8 @@ class Hunter(private val svc: TapService) {
         repeat(5) { attempt ->
             setStatus("턴 ${turn + 1} · 공간의 일그러짐 찾는 중 (${attempt + 1}/5)")
             val cands = scanPortal()
+            DLog.i("  일그러짐 후보: " + cands.take(5).joinToString(" ") { "%.2f@(%.0f,%.0f)".format(it.score, it.x, it.y) })
+            if (cands.isEmpty()) DLog.shot("portal_none")
             // 방금 눌러 본 자리(캐릭터가 안 움직였으면 같은 화면 자리)는 뒤로
             val c = cands.firstOrNull { h -> tried.none { kotlin.math.abs(it.x - h.x) < 40 && kotlin.math.abs(it.y - h.y) < 40 } }
                 ?: cands.firstOrNull()
@@ -257,7 +275,8 @@ class Hunter(private val svc: TapService) {
                 tried += c
                 svc.tap(c.x, c.y)
                 // 걸어가서 대화창이 열릴 때까지
-                if (waitImage("PORTAL_TITLE", 4000)) { delay(500); return true }
+                if (waitImage("PORTAL_TITLE", 4000)) { DLog.i("  일그러짐 대화창 열림"); delay(500); return true }
+                DLog.i("  대화창 안 열림 (제목 ${Vision.last["PORTAL_TITLE"]})"); DLog.shot("portal_miss")
             } else delay(500)
         }
         setStatus("턴 ${turn + 1} · 일그러짐 못 찾음 → 마커 위치")
@@ -301,6 +320,7 @@ class Hunter(private val svc: TapService) {
                     .filter { l -> ab.none { kotlin.math.abs(it.y - l.y) < l.h / 2 } }
                     .firstOrNull { Vision.isYellow(it) }
             }
+            DLog.i("  선택지 땅=${Vision.last["OPT_LAND"]} 심연=${Vision.last["OPT_ABYSS"]} → ${pick?.let { "%.0f,%.0f".format(it.x, it.y) } ?: "못 고름"}")
             if (pick != null) {
                 svc.tap(pick.x, pick.y)
                 delay(1200)
@@ -308,6 +328,7 @@ class Hunter(private val svc: TapService) {
             }
             delay(300)
         }
+        DLog.shot("option_fail")
         return false
     }
 
@@ -332,6 +353,7 @@ class Hunter(private val svc: TapService) {
         val teleOn = pr.isOn(Spot.TELE)
         val idleMs = pr.teleIdleSec.coerceIn(1, 60) * 1000L
         var lastMp = -1
+        var lastLog = 0L
         var lastDrop = now()
         var lastTele = 0L
         var teles = 0
@@ -344,6 +366,7 @@ class Hunter(private val svc: TapService) {
             val r = CaptureService.reading ?: continue
             if (r === last) continue
             last = r
+            if (now() - lastLog > 3000) { lastLog = now(); DLog.i("  사냥 판독 ${r.text()} 텔포$teles") }
             setStatus("턴 ${turn + 1} · 사냥 · MP ${r.mp}% HP ${r.hp}%${if (r.ats) "" else " · ATS 꺼짐"}${if (teleOn) " · 텔포 $teles" else ""}")
 
             // MP가 줄었으면 싸우는 중
@@ -360,6 +383,7 @@ class Hunter(private val svc: TapService) {
 
             // ATS 켜져 있는데 N초 동안 MP 그대로 → 텔레포트로 적 찾기
             if (teleOn && r.ats && r.zone == Zone.COMBAT && now() - lastDrop >= idleMs && now() - lastTele >= idleMs) {
+                DLog.i("  텔레포트: ${idleMs / 1000}초 동안 MP 그대로 (${r.mp}%)")
                 press(Spot.TELE, 300)
                 lastTele = now(); lastDrop = now(); lastMp = -1; teles++
             }
@@ -384,7 +408,8 @@ class Hunter(private val svc: TapService) {
         }
         setStatus("여관열쇠 사용")
         press(Spot.INN_KEY, 300)
-        if (waitFor(8000) { it.zone == Zone.SAFE }) return
+        if (waitFor(8000) { it.zone == Zone.SAFE }) { DLog.i("  여관열쇠로 안전존"); return }
+        DLog.i("  여관열쇠 후 안전존 아님: ${CaptureService.reading?.text()}"); DLog.shot("innkey_fail")
 
         // 여관열쇠로 안 됨 → 두루마리로 말섬 여관에 가서 셀레나에게
         goInnByScroll()

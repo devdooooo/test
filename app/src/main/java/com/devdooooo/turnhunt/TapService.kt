@@ -48,6 +48,7 @@ class TapService : AccessibilityService() {
 
     override fun onServiceConnected() {
         instance = this
+        DLog.init(this)
         Prefs(this).running = false
         showOverlay()
         h.post(statusTick)
@@ -110,7 +111,8 @@ class TapService : AccessibilityService() {
     }
 
     fun tap(x: Float, y: Float) {
-        if (!canTapNow()) return
+        if (!canTapNow()) { DLog.i("  터치 안 함(가로·화면켜짐·잠금해제 아님) (%.0f,%.0f)".format(x, y)); return }
+        DLog.i("  터치 (%.0f,%.0f)".format(x, y))
         val path = Path().apply { moveTo(x, y) }
         val g = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, 60))
@@ -120,7 +122,8 @@ class TapService : AccessibilityService() {
 
     /** 더블 터치: 한 동작 안에 두 번 (50ms 누름, 140ms 뒤 다시) */
     fun doubleTap(x: Float, y: Float) {
-        if (!canTapNow()) return
+        if (!canTapNow()) { DLog.i("  더블터치 안 함 (%.0f,%.0f)".format(x, y)); return }
+        DLog.i("  더블터치 (%.0f,%.0f)".format(x, y))
         val path = Path().apply { moveTo(x, y) }
         val g = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, 50))
@@ -143,6 +146,8 @@ class TapService : AccessibilityService() {
 
     /** 턴이 멈춤 (오류 또는 목표 완료) → 알림 + 진동 */
     fun onHuntEnded(msg: String, done: Boolean) {
+        DLog.i("■ ${if (done) "완료" else "정지"}: $msg · 판독 ${CaptureService.reading?.text()} · 이미지 ${Vision.last}")
+        DLog.shot("stop", force = true)
         val p = Prefs(this)
         p.running = false
         p.lastStop = msg

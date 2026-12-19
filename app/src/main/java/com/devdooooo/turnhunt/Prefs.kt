@@ -140,6 +140,8 @@ class Prefs(ctx: Context) {
     /** 입장할 사냥터: false = 버림받은 자들의 땅, true = 버림받은 자들의 땅:심연 */
     var huntAbyss: Boolean get() = b("huntAbyss", false); set(v) = pb("huntAbyss", v)
     var atsOffBeforeReturn: Boolean get() = b("atsOff", true); set(v) = pb("atsOff", v)
+    /** 디버그 기록 (로그 + 실패 화면) */
+    var debugLog: Boolean get() = b("debugLog", true); set(v) = pb("debugLog", v)
     var vibrate: Boolean get() = b("vibrate", true); set(v) = pb("vibrate", v)
 
     // ---- 상태 ----

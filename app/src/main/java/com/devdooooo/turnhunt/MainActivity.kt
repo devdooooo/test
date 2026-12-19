@@ -43,6 +43,7 @@ class MainActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var statusText: TextView
     private lateinit var spotText: TextView
+    private lateinit var logText: TextView
     private lateinit var updateBtn: TextView
     private var updating = false
     private val dp get() = resources.displayMetrics.density
@@ -50,6 +51,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         p = Prefs(this)
+        DLog.init(this)
         window.statusBarColor = BG
         if (Build.VERSION.SDK_INT >= 23) window.decorView.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
 
@@ -117,6 +119,24 @@ class MainActivity : Activity() {
         toggle(cfg, "여관열쇠 쓰기 전에 ATS 끄기", p.atsOffBeforeReturn) { p.atsOffBeforeReturn = it }
         toggle(cfg, "멈추면 진동", p.vibrate) { p.vibrate = it }
 
+        // ---- 디버그 기록 ----
+        val dbg = card("디버그 기록 (실패 원인 찾기)")
+        dbg.addView(sub("턴마다 단계·터치 좌표·이미지 일치율·MP/HP/존/ATS 판독을 기록하고, 이미지를 못 찾거나 멈출 때 화면을 저장해요. 문제가 생기면 [Claude에게 보내기]로 공유 → Claude 앱을 골라 보내 주세요."))
+        toggle(dbg, "기록 켜기", p.debugLog) { p.debugLog = it; DLog.enabled = it }
+        logText = sub("")
+        dbg.addView(logText)
+        button(dbg, "Claude에게 보내기 (공유)") { DLog.share(this) }
+        button(dbg, "기록 다운로드 (다운로드/TurnHunt 폴더)") {
+            Thread {
+                val n = DLog.download(this)
+                ui.post { Toast.makeText(this, if (n > 0) "다운로드/TurnHunt 폴더에 ${n}개 저장했어요" else "저장할 기록이 없어요", Toast.LENGTH_LONG).show() }
+            }.start()
+        }
+        button(dbg, "기록 지우기") {
+            DLog.clear()
+            ui.postDelayed({ logText.text = DLog.sizeText() }, 300)
+        }
+
         // ---- 위치 상태 ----
         val sp = card("이미지로 찾는 것 (등록은 플로팅 바 [위치] › 📷)")
         spotText = sub("")
@@ -152,6 +172,7 @@ class MainActivity : Activity() {
             "  ${s.label} — $st"
         }
         keyButtons.forEach { (sp, tv) -> tv.text = p.key(sp).label }
+        logText.text = DLog.sizeText()
     }
 
     private val keyButtons = LinkedHashMap<Spot, TextView>()

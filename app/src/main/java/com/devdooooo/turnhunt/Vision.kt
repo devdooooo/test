@@ -45,6 +45,9 @@ object Vision {
         Key.BUTTONS.forEach { put(it.tpl!!, Spec(null, 0.90)) }
     }
 
+    /** 마지막 찾기 결과 (디버그 기록용): 이름 → "최고 일치율 @ 위치" */
+    val last = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     data class Hit(val x: Float, val y: Float, val score: Double,
                    val left: Float = x, val top: Float = y, val w: Float = 0f, val h: Float = 0f)
 
@@ -145,6 +148,7 @@ object Vision {
             bin.release(); b8.release(); pts.release()
         }
         res.release()
+        last[name] = "%.2f@(%d,%d)/기준%.2f".format(best, (roi.x + lx).toInt(), (roi.y + ly).toInt(), spec.thr)
         if (best < spec.thr) return null
         val tx = spec.tx?.takeIf { !hasUser(ctx, name) } ?: (t.cols() / 2)
         val ty = spec.ty?.takeIf { !hasUser(ctx, name) } ?: (t.rows() / 2)
@@ -180,6 +184,7 @@ object Vision {
             Mat(res, Rect(x0, y0, x1 - x0 + 1, y1 - y0 + 1)).setTo(org.opencv.core.Scalar(-1.0))
         }
         res.release()
+        last[name] = if (out.isEmpty()) "없음(기준%.2f)".format(th) else out.sortedBy { it.y }.joinToString(" ") { "%.2f@(%.0f,%.0f)".format(it.score, it.x, it.y) }
         return out.sortedBy { it.y }
     }
 
