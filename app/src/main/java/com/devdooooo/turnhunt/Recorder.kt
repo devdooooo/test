@@ -35,6 +35,8 @@ object Recorder {
     @Volatile private var wantStop = false
     @Volatile var startedAt = 0L; private set
     @Volatile var lastFile: File? = null; private set
+    /** 마지막 녹화를 갤러리에 저장했는지 (null = 아직 저장 중) */
+    @Volatile var galleryOk: Boolean? = null
     var onChange: (() -> Unit)? = null
 
     private var codec: MediaCodec? = null
@@ -143,11 +145,21 @@ object Recorder {
         val ok = muxing
         release()
         on = false; wantStop = false
+        galleryOk = null
         if (f != null) {
             if (ok && f.length() > 0) {
                 lastFile = f
                 DLog.i("🎥 녹화 끝 ${f.name} ${f.length() / 1024}KB")
-                appCtx?.let { c -> files(c).drop(KEEP).forEach { it.delete() } }
+                appCtx?.let { c ->
+                    // 갤러리(동영상/TurnHunt)에 바로 저장
+                    Thread {
+                        val ok = toGallery(c, f)
+                        DLog.i(if (ok) "  🎥 갤러리에 저장: Movies/TurnHunt/turnhunt_${f.name}" else "  🎥 갤러리 저장 실패")
+                        galleryOk = ok
+                        onChange?.invoke()
+                        files(c).drop(KEEP).forEach { it.delete() }
+                    }.start()
+                }
             } else f.delete()
         }
         onChange?.invoke()
@@ -163,6 +175,30 @@ object Recorder {
         runCatching { muxer?.release() }; muxer = null
         muxing = false; track = -1; file = null
     }
+
+    /** 갤러리 동영상으로 저장 (Movies/TurnHunt) */
+    fun toGallery(ctx: Context, f: File): Boolean = runCatching {
+        val name = "turnhunt_${f.name}"
+        if (Build.VERSION.SDK_INT >= 29) {
+            val cv = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, name)
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/TurnHunt")
+                put(MediaStore.Video.Media.IS_PENDING, 1)
+            }
+            val cr = ctx.contentResolver
+            val uri = cr.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, cv) ?: return false
+            cr.openOutputStream(uri)?.use { o -> f.inputStream().use { it.copyTo(o) } } ?: return false
+            cr.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
+        } else {
+            @Suppress("DEPRECATION")
+            val d = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "TurnHunt").apply { mkdirs() }
+            val out = File(d, name)
+            f.copyTo(out, overwrite = true)
+            android.media.MediaScannerConnection.scanFile(ctx, arrayOf(out.absolutePath), arrayOf("video/mp4"), null)
+        }
+        true
+    }.getOrDefault(false)
 
     /** Download/TurnHunt 폴더로 복사 */
     fun download(ctx: Context, f: File): Boolean = runCatching {

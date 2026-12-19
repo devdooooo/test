@@ -343,6 +343,7 @@ class TapService : AccessibilityService() {
 
     // ---------- 녹화 (관리자) ----------
     private var recWasOn = false
+    private var recSaving = false
     private val recTick = object : Runnable {
         override fun run() { refreshRec(); if (Recorder.on) h.postDelayed(this, 1000) }
     }
@@ -367,10 +368,11 @@ class TapService : AccessibilityService() {
         } else {
             b.set(BarIcon.REC, if (Recorder.armed) "녹화대기" else "녹화")
             b.tint = if (Recorder.armed) 0xFFFFD43B.toInt() else 0xFFFF5252.toInt()
-            if (recWasOn) {
-                recWasOn = false
-                val f = Recorder.lastFile
-                Toast.makeText(this, if (f != null) "녹화 저장됨 (${f.length() / 1024 / 1024}MB) — 설정 › 리포트 탭 › 녹화에서 보내기" else "녹화를 저장하지 못했어요",
+            if (recWasOn) { recWasOn = false; recSaving = true }
+            val g = Recorder.galleryOk
+            if (recSaving && g != null) {
+                recSaving = false
+                Toast.makeText(this, if (g) "🎥 녹화를 갤러리에 저장했어요 (동영상 › TurnHunt)" else "갤러리에 저장하지 못했어요 — 설정 › 리포트 탭에서 보내기를 써 주세요",
                     Toast.LENGTH_LONG).show()
             }
         }
