@@ -283,7 +283,14 @@ class TapService : AccessibilityService() {
         barLayout = {
             val c = p.barCollapsed
             val land = Util.isLandscape(this)
-            extras.forEach { it.visibility = if (!c && (it !in landOnly || land)) View.VISIBLE else View.GONE }
+            // 기능 스위치가 켜져 있어야 관련 버튼 표시: 위치·삭제·보기 = 기능 하나라도 ON, 영역 = 디버프 감지 ON
+            val anyOn = p.autoEnabled || p.notiEnabled || p.colorEnabled || p.debuffEnabled
+            fun featureOk(v: View) = when (v) {
+                areaBtn -> p.debuffEnabled
+                editBtn, delBtn, viewBtn -> anyOn
+                else -> true
+            }
+            extras.forEach { it.visibility = if (!c && (it !in landOnly || land) && featureOk(it)) View.VISIBLE else View.GONE }
             if (c) fold.set(BarIcon.CHEVRON_R, "펼치기") else fold.set(BarIcon.CHEVRON_L, "접기")
         }
         fold = btn(BarIcon.CHEVRON_L, "접기", Color.GRAY) {
@@ -380,7 +387,16 @@ class TapService : AccessibilityService() {
     }
 
     /** 앱 설정 화면에서 좌표가 바뀌면 표시 중인 마커 갱신 */
-    fun refreshMarkers() { if (bar != null) editor.refresh() }
+    fun refreshMarkers() {
+        if (bar == null) return
+        val p = Prefs(this)
+        val anyOn = p.autoEnabled || p.notiEnabled || p.colorEnabled || p.debuffEnabled
+        // 기능을 끄면 그 버튼의 모드도 닫기
+        if ((editor.mode == MarkerEditor.Mode.AREA && !p.debuffEnabled) || (!anyOn && editor.mode != MarkerEditor.Mode.OFF)) editor.endEditing()
+        if (!anyOn && editor.viewOn) editor.toggleView()
+        editor.refresh()
+        barLayout(); clampBarSoon(); refreshOverlay()
+    }
 }
 
 /** 실행 / 일시정지 / 종료 — 앱 화면, 플로팅 바, 볼륨키, 알림에서 공통으로 사용 */
