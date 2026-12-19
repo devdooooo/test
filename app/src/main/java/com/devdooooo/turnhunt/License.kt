@@ -38,7 +38,7 @@ import java.util.TimeZone
  */
 object License {
     const val TRIAL_TURNS = 10
-    private const val PUB = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEtnbANTgfLCa6QZhzmge3Vm9bo6yNBz1uUfcH6/EyLIgf2BLUcv6G6PcyC85kvMjz6MEzlJuLKQhzNc8+vznLNQ=="
+    private const val PUB = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE6GPzJoMqbrBsRzU8/F0akTM8qDLYluTBvnlPSsusvjrj49yHwbZVOHMhoiru92P6q+MNlHvhdeIU1S9NS2jhXw=="
     private const val BLOCKLIST = "https://raw.githubusercontent.com/devdooooo/test/turnhunt/license/blocklist.txt"
     /** 구글 시트 서버(Apps Script 웹 앱) 주소를 적어 두는 파일 — 주소가 바뀌어도 앱을 다시 빌드할 필요 없음 */
     private const val SERVER_FILE = "https://raw.githubusercontent.com/devdooooo/test/turnhunt/license/server.txt"
