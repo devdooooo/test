@@ -151,9 +151,13 @@ class CaptureService : Service() {
 
     private fun check(p: Prefs) {
         val rules = Rules.watch(this)
-        if (rules.isEmpty()) return
+        val now0 = SystemClock.uptimeMillis()
+        val wantOcr = now0 < Search.ocrUntil && !ocrBusy && now0 - lastOcr >= 120 &&
+            (Search.testActive(now0) || (p.running && p.searchEnabled))
+        if (rules.isEmpty() && !wantOcr) return
         val img = reader?.acquireLatestImage() ?: return  // 화면 변화가 없으면 새 프레임이 없음
         try {
+            if (wantOcr) runCatching { startOcr(img, p) }
             val plane = img.planes[0]
             val buf = plane.buffer
             val t = SystemClock.uptimeMillis()
@@ -189,6 +193,59 @@ class CaptureService : Service() {
         } finally {
             img.close()
         }
+    }
+
+    // ---------- 6. 텍스트 검색: 한국어 OCR ----------
+    private val recognizer by lazy {
+        com.google.mlkit.vision.text.TextRecognition.getClient(
+            com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions.Builder().build()
+        )
+    }
+    @Volatile private var ocrBusy = false
+    private var lastOcr = 0L
+    private var lastTestToast = 0L
+
+    /** 검색 영역만 잘라서 OCR (작은 글자를 위해 1.5배 확대). 색 감시와 별도로 비동기 실행 */
+    private fun startOcr(img: android.media.Image, p: Prefs) {
+        val r = Search.rect(Search.cfg(this))
+        r.intersect(0, 0, img.width, img.height)
+        if (r.width() < 20 || r.height() < 20) return
+        val plane = img.planes[0]
+        val rowPx = plane.rowStride / plane.pixelStride
+        val full = android.graphics.Bitmap.createBitmap(rowPx, img.height, android.graphics.Bitmap.Config.ARGB_8888)
+        plane.buffer.rewind()
+        full.copyPixelsFromBuffer(plane.buffer)
+        val crop = android.graphics.Bitmap.createBitmap(full, r.left, r.top, r.width(), r.height())
+        full.recycle()
+        val scaled = android.graphics.Bitmap.createScaledBitmap(crop, (r.width() * 1.5f).toInt(), (r.height() * 1.5f).toInt(), true)
+        if (scaled != crop) crop.recycle()
+
+        ocrBusy = true
+        lastOcr = SystemClock.uptimeMillis()
+        recognizer.process(com.google.mlkit.vision.common.InputImage.fromBitmap(scaled, 0))
+            .addOnSuccessListener { onText(it.text, p) }
+            .addOnCompleteListener { ocrBusy = false; scaled.recycle() }
+    }
+
+    private fun onText(text: String, p: Prefs) {
+        val flat = text.replace(Regex("\\s"), "")
+        val keys = Search.keywords(p)
+        val hit = keys.firstOrNull { flat.contains(it) }
+        val now = SystemClock.uptimeMillis()
+        if (Search.testActive(now)) {
+            if (now - lastTestToast > 1500 && (flat.isNotEmpty() || hit != null)) {
+                lastTestToast = now
+                val shown = text.replace('\n', ' ').take(60)
+                android.widget.Toast.makeText(this,
+                    if (hit != null) "검색 테스트: '$hit' 발견! (실제 실행이면 T 터치)\n인식: $shown"
+                    else "검색 테스트 인식: $shown", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
+        if (hit == null || !p.running || !p.searchEnabled) return
+        if (now - Search.lastTele < p.searchCooldownMs) return
+        val c = Search.cfg(this)
+        TapService.instance?.teleport(c.tx, c.ty)
     }
 
     override fun onDestroy() {

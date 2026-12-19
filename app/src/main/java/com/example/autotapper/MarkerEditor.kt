@@ -33,7 +33,9 @@ class MarkerEditor(private val ctx: Context) {
 
     /** 마커 색: 오토=초록, 감시(W)=파랑, 감시 터치(C)=하늘색, 알림=빨강 */
     enum class Kind(val prefix: String, val color: Int) {
-        AUTO("A", 0x00E676), WATCH("W", 0x2F7BFF), COLOR("C", 0x5CB8FF), NOTI("N", 0xFF4D4D)
+        AUTO("A", 0x00E676), WATCH("W", 0x2F7BFF), COLOR("C", 0x5CB8FF), NOTI("N", 0xFF4D4D),
+        // 6. 텍스트 검색: 영역 모서리 S1·S2 (보라), 텔레포트 터치 T (주황)
+        SEARCH("S", 0xB36BFF), TELE("T", 0xFF9F1C)
     }
     enum class Mode { OFF, VIEW, EDIT, DELETE }
 
@@ -94,6 +96,13 @@ class MarkerEditor(private val ctx: Context) {
             addMarker(Kind.COLOR, i, r.tx, r.ty, on = r.on)
         }
         Rules.noti(ctx).forEachIndexed { i, r -> addMarker(Kind.NOTI, i, r.x, r.y) }
+        if (Prefs(ctx).searchEnabled) {
+            val c = Search.cfg(ctx)
+            addRegion(c)
+            addMarker(Kind.SEARCH, 0, c.x1, c.y1)
+            addMarker(Kind.SEARCH, 1, c.x2, c.y2)
+            addMarker(Kind.TELE, 0, c.tx, c.ty)
+        }
     }
 
     // ---------- W 색 정보 칩 (편집 중) ----------
@@ -132,7 +141,47 @@ class MarkerEditor(private val ctx: Context) {
         chips.firstOrNull { it.index == index }?.let { chipPos(it.lp, x, y); runCatching { wm.updateViewLayout(it.view, it.lp) } }
     }
 
+    // ---------- 검색 영역 사각형 (S1~S2, 터치 통과) ----------
+    private var region: View? = null
+    private var regionLp: WindowManager.LayoutParams? = null
+
+    private fun addRegion(c: SearchCfg) {
+        val v = object : View(ctx) {
+            val pnt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; strokeWidth = 2 * dp; color = 0xCCB36BFF.toInt()
+                pathEffect = android.graphics.DashPathEffect(floatArrayOf(10 * dp, 6 * dp), 0f)
+            }
+            val fill = Paint().apply { color = 0x14B36BFF }
+            override fun onDraw(cv: Canvas) {
+                cv.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill)
+                cv.drawRect(dp, dp, width - dp, height - dp, pnt)
+            }
+        }
+        val r = Search.rect(c)
+        val lp = WindowManager.LayoutParams(
+            r.width().coerceAtLeast(1), r.height().coerceAtLeast(1),
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START; x = r.left; y = r.top; cutout() }
+        wm.addView(v, lp)
+        region = v; regionLp = lp
+    }
+
+    /** S 마커를 끄는 동안 사각형도 따라 움직임 */
+    private fun moveRegion(idx: Int, x: Int, y: Int) {
+        val v = region ?: return; val lp = regionLp ?: return
+        val c = Search.cfg(ctx)
+        if (idx == 0) { c.x1 = x; c.y1 = y } else { c.x2 = x; c.y2 = y }
+        val r = Search.rect(c)
+        lp.x = r.left; lp.y = r.top; lp.width = r.width().coerceAtLeast(1); lp.height = r.height().coerceAtLeast(1)
+        runCatching { wm.updateViewLayout(v, lp) }
+    }
+
     private fun clearMarkers() {
+        region?.let { runCatching { wm.removeView(it) } }
+        region = null; regionLp = null
         ui.removeCallbacks(chipTick)
         chips.forEach { runCatching { wm.removeView(it.view) } }
         chips.clear()
@@ -194,6 +243,7 @@ class MarkerEditor(private val ctx: Context) {
                             lp.y = startY + (e.rawY - downY).toInt()
                             wm.updateViewLayout(v, lp)
                             if (kind == Kind.WATCH) moveChip(index, lp.x + size / 2, lp.y + size / 2)
+                            if (kind == Kind.SEARCH) moveRegion(index, lp.x + size / 2, lp.y + size / 2)
                         }
                         MotionEvent.ACTION_UP -> {
                             val moved = abs(e.rawX - downX) + abs(e.rawY - downY)
@@ -221,6 +271,8 @@ class MarkerEditor(private val ctx: Context) {
             Kind.WATCH -> Rules.watch(ctx).also { if (i < it.size) { it[i].x = x; it[i].y = y; Rules.saveWatch(ctx, it) } }
             Kind.COLOR -> Rules.watch(ctx).also { if (i < it.size) { it[i].tx = x; it[i].ty = y; Rules.saveWatch(ctx, it) } }
             Kind.NOTI -> Rules.noti(ctx).also { if (i < it.size) { it[i].x = x; it[i].y = y; Rules.saveNoti(ctx, it) } }
+            Kind.SEARCH -> Search.cfg(ctx).also { if (i == 0) { it.x1 = x; it.y1 = y } else { it.x2 = x; it.y2 = y }; Search.save(ctx, it) }
+            Kind.TELE -> Search.cfg(ctx).also { it.tx = x; it.ty = y; Search.save(ctx, it) }
         }
     }
 
@@ -231,6 +283,7 @@ class MarkerEditor(private val ctx: Context) {
                 if (i < it.size) { it.removeAt(i); Rules.saveWatch(ctx, it); toast("W${i + 1}·C${i + 1} 한 쌍 삭제") }
             }
             Kind.NOTI -> Rules.noti(ctx).also { if (i < it.size) { it.removeAt(i); Rules.saveNoti(ctx, it) } }
+            Kind.SEARCH, Kind.TELE -> { toast("검색 영역·T는 지울 수 없어요 — 6번 텍스트 검색을 끄면 숨겨져요"); return }
         }
         rebuild()
     }
@@ -262,6 +315,7 @@ class MarkerEditor(private val ctx: Context) {
                 val (x, y) = center(it.size); it += NotiR(if (it.isEmpty()) "캐릭터가 공격받고 있습니다" else "", x, y); Rules.saveNoti(ctx, it)
                 if (it.size > 1) toast("N${it.size} 추가 — 키워드는 설정 화면 2번에서 입력")
             }
+            Kind.SEARCH, Kind.TELE -> {}
         }
         rebuild()
     }
@@ -279,6 +333,11 @@ class MarkerEditor(private val ctx: Context) {
             if (it.tx != cx(it.tx) || it.ty != cy(it.ty)) { it.tx = cx(it.tx); it.ty = cy(it.ty); moved++ }
         }; Rules.saveWatch(ctx, l) }
         Rules.noti(ctx).also { l -> l.forEach { if (it.x != cx(it.x) || it.y != cy(it.y)) { it.x = cx(it.x); it.y = cy(it.y); moved++ } }; Rules.saveNoti(ctx, l) }
+        Search.cfg(ctx).also { c ->
+            val b = listOf(c.x1, c.y1, c.x2, c.y2, c.tx, c.ty)
+            c.x1 = cx(c.x1); c.y1 = cy(c.y1); c.x2 = cx(c.x2); c.y2 = cy(c.y2); c.tx = cx(c.tx); c.ty = cy(c.ty)
+            if (b != listOf(c.x1, c.y1, c.x2, c.y2, c.tx, c.ty)) { moved++; Search.save(ctx, c) }
+        }
         toast(if (moved == 0) "화면 밖 위치가 없어요" else "화면 밖 위치 ${moved}개를 안으로 옮겼어요 — 끌어서 맞춰 주세요")
         rebuild()
     }

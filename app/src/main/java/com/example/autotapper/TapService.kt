@@ -44,6 +44,7 @@ class TapService : AccessibilityService() {
     override fun onServiceConnected() {
         instance = this
         showOverlay()
+        hs.post(searchLoop)
     }
 
     /** 화면 회전(퍼플 스트리밍 가로 전환 등) 시 마커를 새 화면 크기에 맞게 다시 그림 */
@@ -59,6 +60,7 @@ class TapService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        hs.removeCallbacksAndMessages(null)
         hideOverlay()
         instance = null
         stopAuto()
@@ -109,6 +111,76 @@ class TapService : AccessibilityService() {
         autoPausedUntil = SystemClock.uptimeMillis() + n * d + 500
         Feedback.fire(this)
         repeat(n) { i -> h.postDelayed({ tap(x, y) }, i * d) }
+    }
+
+    // ---------- 6. 텍스트 검색 스와이프 ----------
+    /** 검색 전용 핸들러 (오토클릭 정지 시 지워지지 않게 분리) */
+    private val hs = Handler(Looper.getMainLooper())
+    private var searchRow = 0
+    private var nextSweep = 0L
+    private var searchGestureUntil = 0L
+
+    /** 다른 기능이 쓰지 않는 틈에만 한 줄씩 스와이프 */
+    private val searchLoop = object : Runnable {
+        override fun run() {
+            try { searchStep() } catch (_: Exception) {}
+            hs.postDelayed(this, 80)
+        }
+    }
+
+    private fun searchStep() {
+        val p = Prefs(this)
+        val now = SystemClock.uptimeMillis()
+        val test = Search.testActive(now)
+        if (!test && !(p.running && p.searchEnabled)) return
+        if (!CaptureService.active) return                       // 화면 녹화 없으면 글자를 못 읽음
+        if (editor.mode == MarkerEditor.Mode.EDIT || editor.mode == MarkerEditor.Mode.DELETE) return
+        if (now < nextSweep || now < searchGestureUntil) return
+        if (now < autoPausedUntil) return                        // 알림·색감지 터치 중
+        if (now - Search.lastTele < p.searchCooldownMs) return   // 텔레포트 직후
+        val swipe = p.searchSwipeMs.coerceIn(80, 2000)
+        if (now - lastTap < p.tapGap) return                     // 방금 다른 터치가 있었음
+        // 오토클릭이 곧 눌러야 하면 양보
+        if (autoRunning) {
+            val list = Rules.auto(this)
+            val soonest = list.indices.minOfOrNull { nextDue[it] ?: 0L } ?: Long.MAX_VALUE
+            if (soonest - now < swipe + p.tapGap) return
+        }
+
+        val rows = p.searchRows.toInt().coerceIn(1, 12)
+        val r = Search.rect(Search.cfg(this))
+        val y = r.top + (r.height() * (searchRow + 0.5f) / rows)
+        val (x0, x1) = if (searchRow % 2 == 0) r.left.toFloat() to r.right.toFloat() else r.right.toFloat() to r.left.toFloat()
+        val path = Path().apply { moveTo(x0, y); lineTo(x1, y) }
+        dispatchGesture(
+            GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, swipe)).build(),
+            null, null
+        )
+        searchGestureUntil = now + swipe + 30
+        Search.ocrUntil = now + swipe + 500
+        searchRow++
+        if (searchRow >= rows) {
+            searchRow = 0
+            nextSweep = now + swipe + p.searchIntervalMs.coerceAtLeast(0)
+        }
+    }
+
+    /** 키워드 발견 → T 터치 (다른 터치보다 우선) */
+    fun teleport(x: Int, y: Int) {
+        Search.lastTele = SystemClock.uptimeMillis()
+        searchRow = 0
+        triggerRepeat(x.toFloat(), y.toFloat(), 1, 100)
+    }
+
+    /** 5초 뒤 검색 1회 테스트: 텔레포트하지 않고 인식된 글자를 보여줌 */
+    fun startSearchTest(delaySec: Int = 5) {
+        val p = Prefs(this)
+        val rows = p.searchRows.toInt().coerceIn(1, 12)
+        val dur = rows * (p.searchSwipeMs + p.tapGap + 100) + 1500
+        hs.postDelayed({
+            searchRow = 0; nextSweep = 0; Search.lastTele = 0
+            Search.testUntil = SystemClock.uptimeMillis() + dur
+        }, delaySec * 1000L)
     }
 
     // ---------- 1. 오토클릭 ----------
@@ -301,7 +373,7 @@ object Controller {
         p.running = true
         if (p.autoEnabled) svc.startAuto() else svc.stopAuto()
         // 색 감지를 쓰는데 화면 캡처가 아직 없으면 녹화 허용 창 띄우기 (종료 전까지 한 번만)
-        if (p.colorEnabled && !CaptureService.active) {
+        if ((p.colorEnabled || p.searchEnabled) && !CaptureService.active) {
             ctx.startActivity(Intent(ctx, ProjectionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
         svc.refreshOverlay()

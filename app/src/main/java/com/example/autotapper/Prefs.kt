@@ -39,6 +39,14 @@ class Prefs(ctx: Context) {
     var notiQuietSec: Long get() = l("notiQuietSec", 60); set(v) = sp.edit().putLong("notiQuietSec", v).apply()
     /** 처리한 알림(키워드 맞은 알림)을 알림창에서 자동으로 지우기 */
     var notiDismiss: Boolean get() = b("notiDismiss", true); set(v) = sp.edit().putBoolean("notiDismiss", v).apply()
+    // 6. 텍스트 검색 텔레포트
+    var searchEnabled: Boolean get() = b("searchEnabled", false); set(v) = sp.edit().putBoolean("searchEnabled", v).apply()
+    var searchKeywords: String get() = s("searchKeywords", "구울, 다이어울프, 에틴, 개빡침"); set(v) = sp.edit().putString("searchKeywords", v).apply()
+    var searchRows: Long get() = l("searchRows", 4); set(v) = sp.edit().putLong("searchRows", v).apply()
+    var searchSwipeMs: Long get() = l("searchSwipeMs", 250); set(v) = sp.edit().putLong("searchSwipeMs", v).apply()
+    var searchIntervalMs: Long get() = l("searchIntervalMs", 1000); set(v) = sp.edit().putLong("searchIntervalMs", v).apply()
+    var searchCooldownMs: Long get() = l("searchCooldownMs", 4000); set(v) = sp.edit().putLong("searchCooldownMs", v).apply()
+
     var lastNoti: String get() = s("lastNoti", "-"); set(v) = sp.edit().putString("lastNoti", v).apply()
 
     // 플로팅 바 위치
