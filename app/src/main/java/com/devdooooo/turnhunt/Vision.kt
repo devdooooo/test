@@ -32,6 +32,7 @@ object Vision {
     private val SPECS = HashMap<String, Spec>().apply {
         put("BOOKMARK", Spec(DIALOG, 0.85))
         put("OPT_LAND", Spec(DIALOG, 0.85, topmost = true))   // 같은 줄이 2개 → 위의 것
+        put("OPT_ABYSS", Spec(DIALOG, 0.92))                  // '버림받은 자들의 땅:심연' (땅 줄과 0.85 안팎으로 구분)
         put("OPT_STEP", Spec(DIALOG, 0.85))
         put("TALK_INN", Spec(DIALOG, 0.85, tx = 27, ty = 66)) // [말하는 섬] 묶음 → 그 아래 '여관'
         put("RENT", Spec(DIALOG, 0.85))
@@ -42,7 +43,8 @@ object Vision {
         Key.BUTTONS.forEach { put(it.tpl!!, Spec(null, 0.90)) }
     }
 
-    data class Hit(val x: Float, val y: Float, val score: Double)
+    data class Hit(val x: Float, val y: Float, val score: Double,
+                   val left: Float = x, val top: Float = y, val w: Float = 0f, val h: Float = 0f)
 
     @Volatile private var ready = false
     private val tpls = HashMap<String, Mat>()
@@ -146,6 +148,63 @@ object Vision {
         val ty = spec.ty?.takeIf { !hasUser(ctx, name) } ?: (t.rows() / 2)
         val bx = roi.x + lx + tx; val by = roi.y + ly + ty
         return Hit((bx * scale).toFloat(), (by * scale).toFloat(), best)
+    }
+
+    /** 기준 이상으로 맞는 곳을 모두 (위에서 아래 순서). 같은 줄이 여러 개인 대화 선택지용 */
+    fun findAll(ctx: Context, name: String, thr: Double? = null): List<Hit> {
+        if (!init(ctx)) return emptyList()
+        val spec = SPECS[name] ?: Spec(null, 0.85)
+        val th = thr ?: spec.thr
+        val t = tpl(ctx, name) ?: return emptyList()
+        val (f, scale) = grab() ?: return emptyList()
+        val roi = spec.roi?.let { r ->
+            val x0 = r[0].coerceIn(0, f.cols() - 1); val y0 = r[1].coerceIn(0, f.rows() - 1)
+            Rect(x0, y0, (r[2] - x0).coerceAtMost(f.cols() - x0), (r[3] - y0).coerceAtMost(f.rows() - y0))
+        } ?: Rect(0, 0, f.cols(), f.rows())
+        if (t.cols() > roi.width || t.rows() > roi.height) return emptyList()
+        val res = Mat()
+        Imgproc.matchTemplate(Mat(f, roi), t, res, Imgproc.TM_CCOEFF_NORMED)
+        val out = ArrayList<Hit>()
+        repeat(8) {
+            val mm = Core.minMaxLoc(res)
+            if (mm.maxVal < th) return@repeat
+            val lx = mm.maxLoc.x.toInt(); val ly = mm.maxLoc.y.toInt()
+            val bx = roi.x + lx; val by = roi.y + ly
+            out += Hit(((bx + t.cols() / 2f) * scale), ((by + t.rows() / 2f) * scale), mm.maxVal,
+                bx * scale, by * scale, t.cols() * scale, t.rows() * scale)
+            // 찾은 자리 주변은 지우고 다음 것
+            val x0 = (lx - t.cols() / 2).coerceAtLeast(0); val y0 = (ly - t.rows() / 2).coerceAtLeast(0)
+            val x1 = (lx + t.cols() / 2).coerceAtMost(res.cols() - 1); val y1 = (ly + t.rows() / 2).coerceAtMost(res.rows() - 1)
+            Mat(res, Rect(x0, y0, x1 - x0 + 1, y1 - y0 + 1)).setTo(org.opencv.core.Scalar(-1.0))
+        }
+        res.release()
+        return out.sortedBy { it.y }
+    }
+
+    /**
+     * 글자가 노란색인지 (선택할 수 있는 대화 선택지 = 노랑, 못 고르는 줄 = 흰색).
+     * 밝은 글자 픽셀의 R-B 평균이 18 이상이면 노랑 (실측: 흰 글자 ≈0, 노란 글자 ≈38)
+     */
+    fun isYellow(h: Hit): Boolean {
+        synchronized(CaptureService.lock) {
+            val b = CaptureService.bmp ?: return false
+            var r = 0L; var bl = 0L; var n = 0
+            val x0 = h.left.toInt().coerceIn(0, b.width - 1); val x1 = (h.left + h.w).toInt().coerceIn(0, b.width - 1)
+            val y0 = h.top.toInt().coerceIn(0, b.height - 1); val y1 = (h.top + h.h).toInt().coerceIn(0, b.height - 1)
+            var y = y0
+            while (y <= y1) {
+                var x = x0
+                while (x <= x1) {
+                    val c = b.getPixel(x, y)
+                    val rr = c shr 16 and 0xff; val gg = c shr 8 and 0xff; val bb = c and 0xff
+                    if ((rr + gg + bb) / 3 > 130) { r += rr; bl += bb; n++ }
+                    x += 2
+                }
+                y += 2
+            }
+            if (n < 20) return false
+            return (r - bl) / n >= 18
+        }
     }
 
     /**

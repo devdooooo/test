@@ -220,14 +220,41 @@ class Hunter(private val svc: TapService) {
             if (read().zone == Zone.COMBAT) return
             setStatus("턴 ${turn + 1} · 공간의 일그러짐")
             click(Spot.PORTAL, 3000, 1500)
-            setStatus("턴 ${turn + 1} · 버림받은 자들의 땅 선택")
-            if (click(Spot.OPT_LAND, 4000, 1200, fallback = false)) {
+            val abyss = p.huntAbyss
+            setStatus("턴 ${turn + 1} · ${if (abyss) "버림받은 자들의 땅:심연" else "버림받은 자들의 땅"} 선택")
+            if (pickOption(abyss)) {
                 setStatus("턴 ${turn + 1} · 발을 내딛는다")
                 click(Spot.OPT_STEP, 4000, 300)
                 if (waitFor(10_000) { it.zone == Zone.COMBAT }) { delay(1500); return }
             }
         }
         throw Stop("입장이 안 돼요 — 공간의 일그러짐 대화가 안 열리거나, 오늘 이용 시간이 끝났을 수 있어요")
+    }
+
+    /**
+     * 공간의 일그러짐 선택지 고르기. 같은 글자가 여러 줄이라
+     *  - 심연: '…땅:심연' 줄
+     *  - 땅: '…땅' 줄 중 노란 줄(고를 수 있는 줄) — 흰 줄과 심연 줄은 제외
+     * 4초 안에 못 찾으면 false
+     */
+    private suspend fun pickOption(abyss: Boolean): Boolean {
+        val end = now() + 4000
+        while (now() < end) {
+            val pick = withContext(Dispatchers.Default) {
+                val ab = Vision.findAll(svc, "OPT_ABYSS")
+                if (abyss) ab.firstOrNull { Vision.isYellow(it) } ?: ab.firstOrNull()
+                else Vision.findAll(svc, "OPT_LAND")
+                    .filter { l -> ab.none { kotlin.math.abs(it.y - l.y) < l.h / 2 } }
+                    .firstOrNull { Vision.isYellow(it) }
+            }
+            if (pick != null) {
+                svc.tap(pick.x, pick.y)
+                delay(1200)
+                return true
+            }
+            delay(300)
+        }
+        return false
     }
 
     // ---------- 사냥 ----------

@@ -47,7 +47,8 @@ enum class Spot(
     TELEPORT("축순 (축복받은 순간이동 주문서)", "축순", Group.ENTER, 2087, 446, key = Key.F6, required = true),
     BOOKMARK("축순 기억 목록 첫 줄 (##버땅12시)", "기억목록", Group.ENTER, 542, 56, tpl = "BOOKMARK"),
     PORTAL("공간의 일그러짐", "일그러짐", Group.ENTER, 1250, 540, tpl = "PORTAL"),
-    OPT_LAND("대화: 버림받은 자들의 땅", "버땅선택", Group.ENTER, 590, 492, tpl = "OPT_LAND"),
+    OPT_LAND("대화: 버림받은 자들의 땅 (노란 줄)", "버땅선택", Group.ENTER, 590, 518, tpl = "OPT_LAND"),
+    OPT_ABYSS("대화: 버림받은 자들의 땅:심연", "심연선택", Group.ENTER, 620, 544, tpl = "OPT_ABYSS"),
     OPT_STEP("대화: 발을 내딛는다", "발을내딛음", Group.ENTER, 559, 363, tpl = "OPT_STEP"),
     ATS("ATS 켜기/끄기", "ATS", Group.ENTER, 2266, 626, key = Key.ALTG, required = true),
 
@@ -133,6 +134,8 @@ class Prefs(ctx: Context) {
     var talkWait: Int get() = i("talkWait", 3000); set(v) = pi("talkWait", v)
     var buffGap: Int get() = i("buffGap", 1500); set(v) = pi("buffGap", v)
     var maxTurns: Int get() = i("maxTurns", 0); set(v) = pi("maxTurns", v)
+    /** 입장할 사냥터: false = 버림받은 자들의 땅, true = 버림받은 자들의 땅:심연 */
+    var huntAbyss: Boolean get() = b("huntAbyss", false); set(v) = pb("huntAbyss", v)
     var atsOffBeforeReturn: Boolean get() = b("atsOff", true); set(v) = pb("atsOff", v)
     var vibrate: Boolean get() = b("vibrate", true); set(v) = pb("vibrate", v)
 
