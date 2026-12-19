@@ -266,6 +266,7 @@ class TapService : AccessibilityService() {
         }
         playBtn = btn(BarIcon.PLAY, "실행", Color.WHITE) { Controller.start(this) }
         btn(BarIcon.PAUSE, "정지", Color.WHITE) { Controller.pause(this) }
+        val scanBtn = btn(BarIcon.EYE, "키찾기", 0xFF9BE7FF.toInt()) { scanKeys() }
         editBtn = btn(BarIcon.TARGET, "위치", Color.WHITE) {
             if (hunter.running) Controller.pause(this)
             editor.toggle()
@@ -277,7 +278,7 @@ class TapService : AccessibilityService() {
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
         val close = btn(BarIcon.CLOSE, "종료", 0xFFFF6B6B.toInt()) { Controller.exit(this) }
-        runHide = listOf(handle, playBtn!!, editBtn!!, gear, close)
+        runHide = listOf(handle, playBtn!!, scanBtn, editBtn!!, gear, close)
 
         statusView = TextView(this).apply {
             textSize = 10f; setTextColor(Color.WHITE); maxLines = 2
@@ -292,6 +293,58 @@ class TapService : AccessibilityService() {
         compact = false
         refreshPlay()
         updateStatusText()
+    }
+
+    /**
+     * [키찾기]: 지금 화면에서 퍼플 버튼(F1~F12·Alt+G·ATS·ESC)을 한 번에 찾아 위치를 저장하고,
+     * 찾은 자리에 3초간 이름표를 띄워 보여줌. 퍼플 버튼 배치를 바꾼 뒤 누르면 됨.
+     */
+    fun scanKeys() {
+        if (!Util.isLandscape(this)) { Toast.makeText(this, "퍼플 게임 화면(가로)에서 눌러 주세요", Toast.LENGTH_SHORT).show(); return }
+        if (!CaptureService.active) {
+            CaptureService.startAfterReady = false
+            startActivity(Intent(this, ProjectionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            Toast.makeText(this, "화면 녹화를 허용한 뒤 [키찾기]를 다시 눌러 주세요", Toast.LENGTH_LONG).show()
+            return
+        }
+        val v = bar
+        v?.visibility = View.INVISIBLE   // 바가 버튼을 가리지 않게 잠깐 숨김
+        h.postDelayed({
+            Thread {
+                val found = runCatching { Vision.locateKeys(this) }.getOrDefault(emptyMap())
+                h.post {
+                    v?.visibility = View.VISIBLE
+                    val scr = Util.screenSize(this)
+                    if (found.isNotEmpty()) Prefs(this).saveKeyPos(found.mapValues { (_, hh) -> hh.x / scr.x to hh.y / scr.y })
+                    DLog.i("키찾기: " + found.entries.joinToString(" ") { (k, hh) -> "%s=%.2f@(%.0f,%.0f)".format(k.label, hh.score, hh.x, hh.y) })
+                    val p = Prefs(this)
+                    val need = Spot.values().filter { it.isAction }.map { p.key(it) }.filter { it.tpl != null }.toSet()
+                    val miss = need.filter { it !in found }
+                    Toast.makeText(this, "퍼플 버튼 ${found.size}개 찾음: " + found.keys.joinToString(" ") { it.label } +
+                        if (miss.isEmpty()) "\n쓰는 버튼 모두 찾음 ✓" else "\n못 찾음: " + miss.joinToString(" ") { it.label }, Toast.LENGTH_LONG).show()
+                    showFound(found)
+                }
+            }.start()
+        }, 500)
+    }
+
+    /** 찾은 버튼 자리에 3초간 이름표 */
+    private fun showFound(found: Map<Key, Vision.Hit>) {
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        val views = found.map { (k, hit) ->
+            val mv = MarkerView(this, k.label, 0xFF9BE7FF.toInt())
+            val lp = WindowManager.LayoutParams(mv.w, mv.h, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT).apply {
+                gravity = Gravity.TOP or Gravity.LEFT
+                x = (hit.x - mv.w / 2f).toInt(); y = (hit.y - mv.cy).toInt()
+                if (Build.VERSION.SDK_INT >= 28) layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+            runCatching { wm.addView(mv, lp) }
+            mv
+        }
+        h.postDelayed({ views.forEach { runCatching { wm.removeView(it) } } }, 3000)
     }
 
     fun hideOverlay() {

@@ -100,7 +100,17 @@ class Hunter(private val svc: TapService) {
     /** 퍼플 버튼 위치 찾기 (시작할 때 + 못 찾았을 때 한 번 더) */
     private suspend fun locateKeys() {
         setStatus("퍼플 버튼 찾는 중…")
-        keys = withContext(Dispatchers.Default) { Vision.locateKeys(svc) }
+        val found = withContext(Dispatchers.Default) { Vision.locateKeys(svc) }
+        if (found.isNotEmpty()) {
+            val scr = Util.screenSize(svc)
+            Prefs(svc).saveKeyPos(found.mapValues { (_, h) -> h.x / scr.x to h.y / scr.y })
+            keys = found
+        } else {
+            // 지금 화면에서 못 찾으면 [키찾기]로 저장해 둔 위치
+            val scr = Util.screenSize(svc); val pr = Prefs(svc)
+            keys = Key.BUTTONS.mapNotNull { k -> pr.keyPos(k)?.let { (fx, fy) -> k to Vision.Hit(fx * scr.x, fy * scr.y, 0.0) } }.toMap()
+            DLog.i("  퍼플 버튼 못 찾음 → 저장된 위치 ${keys.size}개 사용")
+        }
         DLog.i("  퍼플 버튼: " + keys.entries.joinToString(" ") { (k, h) -> "%s=%.2f@(%.0f,%.0f)".format(k.label, h.score, h.x, h.y) })
     }
 
@@ -281,12 +291,23 @@ class Hunter(private val svc: TapService) {
             if (attempt < 3) {
                 // 헤매지 말고 축순으로 다시 처음 자리로
                 setStatus("턴 ${turn + 1} · 일그러짐 실패 → 축순 다시")
-                press(Spot.TELEPORT, 1200)
-                click(Spot.BOOKMARK, 4000, 500, double = true)
-                delay(2500)
+                retele()
             }
         }
         return false
+    }
+
+    /** 축순 → ##버땅12시 로 다시 이동하고 오렌 설벽(노멀존) 확인. 마을(안전존)에 떨어지면 한 번 더 */
+    private suspend fun retele() {
+        repeat(3) {
+            press(Spot.TELEPORT, 1200)
+            click(Spot.BOOKMARK, 4000, 500, double = true)
+            delay(2500)
+            val r = read()
+            if (r.zone == Zone.NORMAL) return
+            DLog.i("  축순 후 노멀존 아님(${r.zone.label}) → 다시"); DLog.shot("retele_${r.zone.name}")
+        }
+        throw Stop("축순으로 오렌 설벽에 못 갔어요 — 기억 목록(##버땅12시)을 확인하세요")
     }
 
     /** 화면 3장에서 일그러짐 후보: 보라 소용돌이 덩어리 (+ 근처에 일그러짐 이미지가 맞으면 가산점). 확실한 것만 점수순 */
@@ -297,6 +318,12 @@ class Hunter(private val svc: TapService) {
         val near = scr.x * 0.035f
         repeat(3) {
             val hits = withContext(Dispatchers.Default) {
+                // 1순위: 이름표 '공간의 일그러짐' 글자 (밤에도 보임) → 그 아래 몸통
+                val labels = Vision.portalLabels(svc)
+                if (labels.isNotEmpty()) {
+                    DLog.i("    이름표=${Vision.last["LABEL"]}")
+                    return@withContext labels.map { Vision.Hit(it.x, it.y, 2.0 + it.score) }
+                }
                 val blobs = Vision.portalBlobs(svc)
                 val tpl = Vision.findAll(svc, "PORTAL", 0.6) + Vision.findAll(svc, "PORTAL2", 0.6)
                 DLog.i("    보라=${blobs.joinToString(" ") { "%.0f@(%.0f,%.0f)".format(it.score, it.x, it.y) }} 이미지=${tpl.joinToString(" ") { "%.2f@(%.0f,%.0f)".format(it.score, it.x, it.y) }}")

@@ -204,6 +204,45 @@ object Vision {
         return out.sortedByDescending { it.score }
     }
 
+    /**
+     * 일그러짐 이름표 '공간의 일그러짐' 글자로 찾기 (밤에도 보임).
+     * '공간' 조각과 '그러짐' 조각이 정해진 간격(오른쪽 96)으로 같이 있어야 인정 (캐릭터가 '의 일' 부분을 가려도 됨).
+     * 낮/밤 두 벌 템플릿. 대화창 제목(왼쪽 위)은 제외.
+     * 돌려주는 좌표 = 이름표 아래 일그러짐 몸통 (이름표 왼쪽위 + (86, 163), 2340 기준) — 실측 낮·밤 모두 타원 안
+     */
+    fun portalLabels(ctx: Context): List<Hit> {
+        if (!init(ctx)) return emptyList()
+        val (f, scale) = grab() ?: return emptyList()
+        val out = ArrayList<Hit>()
+        for ((an, bn) in listOf("LBL_A" to "LBL_B", "LBL_A2" to "LBL_B2")) {
+            val ta = tpl(ctx, an) ?: continue
+            val tb = tpl(ctx, bn) ?: continue
+            val gx0 = 440; val gx1 = minOf(1900, f.cols()); val gy1 = minOf(860, f.rows())
+            val area = Mat(f, Rect(gx0, 0, gx1 - gx0, gy1))
+            val ra = Mat()
+            Imgproc.matchTemplate(area, ta, ra, Imgproc.TM_CCOEFF_NORMED)
+            repeat(6) {
+                val mm = Core.minMaxLoc(ra)
+                if (mm.maxVal < 0.5) return@repeat
+                val ax = gx0 + mm.maxLoc.x.toInt(); val ay = mm.maxLoc.y.toInt()
+                // 지운 뒤 다음
+                val x0 = (mm.maxLoc.x.toInt() - 20).coerceAtLeast(0); val y0 = (ay - 10).coerceAtLeast(0)
+                Mat(ra, Rect(x0, y0, minOf(40, ra.cols() - x0), minOf(20, ra.rows() - y0))).setTo(org.opencv.core.Scalar(-1.0))
+                if (ay < 80 && ax < 1030) return@repeat          // 대화창 제목
+                val bx = ax + 96 - 12; val by = ay - 8
+                if (bx < 0 || by < 0 || bx + tb.cols() + 24 > f.cols() || by + tb.rows() + 16 > f.rows()) return@repeat
+                val rb = Mat()
+                Imgproc.matchTemplate(Mat(f, Rect(bx, by, tb.cols() + 24, tb.rows() + 16)), tb, rb, Imgproc.TM_CCOEFF_NORMED)
+                val sb = Core.minMaxLoc(rb).maxVal; rb.release()
+                val sc = (mm.maxVal + sb) / 2
+                if (sc >= 0.6) out += Hit(((ax + 86) * scale), ((ay + 163) * scale), sc, ax * scale, ay * scale, 170 * scale, 26 * scale)
+            }
+            ra.release()
+        }
+        last["LABEL"] = out.joinToString(" ") { "%.2f@(%.0f,%.0f)".format(it.score, it.x, it.y) }.ifEmpty { "없음" }
+        return out.sortedByDescending { it.score }
+    }
+
     /** 기준 이상으로 맞는 곳을 모두 (위에서 아래 순서). 같은 줄이 여러 개인 대화 선택지용 */
     fun findAll(ctx: Context, name: String, thr: Double? = null): List<Hit> {
         if (!init(ctx)) return emptyList()

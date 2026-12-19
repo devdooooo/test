@@ -124,6 +124,18 @@ class Prefs(ctx: Context) {
     }
     fun setOn(s: Spot, v: Boolean) = pb("on_${s.name}", v)
 
+    // ---- 퍼플 버튼 위치 (키 찾기로 저장, 화면 비율) ----
+    fun keyPos(k: Key): Pair<Float, Float>? {
+        val x = sp.getFloat("kx_${k.name}", -1f); val y = sp.getFloat("ky_${k.name}", -1f)
+        return if (x < 0 || y < 0) null else x to y
+    }
+    fun saveKeyPos(found: Map<Key, Pair<Float, Float>>) {
+        val e = sp.edit()
+        Key.BUTTONS.forEach { e.remove("kx_${it.name}").remove("ky_${it.name}") }
+        found.forEach { (k, p) -> e.putFloat("kx_${k.name}", p.first).putFloat("ky_${k.name}", p.second) }
+        e.apply()
+    }
+
     // ---- 턴 설정 ----
     var mpReturn: Int get() = i("mpReturn", 5); set(v) = pi("mpReturn", v)
     var hpReturn: Int get() = i("hpReturn", 35); set(v) = pi("hpReturn", v)
