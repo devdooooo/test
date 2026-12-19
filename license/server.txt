@@ -1,1 +1,2 @@
-# 구글 시트 서버(Apps Script 웹 앱) 주소를 아래 줄에 넣으면 앱이 그 서버로 인증을 확인해요. 비어 있으면 인증키 방식만.
+# 구글 시트 서버(Apps Script 웹 앱) 주소. 비어 있으면 인증키 방식만.
+https://script.google.com/macros/s/AKfycbz1QjMSgTY54LFULoSuPG2SlMDkG7cpKuwV-_WxyDySQ8Soxl9529DMJgp8kkTLeD8Fkg/exec
