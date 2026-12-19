@@ -25,7 +25,7 @@ import android.widget.Toast
 
 /**
  * 설정 화면
- *  - 사용설명서 카드 (탭하면 펼침: 처음 설정 ①~⑤ + 사용법)
+ *  - 사용설명서 카드 (탭하면 펼침: 처음 설정 ①~⑦ + 사용법)
  *  - 1. 오토클릭 / 2. 푸쉬알림감지 / 3. 색감지 — 제목을 탭하면 설정이 펼쳐짐 (한 번에 하나만)
  *  - 오른쪽 스위치로 각 기능 ON/OFF
  */
@@ -250,17 +250,20 @@ class MainActivity : Activity() {
         step(body, "1", "알림 접근 켜보기", "\"제한된 설정\"으로 막히면 확인 누르고 2번으로") {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         }
-        step(body, "2", "애플리케이션 등록", "⋮ → 제한된 설정 허용 (메뉴가 없으면 3번으로)") {
+        step(body, "2", "접근성 켜보기", "설치된 앱 → 두두 오토클릭커 → 막히면 확인 누르고 3번으로") {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+        step(body, "3", "애플리케이션 등록", "⋮ → 제한된 설정 허용 (2번에서 막힌 뒤에 메뉴가 보여요)") {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 android.net.Uri.parse("package:$packageName")))
         }
-        step(body, "3", "알림 접근 다시 켜기", "목록에서 두두 오토클릭커 허용") {
+        step(body, "4", "알림 접근 다시 켜기", "목록에서 두두 오토클릭커 허용") {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         }
-        step(body, "4", "접근성 켜기", "설치된 앱 → 두두 오토클릭커") {
+        step(body, "5", "접근성 다시 켜기", "설치된 앱 → 두두 오토클릭커 → 사용 켜기 → 허용") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
-        step(body, "5", "알림 표시 권한 허용", "테스트 알림과 실행 알림 표시용") {
+        step(body, "6", "알림 표시 권한 허용", "테스트 알림과 실행 알림 표시용") {
             if (Build.VERSION.SDK_INT >= 33) {
                 requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
             } else {
@@ -268,7 +271,7 @@ class MainActivity : Activity() {
                     .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
             }
         }
-        step(body, "6", "화면 녹화 켜기 (3번 색감지용)", "팝업에서 '전체 화면' 선택 → 시작") {
+        step(body, "7", "화면 녹화 켜기 (색감지·디버프용)", "팝업에서 '전체 화면' 선택 → 시작") {
             if (CaptureService.active) toast("이미 화면 녹화가 켜져 있어요")
             else { save(); startActivity(Intent(this, ProjectionActivity::class.java)) }
         }
@@ -276,7 +279,7 @@ class MainActivity : Activity() {
 
         label(body, "화면 녹화 켜기 (색감지에 필요)")
         guide(body,
-            "3번 색감지 또는 6번 디버프 감지를 켜고 ▶ 시작 (또는 위 6번 버튼)",
+            "3번 색감지 또는 6번 디버프 감지를 켜고 ▶ 시작 (또는 위 7번 버튼)",
             "\"녹화 또는 전송을 시작할까요?\" 팝업이 뜨면",
             "Android 14 이상: '단일 앱'이 아니라 '전체 화면'을 선택 → 시작",
             "상단 알림에 '두두 오토클릭커 실행 중'이 보이면 켜진 것",
@@ -715,7 +718,7 @@ class MainActivity : Activity() {
         save()
         if (TapService.instance == null) { toast("먼저 접근성에서 두두 오토클릭커를 켜 주세요"); return }
         if (!CaptureService.active) {
-            toast("화면 녹화를 먼저 켜 주세요 (사용설명서 6번) — 켠 뒤 다시 누르세요")
+            toast("화면 녹화를 먼저 켜 주세요 (사용설명서 7번) — 켠 뒤 다시 누르세요")
             startActivity(Intent(this, ProjectionActivity::class.java)); return
         }
         ui.postDelayed({ Debuff.testUntil = android.os.SystemClock.uptimeMillis() + 10_000 }, 5000)
