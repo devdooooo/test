@@ -264,12 +264,7 @@ class MainActivity : Activity() {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
         step(body, "6", "알림 표시 권한 허용", "테스트 알림과 실행 알림 표시용") {
-            if (Build.VERSION.SDK_INT >= 33) {
-                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
-            } else {
-                startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
-            }
+            notiPermission()
         }
         step(body, "7", "화면 녹화 켜기 (색감지·디버프용)", "팝업에서 '전체 화면' 선택 → 시작") {
             if (CaptureService.active) toast("이미 화면 녹화가 켜져 있어요")
@@ -912,6 +907,7 @@ class MainActivity : Activity() {
         save()
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            getSharedPreferences("ui", MODE_PRIVATE).edit().putBoolean("notiAsked", true).apply()
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
             toast("알림 권한을 허용한 뒤 다시 눌러 주세요")
         } else {
@@ -926,6 +922,31 @@ class MainActivity : Activity() {
         toast("시작됨 — 게임으로 전환하세요")
         moveTaskToBack(true)
         refresh()
+    }
+
+    /** 알림 표시 권한: 이미 허용됐으면 알려주고, 팝업이 안 뜨는 상태(거부됨)면 앱 알림 설정으로 바로 이동 */
+    private fun notiPermission() {
+        val nm = getSystemService(android.app.NotificationManager::class.java)
+        if (nm.areNotificationsEnabled()) { toast("이미 알림 표시가 허용되어 있어요 ✅"); return }
+        val asked = getSharedPreferences("ui", MODE_PRIVATE).getBoolean("notiAsked", false)
+        if (Build.VERSION.SDK_INT >= 33 && (!asked ||
+                shouldShowRequestPermissionRationale(android.Manifest.permission.POST_NOTIFICATIONS))) {
+            getSharedPreferences("ui", MODE_PRIVATE).edit().putBoolean("notiAsked", true).apply()
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 2)
+        } else {
+            toast("알림 설정에서 '알림 허용'을 켜 주세요")
+            startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 2) {
+            if (grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) toast("알림 표시 허용됨 ✅")
+            else toast("거부됨 — 6번을 다시 누르면 알림 설정으로 이동해요")
+        }
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
