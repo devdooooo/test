@@ -13,6 +13,9 @@ import kotlinx.coroutines.withContext
 /** 턴을 멈춰야 하는 상황 (msg = 사용자에게 보여줄 이유) */
 class Stop(val msg: String, val done: Boolean = false) : Exception(msg)
 
+/** 오렌 설벽에서 맞아서 피신해야 함 */
+class Danger(val hp: Int) : Exception("HP $hp%")
+
 /**
  * 턴사냥 순서 — 버튼·글자·NPC는 화면에서 이미지로 찾아서 누름
  *   [정비] 마나 세트 → 메디테이션 → MP 가득 → 인트 세트 → 버프
@@ -36,6 +39,25 @@ class Hunter(private val svc: TapService) {
     private var manaSet = false
 
     val running get() = job?.isActive == true
+    /** 사냥터 밖(이동·입장 중) HP 감시 켜짐 */
+    private var guardOn = false
+    private var lowHits = 0
+
+    /** delay 대신: 기다리는 동안 오렌 설벽에서 HP가 떨어지면 Danger */
+    private suspend fun pause(ms: Long) {
+        if (!guardOn) { delay(ms); return }
+        val end = now() + ms
+        while (true) {
+            val r = CaptureService.reading
+            val th = p.escapeHp
+            if (r != null && r.zone == Zone.NORMAL && th > 0 && r.hp in 4..th) {
+                if (++lowHits >= 2) { lowHits = 0; throw Danger(r.hp) }
+            } else lowHits = 0
+            val left = end - now()
+            if (left <= 0) return
+            delay(minOf(left, 250))
+        }
+    }
     private val p get() = Prefs(svc)
     private fun now() = SystemClock.uptimeMillis()
 
@@ -73,7 +95,7 @@ class Hunter(private val svc: TapService) {
         val end = now() + 3000
         while (now() < end) {
             CaptureService.reading?.let { return it }
-            delay(200)
+            pause(200)
         }
         throw Stop("화면을 읽지 못했어요 — 퍼플 게임 화면(가로)에서 실행하세요")
     }
@@ -89,7 +111,7 @@ class Hunter(private val svc: TapService) {
                 last = r
                 if (cond(r)) { if (++hit >= 2) return true } else hit = 0
             }
-            delay(250)
+            pause(250)
         }
         DLog.i("  기다림 ${ms}ms 시간 초과 — 판독 ${CaptureService.reading?.text()}")
         return false
@@ -130,7 +152,7 @@ class Hunter(private val svc: TapService) {
                 svc.tap(h.x, h.y)
             }
         }
-        delay(after)
+        pause(after)
         return true
     }
 
@@ -138,25 +160,25 @@ class Hunter(private val svc: TapService) {
      * 화면에서 이미지를 찾아 누름. timeout 안에 못 찾으면 마커 위치를 누름(fallback=true) 또는 false.
      */
     private suspend fun click(s: Spot, timeout: Long, after: Long = 700, fallback: Boolean = true, double: Boolean = false): Boolean {
-        val name = s.tpl ?: run { if (double) svc.doubleTapSpot(s) else svc.tapSpot(s); delay(after); return true }
+        val name = s.tpl ?: run { if (double) svc.doubleTapSpot(s) else svc.tapSpot(s); pause(after); return true }
         val end = now() + timeout
         while (true) {
             val h = find(name)
             if (h != null) {
                 DLog.i("  [${s.short}] 이미지 찾음 %.2f".format(h.score))
                 if (double) svc.doubleTap(h.x, h.y) else svc.tap(h.x, h.y)
-                delay(after)
+                pause(after)
                 return true
             }
             if (now() >= end) break
-            delay(300)
+            pause(300)
         }
         DLog.i("  [${s.short}] 이미지 못 찾음 ${timeout}ms — 최고 ${Vision.last[name]}")
         DLog.shot("notfound_$name")
         if (!fallback) return false
         setStatus("$status (이미지 못 찾음 → 마커 위치)")
         if (double) svc.doubleTapSpot(s) else svc.tapSpot(s)
-        delay(after)
+        pause(after)
         return true
     }
 
@@ -185,8 +207,18 @@ class Hunter(private val svc: TapService) {
         while (true) {
             phase = when (phase) {
                 Phase.REST -> { rest(); Phase.GO }
-                Phase.GO -> { teleport(); Phase.ENTER }
-                Phase.ENTER -> { enter(); Phase.HUNT }
+                Phase.GO, Phase.ENTER -> {
+                    guardOn = true
+                    try {
+                        if (phase == Phase.GO) teleport()
+                        enter()
+                        Phase.HUNT
+                    } catch (d: Danger) {
+                        guardOn = false
+                        escape(d.hp)
+                        Phase.REST
+                    } finally { guardOn = false }
+                }
                 Phase.HUNT -> { hunt(); Phase.BACK }
                 Phase.BACK -> {
                     goBack()
@@ -196,6 +228,16 @@ class Hunter(private val svc: TapService) {
                 }
             }
         }
+    }
+
+    /** 오렌 설벽에서 맞음 → 여관열쇠로 피신 (안 되면 귀환 주문서) */
+    private suspend fun escape(hp: Int) {
+        setStatus("턴 ${turn + 1} · HP ${hp}% 맞는 중 → 여관열쇠 피신")
+        DLog.i("  오렌 설벽에서 HP ${hp}% → 피신"); DLog.shot("escape", force = true)
+        press(Spot.INN_KEY, 300)
+        if (waitFor(6000) { it.zone == Zone.SAFE }) return
+        if (press(Spot.RETURN, 300) && waitFor(8000) { it.zone == Zone.SAFE }) return
+        throw Stop("오렌 설벽에서 맞아서 피신하려 했는데 안전존에 못 갔어요 (HP ${hp}%)")
     }
 
     // ---------- 정비 ----------
@@ -213,7 +255,7 @@ class Hunter(private val svc: TapService) {
             var recast = 0
             var lastLog = 0L
             while (true) {
-                delay(1000)
+                pause(1000)
                 val r = CaptureService.reading ?: continue
                 setStatus("턴 ${turn + 1} · MP 회복 ${r.mp}% / ${pr.mpFull}%")
                 if (now() - lastLog > 10_000) { lastLog = now(); DLog.i("  회복 판독 ${r.text()}") }
@@ -228,7 +270,7 @@ class Hunter(private val svc: TapService) {
                 if (now() > end) throw Stop("MP가 ${pr.restMaxMin}분 안에 다 차지 않았어요")
             }
         }
-        for (b in Spot.BUFFS) if (press(b, 0)) { setStatus(b.label); delay(pr.buffGap.toLong()) }
+        for (b in Spot.BUFFS) if (press(b, 0)) { setStatus(b.label); pause(pr.buffGap.toLong()) }
     }
 
     // ---------- 이동 ----------
@@ -238,7 +280,7 @@ class Hunter(private val svc: TapService) {
             press(Spot.TELEPORT, 1200)
             // 기억 목록 줄은 더블 터치해야 이동함
             click(Spot.BOOKMARK, 4000, 500, double = true)
-            if (waitFor(10_000) { it.zone == Zone.NORMAL || it.zone == Zone.COMBAT }) { delay(1500); return }
+            if (waitFor(10_000) { it.zone == Zone.NORMAL || it.zone == Zone.COMBAT }) { pause(1500); return }
         }
         throw Stop("축순 이동이 안 돼요 — 축순 버튼(F6)·기억 목록 이름(##버땅12시)을 확인하세요")
     }
@@ -253,7 +295,7 @@ class Hunter(private val svc: TapService) {
             if (pickOption(abyss)) {
                 setStatus("턴 ${turn + 1} · 발을 내딛는다")
                 click(Spot.OPT_STEP, 4000, 300)
-                if (waitFor(10_000) { it.zone == Zone.COMBAT }) { delay(1500); return }
+                if (waitFor(10_000) { it.zone == Zone.COMBAT }) { pause(1500); return }
             }
         }
         throw Stop("입장이 안 돼요 — 공간의 일그러짐 대화가 안 열리거나, 오늘 이용 시간이 끝났을 수 있어요")
@@ -263,7 +305,7 @@ class Hunter(private val svc: TapService) {
 
     private suspend fun waitImage(name: String, ms: Long): Boolean {
         val end = now() + ms
-        while (now() < end) { if (seen(name)) return true; delay(250) }
+        while (now() < end) { if (seen(name)) return true; pause(250) }
         return false
     }
 
@@ -283,7 +325,7 @@ class Hunter(private val svc: TapService) {
             if (c != null) {
                 svc.tap(c.x, c.y)
                 // 걸어가서 대화창이 열릴 때까지
-                if (waitImage("PORTAL_TITLE", 6000)) { DLog.i("  일그러짐 대화창 열림"); delay(500); return true }
+                if (waitImage("PORTAL_TITLE", 6000)) { DLog.i("  일그러짐 대화창 열림"); pause(500); return true }
                 DLog.i("  대화창 안 열림 (제목 ${Vision.last["PORTAL_TITLE"]})"); DLog.shot("portal_miss")
             } else {
                 DLog.i("  일그러짐 후보 없음"); DLog.shot("portal_none")
@@ -302,7 +344,7 @@ class Hunter(private val svc: TapService) {
         repeat(3) {
             press(Spot.TELEPORT, 1200)
             click(Spot.BOOKMARK, 4000, 500, double = true)
-            delay(2500)
+            pause(2500)
             val r = read()
             if (r.zone == Zone.NORMAL) return
             DLog.i("  축순 후 노멀존 아님(${r.zone.label}) → 다시"); DLog.shot("retele_${r.zone.name}")
@@ -337,7 +379,7 @@ class Hunter(private val svc: TapService) {
                 val c = list.firstOrNull { kotlin.math.abs(it.x - h.x) < near && kotlin.math.abs(it.y - h.y) < near }
                 if (c == null) list += C(h.x, h.y, h.score, 1) else { c.sum += h.score; c.n++ }
             }
-            delay(250)
+            pause(250)
         }
         // 3장 중 2장 이상에서 보인 것만 (순간 반짝임·지나가는 몹 제외)
         return list.filter { it.n >= 2 }.sortedByDescending { it.sum }.map { Vision.Hit(it.x, it.y, it.sum / it.n) }
@@ -362,10 +404,10 @@ class Hunter(private val svc: TapService) {
             DLog.i("  선택지 땅=${Vision.last["OPT_LAND"]} 심연=${Vision.last["OPT_ABYSS"]} → ${pick?.let { "%.0f,%.0f".format(it.x, it.y) } ?: "못 고름"}")
             if (pick != null) {
                 svc.tap(pick.x, pick.y)
-                delay(1200)
+                pause(1200)
                 return true
             }
-            delay(300)
+            pause(300)
         }
         DLog.shot("option_fail")
         return false
@@ -403,7 +445,7 @@ class Hunter(private val svc: TapService) {
             press(Spot.TELE, 300); lastTele = now(); lastDrop = now(); teles++
         }
         while (true) {
-            delay(500)
+            pause(500)
             val r = CaptureService.reading ?: continue
             if (r === last) continue
             last = r
@@ -462,18 +504,18 @@ class Hunter(private val svc: TapService) {
             setStatus("귀환 주문서")
             if (!press(Spot.RETURN, 300)) throw Stop("여관열쇠가 안 써져요 — 귀환 주문서 버튼을 정하면 마을로 가서 여관에 들어가요")
             if (!waitFor(10_000) { it.zone == Zone.SAFE }) throw Stop("귀환 주문서로 마을에 가지 못했어요 — 귀환 버튼을 확인하세요")
-            delay(1000)
+            pause(1000)
         }
         setStatus("말하는 두루마리 → 말하는 섬 여관")
         if (!press(Spot.TALK_SCROLL, 1200)) throw Stop("말하는 두루마리 버튼을 정해 주세요")
         if (!click(Spot.TALK_INN, 5000, 300, fallback = false)) throw Stop("두루마리 목록에서 '말하는 섬 › 여관'을 못 찾았어요")
-        delay(pr.talkWait.toLong())
+        pause(pr.talkWait.toLong())
 
         setStatus("셀레나 대화 → 방을 대여한다")
         click(Spot.INNKEEPER, 4000, 1500)
         if (click(Spot.RENT, 4000, 1500, fallback = false)) {
             if (find("ALREADY") != null) setStatus("이미 빌린 방이 있어요 → 방으로 들어가기")
-            else for (s in Spot.EXTRAS) if (pr.isOn(s)) { svc.tapSpot(s); delay(pr.buyGap.toLong()) }
+            else for (s in Spot.EXTRAS) if (pr.isOn(s)) { svc.tapSpot(s); pause(pr.buyGap.toLong()) }
         }
 
         setStatus("셀레나 대화 → 방 또는 홀로 들어간다")

@@ -139,6 +139,8 @@ class Prefs(ctx: Context) {
     // ---- 턴 설정 ----
     var mpReturn: Int get() = i("mpReturn", 5); set(v) = pi("mpReturn", v)
     var hpReturn: Int get() = i("hpReturn", 35); set(v) = pi("hpReturn", v)
+    /** 오렌 설벽(사냥터 밖)에서 포탈 찾는 중 HP가 이 % 이하면 여관열쇠로 피신 */
+    var escapeHp: Int get() = i("escapeHp", 50); set(v) = pi("escapeHp", v)
     var mpFull: Int get() = i("mpFull", 97); set(v) = pi("mpFull", v)
     var bookmarkTaps: Int get() = i("bookmarkTaps", 1); set(v) = pi("bookmarkTaps", v)
     var restMaxMin: Int get() = i("restMaxMin", 15); set(v) = pi("restMaxMin", v)
