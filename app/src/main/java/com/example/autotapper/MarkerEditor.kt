@@ -102,9 +102,10 @@ class MarkerEditor(private val ctx: Context) {
             Debuff.list(ctx).forEachIndexed { i, d -> addMarker(Kind.DEBUFF, i, d.x, d.y, on = d.on) }
             // 검색 영역은 편집 중에만 보여줌 (👁 표시 중에는 화면을 덜 가리게)
             if (mode == Mode.EDIT) Debuff.areas(ctx).forEachIndexed { a, r ->
-                addArea(a, r)
-                addMarker(Kind.DAREA, a * 2, r[0], r[1])
-                addMarker(Kind.DAREA, a * 2 + 1, r[2], r[3])
+                val on = Prefs(ctx).debuffAreaOn(a)
+                addArea(a, r, on)
+                addMarker(Kind.DAREA, a * 2, r[0], r[1], on = on)
+                addMarker(Kind.DAREA, a * 2 + 1, r[2], r[3], on = on)
             }
         }
     }
@@ -148,13 +149,14 @@ class MarkerEditor(private val ctx: Context) {
     // ---------- 디버프 검색 영역 사각형 (편집 중, 터치 통과) ----------
     private val areaViews = HashMap<Int, Pair<View, WindowManager.LayoutParams>>()
 
-    private fun addArea(a: Int, r0: IntArray) {
+    private fun addArea(a: Int, r0: IntArray, on: Boolean = true) {
         val v = object : View(ctx) {
             val pnt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE; strokeWidth = 2 * dp; color = 0xCCFF5FD2.toInt()
+                style = Paint.Style.STROKE; strokeWidth = 2 * dp
+                color = if (on) 0xCCFF5FD2.toInt() else 0x889E9E9E.toInt()   // 꺼진 영역은 회색
                 pathEffect = android.graphics.DashPathEffect(floatArrayOf(8 * dp, 5 * dp), 0f)
             }
-            val fill = Paint().apply { color = 0x14FF5FD2 }
+            val fill = Paint().apply { color = if (on) 0x14FF5FD2 else 0x0A9E9E9E }
             override fun onDraw(cv: Canvas) {
                 cv.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill)
                 cv.drawRect(dp, dp, width - dp, height - dp, pnt)
@@ -223,7 +225,7 @@ class MarkerEditor(private val ctx: Context) {
         val x = rawX.coerceIn(m, scr.x - m)
         val y = rawY.coerceIn(m, scr.y - m)
         val label = buildString {
-            if (kind == Kind.DAREA) append(if (index < 2) "B" else "R").append(index % 2 + 1)
+            if (kind == Kind.DAREA) { append(if (index < 2) "B" else "R").append(index % 2 + 1); if (!on) append(" OFF") }
             else {
                 append(kind.prefix)
                 append(index + 1)
@@ -379,6 +381,21 @@ class MarkerEditor(private val ctx: Context) {
                 btn("+감시", G) { add(Kind.WATCH) }
                 btn("+알림", G) { add(Kind.NOTI) }
                 btn("모으기", 0xFFFFD43B.toInt()) { gather() }
+                if (Prefs(ctx).debuffEnabled) {
+                    // 디버프 검색 영역 켜기/끄기 (위쪽 버프 줄 B, 오른쪽 줄 R)
+                    fun areaLabel(a: Int) = (if (a == 0) "위쪽줄 " else "오른쪽줄 ") + (if (Prefs(ctx).debuffAreaOn(a)) "ON" else "OFF")
+                    fun areaColor(a: Int) = if (Prefs(ctx).debuffAreaOn(a)) 0xFFFF9FE3.toInt() else 0xFF9E9E9E.toInt()
+                    for (a in 0..1) {
+                        lateinit var b: TextView
+                        b = btn(areaLabel(a), areaColor(a)) {
+                            val pr = Prefs(ctx)
+                            if (a == 0) pr.debuffAreaTop = !pr.debuffAreaTop else pr.debuffAreaRight = !pr.debuffAreaRight
+                            b.text = areaLabel(a); b.setTextColor(areaColor(a))
+                            toast("디버프 검색 ${if (a == 0) "위쪽 버프 줄" else "오른쪽 줄"} ${if (pr.debuffAreaOn(a)) "ON" else "OFF"}")
+                            rebuild()
+                        }
+                    }
+                }
             }
             Mode.DELETE -> {
                 btn("🗑 탭해서 삭제", 0xFFFF8A8A.toInt()) {}

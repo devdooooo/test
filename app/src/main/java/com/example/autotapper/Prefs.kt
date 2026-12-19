@@ -41,6 +41,10 @@ class Prefs(ctx: Context) {
     var notiDismiss: Boolean get() = b("notiDismiss", true); set(v) = sp.edit().putBoolean("notiDismiss", v).apply()
     // 7. 디버프 감지
     var debuffEnabled: Boolean get() = b("debuffEnabled", false); set(v) = sp.edit().putBoolean("debuffEnabled", v).apply()
+    /** 디버프 검색 영역 켜기/끄기: 위쪽 버프 줄, 오른쪽 줄 */
+    var debuffAreaTop: Boolean get() = b("debuffAreaTop", true); set(v) = sp.edit().putBoolean("debuffAreaTop", v).apply()
+    var debuffAreaRight: Boolean get() = b("debuffAreaRight", true); set(v) = sp.edit().putBoolean("debuffAreaRight", v).apply()
+    fun debuffAreaOn(a: Int) = if (a == 0) debuffAreaTop else debuffAreaRight
     var debuffInterval: Long get() = l("debuffInterval", 300); set(v) = sp.edit().putLong("debuffInterval", v).apply()
     var debuffCooldown: Long get() = l("debuffCooldown", 3000); set(v) = sp.edit().putLong("debuffCooldown", v).apply()
     var debuffStripPct: Long get() = l("debuffStripPct", 10); set(v) = sp.edit().putLong("debuffStripPct", v).apply()

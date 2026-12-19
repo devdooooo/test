@@ -207,7 +207,7 @@ class CaptureService : Service() {
     private fun startDebuff(img: android.media.Image, p: Prefs) {
         val plane = img.planes[0]
         val rowPx = plane.rowStride / plane.pixelStride
-        val areas = Debuff.areas(this).map { Debuff.rectOf(it) }
+        val areas = Debuff.areas(this).withIndex().filter { p.debuffAreaOn(it.index) }.map { Debuff.rectOf(it.value) }
             .filter { it.intersect(0, 0, img.width, img.height) && it.width() >= 20 && it.height() >= 20 }
         if (areas.isEmpty()) return
         // 두 영역을 모두 덮는 높이까지만 복사 (버퍼 앞부분 = 화면 위쪽)

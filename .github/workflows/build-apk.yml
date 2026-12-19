@@ -46,7 +46,10 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: autotapper-latest
-          name: AutoTapper (latest)
+          name: 두두 오토클릭커 v1.${{ github.run_number }}
+          body: |
+            versionCode=${{ github.run_number }}
+            커밋 ${{ github.sha }}
           target_commitish: ${{ github.sha }}
           make_latest: true
           files: AutoTapper.apk

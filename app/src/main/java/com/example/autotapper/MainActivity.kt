@@ -75,6 +75,9 @@ class MainActivity : Activity() {
     private val debTimes = mutableListOf<EditText>()
     private val debDelay = mutableListOf<EditText>()
 
+    private lateinit var updateBtn: TextView
+    private var updating = false
+
     private var built = false
     private var skipSave = false
 
@@ -116,6 +119,25 @@ class MainActivity : Activity() {
             textSize = 13f; setTextColor(SUB); setPadding(0, dp(4), 0, dp(14)); setLineSpacing(dp(2).toFloat(), 1f)
         }
         root.addView(statusText)
+
+        // ---- 업데이트 ----
+        val upRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = rounded(CARD, 14, LINE)
+            setPadding(dp(14), dp(10), dp(10), dp(10))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
+        }
+        upRow.addView(TextView(this).apply {
+            text = "현재 버전 v1.${Updater.currentCode(this@MainActivity)}"; textSize = 14f; setTextColor(TEXT)
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        })
+        updateBtn = TextView(this).apply {
+            text = "업데이트 확인"; textSize = 14f; setTextColor(Color.WHITE); setTypeface(null, Typeface.BOLD)
+            background = rounded(ACCENT, 10); setPadding(dp(14), dp(8), dp(14), dp(8))
+            setOnClickListener { checkUpdate() }
+        }
+        upRow.addView(updateBtn)
+        root.addView(upRow)
 
         // ---- 사용설명서 ----
         section("📖  사용설명서", "처음 설정 · 사용 방법", null) { body -> manual(body) }
@@ -278,7 +300,14 @@ class MainActivity : Activity() {
             "W1 → C1  색 감시 지점과 그 짝 터치 위치 (W 길게 누르면 ON/OFF)",
             "W 옆 작은 칩: 지금 색 RGB · 빨강 ✓ / 빨강 아님 (🎯 편집 중)",
             "D1·D2·D3  디버프(사일런스·커스 패럴라이즈·디케이 포션) 걸리면 터치할 곳 (분홍)",
-            "B1·B2 / R1·R2  디버프 검색 영역 모서리 (위쪽 버프 줄 / 오른쪽 줄, 🎯 편집 중에만 보임)")
+            "B1·B2 / R1·R2  디버프 검색 영역 모서리 (위쪽 버프 줄 / 오른쪽 줄, 🎯 편집 중에만 보임)",
+            "🎯 패널의 '위쪽줄 ON/OFF', '오른쪽줄 ON/OFF'로 디버프 검색 영역을 켜고 끔 (꺼진 영역은 회색)")
+
+        label(body, "업데이트")
+        guide(body,
+            "맨 위 '업데이트 확인' → 새 버전이 있으면 받아서 설치 화면을 띄워요",
+            "처음 한 번은 '이 출처의 앱 설치 허용'을 켜야 해요 (버튼을 누르면 설정 화면으로 이동)",
+            "설치가 막히면 Play 프로텍트 앱 검사를 잠깐 끄고 다시 시도하세요")
 
         label(body, "팁")
         guide(body,
@@ -826,6 +855,48 @@ class MainActivity : Activity() {
             Rules.saveNoti(this, l)
         }
         Rules.watch(this).also { l -> watchOn.forEachIndexed { i, s -> if (i < l.size) l[i].on = s.isChecked }; Rules.saveWatch(this, l) }
+    }
+
+    // ---------- 앱 안에서 업데이트 ----------
+    private fun checkUpdate() {
+        if (updating) return
+        updating = true
+        updateBtn.text = "확인 중…"
+        Thread {
+            val latest = Updater.latestCode()
+            val cur = Updater.currentCode(this)
+            runOnUiThread {
+                updating = false
+                updateBtn.text = "업데이트 확인"
+                when {
+                    latest == null -> toast("버전 확인 실패 — 인터넷 연결을 확인하세요")
+                    latest <= cur -> toast("최신 버전이에요 (v1.$cur)")
+                    else -> android.app.AlertDialog.Builder(this)
+                        .setTitle("새 버전 v1.$latest")
+                        .setMessage("지금 버전은 v1.$cur 입니다. 업데이트할까요?\n설정과 위치는 그대로 유지돼요.")
+                        .setPositiveButton("업데이트") { _, _ -> downloadUpdate() }
+                        .setNegativeButton("나중에", null).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun downloadUpdate() {
+        if (!Updater.canInstall(this)) {
+            toast("'이 출처의 앱 설치 허용'을 켠 뒤 다시 눌러 주세요")
+            Updater.openInstallPermission(this); return
+        }
+        updating = true
+        updateBtn.text = "받는 중 0%"
+        Thread {
+            val f = Updater.download(this) { pct -> runOnUiThread { updateBtn.text = "받는 중 $pct%" } }
+            runOnUiThread {
+                updating = false
+                updateBtn.text = "업데이트 확인"
+                if (f == null) toast("다운로드 실패 — 다시 시도해 주세요")
+                else { save(); Updater.install(this, f) }
+            }
+        }.start()
     }
 
     private fun sendTest() {
