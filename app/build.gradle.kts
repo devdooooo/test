@@ -39,8 +39,6 @@ android {
 
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
-    // 한국어 글자 인식 (기기 안에서 동작, 인터넷 불필요)
-    implementation("com.google.mlkit:text-recognition-korean:16.0.1")
     // 디버프 아이콘 이미지 비교
     implementation("org.opencv:opencv:4.10.0")
 }

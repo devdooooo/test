@@ -54,9 +54,6 @@ class MainActivity : Activity() {
     private lateinit var etNotiQuiet: EditText; private lateinit var swNotiDismiss: Switch
     private lateinit var swColor: Switch; private lateinit var etColorInt: EditText; private lateinit var etColorCd: EditText
     private lateinit var swVib: Switch; private lateinit var swSound: Switch
-    private lateinit var swSearch: Switch; private lateinit var etSearchKw: EditText; private lateinit var etSearchRows: EditText
-    private lateinit var etSearchRange: EditText; private lateinit var etSearchRangeH: EditText
-    private lateinit var etSearchSwipe: EditText; private lateinit var etSearchInt: EditText; private lateinit var etSearchCd: EditText
     private lateinit var profileText: TextView
 
     // 목록형 행 (위치마다 한 줄)
@@ -181,26 +178,8 @@ class MainActivity : Activity() {
             pill(r, "삭제", CARD, DANGER, weight = true, stroke = true) { deleteProfileDialog() }
             hint(body, "위치·키워드·간격·스위치 등 모든 설정이 함께 저장됩니다.")
         }
-        // ---- 6. 텍스트 검색 텔레포트 ----
-        swSearch = section("6. 텍스트 검색 텔레포트 (테스트 기능)", "캐릭터 주변을 빙글빙글 훑어 몬스터 이름을 찾으면 T 터치 (가로 화면만)", p.searchEnabled) { body ->
-            etSearchKw = field(body, "찾을 글자 (쉼표로 구분)", p.searchKeywords)
-            etSearchRange = field(body, "검색 범위 가로 (화면 가로의 %)", p.searchRangeW.toString(), number = true)
-            etSearchRangeH = field(body, "검색 범위 세로 (화면 세로의 %)", p.searchRangeH.toString(), number = true)
-            etSearchRows = field(body, "원 몇 바퀴로 검색 (많을수록 빽빽하게)", p.searchRows.toString(), number = true)
-            etSearchSwipe = field(body, "가장 큰 원 한 바퀴 시간 (ms, 길수록 꼼꼼하게)", p.searchSwipeMs.toString(), number = true)
-            etSearchInt = field(body, "한 바퀴 끝나고 쉬는 시간 (ms)", p.searchIntervalMs.toString(), number = true)
-            etSearchCd = field(body, "텔레포트 후 다시 찾기까지 대기 (ms)", p.searchCooldownMs.toString(), number = true)
-            pill(body, "🔎  5초 뒤 검색 테스트 (텔레포트 안 함, 인식 글자 표시)", ACCENT_SOFT, ACCENT) { searchTest() }
-            hint(body, "• 가로 화면(게임 중)일 때만 동작합니다.\n" +
-                    "• 스위치를 켜면 🎯 편집에 보라색 S(캐릭터 위치, 주변 점선 타원 = 검색 범위)와 주황색 T(텔레포트 버튼)가 나타납니다. " +
-                    "S를 캐릭터 위에 놓으세요.\n" +
-                    "• 화면 녹화가 필요합니다 (사용설명서 6번).\n" +
-                    "• 오토클릭·알림·색감지가 항상 먼저 실행되고, 검색 스와이프는 남는 틈에만 합니다.\n" +
-                    "• 퍼플에서 스와이프가 캐릭터 이동으로 처리될 수 있으니 테스트로 먼저 확인하세요.")
-        }!!
-
-        // ---- 7. 디버프 감지 ----
-        swDebuff = section("7. 디버프 감지", "위쪽 버프 줄·오른쪽 줄에 디버프 아이콘이 하나라도 보이면 D 터치", p.debuffEnabled) { body ->
+        // ---- 6. 디버프 감지 ----
+        swDebuff = section("6. 디버프 감지", "위쪽 버프 줄·오른쪽 줄에 디버프 아이콘이 하나라도 보이면 D 터치", p.debuffEnabled) { body ->
             label(body, "디버프별 터치 (D1·D2·D3 위치는 🎯 에서 지정)")
             debuffRows = rows(body)
             etDebThr = field(body, "일치율 기준 (%, 높을수록 엄격)", p.debuffThreshold.toString(), number = true)
@@ -274,7 +253,7 @@ class MainActivity : Activity() {
 
         label(body, "화면 녹화 켜기 (색감지에 필요)")
         guide(body,
-            "3번 색감지 / 6번 / 7번 디버프 감지 중 하나를 켜고 ▶ 시작 (또는 위 6번 버튼)",
+            "3번 색감지 또는 6번 디버프 감지를 켜고 ▶ 시작 (또는 위 6번 버튼)",
             "\"녹화 또는 전송을 시작할까요?\" 팝업이 뜨면",
             "Android 14 이상: '단일 앱'이 아니라 '전체 화면'을 선택 → 시작",
             "상단 알림에 '두두 오토클릭커 실행 중'이 보이면 켜진 것",
@@ -297,7 +276,6 @@ class MainActivity : Activity() {
             "N1, N2…  키워드별 알림 터치 위치",
             "W1 → C1  색 감시 지점과 그 짝 터치 위치 (W 길게 누르면 ON/OFF)",
             "W 옆 작은 칩: 지금 색 RGB · 빨강 ✓ / 빨강 아님 (🎯 편집 중)",
-            "S  캐릭터 위치 (주변 보라 점선 타원 = 검색 범위) · T  찾으면 터치할 텔레포트 버튼",
             "D1·D2·D3  디버프(사일런스·커스 패럴라이즈·디케이 포션) 걸리면 터치할 곳 (분홍)",
             "B1·B2 / R1·R2  디버프 검색 영역 모서리 (위쪽 버프 줄 / 오른쪽 줄, 🎯 편집 중에만 보임)")
 
@@ -813,14 +791,6 @@ class MainActivity : Activity() {
         p.colorEnabled = swColor.isChecked
         p.colorInterval = etColorInt.text.toString().toLongOrNull() ?: 200
         p.colorCooldown = etColorCd.text.toString().toLongOrNull() ?: 1000
-        p.searchEnabled = swSearch.isChecked
-        p.searchKeywords = etSearchKw.text.toString()
-        p.searchRangeW = (etSearchRange.text.toString().toLongOrNull() ?: 42).coerceIn(10, 100)
-        p.searchRangeH = (etSearchRangeH.text.toString().toLongOrNull() ?: 56).coerceIn(10, 100)
-        p.searchRows = (etSearchRows.text.toString().toLongOrNull() ?: 10).coerceIn(1, 15)
-        p.searchSwipeMs = (etSearchSwipe.text.toString().toLongOrNull() ?: 800).coerceIn(120, 5000)
-        p.searchIntervalMs = (etSearchInt.text.toString().toLongOrNull() ?: 1000).coerceAtLeast(0)
-        p.searchCooldownMs = (etSearchCd.text.toString().toLongOrNull() ?: 4000).coerceAtLeast(500)
         p.debuffEnabled = swDebuff.isChecked
         p.debuffThreshold = (etDebThr.text.toString().toLongOrNull() ?: 82).coerceIn(50, 99)
         p.debuffInterval = (etDebInt.text.toString().toLongOrNull() ?: 300).coerceAtLeast(100)
@@ -847,18 +817,6 @@ class MainActivity : Activity() {
             Rules.saveNoti(this, l)
         }
         Rules.watch(this).also { l -> watchOn.forEachIndexed { i, s -> if (i < l.size) l[i].on = s.isChecked }; Rules.saveWatch(this, l) }
-    }
-
-    private fun searchTest() {
-        save()
-        val svc = TapService.instance ?: run { toast("먼저 접근성에서 두두 오토클릭커를 켜 주세요"); return }
-        if (!CaptureService.active) {
-            toast("화면 녹화를 먼저 켜 주세요 (사용설명서 6번) — 켠 뒤 다시 누르세요")
-            startActivity(Intent(this, ProjectionActivity::class.java)); return
-        }
-        svc.startSearchTest(5)
-        toast("5초 뒤 검색 테스트 — 게임 화면으로 전환하세요")
-        moveTaskToBack(true)
     }
 
     private fun sendTest() {

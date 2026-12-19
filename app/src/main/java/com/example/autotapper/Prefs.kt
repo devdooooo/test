@@ -39,19 +39,6 @@ class Prefs(ctx: Context) {
     var notiQuietSec: Long get() = l("notiQuietSec", 60); set(v) = sp.edit().putLong("notiQuietSec", v).apply()
     /** 처리한 알림(키워드 맞은 알림)을 알림창에서 자동으로 지우기 */
     var notiDismiss: Boolean get() = b("notiDismiss", true); set(v) = sp.edit().putBoolean("notiDismiss", v).apply()
-    // 6. 텍스트 검색 텔레포트
-    var searchEnabled: Boolean get() = b("searchEnabled", false); set(v) = sp.edit().putBoolean("searchEnabled", v).apply()
-    var searchKeywords: String get() = s("searchKeywords", "구울, 다이어울프, 에틴, 개빡침"); set(v) = sp.edit().putString("searchKeywords", v).apply()
-    /** 검색 타원 크기: 화면 가로의 W%, 세로의 H% (사진 속 빨간 원 ≈ 가로 42%, 세로 56%) */
-    var searchRangeW: Long get() = l("searchRangeW", 42); set(v) = sp.edit().putLong("searchRangeW", v).apply()
-    var searchRangeH: Long get() = l("searchRangeH", 56); set(v) = sp.edit().putLong("searchRangeH", v).apply()
-    /** 원 바퀴 수 — 많을수록 빽빽하게 */
-    var searchRows: Long get() = l("searchRings3", 10); set(v) = sp.edit().putLong("searchRings3", v).apply()
-    /** 가장 큰 원 한 바퀴 시간 — 길수록 꼼꼼하게 (이름이 뜰 시간 확보) */
-    var searchSwipeMs: Long get() = l("searchRingMs2", 800); set(v) = sp.edit().putLong("searchRingMs2", v).apply()
-    var searchIntervalMs: Long get() = l("searchIntervalMs", 1000); set(v) = sp.edit().putLong("searchIntervalMs", v).apply()
-    var searchCooldownMs: Long get() = l("searchCooldownMs", 4000); set(v) = sp.edit().putLong("searchCooldownMs", v).apply()
-
     // 7. 디버프 감지
     var debuffEnabled: Boolean get() = b("debuffEnabled", false); set(v) = sp.edit().putBoolean("debuffEnabled", v).apply()
     var debuffThreshold: Long get() = l("debuffThreshold", 82); set(v) = sp.edit().putLong("debuffThreshold", v).apply()
@@ -120,4 +107,7 @@ object Util {
     }
 
     fun densityDpi(ctx: Context) = ctx.resources.displayMetrics.densityDpi
+
+    /** 가로 화면(게임 중)인지 */
+    fun isLandscape(ctx: Context): Boolean = screenSize(ctx).let { it.x > it.y }
 }
