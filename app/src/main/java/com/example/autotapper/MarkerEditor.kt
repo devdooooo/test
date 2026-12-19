@@ -37,7 +37,9 @@ class MarkerEditor(private val ctx: Context) {
         // 6. 텍스트 검색: 캐릭터 중심 S (보라, 주변 타원이 검색 범위), 텔레포트 터치 T (주황)
         SEARCH("S", 0xB36BFF), TELE("T", 0xFF9F1C),
         // 7. 디버프 감지 시 터치할 곳 D1·D2·D3 (분홍)
-        DEBUFF("D", 0xFF5FD2)
+        DEBUFF("D", 0xFF5FD2),
+        // 7. 디버프 검색 영역 모서리: 위쪽 버프 줄 B1·B2, 오른쪽 줄 R1·R2 (연분홍)
+        DAREA("", 0xFF9FE3)
     }
     enum class Mode { OFF, VIEW, EDIT, DELETE }
 
@@ -104,7 +106,15 @@ class MarkerEditor(private val ctx: Context) {
             addMarker(Kind.SEARCH, 0, c.x1, c.y1)
             addMarker(Kind.TELE, 0, c.tx, c.ty)
         }
-        if (Prefs(ctx).debuffEnabled) Debuff.list(ctx).forEachIndexed { i, d -> addMarker(Kind.DEBUFF, i, d.x, d.y, on = d.on) }
+        if (Prefs(ctx).debuffEnabled) {
+            Debuff.list(ctx).forEachIndexed { i, d -> addMarker(Kind.DEBUFF, i, d.x, d.y, on = d.on) }
+            // 검색 영역은 편집 중에만 보여줌 (👁 표시 중에는 화면을 덜 가리게)
+            if (mode == Mode.EDIT) Debuff.areas(ctx).forEachIndexed { a, r ->
+                addArea(a, r)
+                addMarker(Kind.DAREA, a * 2, r[0], r[1])
+                addMarker(Kind.DAREA, a * 2 + 1, r[2], r[3])
+            }
+        }
     }
 
     // ---------- W 색 정보 칩 (편집 중) ----------
@@ -181,7 +191,47 @@ class MarkerEditor(private val ctx: Context) {
         runCatching { wm.updateViewLayout(v, lp) }
     }
 
+    // ---------- 디버프 검색 영역 사각형 (편집 중, 터치 통과) ----------
+    private val areaViews = HashMap<Int, Pair<View, WindowManager.LayoutParams>>()
+
+    private fun addArea(a: Int, r0: IntArray) {
+        val v = object : View(ctx) {
+            val pnt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; strokeWidth = 2 * dp; color = 0xCCFF5FD2.toInt()
+                pathEffect = android.graphics.DashPathEffect(floatArrayOf(8 * dp, 5 * dp), 0f)
+            }
+            val fill = Paint().apply { color = 0x14FF5FD2 }
+            override fun onDraw(cv: Canvas) {
+                cv.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill)
+                cv.drawRect(dp, dp, width - dp, height - dp, pnt)
+            }
+        }
+        val r = Debuff.rectOf(r0)
+        val lp = WindowManager.LayoutParams(
+            r.width().coerceAtLeast(1), r.height().coerceAtLeast(1),
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START; x = r.left; y = r.top; cutout() }
+        wm.addView(v, lp)
+        areaViews[a] = v to lp
+    }
+
+    /** B·R 모서리 마커를 끄는 동안 사각형도 따라 바뀜 */
+    private fun moveArea(idx: Int, x: Int, y: Int) {
+        val a = idx / 2
+        val (v, lp) = areaViews[a] ?: return
+        val r0 = Debuff.areas(ctx)[a].clone()
+        if (idx % 2 == 0) { r0[0] = x; r0[1] = y } else { r0[2] = x; r0[3] = y }
+        val r = Debuff.rectOf(r0)
+        lp.x = r.left; lp.y = r.top; lp.width = r.width().coerceAtLeast(1); lp.height = r.height().coerceAtLeast(1)
+        runCatching { wm.updateViewLayout(v, lp) }
+    }
+
     private fun clearMarkers() {
+        areaViews.values.forEach { runCatching { wm.removeView(it.first) } }
+        areaViews.clear()
         region?.let { runCatching { wm.removeView(it) } }
         region = null; regionLp = null
         ui.removeCallbacks(chipTick)
@@ -221,8 +271,11 @@ class MarkerEditor(private val ctx: Context) {
         val x = rawX.coerceIn(m, scr.x - m)
         val y = rawY.coerceIn(m, scr.y - m)
         val label = buildString {
-            append(kind.prefix)
-            if (kind != Kind.SEARCH && kind != Kind.TELE) append(index + 1)
+            if (kind == Kind.DAREA) append(if (index < 2) "B" else "R").append(index % 2 + 1)
+            else {
+                append(kind.prefix)
+                if (kind != Kind.SEARCH && kind != Kind.TELE) append(index + 1)
+            }
             if (out) append(" 밖!")
             else if (!on && (kind == Kind.WATCH || kind == Kind.COLOR || kind == Kind.DEBUFF)) append(" OFF")
         }
@@ -247,6 +300,7 @@ class MarkerEditor(private val ctx: Context) {
                             wm.updateViewLayout(v, lp)
                             if (kind == Kind.WATCH) moveChip(index, lp.x + size / 2, lp.y + size / 2)
                             if (kind == Kind.SEARCH) moveRegion(index, lp.x + size / 2, lp.y + size / 2)
+                            if (kind == Kind.DAREA) moveArea(index, lp.x + size / 2, lp.y + size / 2)
                         }
                         MotionEvent.ACTION_UP -> {
                             val moved = abs(e.rawX - downX) + abs(e.rawY - downY)
@@ -277,6 +331,9 @@ class MarkerEditor(private val ctx: Context) {
             Kind.SEARCH -> Search.cfg(ctx).also { it.x1 = x; it.y1 = y; Search.save(ctx, it) }
             Kind.TELE -> Search.cfg(ctx).also { it.tx = x; it.ty = y; Search.save(ctx, it) }
             Kind.DEBUFF -> Debuff.list(ctx).also { if (i < it.size) { it[i].x = x; it[i].y = y; Debuff.save(ctx, it) } }
+            Kind.DAREA -> Debuff.areas(ctx).also { l ->
+                val r = l[i / 2]; if (i % 2 == 0) { r[0] = x; r[1] = y } else { r[2] = x; r[3] = y }; Debuff.saveAreas(ctx, l)
+            }
         }
     }
 
@@ -289,6 +346,7 @@ class MarkerEditor(private val ctx: Context) {
             Kind.NOTI -> Rules.noti(ctx).also { if (i < it.size) { it.removeAt(i); Rules.saveNoti(ctx, it) } }
             Kind.SEARCH, Kind.TELE -> { toast("S·T는 지울 수 없어요 — 6번 텍스트 검색을 끄면 숨겨져요"); return }
             Kind.DEBUFF -> { toast("D는 지울 수 없어요 — 7번 디버프 감지에서 끄세요"); return }
+            Kind.DAREA -> { toast("검색 영역은 지울 수 없어요 — 모서리를 끌어서 조절하세요"); return }
         }
         rebuild()
     }
@@ -320,7 +378,7 @@ class MarkerEditor(private val ctx: Context) {
                 val (x, y) = center(it.size); it += NotiR(if (it.isEmpty()) "캐릭터가 공격받고 있습니다" else "", x, y); Rules.saveNoti(ctx, it)
                 if (it.size > 1) toast("N${it.size} 추가 — 키워드는 설정 화면 2번에서 입력")
             }
-            Kind.SEARCH, Kind.TELE, Kind.DEBUFF -> {}
+            Kind.SEARCH, Kind.TELE, Kind.DEBUFF, Kind.DAREA -> {}
         }
         rebuild()
     }

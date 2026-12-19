@@ -263,24 +263,32 @@ class CaptureService : Service() {
     private fun startDebuff(img: android.media.Image, p: Prefs) {
         val plane = img.planes[0]
         val rowPx = plane.rowStride / plane.pixelStride
-        val sh = (img.height * p.debuffStripPct.coerceIn(3, 40) / 100).toInt().coerceAtLeast(20)
-        // 맨 위 줄만 복사 (버퍼 앞부분 = 화면 위쪽)
-        val bmp = android.graphics.Bitmap.createBitmap(rowPx, sh, android.graphics.Bitmap.Config.ARGB_8888)
+        val areas = Debuff.areas(this).map { Debuff.rectOf(it) }
+            .filter { it.intersect(0, 0, img.width, img.height) && it.width() >= 20 && it.height() >= 20 }
+        if (areas.isEmpty()) return
+        // 두 영역을 모두 덮는 높이까지만 복사 (버퍼 앞부분 = 화면 위쪽)
+        val needH = areas.maxOf { it.bottom }.coerceAtMost(img.height)
+        val bmp = android.graphics.Bitmap.createBitmap(rowPx, needH, android.graphics.Bitmap.Config.ARGB_8888)
         plane.buffer.rewind()
         bmp.copyPixelsFromBuffer(plane.buffer)
         plane.buffer.rewind()
-        val w = img.width
         debuffBusy = true
         lastDebuff = SystemClock.uptimeMillis()
         debuffExec.execute {
             try {
                 if (!Debuff.init(this)) { mainH.post { toastOnce("디버프 감지 준비 실패 (OpenCV)") }; return@execute }
                 val rgba = org.opencv.core.Mat(); org.opencv.android.Utils.bitmapToMat(bmp, rgba)
-                val strip = org.opencv.core.Mat()
-                org.opencv.imgproc.Imgproc.cvtColor(org.opencv.core.Mat(rgba, org.opencv.core.Rect(0, 0, w, sh)), strip,
-                    org.opencv.imgproc.Imgproc.COLOR_RGBA2RGB)
-                val sc = Debuff.scores(strip)
-                rgba.release(); strip.release()
+                // 영역마다 비교해서 디버프별로 가장 높은 일치율
+                val sc = DoubleArray(Debuff.TYPES.size) { -1.0 }
+                for (r in areas) {
+                    val part = org.opencv.core.Mat()
+                    org.opencv.imgproc.Imgproc.cvtColor(
+                        org.opencv.core.Mat(rgba, org.opencv.core.Rect(r.left, r.top, r.width(), r.height())), part,
+                        org.opencv.imgproc.Imgproc.COLOR_RGBA2RGB)
+                    Debuff.scores(part).forEachIndexed { i, v -> if (v > sc[i]) sc[i] = v }
+                    part.release()
+                }
+                rgba.release()
                 mainH.post { onDebuff(sc, p) }
             } catch (_: Throwable) {
             } finally { bmp.recycle(); debuffBusy = false }

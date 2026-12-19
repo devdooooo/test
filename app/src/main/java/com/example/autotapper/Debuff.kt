@@ -57,6 +57,32 @@ object Debuff {
         ctx.applicationContext.getSharedPreferences("cfg", Context.MODE_PRIVATE).edit().putString(K, a.toString()).apply()
     }
 
+    // ---------- 검색 영역: [0] 위쪽 버프 줄, [1] 오른쪽 세로 줄 (x1,y1,x2,y2) ----------
+    private const val KA = "debuffAreas"
+    val AREA_NAMES = listOf("위쪽 버프 줄", "오른쪽 줄")
+
+    fun areas(ctx: Context): MutableList<IntArray> {
+        val sp = ctx.applicationContext.getSharedPreferences("cfg", Context.MODE_PRIVATE)
+        sp.getString(KA, null)?.let { js ->
+            val a = JSONArray(js)
+            return MutableList(a.length()) { i -> a.getJSONArray(i).let { r -> IntArray(4) { r.getInt(it) } } }
+        }
+        // 기본값: 퍼플 가로 화면의 게임 화면(가로 23%~96%, 세로 0~83%) 기준
+        val s = Util.screenSize(ctx)
+        val w = maxOf(s.x, s.y); val h = minOf(s.x, s.y)
+        return mutableListOf(
+            intArrayOf((w * 0.23).toInt(), 0, (w * 0.957).toInt(), (h * 0.10).toInt()),
+            intArrayOf((w * 0.82).toInt(), (h * 0.08).toInt(), (w * 0.957).toInt(), (h * 0.83).toInt())
+        )
+    }
+
+    fun saveAreas(ctx: Context, list: List<IntArray>) {
+        val a = JSONArray(); list.forEach { r -> a.put(JSONArray().apply { r.forEach { put(it) } }) }
+        ctx.applicationContext.getSharedPreferences("cfg", Context.MODE_PRIVATE).edit().putString(KA, a.toString()).apply()
+    }
+
+    fun rectOf(r: IntArray) = android.graphics.Rect(minOf(r[0], r[2]), minOf(r[1], r[3]), maxOf(r[0], r[2]), maxOf(r[1], r[3]))
+
     // ---------- 이미지 비교 ----------
     @Volatile private var ready = false
     /** [디버프][크기] 미리 줄여 둔 아이콘 (가장자리 15% = 배경은 잘라냄) */

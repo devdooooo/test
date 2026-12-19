@@ -72,7 +72,7 @@ class MainActivity : Activity() {
     // 7. 디버프 감지
     private lateinit var swDebuff: Switch; private lateinit var debuffRows: LinearLayout
     private lateinit var etDebThr: EditText; private lateinit var etDebInt: EditText
-    private lateinit var etDebCd: EditText; private lateinit var etDebStrip: EditText
+    private lateinit var etDebCd: EditText
     private val debOn = mutableListOf<Switch>()
     private val debTimes = mutableListOf<EditText>()
     private val debDelay = mutableListOf<EditText>()
@@ -200,15 +200,16 @@ class MainActivity : Activity() {
         }!!
 
         // ---- 7. 디버프 감지 ----
-        swDebuff = section("7. 디버프 감지", "버프 줄에 사일런스·커스 패럴라이즈·디케이 포션이 보이면 D 터치", p.debuffEnabled) { body ->
+        swDebuff = section("7. 디버프 감지", "위쪽 버프 줄·오른쪽 줄에 디버프 아이콘이 하나라도 보이면 D 터치", p.debuffEnabled) { body ->
             label(body, "디버프별 터치 (D1·D2·D3 위치는 🎯 에서 지정)")
             debuffRows = rows(body)
             etDebThr = field(body, "일치율 기준 (%, 높을수록 엄격)", p.debuffThreshold.toString(), number = true)
             etDebInt = field(body, "검사 간격 (ms)", p.debuffInterval.toString(), number = true)
             etDebCd = field(body, "같은 디버프 재실행 대기 (ms)", p.debuffCooldown.toString(), number = true)
-            etDebStrip = field(body, "버프 줄 검색 높이 (화면 위쪽 %)", p.debuffStripPct.toString(), number = true)
             pill(body, "🧪  5초 뒤 10초 동안 디버프 일치율 보기", ACCENT_SOFT, ACCENT) { debuffTest() }
-            hint(body, "• 화면 맨 위 버프 줄에서 아이콘을 이미지로 찾습니다. 화면 녹화가 필요하고, 가로 화면에서만 동작해요.\n" +
+            hint(body, "• 두 곳에서 아이콘을 이미지로 찾습니다: 위쪽 버프 줄(B1·B2)과 오른쪽 줄(R1·R2). " +
+                    "🎯 편집 중 분홍 점선 사각형의 모서리를 끌어서 범위를 조절하세요.\n" +
+                    "• 화면 녹화가 필요하고, 가로 화면에서만 동작해요.\n" +
                     "• 2번 연속으로 보이면 발동하고, 디버프가 계속 걸려 있으면 재실행 대기마다 다시 터치합니다.\n" +
                     "• 처음엔 테스트로 일치율을 확인하세요: 디버프가 없을 때 기준보다 낮고, 걸렸을 때 높게 나와야 합니다.")
         }!!
@@ -297,7 +298,8 @@ class MainActivity : Activity() {
             "W1 → C1  색 감시 지점과 그 짝 터치 위치 (W 길게 누르면 ON/OFF)",
             "W 옆 작은 칩: 지금 색 RGB · 빨강 ✓ / 빨강 아님 (🎯 편집 중)",
             "S  캐릭터 위치 (주변 보라 점선 타원 = 검색 범위) · T  찾으면 터치할 텔레포트 버튼",
-            "D1·D2·D3  디버프(사일런스·커스 패럴라이즈·디케이 포션) 걸리면 터치할 곳 (분홍)")
+            "D1·D2·D3  디버프(사일런스·커스 패럴라이즈·디케이 포션) 걸리면 터치할 곳 (분홍)",
+            "B1·B2 / R1·R2  디버프 검색 영역 모서리 (위쪽 버프 줄 / 오른쪽 줄, 🎯 편집 중에만 보임)")
 
         label(body, "팁")
         guide(body,
@@ -823,7 +825,6 @@ class MainActivity : Activity() {
         p.debuffThreshold = (etDebThr.text.toString().toLongOrNull() ?: 82).coerceIn(50, 99)
         p.debuffInterval = (etDebInt.text.toString().toLongOrNull() ?: 300).coerceAtLeast(100)
         p.debuffCooldown = (etDebCd.text.toString().toLongOrNull() ?: 3000).coerceAtLeast(300)
-        p.debuffStripPct = (etDebStrip.text.toString().toLongOrNull() ?: 10).coerceIn(3, 40)
         Debuff.list(this).also { l ->
             l.forEachIndexed { i, d ->
                 debOn.getOrNull(i)?.let { d.on = it.isChecked }
