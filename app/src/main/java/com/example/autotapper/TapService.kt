@@ -35,7 +35,8 @@ class TapService : AccessibilityService() {
         @Volatile var instance: TapService? = null
     }
 
-    private val h = Handler(Looper.getMainLooper())
+    private val h = Handler(Looper.getMainLooper())          // 오토클릭 반복
+    private val he = Handler(Looper.getMainLooper())         // 이벤트 터치 (알림·색감지·디버프) — 오토클릭 정지와 무관
     private var autoRunning = false
     private var autoPausedUntil = 0L
     private var lastTap = 0L
@@ -78,6 +79,7 @@ class TapService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        he.removeCallbacksAndMessages(null)
         hideOverlay()
         instance = null
         stopAuto()
@@ -97,7 +99,17 @@ class TapService : AccessibilityService() {
     }
 
     // ---------- 터치 ----------
+    /** 터치해도 되는 상태: 가로 화면(게임 중)이고, 화면이 켜져 있고, 잠금이 풀려 있음 */
+    private fun canTapNow(): Boolean {
+        if (!Util.isLandscape(this)) return false
+        val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
+        if (!pm.isInteractive) return false
+        val km = getSystemService(KEYGUARD_SERVICE) as android.app.KeyguardManager
+        return !km.isKeyguardLocked
+    }
+
     private fun tap(x: Float, y: Float) {
+        if (!canTapNow()) return   // 홈 화면·다른 앱(세로)·꺼진 화면·잠금화면에서는 누르지 않음
         val path = Path().apply { moveTo(x, y) }
         val g = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, 50))
@@ -109,7 +121,7 @@ class TapService : AccessibilityService() {
 
     private fun runSequence(points: List<Pair<Float, Float>>) {
         val gap = Prefs(this).tapGap
-        points.forEachIndexed { i, (x, y) -> h.postDelayed({ tap(x, y) }, i * gap) }
+        points.forEachIndexed { i, (x, y) -> he.postDelayed({ tap(x, y) }, i * gap) }
     }
 
     /** 이벤트(색 변화/알림)로 인한 터치: 오토클릭보다 우선 */
@@ -118,7 +130,7 @@ class TapService : AccessibilityService() {
         val gap = Prefs(this).tapGap
         autoPausedUntil = SystemClock.uptimeMillis() + points.size * gap + 500
         Feedback.fire(this)   // 진동/소리
-        h.post { runSequence(points) }
+        he.post { runSequence(points) }
     }
 
     /** 같은 위치를 times 번, delayMs 간격으로 반복 터치 (알림 감지용). 그동안 오토클릭은 잠시 멈춤 */
@@ -127,7 +139,7 @@ class TapService : AccessibilityService() {
         val d = delayMs.coerceAtLeast(100)
         autoPausedUntil = SystemClock.uptimeMillis() + n * d + 500
         Feedback.fire(this)
-        repeat(n) { i -> h.postDelayed({ tap(x, y) }, i * d) }
+        repeat(n) { i -> he.postDelayed({ tap(x, y) }, i * d) }
     }
 
     // ---------- 1. 오토클릭 ----------
@@ -158,9 +170,16 @@ class TapService : AccessibilityService() {
         h.post(autoLoop)
     }
 
+    /** 오토클릭만 멈춤 (진행 중인 이벤트 반복 터치는 그대로) */
     fun stopAuto() {
         autoRunning = false
         h.removeCallbacksAndMessages(null)
+    }
+
+    /** 진행 중인 이벤트 반복 터치 취소 (■ 정지·편집 시작·종료 때) */
+    fun stopEvents() {
+        he.removeCallbacksAndMessages(null)
+        autoPausedUntil = 0
     }
 
     // ---------- 화면 최상단 플로팅 바 ----------
@@ -295,6 +314,32 @@ class TapService : AccessibilityService() {
         bar = null; playBtn = null; editBtn = null; delBtn = null; viewBtn = null; areaBtn = null; barLp = null
     }
 
+    /**
+     * 실행하면 바를 접고(이동·실행·정지·펼치기만), 정지하면 다시 펼침.
+     * 접힌 바가 디버프 검색 영역을 가리면 화면 녹화에 바가 찍혀 아이콘을 못 찾으므로 왼쪽 끝으로 비켜 줌.
+     */
+    fun onRunStateChanged(running: Boolean) {
+        if (bar == null) return
+        val p = Prefs(this)
+        if (p.barCollapsed != running) { p.barCollapsed = running; barLayout() }
+        clampBarSoon()
+        if (running) bar?.postDelayed({ avoidDebuffAreas() }, 150)
+    }
+
+    private fun avoidDebuffAreas() {
+        val v = bar ?: return; val lp = barLp ?: return
+        val p = Prefs(this)
+        if (!p.debuffEnabled || !Util.isLandscape(this)) return
+        val loc = IntArray(2); v.getLocationOnScreen(loc)
+        val barRect = android.graphics.Rect(loc[0], loc[1], loc[0] + v.width, loc[1] + v.height)
+        val hit = Debuff.areas(this).withIndex().any { (i, a) -> p.debuffAreaOn(i) && android.graphics.Rect.intersects(barRect, Debuff.rectOf(a)) }
+        if (!hit) return
+        lp.x = -barMaxX(v)   // 왼쪽 끝 (퍼플 왼쪽 여백)
+        p.overlayX = lp.x
+        runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).updateViewLayout(v, lp) }
+        Toast.makeText(this, "플로팅 바가 디버프 검색 영역을 가려서 왼쪽으로 옮겼어요", Toast.LENGTH_SHORT).show()
+    }
+
     /** 바 전체가 화면 안에 들어오는 최대 x (가운데 기준 좌우 이동 거리) */
     private fun barMaxX(v: View): Int {
         val sw = Util.screenSize(this).x
@@ -355,14 +400,18 @@ object Controller {
             ctx.startActivity(Intent(ctx, ProjectionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
         svc.refreshOverlay()
+        svc.onRunStateChanged(true)
         return true
     }
 
     /** 일시정지: 터치는 멈추고 화면 캡처는 유지 (다시 ▶ 누를 때 녹화 허용 안 물어봄) */
     fun pause(ctx: Context) {
+        val wasRunning = Prefs(ctx).running
         Prefs(ctx).running = false
         TapService.instance?.stopAuto()
+        TapService.instance?.stopEvents()
         TapService.instance?.refreshOverlay()
+        if (wasRunning) TapService.instance?.onRunStateChanged(false)
     }
 
     /** 완전 종료: 캡처 끄고 플로팅 바도 닫기 (⚙ 앱에서 '플로팅 바 표시'로 다시 띄움) */
