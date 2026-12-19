@@ -278,9 +278,11 @@ class Hunter(private val svc: TapService) {
     // ---------- 정비 ----------
     private suspend fun rest() {
         val pr = p
-        // 여관 도착 즉시 마나회복 세트 (한 턴에 한 번)
-        if (!manaSet && press(Spot.MANA_SET, pr.buffGap.toLong())) { manaSet = true; DLog.i("  마나회복 세트로 변경") }
-        if (read().mp < pr.mpFull) {
+        // 시작은 지능 세트로 가정. MP가 가득이면 세트 안 바꾸고 바로 출발,
+        // 모자라면 마나회복 세트로 한 번 바꾸고 → 가득 차면 지능 세트로 바꾼 뒤 축순
+        if (read().mp >= pr.mpFull) DLog.i("  MP 가득 ${read().mp}% → 세트 그대로(지능) 바로 출발")
+        else {
+            if (!manaSet && press(Spot.MANA_SET, pr.buffGap.toLong())) { manaSet = true; DLog.i("  MP ${read().mp}% → 마나회복 세트로 변경") }
             setStatus("턴 ${turn + 1} · MP 회복 준비")
             val medi = press(Spot.MEDITATE, 1500)
             val end = now() + pr.restMaxMin * 60_000L
@@ -304,6 +306,8 @@ class Hunter(private val svc: TapService) {
                 }
                 if (now() > end) throw Stop("MP가 ${pr.restMaxMin}분 안에 다 차지 않았어요")
             }
+            // 가득 참 → 지능 세트로 되돌리고 출발
+            if (manaSet && press(Spot.INT_SET, pr.buffGap.toLong())) { manaSet = false; DLog.i("  MP 가득 → 지능 세트로 변경"); setStatus("턴 ${turn + 1} · 지능 세트") }
         }
         for (b in Spot.BUFFS) if (press(b, 0)) { setStatus(b.label); pause(pr.buffGap.toLong()) }
     }
