@@ -34,7 +34,7 @@ class MarkerEditor(private val ctx: Context) {
     /** 마커 색: 오토=초록, 감시(W)=파랑, 감시 터치(C)=하늘색, 알림=빨강 */
     enum class Kind(val prefix: String, val color: Int) {
         AUTO("A", 0x00E676), WATCH("W", 0x2F7BFF), COLOR("C", 0x5CB8FF), NOTI("N", 0xFF4D4D),
-        // 6. 텍스트 검색: 영역 모서리 S1·S2 (보라), 텔레포트 터치 T (주황)
+        // 6. 텍스트 검색: 캐릭터 중심 S (보라, 주변 타원이 검색 범위), 텔레포트 터치 T (주황)
         SEARCH("S", 0xB36BFF), TELE("T", 0xFF9F1C)
     }
     enum class Mode { OFF, VIEW, EDIT, DELETE }
@@ -100,7 +100,6 @@ class MarkerEditor(private val ctx: Context) {
             val c = Search.cfg(ctx)
             addRegion(c)
             addMarker(Kind.SEARCH, 0, c.x1, c.y1)
-            addMarker(Kind.SEARCH, 1, c.x2, c.y2)
             addMarker(Kind.TELE, 0, c.tx, c.ty)
         }
     }
@@ -141,7 +140,7 @@ class MarkerEditor(private val ctx: Context) {
         chips.firstOrNull { it.index == index }?.let { chipPos(it.lp, x, y); runCatching { wm.updateViewLayout(it.view, it.lp) } }
     }
 
-    // ---------- 검색 영역 사각형 (S1~S2, 터치 통과) ----------
+    // ---------- 검색 범위 타원 (S 중심, 터치 통과) ----------
     private var region: View? = null
     private var regionLp: WindowManager.LayoutParams? = null
 
@@ -153,11 +152,11 @@ class MarkerEditor(private val ctx: Context) {
             }
             val fill = Paint().apply { color = 0x14B36BFF }
             override fun onDraw(cv: Canvas) {
-                cv.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill)
-                cv.drawRect(dp, dp, width - dp, height - dp, pnt)
+                cv.drawOval(0f, 0f, width.toFloat(), height.toFloat(), fill)
+                cv.drawOval(dp, dp, width - dp, height - dp, pnt)
             }
         }
-        val r = Search.rect(c)
+        val r = Search.rect(ctx, c, Prefs(ctx).searchRangePct)
         val lp = WindowManager.LayoutParams(
             r.width().coerceAtLeast(1), r.height().coerceAtLeast(1),
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -169,12 +168,12 @@ class MarkerEditor(private val ctx: Context) {
         region = v; regionLp = lp
     }
 
-    /** S 마커를 끄는 동안 사각형도 따라 움직임 */
-    private fun moveRegion(idx: Int, x: Int, y: Int) {
+    /** S 마커를 끄는 동안 타원도 따라 움직임 */
+    private fun moveRegion(@Suppress("UNUSED_PARAMETER") idx: Int, x: Int, y: Int) {
         val v = region ?: return; val lp = regionLp ?: return
         val c = Search.cfg(ctx)
-        if (idx == 0) { c.x1 = x; c.y1 = y } else { c.x2 = x; c.y2 = y }
-        val r = Search.rect(c)
+        c.x1 = x; c.y1 = y
+        val r = Search.rect(ctx, c, Prefs(ctx).searchRangePct)
         lp.x = r.left; lp.y = r.top; lp.width = r.width().coerceAtLeast(1); lp.height = r.height().coerceAtLeast(1)
         runCatching { wm.updateViewLayout(v, lp) }
     }
@@ -219,7 +218,8 @@ class MarkerEditor(private val ctx: Context) {
         val x = rawX.coerceIn(m, scr.x - m)
         val y = rawY.coerceIn(m, scr.y - m)
         val label = buildString {
-            append(kind.prefix).append(index + 1)
+            append(kind.prefix)
+            if (kind != Kind.SEARCH && kind != Kind.TELE) append(index + 1)
             if (out) append(" 밖!")
             else if (!on && (kind == Kind.WATCH || kind == Kind.COLOR)) append(" OFF")
         }
@@ -271,7 +271,7 @@ class MarkerEditor(private val ctx: Context) {
             Kind.WATCH -> Rules.watch(ctx).also { if (i < it.size) { it[i].x = x; it[i].y = y; Rules.saveWatch(ctx, it) } }
             Kind.COLOR -> Rules.watch(ctx).also { if (i < it.size) { it[i].tx = x; it[i].ty = y; Rules.saveWatch(ctx, it) } }
             Kind.NOTI -> Rules.noti(ctx).also { if (i < it.size) { it[i].x = x; it[i].y = y; Rules.saveNoti(ctx, it) } }
-            Kind.SEARCH -> Search.cfg(ctx).also { if (i == 0) { it.x1 = x; it.y1 = y } else { it.x2 = x; it.y2 = y }; Search.save(ctx, it) }
+            Kind.SEARCH -> Search.cfg(ctx).also { it.x1 = x; it.y1 = y; Search.save(ctx, it) }
             Kind.TELE -> Search.cfg(ctx).also { it.tx = x; it.ty = y; Search.save(ctx, it) }
         }
     }
@@ -283,7 +283,7 @@ class MarkerEditor(private val ctx: Context) {
                 if (i < it.size) { it.removeAt(i); Rules.saveWatch(ctx, it); toast("W${i + 1}·C${i + 1} 한 쌍 삭제") }
             }
             Kind.NOTI -> Rules.noti(ctx).also { if (i < it.size) { it.removeAt(i); Rules.saveNoti(ctx, it) } }
-            Kind.SEARCH, Kind.TELE -> { toast("검색 영역·T는 지울 수 없어요 — 6번 텍스트 검색을 끄면 숨겨져요"); return }
+            Kind.SEARCH, Kind.TELE -> { toast("S·T는 지울 수 없어요 — 6번 텍스트 검색을 끄면 숨겨져요"); return }
         }
         rebuild()
     }
@@ -335,7 +335,7 @@ class MarkerEditor(private val ctx: Context) {
         Rules.noti(ctx).also { l -> l.forEach { if (it.x != cx(it.x) || it.y != cy(it.y)) { it.x = cx(it.x); it.y = cy(it.y); moved++ } }; Rules.saveNoti(ctx, l) }
         Search.cfg(ctx).also { c ->
             val b = listOf(c.x1, c.y1, c.x2, c.y2, c.tx, c.ty)
-            c.x1 = cx(c.x1); c.y1 = cy(c.y1); c.x2 = cx(c.x2); c.y2 = cy(c.y2); c.tx = cx(c.tx); c.ty = cy(c.ty)
+            c.x1 = cx(c.x1); c.y1 = cy(c.y1); c.tx = cx(c.tx); c.ty = cy(c.ty)
             if (b != listOf(c.x1, c.y1, c.x2, c.y2, c.tx, c.ty)) { moved++; Search.save(ctx, c) }
         }
         toast(if (moved == 0) "화면 밖 위치가 없어요" else "화면 밖 위치 ${moved}개를 안으로 옮겼어요 — 끌어서 맞춰 주세요")
