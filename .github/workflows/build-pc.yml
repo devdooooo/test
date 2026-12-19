@@ -1,0 +1,52 @@
+name: Build PC (Windows exe)
+
+on:
+  push:
+    branches: [dudu-pc]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller==6.11.1
+      - name: Version
+        shell: bash
+        run: echo "VERSION = \"1.${{ github.run_number }}\"" > version.py
+      # 점검: 프로그램 창을 실제로 띄웠다가 2초 뒤 닫음 (오류가 나면 빌드 실패)
+      - name: Smoke test (open the window)
+        env:
+          DUDU_SMOKE: "1"
+        run: python dudu_pc.py
+      - name: Smoke test (debuff matcher)
+        run: python -c "import engine; m=engine.DebuffMatcher(); print('templates', len(m.tpl))"
+      - name: Build exe
+        run: pyinstaller --noconfirm --onefile --windowed --uac-admin --name DuduPC --add-data "assets;assets" dudu_pc.py
+      - name: Keep build (for checking)
+        uses: actions/upload-artifact@v4
+        with:
+          name: DuduPC
+          path: dist/DuduPC.exe
+      # 릴리즈(다운로드 링크 갱신)는 커밋 메시지에 [release] 가 있을 때만
+      - name: Publish release
+        if: contains(github.event.head_commit.message, '[release]')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: dudu-pc-latest
+          name: 두두 오토클릭커 PC v1.${{ github.run_number }}
+          body: |
+            versionCode=${{ github.run_number }}
+            커밋 ${{ github.sha }}
+          target_commitish: ${{ github.sha }}
+          make_latest: false
+          files: dist/DuduPC.exe
