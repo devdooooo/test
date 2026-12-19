@@ -32,7 +32,7 @@ object DLog {
 
     fun init(ctx: Context) {
         if (dir == null) dir = File(ctx.applicationContext.filesDir, "log").apply { mkdirs() }
-        enabled = Prefs(ctx).debugLog
+        enabled = Prefs(ctx).let { it.admin && it.debugLog }
     }
 
     private fun logFile() = dir?.let { File(it, "log.txt") }

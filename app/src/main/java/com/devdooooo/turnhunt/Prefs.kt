@@ -158,6 +158,8 @@ class Prefs(ctx: Context) {
     var atsOffBeforeReturn: Boolean get() = b("atsOff", true); set(v) = pb("atsOff", v)
     /** 디버그 기록 (로그 + 실패 화면) */
     var debugLog: Boolean get() = b("debugLog", true); set(v) = pb("debugLog", v)
+    /** 관리자 모드 (제목 7번 탭) — 디버그 기록은 관리자만 */
+    var admin: Boolean get() = b("admin", false); set(v) = pb("admin", v)
     var vibrate: Boolean get() = b("vibrate", true); set(v) = pb("vibrate", v)
 
     // ---- 상태 ----

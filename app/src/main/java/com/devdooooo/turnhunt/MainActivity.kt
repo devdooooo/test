@@ -61,7 +61,20 @@ class MainActivity : Activity() {
         }
         setContentView(ScrollView(this).apply { setBackgroundColor(BG); addView(root) })
 
-        heading("두두 턴사냥")
+        // 제목을 7번 연속 탭하면 관리자 모드 켜기/끄기 (디버그 기록 칸이 관리자에게만 보임)
+        var taps = 0; var lastTap = 0L
+        heading("두두 턴사냥").setOnClickListener {
+            val t = android.os.SystemClock.uptimeMillis()
+            taps = if (t - lastTap < 600) taps + 1 else 1
+            lastTap = t
+            if (taps >= 7) {
+                taps = 0
+                p.admin = !p.admin
+                DLog.init(this)
+                Toast.makeText(this, if (p.admin) "관리자 모드 켜짐" else "관리자 모드 꺼짐", Toast.LENGTH_SHORT).show()
+                recreate()
+            }
+        }
         statusText = sub("")
         root.addView(statusText)
 
@@ -126,11 +139,12 @@ class MainActivity : Activity() {
         rep.addView(sub("턴마다 화면 왼쪽 아래 경험치 %를 읽어서 1회당 · 시간당 · 일간 · 주간으로 보여줘요. 플로팅 바 [리포트]로도 열 수 있어요."))
         button(rep, "리포트 보기") { startActivity(Intent(this, ReportActivity::class.java)) }
 
-        // ---- 디버그 기록 ----
-        val dbg = card("디버그 기록 (실패 원인 찾기)")
-        dbg.addView(sub("턴마다 단계·터치 좌표·이미지 일치율·MP/HP/존/ATS 판독을 기록하고, 이미지를 못 찾거나 멈출 때 화면을 저장해요. 문제가 생기면 [Claude에게 보내기]로 공유 → Claude 앱을 골라 보내 주세요."))
-        toggle(dbg, "기록 켜기", p.debugLog) { p.debugLog = it; DLog.enabled = it }
+        // ---- 디버그 기록 (관리자만) ----
         logText = sub("")
+        if (p.admin) {
+        val dbg = card("디버그 기록 (관리자)")
+        dbg.addView(sub("턴마다 단계·터치 좌표·이미지 일치율·MP/HP/존/ATS 판독을 기록하고, 이미지를 못 찾거나 멈출 때 화면을 저장해요. 문제가 생기면 [Claude에게 보내기]로 공유 → Claude 앱을 골라 보내 주세요."))
+        toggle(dbg, "기록 켜기", p.debugLog) { p.debugLog = it; DLog.init(this) }
         dbg.addView(logText)
         button(dbg, "Claude에게 보내기 (공유)") { DLog.share(this) }
         button(dbg, "기록 다운로드 (다운로드/TurnHunt 폴더)") {
@@ -142,6 +156,8 @@ class MainActivity : Activity() {
         button(dbg, "기록 지우기") {
             DLog.clear()
             ui.postDelayed({ logText.text = DLog.sizeText() }, 300)
+        }
+        button(dbg, "관리자 모드 끄기") { p.admin = false; DLog.init(this); recreate() }
         }
 
         // ---- 위치 상태 ----
