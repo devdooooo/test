@@ -86,7 +86,20 @@ class TapService : AccessibilityService() {
         super.onDestroy()
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    /** 홈 화면(런처) 패키지 — 홈 버튼으로 나가면 일시정지할 때 판별용 */
+    private val homePkgs: Set<String> by lazy {
+        val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        packageManager.queryIntentActivities(i, 0).map { it.activityInfo.packageName }.toSet()
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val pkg = event.packageName?.toString() ?: return
+        if (pkg in homePkgs && Prefs(this).running) {
+            Controller.pause(this)
+            Toast.makeText(this, "홈 화면 — 일시정지", Toast.LENGTH_SHORT).show()
+        }
+    }
     override fun onInterrupt() {}
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
@@ -268,6 +281,7 @@ class TapService : AccessibilityService() {
         }
         btn(BarIcon.PAUSE, "정지", Color.WHITE) { Controller.pause(this) }
         val gear = btn(BarIcon.SETTINGS, "설정", Color.WHITE) {
+            if (p.running) Controller.pause(this)   // 설정 열 때는 실행 중지
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
         editBtn = btn(BarIcon.TARGET, "위치", Color.WHITE) { editor.toggleEdit() }        // 위치 편집 (끌어서 이동/추가)
