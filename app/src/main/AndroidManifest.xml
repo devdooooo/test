@@ -32,6 +32,15 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <!-- 정식 인증 팝업 -->
+        <activity
+            android:name=".LicenseActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@android:style/Theme.Material.Light.Dialog.NoActionBar" />
+
         <!-- ATS 리포트 팝업 -->
         <activity
             android:name=".ReportActivity"

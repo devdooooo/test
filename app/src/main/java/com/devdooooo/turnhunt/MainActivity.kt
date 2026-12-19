@@ -50,6 +50,7 @@ class MainActivity : Activity() {
     private lateinit var statusText: TextView
     private lateinit var spotText: TextView
     private lateinit var logText: TextView
+    private lateinit var licText: TextView
     private lateinit var updateBtn: TextView
     private var updating = false
     private val dp get() = resources.displayMetrics.density
@@ -152,6 +153,12 @@ class MainActivity : Activity() {
                 recreate()
             }
         }
+        // ---- 정식 인증 ----
+        val licCard = card("정식 인증")
+        licText = sub("")
+        licCard.addView(licText)
+        button(licCard, "🔑 인증하기 · 기기코드 보기", primary = true) { startActivity(Intent(this, LicenseActivity::class.java)) }
+
         val stCard = card("지금 상태")
         statusText = sub("")
         stCard.addView(statusText)
@@ -287,6 +294,9 @@ class MainActivity : Activity() {
         }
         keyButtons.forEach { (sp, tv) -> tv.text = p.key(sp).label }
         logText.text = DLog.sizeText()
+        licText.text = License.statusText(this) + "\n기기코드 " + License.deviceCode(this)
+        licText.setTextColor(if (License.isLicensed(this)) OK else if (License.canRun(this)) SUB else DANGER)
+        Thread { License.checkOnline(this); ui.post { if (!isFinishing) licText.text = License.statusText(this) + "\n기기코드 " + License.deviceCode(this) } }.start()
     }
 
     private val keyButtons = LinkedHashMap<Spot, TextView>()

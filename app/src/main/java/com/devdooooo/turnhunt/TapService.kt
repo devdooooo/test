@@ -154,6 +154,7 @@ class TapService : AccessibilityService() {
         refreshPlay()
         updateStatusText("${if (done) "완료" else "정지"}: $msg")
         alert(if (done) "턴사냥 완료" else "턴사냥 정지", msg)
+        if (msg.startsWith("🔑")) startActivity(Intent(this, LicenseActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     private fun alert(title: String, msg: String) {
@@ -402,6 +403,12 @@ object Controller {
             return false
         }
         val p = Prefs(ctx)
+        Thread { License.checkOnline(ctx) }.start()
+        if (!License.canRun(ctx)) {
+            Toast.makeText(ctx, License.statusText(ctx), Toast.LENGTH_LONG).show()
+            ctx.startActivity(Intent(ctx, LicenseActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return false
+        }
         val miss = p.missing()
         if (miss.isNotEmpty()) {
             Toast.makeText(ctx, "먼저 정해 주세요: " + miss.joinToString(", "), Toast.LENGTH_LONG).show()

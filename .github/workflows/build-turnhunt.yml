@@ -3,6 +3,7 @@ name: Build TurnHunt APK
 on:
   push:
     branches: [turnhunt]
+    paths-ignore: ["license/**"]
   workflow_dispatch:
 
 permissions:
