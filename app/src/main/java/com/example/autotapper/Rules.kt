@@ -33,7 +33,8 @@ object Rules {
     // ---------- 오토클릭 ----------
     fun auto(ctx: Context): MutableList<AutoT> {
         val js = sp(ctx).getString(K_AUTO, null)
-        if (js == null) {   // 예전 설정에서 옮겨오기
+        if (js == null) {   // 처음 설치: 위치 없음 (아주 예전 설정이 있을 때만 옮겨오기)
+            if (!sp(ctx).contains("autoTaps")) return mutableListOf()
             val p = Prefs(ctx)
             return Util.parseTaps(p.autoTaps).map { AutoT(it.first.toInt(), it.second.toInt(), p.autoInterval) }.toMutableList()
         }
@@ -51,6 +52,7 @@ object Rules {
     fun watch(ctx: Context): MutableList<WatchR> {
         val js = sp(ctx).getString(K_WATCH, null)
         if (js == null) {
+            if (!sp(ctx).contains("colorPoint")) return mutableListOf()
             val p = Prefs(ctx)
             val w = Util.parsePoint(p.colorPoint) ?: return mutableListOf()
             val t = Util.parseTaps(p.colorTaps).firstOrNull() ?: (w.x.toFloat() to w.y.toFloat())
@@ -79,6 +81,7 @@ object Rules {
     fun noti(ctx: Context): MutableList<NotiR> {
         val js = sp(ctx).getString(K_NOTI, null)
         if (js == null) {
+            if (!sp(ctx).contains("notiTaps")) return mutableListOf()
             val p = Prefs(ctx)
             val t = Util.parseTaps(p.notiTaps).firstOrNull() ?: return mutableListOf()
             val kw = p.notiKeywords.split(',').map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: "캐릭터가 공격받고 있습니다"

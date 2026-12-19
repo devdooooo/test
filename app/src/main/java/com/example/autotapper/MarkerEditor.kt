@@ -111,13 +111,15 @@ class MarkerEditor(private val ctx: Context) {
             }
             return
         }
-        Rules.auto(ctx).forEachIndexed { i, t -> addMarker(Kind.AUTO, i, t.x, t.y) }
-        Rules.watch(ctx).forEachIndexed { i, r ->
+        // 설정에서 켠 기능의 위치만 보여줌 (꺼진 기능은 숨김)
+        val pr = Prefs(ctx)
+        if (pr.autoEnabled) Rules.auto(ctx).forEachIndexed { i, t -> addMarker(Kind.AUTO, i, t.x, t.y) }
+        if (pr.colorEnabled) Rules.watch(ctx).forEachIndexed { i, r ->
             addMarker(Kind.WATCH, i, r.x, r.y, on = r.on)
             addMarker(Kind.COLOR, i, r.tx, r.ty, on = r.on)
         }
-        Rules.noti(ctx).forEachIndexed { i, r -> addMarker(Kind.NOTI, i, r.x, r.y) }
-        if (Prefs(ctx).debuffEnabled) {
+        if (pr.notiEnabled) Rules.noti(ctx).forEachIndexed { i, r -> addMarker(Kind.NOTI, i, r.x, r.y) }
+        if (pr.debuffEnabled) {
             Debuff.list(ctx).forEachIndexed { i, d -> addMarker(Kind.DEBUFF, i, d.x, d.y, on = d.on) }
         }
     }
@@ -389,9 +391,12 @@ class MarkerEditor(private val ctx: Context) {
 
         when (m) {
             Mode.EDIT -> {
-                btn("+오토", G) { add(Kind.AUTO) }
-                btn("+감시", G) { add(Kind.WATCH) }
-                btn("+알림", G) { add(Kind.NOTI) }
+                val pr = Prefs(ctx)
+                if (pr.autoEnabled) btn("+오토", G) { add(Kind.AUTO) }
+                if (pr.colorEnabled) btn("+감시", G) { add(Kind.WATCH) }
+                if (pr.notiEnabled) btn("+알림", G) { add(Kind.NOTI) }
+                if (!pr.autoEnabled && !pr.colorEnabled && !pr.notiEnabled && !pr.debuffEnabled)
+                    toast("설정에서 쓸 기능(오토클릭·푸쉬알림·색감지·디버프)을 먼저 켜 주세요")
                 btn("모으기", 0xFFFFD43B.toInt()) { gather() }
             }
             Mode.AREA -> {
