@@ -32,6 +32,8 @@ class Hunter(private val svc: TapService) {
     var turn = 0; private set
     var status = "대기"; private set
     private var keys: Map<Key, Vision.Hit> = emptyMap()
+    /** 이번 턴에 마나회복 세트로 바꿨는지 (F9 처럼 한 키로 번갈아 바뀌는 경우 짝 맞추기) */
+    private var manaSet = false
 
     val running get() = job?.isActive == true
     private val p get() = Prefs(svc)
@@ -40,6 +42,7 @@ class Hunter(private val svc: TapService) {
     fun start() {
         if (running) return
         turn = 0
+        manaSet = false
         job = scope.launch {
             try {
                 run()
@@ -188,9 +191,10 @@ class Hunter(private val svc: TapService) {
     // ---------- 정비 ----------
     private suspend fun rest() {
         val pr = p
+        // 여관 도착 즉시 마나회복 세트 (한 턴에 한 번)
+        if (!manaSet && press(Spot.MANA_SET, pr.buffGap.toLong())) { manaSet = true; DLog.i("  마나회복 세트로 변경") }
         if (read().mp < pr.mpFull) {
             setStatus("턴 ${turn + 1} · MP 회복 준비")
-            press(Spot.MANA_SET, pr.buffGap.toLong())
             val medi = press(Spot.MEDITATE, 1500)
             val end = now() + pr.restMaxMin * 60_000L
             var full = 0
@@ -214,7 +218,6 @@ class Hunter(private val svc: TapService) {
                 if (now() > end) throw Stop("MP가 ${pr.restMaxMin}분 안에 다 차지 않았어요")
             }
         }
-        if (press(Spot.INT_SET, 0)) { setStatus("인트 세트"); delay(pr.buffGap.toLong()) }
         for (b in Spot.BUFFS) if (press(b, 0)) { setStatus(b.label); delay(pr.buffGap.toLong()) }
     }
 
@@ -345,6 +348,8 @@ class Hunter(private val svc: TapService) {
 
     private suspend fun hunt() {
         ensureAts()
+        // ATS 켜면서 바로 지능 세트 (마나 세트로 바꿨던 턴만 — 같은 키 번갈아 바뀜 대비)
+        if (manaSet && press(Spot.INT_SET, 300)) { manaSet = false; DLog.i("  지능 세트로 변경"); setStatus("턴 ${turn + 1} · 지능 세트") }
         val pr = p
         var lowMp = 0; var lowHp = 0; var dead = 0
         var outSince = 0L; var atsOffSince = 0L; var atsRetry = 0
