@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">두두 턴사냥</string>
+    <string name="a11y_desc">퍼플 화면의 버튼을 대신 눌러 리니지 클래식 ATS 턴사냥(입장 → ATS → 여관 귀환 → MP 회복 → 재입장)을 반복합니다. 볼륨 다운 키 = 정지.</string>
+</resources>

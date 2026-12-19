@@ -1,0 +1,161 @@
+package com.devdooooo.turnhunt
+
+import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
+
+/**
+ * 화면 감지: 0.25초마다 화면을 읽어서 존·MP·HP·ATS 상태를 [reading]에 둠.
+ * 화면 캡처(MediaProjection)라서 포그라운드 서비스 + 상단 알림이 필요.
+ */
+class CaptureService : Service() {
+
+    companion object {
+        const val EXTRA_CODE = "code"
+        const val EXTRA_DATA = "data"
+        const val ACTION_STOP = "stop"
+        const val CH = "turnhunt"
+        @Volatile var active = false
+        /** 최근 판독 값 (화면이 그대로면 새 프레임이 없어서 마지막 값 유지) */
+        @Volatile var reading: Reading? = null
+        /** 마지막으로 감지 루프가 돈 시각 */
+        @Volatile var aliveAt = 0L
+        /** 녹화 허용 후 바로 턴사냥 시작 */
+        @Volatile var startAfterReady = false
+    }
+
+    private lateinit var thread: HandlerThread
+    private lateinit var h: Handler
+    private var projection: MediaProjection? = null
+    private var vd: VirtualDisplay? = null
+    private var reader: ImageReader? = null
+    private var curW = 0
+    private var curH = 0
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            Controller.exit(this)
+            return START_NOT_STICKY
+        }
+        startFg()
+
+        val code = intent?.getIntExtra(EXTRA_CODE, Activity.RESULT_CANCELED) ?: Activity.RESULT_CANCELED
+        @Suppress("DEPRECATION")
+        val data: Intent? = intent?.getParcelableExtra(EXTRA_DATA)
+        if (code != Activity.RESULT_OK || data == null || projection != null) return START_NOT_STICKY
+
+        thread = HandlerThread("capture").apply { start() }
+        h = Handler(thread.looper)
+
+        val mpm = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        projection = mpm.getMediaProjection(code, data).apply {
+            registerCallback(object : MediaProjection.Callback() {
+                override fun onStop() { stopSelf() }
+            }, h)
+        }
+        setupDisplay()
+        active = true
+        h.post(loop)
+        if (startAfterReady) {
+            startAfterReady = false
+            // 첫 프레임이 들어올 시간을 조금 주고 시작
+            Handler(Looper.getMainLooper()).postDelayed({ Controller.start(this) }, 800)
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun startFg() {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CH, "두두 턴사냥", NotificationManager.IMPORTANCE_LOW))
+        val stopPi = PendingIntent.getService(
+            this, 1, Intent(this, CaptureService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val openPi = PendingIntent.getActivity(
+            this, 2, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+        )
+        val n = Notification.Builder(this, CH)
+            .setSmallIcon(android.R.drawable.ic_menu_rotate)
+            .setContentTitle("두두 턴사냥 화면 감지 중")
+            .setContentText("볼륨 다운 = 정지")
+            .setContentIntent(openPi)
+            .addAction(Notification.Action.Builder(null, "종료", stopPi).build())
+            .setOngoing(true)
+            .build()
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+        } else {
+            startForeground(1, n)
+        }
+    }
+
+    /** 캡처 화면 생성. 화면 회전으로 해상도가 바뀌면 다시 맞춤 */
+    private fun setupDisplay() {
+        val size = Util.screenSize(this)
+        if (size.x == curW && size.y == curH && vd != null) return
+        curW = size.x; curH = size.y
+        val newReader = ImageReader.newInstance(curW, curH, PixelFormat.RGBA_8888, 2)
+        val old = reader
+        reader = newReader
+        val dpi = Util.densityDpi(this)
+        if (vd == null) {
+            vd = projection?.createVirtualDisplay(
+                "turnhunt", curW, curH, dpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                newReader.surface, null, h
+            )
+        } else {
+            vd?.surface = newReader.surface
+            vd?.resize(curW, curH, dpi)
+        }
+        old?.close()
+        reading = null
+    }
+
+    private val loop = object : Runnable {
+        override fun run() {
+            try {
+                setupDisplay()
+                val img = reader?.acquireLatestImage()
+                if (img != null) {
+                    try {
+                        // 세로 화면(다른 앱)에서는 판독하지 않음
+                        reading = if (img.width > img.height) Screen.read(img, Prefs(this@CaptureService)) else null
+                    } finally { img.close() }
+                }
+                aliveAt = SystemClock.uptimeMillis()
+            } catch (_: Exception) { }
+            h.postDelayed(this, 250)
+        }
+    }
+
+    override fun onDestroy() {
+        active = false
+        reading = null
+        if (::h.isInitialized) h.removeCallbacksAndMessages(null)
+        vd?.release(); vd = null
+        reader?.close(); reader = null
+        projection?.stop(); projection = null
+        if (::thread.isInitialized) thread.quitSafely()
+        super.onDestroy()
+    }
+}

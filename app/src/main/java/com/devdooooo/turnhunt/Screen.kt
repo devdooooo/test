@@ -1,0 +1,134 @@
+package com.devdooooo.turnhunt
+
+import android.media.Image
+import android.os.SystemClock
+
+/** 우하단 존 글자 색: Safety(청록) / Normal(흰색) / Combat(분홍) */
+enum class Zone(val label: String) { SAFE("안전존"), NORMAL("노멀존"), COMBAT("전투존"), UNKNOWN("존?") }
+
+/** 한 프레임에서 읽은 값 */
+data class Reading(
+    val zone: Zone,
+    val mp: Int,          // 0..100 (%)
+    val hp: Int,          // 0..100 (%)
+    val ats: Boolean,     // 하단 가운데 빨간 ATS 아이콘
+    val at: Long = SystemClock.uptimeMillis()
+) {
+    fun text() = "${zone.label} · MP ${mp}% · HP ${hp}% · ATS ${if (ats) "ON" else "OFF"}"
+}
+
+/**
+ * 화면 판독. 기준값은 퍼플 녹화 실측:
+ *  - MP바: 찬 칸 ≈ (65,64,75) 파란기 있는 어두운 회색, 빈 칸 ≈ (100,90,93) 밝은 회색. 오른쪽부터 비워짐
+ *  - HP바: 찬 칸 빨강, 빈 칸 회색. 왼쪽부터 비워짐
+ *  - 존 글자: Safety ≈ 청록(0,150,230대), Normal 흰색, Combat 분홍(230,180,190)
+ *  - ATS 아이콘: 진한 빨강 원
+ */
+object Screen {
+    private const val SAMPLES = 60
+
+    fun read(img: Image, p: Prefs): Reading {
+        val w = img.width; val h = img.height
+        val plane = img.planes[0]
+        val buf = plane.buffer
+        val rs = plane.rowStride; val ps = plane.pixelStride
+
+        fun px(x: Int, y: Int): Int {
+            val xx = x.coerceIn(0, w - 1); val yy = y.coerceIn(0, h - 1)
+            val o = yy * rs + xx * ps
+            return ((buf.get(o).toInt() and 0xff) shl 16) or ((buf.get(o + 1).toInt() and 0xff) shl 8) or (buf.get(o + 2).toInt() and 0xff)
+        }
+        /** 3x3 평균 색 */
+        fun avg(x: Int, y: Int): Int {
+            var r = 0; var g = 0; var b = 0
+            for (dy in -1..1) for (dx in -1..1) {
+                val c = px(x + dx, y + dy); r += c shr 16 and 0xff; g += c shr 8 and 0xff; b += c and 0xff
+            }
+            return ((r / 9) shl 16) or ((g / 9) shl 8) or (b / 9)
+        }
+
+        // ---- MP: 왼쪽부터 찬 칸 개수 ----
+        val mx0 = p.fx(Spot.MP_L) * w; val mx1 = p.fx(Spot.MP_R) * w
+        val my0 = p.fy(Spot.MP_L) * h; val my1 = p.fy(Spot.MP_R) * h
+        var lastFilled = -1
+        for (i in 0 until SAMPLES) {
+            val t = (i + 0.5f) / SAMPLES
+            val c = avg((mx0 + (mx1 - mx0) * t).toInt(), (my0 + (my1 - my0) * t).toInt())
+            if (mpFilled(c)) lastFilled = i
+        }
+        val mp = ((lastFilled + 1) * 100 / SAMPLES)
+
+        // ---- HP: 빨간 칸 비율 ----
+        val hx0 = p.fx(Spot.HP_L) * w; val hx1 = p.fx(Spot.HP_R) * w
+        val hy0 = p.fy(Spot.HP_L) * h; val hy1 = p.fy(Spot.HP_R) * h
+        var red = 0
+        for (i in 0 until SAMPLES) {
+            val t = (i + 0.5f) / SAMPLES
+            val c = avg((hx0 + (hx1 - hx0) * t).toInt(), (hy0 + (hy1 - hy0) * t).toInt())
+            if (isRed(c)) red++
+        }
+        val hp = red * 100 / SAMPLES
+
+        // ---- 존 글자 색 (가운데 ±4% 폭, ±1.5% 높이) ----
+        val zx = (p.fx(Spot.ZONE) * w).toInt(); val zy = (p.fy(Spot.ZONE) * h).toInt()
+        val zw = (w * 0.040f).toInt(); val zh = (h * 0.016f).toInt()
+        var cyan = 0; var pink = 0; var white = 0; var n = 0
+        var y = zy - zh
+        while (y <= zy + zh) {
+            var x = zx - zw
+            while (x <= zx + zw) {
+                val c = px(x, y); n++
+                when (zoneColor(c)) { 1 -> cyan++; 2 -> pink++; 3 -> white++ }
+                x += 2
+            }
+            y += 2
+        }
+        val need = (n * 0.025f).toInt().coerceAtLeast(8)
+        val zone = when {
+            cyan >= need && cyan >= pink -> Zone.SAFE
+            pink >= need -> Zone.COMBAT
+            white >= need -> Zone.NORMAL
+            else -> Zone.UNKNOWN
+        }
+
+        // ---- ATS 아이콘 (가운데 ±1.5% 폭, ±3.2% 높이) ----
+        val ax = (p.fx(Spot.ATS_ICON) * w).toInt(); val ay = (p.fy(Spot.ATS_ICON) * h).toInt()
+        val aw = (w * 0.015f).toInt(); val ah = (h * 0.032f).toInt()
+        var ared = 0; var an = 0
+        y = ay - ah
+        while (y <= ay + ah) {
+            var x = ax - aw
+            while (x <= ax + aw) {
+                val c = px(x, y); an++
+                val r = c shr 16 and 0xff; val g = c shr 8 and 0xff; val b = c and 0xff
+                if (r >= 150 && r - maxOf(g, b) >= 70) ared++
+                x += 2
+            }
+            y += 2
+        }
+        val ats = ared >= (an * 0.03f).toInt().coerceAtLeast(6)
+
+        return Reading(zone, mp, hp, ats)
+    }
+
+    /** MP바 찬 칸: 파란기(B-R ≥ 4) 이거나 어두움 */
+    fun mpFilled(c: Int): Boolean {
+        val r = c shr 16 and 0xff; val g = c shr 8 and 0xff; val b = c and 0xff
+        val a = (r + g + b) / 3
+        return a in 25..95 && (b - r >= 4 || a < 80)
+    }
+
+    fun isRed(c: Int): Boolean {
+        val r = c shr 16 and 0xff; val g = c shr 8 and 0xff; val b = c and 0xff
+        return r >= 50 && r - maxOf(g, b) >= 30
+    }
+
+    /** 1 = 청록(Safety), 2 = 분홍(Combat), 3 = 흰색(Normal), 0 = 기타 */
+    fun zoneColor(c: Int): Int {
+        val r = c shr 16 and 0xff; val g = c shr 8 and 0xff; val b = c and 0xff
+        if (b >= 150 && b - r >= 60 && g >= 100) return 1
+        if (r >= 170 && r - g >= 45 && r - b >= 25) return 2
+        if (minOf(r, g, b) >= 225) return 3
+        return 0
+    }
+}

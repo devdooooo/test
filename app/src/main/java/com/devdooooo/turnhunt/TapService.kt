@@ -1,0 +1,342 @@
+package com.devdooooo.turnhunt
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+
+/**
+ * 접근성 서비스
+ *  - 실제 화면 터치
+ *  - 화면 위 플로팅 바 (이동 · 실행 · 정지 · 위치 · 설정 · 종료) + 진행 상태 한 줄
+ *  - 턴사냥 진행([Hunter])
+ *  - 볼륨 다운 = 정지
+ */
+class TapService : AccessibilityService() {
+
+    companion object {
+        @Volatile var instance: TapService? = null
+        const val ALERT_CH = "turnhunt_alert"
+    }
+
+    private val h = Handler(Looper.getMainLooper())
+    val hunter by lazy { Hunter(this) }
+    val editor by lazy { Editor(this) }
+
+    override fun onServiceConnected() {
+        instance = this
+        Prefs(this).running = false
+        showOverlay()
+        h.post(statusTick)
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        hunter.stop()
+        hideOverlay()
+        instance = null
+        return super.onUnbind(intent)
+    }
+
+    override fun onDestroy() {
+        h.removeCallbacksAndMessages(null)
+        hunter.stop()
+        hideOverlay()
+        instance = null
+        super.onDestroy()
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        h.postDelayed({
+            editor.refresh()
+            val v = bar; val lp = barLp
+            if (v != null && lp != null) {
+                lp.x = 0; lp.y = 0
+                Prefs(this).apply { overlayX = 0; overlayY = 0 }
+                runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).updateViewLayout(v, lp) }
+            }
+        }, 300)
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    override fun onInterrupt() {}
+
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        if (hunter.running && event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && event.action == KeyEvent.ACTION_DOWN) {
+            Controller.pause(this)
+            Toast.makeText(this, "두두 턴사냥 정지", Toast.LENGTH_SHORT).show()
+            return true
+        }
+        return false
+    }
+
+    // ---------- 터치 ----------
+    /** 터치해도 되는 상태: 가로 화면(게임 중)이고, 화면이 켜져 있고, 잠금이 풀려 있음 */
+    private fun canTapNow(): Boolean {
+        if (!Util.isLandscape(this)) return false
+        val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
+        if (!pm.isInteractive) return false
+        val km = getSystemService(KEYGUARD_SERVICE) as android.app.KeyguardManager
+        return !km.isKeyguardLocked
+    }
+
+    fun tapSpot(s: Spot) {
+        val scr = Util.screenSize(this)
+        val p = Prefs(this)
+        tap(p.px(s, scr.x), p.py(s, scr.y))
+    }
+
+    fun tap(x: Float, y: Float) {
+        if (!canTapNow()) return
+        val path = Path().apply { moveTo(x, y) }
+        val g = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 60))
+            .build()
+        dispatchGesture(g, null, null)
+    }
+
+    // ---------- 턴사냥 상태 ----------
+    fun onStatus() {
+        if (!hunter.running) fixedStatus = hunter.status
+        updateStatusText()
+    }
+
+    /** 턴이 멈춤 (오류 또는 목표 완료) → 알림 + 진동 */
+    fun onHuntEnded(msg: String, done: Boolean) {
+        val p = Prefs(this)
+        p.running = false
+        p.lastStop = msg
+        refreshPlay()
+        updateStatusText("${if (done) "완료" else "정지"}: $msg")
+        alert(if (done) "턴사냥 완료" else "턴사냥 정지", msg)
+    }
+
+    private fun alert(title: String, msg: String) {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(ALERT_CH, "턴사냥 정지 알림", NotificationManager.IMPORTANCE_HIGH))
+        val openPi = PendingIntent.getActivity(this, 3, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val n = Notification.Builder(this, ALERT_CH)
+            .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setContentTitle(title)
+            .setContentText(msg)
+            .setStyle(Notification.BigTextStyle().bigText(msg))
+            .setContentIntent(openPi)
+            .setAutoCancel(true)
+            .build()
+        runCatching { nm.notify(7, n) }
+        if (Prefs(this).vibrate) runCatching {
+            @Suppress("DEPRECATION")
+            val v = getSystemService(VIBRATOR_SERVICE) as Vibrator
+            v.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 400, 200, 400), -1))
+        }
+    }
+
+    // ---------- 플로팅 바 ----------
+    private var bar: LinearLayout? = null
+    private var barLp: WindowManager.LayoutParams? = null
+    private var playBtn: BarButton? = null
+    private var editBtn: BarButton? = null
+    private var statusView: TextView? = null
+    private var fixedStatus: String? = null
+
+    val overlayShown get() = bar != null
+
+    private val statusTick = object : Runnable {
+        override fun run() {
+            updateStatusText()
+            h.postDelayed(this, 700)
+        }
+    }
+
+    /** 상태 줄: 실행 중이면 진행 단계, 아니면 지금 화면 판독값 */
+    private fun updateStatusText(fixed: String? = null) {
+        if (fixed != null) fixedStatus = fixed
+        val v = statusView ?: return
+        val r = CaptureService.reading
+        val text = when {
+            hunter.running -> "${hunter.status}\n${r?.text() ?: "화면 읽는 중…"}"
+            fixedStatus != null -> "$fixedStatus\n${r?.text() ?: "▶ 를 누르면 시작"}"
+            CaptureService.active -> r?.text() ?: "화면 읽는 중…"
+            else -> "▶ 실행 (화면 녹화 허용 필요)"
+        }
+        if (v.text.toString() != text) v.text = text
+    }
+
+    fun showOverlay() {
+        if (bar != null) return
+        try { buildOverlay() } catch (e: Throwable) {
+            bar = null
+            Toast.makeText(this, "플로팅 바 오류: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun buildOverlay() {
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        val p = Prefs(this)
+        val dp = resources.displayMetrics.density
+
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply { setColor(0xDD2A2A2A.toInt()); cornerRadius = 26 * dp }
+            setPadding((8 * dp).toInt(), (2 * dp).toInt(), (10 * dp).toInt(), (2 * dp).toInt())
+        }
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            x = p.overlayX; y = p.overlayY
+            if (Build.VERSION.SDK_INT >= 28)
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+
+        fun btn(icon: BarIcon, label: String, color: Int, onClick: () -> Unit) = BarButton(this, icon, label, color).apply {
+            setOnClickListener { onClick() }
+        }.also { layout.addView(it) }
+
+        val handle = btn(BarIcon.GRIP, "이동", Color.GRAY) {}
+        var downX = 0f; var downY = 0f; var startX = 0; var startY = 0
+        handle.setOnTouchListener { _, e ->
+            when (e.action) {
+                MotionEvent.ACTION_DOWN -> { downX = e.rawX; downY = e.rawY; startX = lp.x; startY = lp.y }
+                MotionEvent.ACTION_MOVE -> {
+                    lp.x = startX + (e.rawX - downX).toInt()
+                    lp.y = (startY + (e.rawY - downY).toInt()).coerceAtLeast(0)
+                    wm.updateViewLayout(layout, lp)
+                }
+                MotionEvent.ACTION_UP -> { p.overlayX = lp.x; p.overlayY = lp.y }
+            }
+            true
+        }
+        playBtn = btn(BarIcon.PLAY, "실행", Color.WHITE) { Controller.start(this) }
+        btn(BarIcon.PAUSE, "정지", Color.WHITE) { Controller.pause(this) }
+        editBtn = btn(BarIcon.TARGET, "위치", Color.WHITE) {
+            if (hunter.running) Controller.pause(this)
+            editor.toggle()
+            refreshPlay()
+        }
+        btn(BarIcon.SETTINGS, "설정", Color.WHITE) {
+            if (hunter.running) Controller.pause(this)
+            editor.close()
+            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        btn(BarIcon.CLOSE, "종료", 0xFFFF6B6B.toInt()) { Controller.exit(this) }
+
+        statusView = TextView(this).apply {
+            textSize = 10f; setTextColor(Color.WHITE); maxLines = 2
+            setPadding((6 * dp).toInt(), 0, 0, 0)
+            minWidth = (150 * dp).toInt()
+        }
+        layout.addView(statusView)
+
+        wm.addView(layout, lp)
+        bar = layout
+        barLp = lp
+        refreshPlay()
+        updateStatusText()
+    }
+
+    fun hideOverlay() {
+        editor.close()
+        bar?.let { runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(it) } }
+        bar = null; barLp = null; playBtn = null; editBtn = null; statusView = null
+    }
+
+    fun resetOverlay() {
+        Prefs(this).apply { overlayX = 0; overlayY = 0 }
+        hideOverlay(); showOverlay()
+    }
+
+    /** 실행 중이면 ▶ 초록, 위치 편집 중이면 노란 배경 */
+    fun refreshPlay() {
+        playBtn?.tint = if (hunter.running) 0xFF2EE66B.toInt() else Color.WHITE
+        editBtn?.background = if (editor.isOpen) GradientDrawable().apply {
+            setColor(0x66FFD43B); cornerRadius = 14 * resources.displayMetrics.density
+        } else null
+    }
+
+    /** 바가 지금 화면에서 차지하는 영역 (위치 편집 패널이 피하려고 씀) */
+    fun barBottom(): Int {
+        val v = bar ?: return 0
+        val loc = IntArray(2); v.getLocationOnScreen(loc)
+        return loc[1] + v.height
+    }
+}
+
+/** 실행 / 정지 / 종료 — 앱 화면, 플로팅 바, 볼륨키, 알림에서 공통으로 사용 */
+object Controller {
+
+    fun start(ctx: Context): Boolean {
+        val svc = TapService.instance
+        if (svc == null) {
+            Toast.makeText(ctx, "먼저 접근성에서 두두 턴사냥을 켜 주세요", Toast.LENGTH_SHORT).show()
+            return false
+        }
+        val p = Prefs(ctx)
+        val miss = p.missingSpots()
+        if (miss.isNotEmpty()) {
+            Toast.makeText(ctx, "위치를 먼저 정해 주세요: " + miss.joinToString(", ") { it.short }, Toast.LENGTH_LONG).show()
+            return false
+        }
+        if (!Util.isLandscape(ctx)) {
+            Toast.makeText(ctx, "퍼플 게임 화면(가로)에서 실행해 주세요", Toast.LENGTH_SHORT).show()
+            return false
+        }
+        // 화면 캡처가 없으면 녹화 허용 창 → 허용되면 자동 시작
+        if (!CaptureService.active) {
+            CaptureService.startAfterReady = true
+            ctx.startActivity(Intent(ctx, ProjectionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return false
+        }
+        svc.editor.close()
+        p.running = true
+        svc.hunter.start()
+        svc.refreshPlay()
+        Toast.makeText(ctx, "턴사냥 시작", Toast.LENGTH_SHORT).show()
+        return true
+    }
+
+    /** 정지: 턴 진행만 멈춤 (화면 캡처는 유지 → 다시 ▶ 누를 때 녹화 허용 안 물어봄) */
+    fun pause(ctx: Context) {
+        Prefs(ctx).running = false
+        TapService.instance?.hunter?.stop()
+        TapService.instance?.refreshPlay()
+    }
+
+    /** 완전 종료: 캡처 끄고 플로팅 바도 닫기 */
+    fun exit(ctx: Context) {
+        pause(ctx)
+        ctx.stopService(Intent(ctx, CaptureService::class.java))
+        TapService.instance?.hideOverlay()
+    }
+}

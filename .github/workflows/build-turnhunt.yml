@@ -1,0 +1,59 @@
+name: Build TurnHunt APK
+
+on:
+  push:
+    branches: [turnhunt]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      # 서명 키: 저장소 Secret(KEYSTORE_B64) — 두두 오토클릭커와 같은 영구 키
+      - name: Load signing key from secret
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          mkdir -p ~/ks
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::KEYSTORE_B64 secret 이 없습니다."
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | tr -d ' \n\r' | base64 -d > ~/ks/autotapper.jks
+      - name: Build debug APK
+        run: |
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          set -o pipefail
+          KS_PATH="$HOME/ks/autotapper.jks" KS_PASS=dudu-sign-key gradle assembleDebug 2>&1 | tee build.log
+      # 실패하면 컴파일 오류 줄을 주석(annotation)으로 남김 → 로그인 없이 확인 가능
+      - name: Report build errors
+        if: failure()
+        run: |
+          grep -E "^e: |error:|What went wrong" -A2 build.log | head -40 | while IFS= read -r l; do echo "::error::$l"; done
+      - name: Rename APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk TurnHunt.apk
+      # 릴리즈(다운로드 링크 갱신)는 커밋 메시지에 [release] 가 있을 때만
+      - name: Publish release
+        if: contains(github.event.head_commit.message, '[release]')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: turnhunt-latest
+          name: 두두 턴사냥 v0.${{ github.run_number }}
+          body: |
+            versionCode=${{ github.run_number }}
+            커밋 ${{ github.sha }}
+          target_commitish: ${{ github.sha }}
+          make_latest: false
+          files: TurnHunt.apk
