@@ -39,7 +39,10 @@ jobs:
           KS_PATH="$HOME/ks/autotapper.jks" KS_PASS=dudu-sign-key gradle assembleDebug --stacktrace
       - name: Rename APK
         run: cp app/build/outputs/apk/debug/app-debug.apk AutoTapper.apk
+      # 릴리즈(다운로드 링크 갱신)는 커밋 메시지에 [release] 가 있을 때만.
+      # 평소 커밋은 빌드(컴파일 확인)만 하고 릴리즈하지 않음.
       - name: Publish release
+        if: contains(github.event.head_commit.message, '[release]')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: autotapper-latest
