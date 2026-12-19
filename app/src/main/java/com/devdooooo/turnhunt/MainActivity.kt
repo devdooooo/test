@@ -69,8 +69,13 @@ class MainActivity : Activity() {
         }
         val tabViews = TABS.mapIndexed { i, (icon, label) ->
             TextView(this).apply {
-                text = "$icon\n$label"; textSize = 11f; gravity = Gravity.CENTER
-                setPadding(0, px(8), 0, px(10))
+                // 아이콘은 크게, 이름은 작게
+                text = android.text.SpannableString("$icon\n$label").apply {
+                    setSpan(android.text.style.RelativeSizeSpan(1.9f), 0, icon.length, 0)
+                }
+                textSize = 12f; gravity = Gravity.CENTER
+                setLineSpacing(0f, 0.95f)
+                setPadding(0, px(6), 0, px(8))
                 setOnClickListener { selectTab(i) }
             }.also { tabBar.addView(it, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)) }
         }
@@ -79,17 +84,37 @@ class MainActivity : Activity() {
             tabViews.forEachIndexed { k, v -> v.setTextColor(if (k == i) ACCENT else SUB); v.typeface = if (k == i) Typeface.DEFAULT_BOLD else Typeface.DEFAULT }
             p.lastTab = i
         }
-        setContentView(LinearLayout(this).apply {
+        // 맨 위 고정 헤더 (제목 7번 탭 = 관리자 모드)
+        val header = TextView(this).apply {
+            text = "두두 턴사냥"; textSize = 20f; setTextColor(TEXT); typeface = Typeface.DEFAULT_BOLD
+            setPadding(px(18), px(12), px(18), px(12))
+            setBackgroundColor(Color.WHITE)
+            elevation = 4 * dp
+        }
+        val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(BG)
-            addView(frame, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            setBackgroundColor(Color.WHITE)
+            addView(header, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(frame.apply { setBackgroundColor(BG) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
             addView(tabBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        })
+        }
+        // 안드로이드 15 화면 끝까지 그리기: 상태바·내비게이션바만큼 띄움 (헤더·탭이 가려지지 않게)
+        outer.setOnApplyWindowInsetsListener { v, insets ->
+            if (Build.VERSION.SDK_INT >= 30) {
+                val b = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
+                v.setPadding(b.left, b.top, b.right, b.bottom)
+            } else {
+                @Suppress("DEPRECATION")
+                v.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+            }
+            insets
+        }
+        setContentView(outer)
         root = pages[0]
 
         // 제목을 7번 연속 탭하면 관리자 모드 켜기/끄기 (디버그 기록 칸이 관리자에게만 보임)
         var taps = 0; var lastTap = 0L
-        heading("두두 턴사냥").setOnClickListener {
+        header.setOnClickListener {
             val t = android.os.SystemClock.uptimeMillis()
             taps = if (t - lastTap < 600) taps + 1 else 1
             lastTap = t
