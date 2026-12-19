@@ -219,6 +219,8 @@ class MainActivity : Activity() {
         num(cfg, "텔레포트: MP가 안 줄면 몇 초 뒤 (적 찾기)", p.teleIdleSec) { p.teleIdleSec = it.coerceIn(1, 60) }
         num(cfg, "텔레포트: 마지막 텔포 후 몇 초 지나면 무조건 (0 = 끔)", p.teleMaxSec) { p.teleMaxSec = it.coerceIn(0, 600) }
         num(cfg, "최대 턴 수 (0 = 무제한)", p.maxTurns) { p.maxTurns = it.coerceIn(0, 999) }
+        toggle(cfg, "축순이 없으면 자동 구매 (트리아 중앙 시장)", p.autoBuy) { p.autoBuy = it }
+        num(cfg, "축순 구매 개수", p.buyCount) { p.buyCount = it.coerceIn(1, 9999) }
         toggle(cfg, "입장: 버림받은 자들의 땅:심연 (끄면 버림받은 자들의 땅)", p.huntAbyss) { p.huntAbyss = it }
         toggle(cfg, "여관열쇠 쓰기 전에 ATS 끄기", p.atsOffBeforeReturn) { p.atsOffBeforeReturn = it }
         toggle(cfg, "멈추면 진동", p.vibrate) { p.vibrate = it }

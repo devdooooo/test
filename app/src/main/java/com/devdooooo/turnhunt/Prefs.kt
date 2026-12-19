@@ -72,6 +72,7 @@ enum class Spot(
     BUY2("대여 후 추가 터치 2", "추가2", Group.INN, 600, 480, optional = true),
     BUY3("대여 후 추가 터치 3", "추가3", Group.INN, 600, 540, optional = true),
     ENTER_ROOM("대화: 방 또는 홀로 들어간다", "방입장", Group.INN, 614, 336, tpl = "ENTER_ROOM"),
+    SHOP_NPC("축순 구매: 트리아 시장에서 상점 검색 여는 곳", "상점검색", Group.INN, 566, 147),
 
     // 감지 (화면 색을 읽는 곳)
     MP_L("MP바 왼쪽 끝", "MP◀", Group.SENSE, 1200, 880),
@@ -176,6 +177,9 @@ class Prefs(ctx: Context) {
     var admin: Boolean get() = b("admin", false); set(v) = pb("admin", v)
     var vibrate: Boolean get() = b("vibrate", true); set(v) = pb("vibrate", v)
     var sound: Boolean get() = b("sound", true); set(v) = pb("sound", v)
+    /** 축순이 없으면 자동 구매 */
+    var autoBuy: Boolean get() = b("autoBuy", true); set(v) = pb("autoBuy", v)
+    var buyCount: Int get() = i("buyCount", 100); set(v) = pi("buyCount", v)
 
     // ---- 상태 ----
     var running: Boolean get() = b("running", false); set(v) = pb("running", v)

@@ -416,14 +416,123 @@ class Hunter(private val svc: TapService) {
 
     // ---------- 이동 ----------
     private suspend fun teleport() {
-        repeat(2) {
+        var noList = 0
+        var bought = false
+        repeat(4) {
             setStatus("턴 ${turn + 1} · 축순 → ##버땅12시")
             press(Spot.TELEPORT, 400)
             // 기억 목록 줄은 더블 터치해야 이동함 (목록이 뜨는 즉시 찾음)
-            click(Spot.BOOKMARK, 4000, 300, double = true)
+            val listed = click(Spot.BOOKMARK, 3000, 300, fallback = false, double = true)
+            if (!listed) {
+                noList++
+                // 축순을 눌러도 기억 목록이 2번 안 뜸 → 축순이 없는 것 → 구매 (한 번만)
+                if (noList >= 2 && p.autoBuy && !bought) {
+                    bought = true
+                    DLog.i("  축순 기억 목록이 2번 안 열림 → 축순이 없는 것 같음 → 구매")
+                    buyScrollsOrStop()
+                    return@repeat
+                }
+                if (bought || !p.autoBuy) { svc.doubleTapSpot(Spot.BOOKMARK); pause(300) } else return@repeat
+            }
             if (waitFor(10_000) { it.zone == Zone.NORMAL || it.zone == Zone.COMBAT }) { pause(400); return }
         }
         throw Stop("축순 이동이 안 돼요 — 축순 버튼(F6)·기억 목록 이름(##버땅12시)을 확인하세요")
+    }
+
+    // ---------- 축순 구매 (트리아 중앙 시장 → 상점 검색 → 가장 싼 축순 → 개인 상점에서 구매) ----------
+    /** 이미지가 나올 때까지 기다렸다가 누름 */
+    private suspend fun tapTpl(name: String, timeout: Long, after: Long = 600, double: Boolean = false): Boolean {
+        val end = now() + timeout
+        while (true) {
+            val h = find(name)
+            if (h != null) {
+                DLog.i("  [$name] 찾음 %.2f".format(h.score))
+                if (double) svc.doubleTap(h.x, h.y) else svc.tap(h.x, h.y)
+                pause(after); return true
+            }
+            if (now() >= end) break
+            pause(150)
+        }
+        DLog.i("  [$name] 못 찾음 — 최고 ${Vision.last[name]}"); DLog.shot("buy_$name")
+        return false
+    }
+
+    private suspend fun waitTpl(name: String, timeout: Long): Boolean {
+        val end = now() + timeout
+        while (now() < end) { if (find(name) != null) return true; pause(200) }
+        return false
+    }
+
+    /** 화면 키보드 대신 입력칸에 바로 글자를 넣고 보냄 */
+    private suspend fun typeText(text: String): Boolean {
+        val end = now() + 3000
+        while (svc.editField() == null) { if (now() > end) { DLog.i("  입력칸이 안 열림"); return false }; pause(150) }
+        pause(200)
+        if (!svc.inputText(text)) return false
+        pause(300)
+        svc.submitText()
+        pause(700)
+        if (svc.editField() != null) { svc.hideKeyboard(); pause(500) }   // 키보드가 남아 있으면 닫기
+        return true
+    }
+
+    private suspend fun closeWindows() {
+        keys[Key.ESC]?.let { svc.tap(it.x, it.y); pause(400); svc.tap(it.x, it.y); pause(400) }
+    }
+
+    /** 한 번 구매 시도. 성공하면 true */
+    private suspend fun buyScrolls(): Boolean {
+        val pr = p
+        val cnt = pr.buyCount
+        setStatus("축순 구매 · 말하는 두루마리 → 트리아 중앙 시장")
+        if (!press(Spot.TALK_SCROLL, 1200)) throw Stop("말하는 두루마리 버튼을 정해 주세요")
+        if (!tapTpl("TALK_TRIA", 5000, 300)) return false
+        pause(pr.talkWait.toLong())
+        setStatus("축순 구매 · 상점 검색 열기")
+        var opened = false
+        repeat(3) {
+            if (opened) return@repeat
+            svc.tapSpot(Spot.SHOP_NPC)
+            opened = waitTpl("SHOP_SEARCH", 3000)
+        }
+        if (!opened) { DLog.i("  상점 검색 창이 안 열림 (위치 › 여관 가기 › '상점검색' 마커 확인)"); DLog.shot("buy_nosearch"); return false }
+        setStatus("축순 구매 · '순간이동' 검색")
+        if (!tapTpl("SHOP_SEARCH", 2000, 500)) return false
+        if (!typeText("순간이동")) return false
+        if (!tapTpl("SUG_SCROLL", 4000, 900)) return false
+        setStatus("축순 구매 · 축복만 보기")
+        if (!tapTpl("FILT_BLESS", 3000, 600)) return false
+        if (!tapTpl("FILT_OPT", 3000, 1200)) return false
+        setStatus("축순 구매 · 가장 싼 축순 → 상점으로 이동")
+        if (!tapTpl("RES_ROW", 4000, 500)) return false
+        if (!waitTpl("YES_NO", 2000)) { tapTpl("RES_ROW", 2000, 500) }   // 한 번 더 눌러야 뜨는 경우
+        if (!tapTpl("YES_NO", 3000, 500)) return false
+        if (!waitTpl("BUY_BTN", 10_000)) { DLog.i("  상점 창이 안 열림"); DLog.shot("buy_noshop"); return false }
+        pause(600)
+        setStatus("축순 구매 · ${cnt}개 입력")
+        // 상점 창에서 축순 그림인 줄만 (다른 물건이면 못 찾아서 사지 않음)
+        if (!tapTpl("SHOP_ROW", 3000, 500)) { DLog.i("  상점에 축순 모양 물건이 없음 → 안 삼"); return false }
+        if (!typeText(cnt.toString())) return false
+        setStatus("축순 구매 · Buy")
+        if (!tapTpl("BUY_BTN", 3000, 300)) return false
+        if (!waitTpl("BUY_OK", 5000)) { DLog.i("  '구매에 성공하였습니다'가 안 보임"); DLog.shot("buy_nook"); return false }
+        DLog.i("  🛒 축순 ${cnt}개 구매 성공")
+        setStatus("축순 ${cnt}개 구매 완료")
+        pause(800)
+        return true
+    }
+
+    /** 구매 2번까지 시도, 그래도 안 되면 말하는 섬 여관으로 가서 멈춤 */
+    private suspend fun buyScrollsOrStop() {
+        repeat(2) { n ->
+            if (buyScrolls()) return
+            DLog.i("  축순 구매 실패 ${n + 1}/2")
+            if (svc.editField() != null) { svc.hideKeyboard(); pause(500) }
+            closeWindows()
+        }
+        setStatus("축순 구매 실패 → 말하는 섬 여관으로 이동")
+        if (press(Spot.TALK_SCROLL, 1200) && click(Spot.TALK_INN, 5000, 300, fallback = false)) waitFor(8000) { it.zone == Zone.SAFE }
+        throw Stop("🛒 축순 구매에 실패해서 말하는 섬 여관으로 이동하고 멈췄어요 — 아데나·시장 화면을 확인하세요", fatal = true)
     }
 
     // ---------- 입장 ----------

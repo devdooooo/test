@@ -120,6 +120,62 @@ class TapService : AccessibilityService() {
         dispatchGesture(g, null, null)
     }
 
+    // ---------- 글자 입력 (화면 키보드를 누르지 않고 입력칸에 바로 넣기) ----------
+    /** 지금 글자를 받을 입력칸 (퍼플이 띄운 입력줄). 없으면 null */
+    fun editField(): android.view.accessibility.AccessibilityNodeInfo? {
+        runCatching { findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
+            ?.takeIf { it.isEditable }?.let { return it }
+        val roots = runCatching { windows.mapNotNull { it.root } }.getOrDefault(emptyList()) + listOfNotNull(rootInActiveWindow)
+        for (r in roots) findEditable(r, true)?.let { return it }
+        for (r in roots) findEditable(r, false)?.let { return it }
+        return null
+    }
+
+    private fun findEditable(n: android.view.accessibility.AccessibilityNodeInfo?, focused: Boolean): android.view.accessibility.AccessibilityNodeInfo? {
+        if (n == null) return null
+        if (n.isEditable && n.isVisibleToUser && (!focused || n.isFocused || n.isAccessibilityFocused)) return n
+        for (i in 0 until n.childCount) findEditable(n.getChild(i), focused)?.let { return it }
+        return null
+    }
+
+    /** 입력칸에 글자 넣기 (키보드 종류와 상관없음) */
+    fun inputText(text: String): Boolean {
+        val n = editField() ?: run { DLog.i("  입력칸을 못 찾음"); return false }
+        val args = android.os.Bundle().apply {
+            putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        }
+        val ok = n.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        DLog.i("  글자 입력 '$text' → ${if (ok) "됨" else "실패"} (${n.viewIdResourceName ?: n.className})")
+        return ok
+    }
+
+    /** 입력 보내기: 키보드 '보내기/엔터' 동작 → 안 되면 입력줄 오른쪽 보내기 버튼 누름 */
+    fun submitText(): Boolean {
+        val n = editField() ?: return false
+        if (Build.VERSION.SDK_INT >= 30 &&
+            n.performAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)) {
+            DLog.i("  입력 보내기 (엔터)"); return true
+        }
+        // 같은 줄에서 입력칸 오른쪽에 있는 누를 수 있는 것 (보내기 ▷)
+        val eb = android.graphics.Rect(); n.getBoundsInScreen(eb)
+        var best: android.view.accessibility.AccessibilityNodeInfo? = null; var bestX = Int.MAX_VALUE
+        fun walk(x: android.view.accessibility.AccessibilityNodeInfo?) {
+            if (x == null) return
+            val b = android.graphics.Rect(); x.getBoundsInScreen(b)
+            if (x.isClickable && x.isVisibleToUser && b.left >= eb.right - 4 && b.centerY() in eb.top..eb.bottom && b.left < bestX) { best = x; bestX = b.left }
+            for (i in 0 until x.childCount) walk(x.getChild(i))
+        }
+        var root: android.view.accessibility.AccessibilityNodeInfo? = n
+        while (root?.parent != null) root = root.parent
+        walk(root)
+        val ok = best?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) == true
+        DLog.i("  입력 보내기 (보내기 버튼) → ${if (ok) "됨" else "실패"}")
+        return ok
+    }
+
+    /** 키보드 닫기 (뒤로) */
+    fun hideKeyboard() { performGlobalAction(GLOBAL_ACTION_BACK) }
+
     /** 더블 터치: 한 동작 안에 두 번 (50ms 누름, 140ms 뒤 다시) */
     fun doubleTap(x: Float, y: Float) {
         if (!canTapNow()) { DLog.i("  더블터치 안 함 (%.0f,%.0f)".format(x, y)); return }
