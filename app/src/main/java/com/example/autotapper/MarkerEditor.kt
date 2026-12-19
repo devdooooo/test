@@ -39,7 +39,7 @@ class MarkerEditor(private val ctx: Context) {
         // 7. 디버프 검색 영역 모서리: 위쪽 버프 줄 B1·B2, 오른쪽 줄 R1·R2 (연분홍)
         DAREA("", 0xFF9FE3)
     }
-    enum class Mode { OFF, VIEW, EDIT, DELETE }
+    enum class Mode { OFF, VIEW, EDIT, DELETE, AREA }
 
     private val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val dp = ctx.resources.displayMetrics.density
@@ -57,15 +57,24 @@ class MarkerEditor(private val ctx: Context) {
     private fun baseMode() = if (viewOn) Mode.VIEW else Mode.OFF
     private fun toast(s: String) = Toast.makeText(ctx, s, Toast.LENGTH_SHORT).show()
 
-    fun toggleEdit() = setMode(if (mode == Mode.EDIT) baseMode() else Mode.EDIT)
-    fun toggleDelete() = setMode(if (mode == Mode.DELETE) baseMode() else Mode.DELETE)
+    /** 마커 기능은 가로 화면(게임 중)에서만 */
+    private fun landOk(): Boolean {
+        if (Util.isLandscape(ctx)) return true
+        toast("가로 화면(게임 중)에서만 사용할 수 있어요"); return false
+    }
+
+    fun toggleEdit() { if (landOk()) setMode(if (mode == Mode.EDIT) baseMode() else Mode.EDIT) }
+    fun toggleDelete() { if (landOk()) setMode(if (mode == Mode.DELETE) baseMode() else Mode.DELETE) }
+    /** ▣ 영역 설정: 디버프 검색 영역(위쪽 줄·오른쪽 줄) 크기 조절과 켜기/끄기 */
+    fun toggleArea() { if (landOk()) setMode(if (mode == Mode.AREA) baseMode() else Mode.AREA) }
     fun toggleView() {
+        if (!landOk()) return
         viewOn = !viewOn
         Prefs(ctx).markersVisible = viewOn
         if (mode == Mode.OFF || mode == Mode.VIEW) setMode(baseMode()) else onChange()
     }
     fun endEditing() { if (mode != Mode.OFF && mode != Mode.VIEW) setMode(baseMode()) }
-    fun restoreView() { if (viewOn && mode == Mode.OFF) setMode(Mode.VIEW) }
+    fun restoreView() { if (viewOn && mode == Mode.OFF && Util.isLandscape(ctx)) setMode(Mode.VIEW) }
     fun close() = setMode(Mode.OFF)
     fun refresh() { if (mode != Mode.OFF) rebuild() }
 
@@ -83,6 +92,7 @@ class MarkerEditor(private val ctx: Context) {
         when (m) {
             Mode.EDIT -> { Controller.pause(ctx); showPanel(m); toast("끌어서 이동 · 길게 누르면 삭제 (W는 ON/OFF)") }
             Mode.DELETE -> { Controller.pause(ctx); showPanel(m); toast("지울 마커를 탭하세요") }
+            Mode.AREA -> { Controller.pause(ctx); showPanel(m); toast("분홍 사각형 모서리를 끌어서 디버프 검색 영역을 조절하세요") }
             else -> {}
         }
         if (m != Mode.OFF) rebuild()
@@ -92,6 +102,15 @@ class MarkerEditor(private val ctx: Context) {
     // ---------- 마커 ----------
     private fun rebuild() {
         clearMarkers()
+        if (mode == Mode.AREA) {   // 영역 설정 탭: 디버프 검색 영역만
+            Debuff.areas(ctx).forEachIndexed { a, r ->
+                val on = Prefs(ctx).debuffAreaOn(a)
+                addArea(a, r, on)
+                addMarker(Kind.DAREA, a * 2, r[0], r[1], on = on)
+                addMarker(Kind.DAREA, a * 2 + 1, r[2], r[3], on = on)
+            }
+            return
+        }
         Rules.auto(ctx).forEachIndexed { i, t -> addMarker(Kind.AUTO, i, t.x, t.y) }
         Rules.watch(ctx).forEachIndexed { i, r ->
             addMarker(Kind.WATCH, i, r.x, r.y, on = r.on)
@@ -100,13 +119,6 @@ class MarkerEditor(private val ctx: Context) {
         Rules.noti(ctx).forEachIndexed { i, r -> addMarker(Kind.NOTI, i, r.x, r.y) }
         if (Prefs(ctx).debuffEnabled) {
             Debuff.list(ctx).forEachIndexed { i, d -> addMarker(Kind.DEBUFF, i, d.x, d.y, on = d.on) }
-            // 검색 영역은 편집 중에만 보여줌 (👁 표시 중에는 화면을 덜 가리게)
-            if (mode == Mode.EDIT) Debuff.areas(ctx).forEachIndexed { a, r ->
-                val on = Prefs(ctx).debuffAreaOn(a)
-                addArea(a, r, on)
-                addMarker(Kind.DAREA, a * 2, r[0], r[1], on = on)
-                addMarker(Kind.DAREA, a * 2 + 1, r[2], r[3], on = on)
-            }
         }
     }
 
@@ -381,19 +393,19 @@ class MarkerEditor(private val ctx: Context) {
                 btn("+감시", G) { add(Kind.WATCH) }
                 btn("+알림", G) { add(Kind.NOTI) }
                 btn("모으기", 0xFFFFD43B.toInt()) { gather() }
-                if (Prefs(ctx).debuffEnabled) {
-                    // 디버프 검색 영역 켜기/끄기 (위쪽 버프 줄 B, 오른쪽 줄 R)
-                    fun areaLabel(a: Int) = (if (a == 0) "위쪽줄 " else "오른쪽줄 ") + (if (Prefs(ctx).debuffAreaOn(a)) "ON" else "OFF")
-                    fun areaColor(a: Int) = if (Prefs(ctx).debuffAreaOn(a)) 0xFFFF9FE3.toInt() else 0xFF9E9E9E.toInt()
-                    for (a in 0..1) {
-                        lateinit var b: TextView
-                        b = btn(areaLabel(a), areaColor(a)) {
-                            val pr = Prefs(ctx)
-                            if (a == 0) pr.debuffAreaTop = !pr.debuffAreaTop else pr.debuffAreaRight = !pr.debuffAreaRight
-                            b.text = areaLabel(a); b.setTextColor(areaColor(a))
-                            toast("디버프 검색 ${if (a == 0) "위쪽 버프 줄" else "오른쪽 줄"} ${if (pr.debuffAreaOn(a)) "ON" else "OFF"}")
-                            rebuild()
-                        }
+            }
+            Mode.AREA -> {
+                // 디버프 검색 영역 켜기/끄기 (위쪽 버프 줄 B, 오른쪽 줄 R)
+                fun areaLabel(a: Int) = (if (a == 0) "위쪽줄 " else "오른쪽줄 ") + (if (Prefs(ctx).debuffAreaOn(a)) "ON" else "OFF")
+                fun areaColor(a: Int) = if (Prefs(ctx).debuffAreaOn(a)) 0xFFFF9FE3.toInt() else 0xFF9E9E9E.toInt()
+                for (a in 0..1) {
+                    lateinit var b: TextView
+                    b = btn(areaLabel(a), areaColor(a)) {
+                        val pr = Prefs(ctx)
+                        if (a == 0) pr.debuffAreaTop = !pr.debuffAreaTop else pr.debuffAreaRight = !pr.debuffAreaRight
+                        b.text = areaLabel(a); b.setTextColor(areaColor(a))
+                        toast("디버프 검색 ${if (a == 0) "위쪽 버프 줄" else "오른쪽 줄"} ${if (pr.debuffAreaOn(a)) "ON" else "OFF"}")
+                        rebuild()
                     }
                 }
             }

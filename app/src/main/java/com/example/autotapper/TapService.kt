@@ -47,9 +47,27 @@ class TapService : AccessibilityService() {
     }
 
     /** 화면 회전(퍼플 스트리밍 가로 전환 등) 시 마커를 새 화면 크기에 맞게 다시 그림 */
+    /**
+     * 화면 회전 시
+     *  - 세로 화면: 마커 표시·편집(🎯🗑👁▣)을 끄고 해당 버튼을 숨김
+     *  - 가로 화면: 👁 켜 둔 상태였으면 다시 표시
+     *  - 플로팅 바는 상단 가운데로 다시 정렬
+     */
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
-        h.postDelayed({ if (bar != null) editor.refresh() }, 300)
+        h.postDelayed({ onRotate() }, 300)
+    }
+
+    private fun onRotate() {
+        if (bar == null) return
+        if (Util.isLandscape(this)) editor.restoreView() else editor.close()
+        barLayout()
+        barLp?.let { lp ->
+            lp.x = 0; lp.y = 0
+            Prefs(this).apply { overlayX = 0; overlayY = 0 }
+            runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).updateViewLayout(bar, lp) }
+        }
+        refreshOverlay()
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -151,6 +169,10 @@ class TapService : AccessibilityService() {
     private var editBtn: TextView? = null
     private var delBtn: TextView? = null
     private var viewBtn: TextView? = null
+    private var areaBtn: TextView? = null
+    private var barLp: WindowManager.LayoutParams? = null
+    /** 접기 상태·화면 방향에 맞게 바 버튼 보이기/숨기기 */
+    private var barLayout: () -> Unit = {}
 
     val overlayShown get() = bar != null
 
@@ -233,25 +255,29 @@ class TapService : AccessibilityService() {
         editBtn = btn("🎯", Color.WHITE) { editor.toggleEdit() }     // 위치 편집 (끌어서 이동/추가)
         delBtn = btn("🗑", Color.WHITE) { editor.toggleDelete() }    // 위치 삭제 (탭해서 삭제)
         viewBtn = btn("👁", Color.WHITE) { editor.toggleView() }     // 위치 표시/숨김
+        areaBtn = btn("▣", 0xFFFF9FE3.toInt()) { editor.toggleArea() } // 디버프 검색 영역 설정
         val close = btn("✕", 0xFFFF6B6B.toInt()) { Controller.exit(this) }
 
-        // 접기/펼치기: 접으면 ⠿ ▶ ■ › 만 남김
-        val extras = listOf(gear, editBtn!!, delBtn!!, viewBtn!!, close)
+        // 접기/펼치기: 접으면 ⠿ ▶ ■ › 만 남김. 세로 화면에서는 🎯🗑👁▣ 숨김
+        val extras = listOf(gear, editBtn!!, delBtn!!, viewBtn!!, areaBtn!!, close)
+        val landOnly = setOf(editBtn!!, delBtn!!, viewBtn!!, areaBtn!!)
         lateinit var fold: TextView
-        fun applyFold() {
+        barLayout = {
             val c = p.barCollapsed
-            extras.forEach { it.visibility = if (c) View.GONE else View.VISIBLE }
+            val land = Util.isLandscape(this)
+            extras.forEach { it.visibility = if (!c && (it !in landOnly || land)) View.VISIBLE else View.GONE }
             fold.text = if (c) "›" else "‹"
         }
         fold = btn("‹", Color.GRAY) {
             p.barCollapsed = !p.barCollapsed
-            applyFold()
+            barLayout()
         }
-        applyFold()
+        barLayout()
 
         wm.addView(layout, lp)
         bar = layout
-        editor.restoreView()   // 👁 켜 둔 상태였으면 마커 다시 표시
+        barLp = lp
+        if (Util.isLandscape(this)) editor.restoreView()   // 👁 켜 둔 상태였으면 마커 다시 표시 (가로 화면만)
         refreshOverlay()
     }
 
@@ -265,7 +291,7 @@ class TapService : AccessibilityService() {
     fun hideOverlay() {
         editor.close()
         bar?.let { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(it) }
-        bar = null; playBtn = null; editBtn = null; delBtn = null; viewBtn = null
+        bar = null; playBtn = null; editBtn = null; delBtn = null; viewBtn = null; areaBtn = null; barLp = null
     }
 
     /** 실행 중이면 ▶ 를 초록색으로 */
@@ -281,6 +307,7 @@ class TapService : AccessibilityService() {
             mark(editBtn, editor.mode == MarkerEditor.Mode.EDIT)
             mark(delBtn, editor.mode == MarkerEditor.Mode.DELETE)
             mark(viewBtn, editor.viewOn)
+            mark(areaBtn, editor.mode == MarkerEditor.Mode.AREA)
         }
     }
 
