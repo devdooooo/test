@@ -90,20 +90,37 @@ object Vision {
         }.getOrDefault(120 to 34)
     }
 
-    // ---------- 화면 프레임 (2340 기준 흑백) ----------
+    // ---------- 화면 프레임 (기준 좌표 흑백) ----------
     private var frameSeq = -1L
     private var frame: Mat? = null
-    private var frameScale = 1f
+    private var frameMap = Layout.M(Layout.CGX.toFloat(), 0f, 1f)
 
-    /** 최근 화면을 2340 기준 흑백으로. scale = 실제 화면 px / 2340 기준 px */
-    @Synchronized private fun grab(): Pair<Mat, Float>? {
+    /** 실제 화면 Mat → 기준 좌표(게임 x 450~1890, 높이 1080) Mat. 게임 밖(퍼플 버튼 등)도 같은 배율로 옆에 둠 */
+    fun canon(src: Mat, m: Layout.M): Mat {
+        val sw = Math.round(src.cols() / m.s).coerceAtLeast(1); val sh = Math.round(src.rows() / m.s).coerceAtLeast(1)
+        val sc: Mat
+        if (sw == src.cols() && sh == src.rows()) sc = src
+        else { sc = Mat(); Imgproc.resize(src, sc, Size(sw.toDouble(), sh.toDouble()), 0.0, 0.0, Imgproc.INTER_AREA) }
+        val ox = Math.round(Layout.CGX - m.gx / m.s); val oy = Math.round(-m.gy / m.s)
+        val W = maxOf(Layout.CW, ox + sw); val H = maxOf(Layout.CH, oy + sh)
+        val out = Mat.zeros(H, W, src.type())
+        val sx0 = maxOf(0, -ox); val sy0 = maxOf(0, -oy)
+        val dx0 = maxOf(0, ox); val dy0 = maxOf(0, oy)
+        val cw = minOf(sw - sx0, W - dx0); val ch = minOf(sh - sy0, H - dy0)
+        if (cw > 0 && ch > 0) Mat(sc, Rect(sx0, sy0, cw, ch)).copyTo(Mat(out, Rect(dx0, dy0, cw, ch)))
+        if (sc !== src) sc.release()
+        return out
+    }
+
+    /** 최근 화면을 기준 좌표 흑백으로 + 기준→실제 변환 */
+    @Synchronized private fun grab(): Pair<Mat, Layout.M>? {
         val rgba: Mat
         val w: Int
         CaptureService.wantAt = android.os.SystemClock.uptimeMillis()
         synchronized(CaptureService.lock) {
             val b = CaptureService.bmp ?: return null
             val cur = frame
-            if (CaptureService.seq == frameSeq && cur != null) return cur to frameScale
+            if (CaptureService.seq == frameSeq && cur != null) return cur to frameMap
             frameSeq = CaptureService.seq
             w = CaptureService.bmpW
             rgba = Mat()
@@ -112,13 +129,12 @@ object Vision {
         val crop = Mat(rgba, Rect(0, 0, minOf(w, rgba.cols()), rgba.rows()))
         val g = Mat(); Imgproc.cvtColor(crop, g, Imgproc.COLOR_RGBA2GRAY)
         rgba.release()
-        val scale = crop.cols() / BASE_W.toFloat()
-        val out = Mat()
-        Imgproc.resize(g, out, Size(BASE_W.toDouble(), (g.rows() / scale).toDouble()), 0.0, 0.0, Imgproc.INTER_AREA)
+        val m = Layout.of(g.cols(), g.rows())
+        val out = canon(g, m)
         g.release()
         frame?.release()
-        frame = out; frameScale = scale
-        return out to scale
+        frame = out; frameMap = m
+        return out to m
     }
 
     /** 이름의 이미지를 최근 화면에서 찾음 (기준 일치율 이상일 때만). 좌표는 실제 화면 px */
@@ -126,7 +142,7 @@ object Vision {
         if (!init(ctx)) return null
         val spec = SPECS[name] ?: Spec(null, 0.85)
         val t = tpl(ctx, name) ?: return null
-        val (f, scale) = grab() ?: return null
+        val (f, m) = grab() ?: return null
         val roi = spec.roi?.let { r ->
             val x0 = r[0].coerceIn(0, f.cols() - 1); val y0 = r[1].coerceIn(0, f.rows() - 1)
             Rect(x0, y0, (r[2] - x0).coerceAtMost(f.cols() - x0), (r[3] - y0).coerceAtMost(f.rows() - y0))
@@ -156,7 +172,7 @@ object Vision {
         val tx = spec.tx?.takeIf { !hasUser(ctx, name) } ?: (t.cols() / 2)
         val ty = spec.ty?.takeIf { !hasUser(ctx, name) } ?: (t.rows() / 2)
         val bx = roi.x + lx + tx; val by = roi.y + ly + ty
-        return Hit((bx * scale).toFloat(), (by * scale).toFloat(), best)
+        return Hit(m.x(bx.toFloat()), m.y(by.toFloat()), best)
     }
 
     /**
@@ -174,9 +190,8 @@ object Vision {
             Utils.bitmapToMat(b, rgba)
         }
         val crop = Mat(rgba, Rect(0, 0, minOf(w, rgba.cols()), rgba.rows()))
-        val scale = crop.cols() / BASE_W.toFloat()
-        val img = Mat()
-        Imgproc.resize(crop, img, Size(BASE_W.toDouble(), (crop.rows() / scale).toDouble()), 0.0, 0.0, Imgproc.INTER_AREA)
+        val lm = Layout.of(crop.cols(), crop.rows())
+        val img = canon(crop, lm)
         rgba.release()
         val ch = ArrayList<Mat>(); Core.split(img, ch); img.release()
         val r = Mat(); val g = Mat(); val bl = Mat()
@@ -201,7 +216,7 @@ object Vision {
             val area = st.get(i, Imgproc.CC_STAT_AREA)[0]
             if (area < 250) continue
             val cx = cen.get(i, 0)[0]; val cy = cen.get(i, 1)[0]
-            out += Hit((cx * scale).toFloat(), (cy * scale).toFloat(), area)
+            out += Hit(lm.x(cx.toFloat()), lm.y(cy.toFloat()), area * lm.s * lm.s)
         }
         listOf(r, g, bl, bg, rg, m1, m2, m3, m, keep, lab, st, cen).forEach { it.release() }
         ch.forEach { it.release() }
@@ -216,7 +231,7 @@ object Vision {
      */
     fun portalLabels(ctx: Context): List<Hit> {
         if (!init(ctx)) return emptyList()
-        val (f, scale) = grab() ?: return emptyList()
+        val (f, m) = grab() ?: return emptyList()
         val out = ArrayList<Hit>()
         for ((an, bn) in listOf("LBL_A" to "LBL_B", "LBL_A2" to "LBL_B2")) {
             val ta = tpl(ctx, an) ?: continue
@@ -239,7 +254,7 @@ object Vision {
                 Imgproc.matchTemplate(Mat(f, Rect(bx, by, tb.cols() + 24, tb.rows() + 16)), tb, rb, Imgproc.TM_CCOEFF_NORMED)
                 val sb = Core.minMaxLoc(rb).maxVal; rb.release()
                 val sc = (mm.maxVal + sb) / 2
-                if (sc >= 0.6) out += Hit(((ax + 86) * scale), ((ay + 163) * scale), sc, ax * scale, ay * scale, 170 * scale, 26 * scale)
+                if (sc >= 0.6) out += Hit(m.x(ax + 86f), m.y(ay + 163f), sc, m.x(ax.toFloat()), m.y(ay.toFloat()), 170 * m.s, 26 * m.s)
             }
             ra.release()
         }
@@ -260,9 +275,9 @@ object Vision {
         CaptureService.wantAt = android.os.SystemClock.uptimeMillis()
         synchronized(CaptureService.lock) {
             val b = CaptureService.bmp ?: return null
-            val s = CaptureService.bmpW / BASE_W.toFloat()
-            val x = (560 * s).toInt(); val y = (868 * s).toInt()
-            val w = (145 * s).toInt(); val h = (28 * s).toInt()
+            val lm = Layout.of(CaptureService.bmpW, b.height)
+            val x = lm.x(560f).toInt(); val y = lm.y(868f).toInt()
+            val w = (145 * lm.s).toInt(); val h = (28 * lm.s).toInt()
             if (x + w > b.width || y + h > b.height) return null
             part = android.graphics.Bitmap.createBitmap(b, x, y, w, h)
         }
@@ -301,7 +316,7 @@ object Vision {
         val spec = SPECS[name] ?: Spec(null, 0.85)
         val th = thr ?: spec.thr
         val t = tpl(ctx, name) ?: return emptyList()
-        val (f, scale) = grab() ?: return emptyList()
+        val (f, m) = grab() ?: return emptyList()
         val roi = spec.roi?.let { r ->
             val x0 = r[0].coerceIn(0, f.cols() - 1); val y0 = r[1].coerceIn(0, f.rows() - 1)
             Rect(x0, y0, (r[2] - x0).coerceAtMost(f.cols() - x0), (r[3] - y0).coerceAtMost(f.rows() - y0))
@@ -315,8 +330,8 @@ object Vision {
             if (mm.maxVal < th) return@repeat
             val lx = mm.maxLoc.x.toInt(); val ly = mm.maxLoc.y.toInt()
             val bx = roi.x + lx; val by = roi.y + ly
-            out += Hit(((bx + t.cols() / 2f) * scale), ((by + t.rows() / 2f) * scale), mm.maxVal,
-                bx * scale, by * scale, t.cols() * scale, t.rows() * scale)
+            out += Hit(m.x(bx + t.cols() / 2f), m.y(by + t.rows() / 2f), mm.maxVal,
+                m.x(bx.toFloat()), m.y(by.toFloat()), t.cols() * m.s, t.rows() * m.s)
             // 찾은 자리 주변은 지우고 다음 것
             val x0 = (lx - t.cols() / 2).coerceAtLeast(0); val y0 = (ly - t.rows() / 2).coerceAtLeast(0)
             val x1 = (lx + t.cols() / 2).coerceAtMost(res.cols() - 1); val y1 = (ly + t.rows() / 2).coerceAtMost(res.rows() - 1)
@@ -358,21 +373,39 @@ object Vision {
      */
     fun locateKeys(ctx: Context): Map<Key, Hit> {
         if (!init(ctx)) return emptyMap()
+        val (f, m) = grab() ?: return emptyMap()
+        // 퍼플 버튼 크기는 기기마다 달라서(태블릿은 작게 보임) 여러 배율로 맞춰 보고 가장 잘 맞는 배율을 씀
+        fun at(t: Mat, sc: Double): Pair<Double, org.opencv.core.Point>? {
+            val tt = if (sc == 1.0) t else Mat().also { Imgproc.resize(t, it, Size(), sc, sc, if (sc < 1) Imgproc.INTER_AREA else Imgproc.INTER_LINEAR) }
+            if (tt.cols() > f.cols() || tt.rows() > f.rows()) { if (tt !== t) tt.release(); return null }
+            val res = Mat()
+            Imgproc.matchTemplate(f, tt, res, Imgproc.TM_CCOEFF_NORMED)
+            val mm = Core.minMaxLoc(res); res.release()
+            val c = org.opencv.core.Point(mm.maxLoc.x + tt.cols() / 2.0, mm.maxLoc.y + tt.rows() / 2.0)
+            if (tt !== t) tt.release()
+            return mm.maxVal to c
+        }
+        val probe = listOf(Key.F1, Key.F5, Key.F9, Key.F11).mapNotNull { k -> k.tpl?.let { tpl(ctx, it) } }
+        var bestSc = 1.0; var bestAvg = -1.0
+        fun tryScale(sc: Double) {
+            val avg = probe.mapNotNull { at(it, sc)?.first }.average()
+            if (avg > bestAvg) { bestAvg = avg; bestSc = sc }
+        }
+        var sc = 0.3
+        while (sc <= 1.4001) { tryScale(sc); sc += 0.1 }          // 거칠게 (태블릿 ≈0.45, 폰 ≈1.0)
+        val c0 = bestSc
+        for (d in doubleArrayOf(-0.05, 0.05)) tryScale(c0 + d)     // 가까이서 한 번 더
+        last["KEYSCALE"] = "%.2f (%.2f)".format(bestSc, bestAvg)
         val all = Key.BUTTONS.mapNotNull { k ->
             val t = tpl(ctx, k.tpl!!) ?: return@mapNotNull null
-            val (f, scale) = grab() ?: return@mapNotNull null
-            if (t.cols() > f.cols() || t.rows() > f.rows()) return@mapNotNull null
-            val res = Mat()
-            Imgproc.matchTemplate(f, t, res, Imgproc.TM_CCOEFF_NORMED)
-            val mm = Core.minMaxLoc(res); res.release()
-            val cx = mm.maxLoc.x + t.cols() / 2.0; val cy = mm.maxLoc.y + t.rows() / 2.0
-            Triple(k, mm.maxVal, Hit((cx * scale).toFloat(), (cy * scale).toFloat(), mm.maxVal))
+            val (score, c) = at(t, bestSc) ?: return@mapNotNull null
+            Triple(k, score, Hit(m.x(c.x.toFloat()), m.y(c.y.toFloat()), score))
         }.sortedByDescending { it.second }
         val out = LinkedHashMap<Key, Hit>()
+        val near = 30 * bestSc * m.s
         for ((k, s, h) in all) {
-            if (s < 0.90) continue
-            val near = out.values.any { abs(it.x - h.x) < 30 && abs(it.y - h.y) < 30 }
-            if (!near) out[k] = h
+            if (s < 0.86) continue
+            if (out.values.none { abs(it.x - h.x) < near && abs(it.y - h.y) < near }) out[k] = h
         }
         return out
     }
@@ -380,10 +413,11 @@ object Vision {
     /** 위치 편집 '이미지 등록': 마커 위치를 가운데로 기본 템플릿과 같은 크기만큼 잘라 저장 */
     fun saveUser(ctx: Context, s: Spot): Boolean {
         if (!init(ctx) || s.tpl == null) return false
-        val (f, _) = grab() ?: return false
+        val (f, m) = grab() ?: return false
         val (tw, th) = tplSize(ctx, s.tpl)
         val p = Prefs(ctx)
-        val cx = (p.fx(s) * f.cols()).toInt(); val cy = (p.fy(s) * f.rows()).toInt()
+        val dw = CaptureService.bmpW.toFloat(); val dh = (m.gy * 2 + Layout.CH * m.s)
+        val cx = m.cx(p.fx(s) * dw).toInt(); val cy = m.cy(p.fy(s) * dh).toInt()
         val x0 = (cx - tw / 2).coerceIn(0, f.cols() - tw); val y0 = (cy - th / 2).coerceIn(0, f.rows() - th)
         val crop = Mat(f, Rect(x0, y0, tw, th)).clone()
         val ok = Imgcodecs.imwrite(userFile(ctx, s.tpl).absolutePath, crop)

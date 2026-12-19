@@ -71,7 +71,8 @@ object Screen {
 
         // ---- 존 글자 색 (가운데 ±4% 폭, ±1.5% 높이) ----
         val zx = (p.fx(Spot.ZONE) * w).toInt(); val zy = (p.fy(Spot.ZONE) * h).toInt()
-        val zw = (w * 0.040f).toInt(); val zh = (h * 0.016f).toInt()
+        val ls = Layout.of(w, h).s
+        val zw = (94 * ls).toInt(); val zh = (17 * ls).toInt()
         var cyan = 0; var pink = 0; var white = 0; var n = 0
         var y = zy - zh
         while (y <= zy + zh) {
@@ -93,7 +94,7 @@ object Screen {
 
         // ---- ATS 아이콘 (가운데 ±1.5% 폭, ±3.2% 높이) ----
         val ax = (p.fx(Spot.ATS_ICON) * w).toInt(); val ay = (p.fy(Spot.ATS_ICON) * h).toInt()
-        val aw = (w * 0.015f).toInt(); val ah = (h * 0.032f).toInt()
+        val aw = (35 * ls).toInt(); val ah = (35 * ls).toInt()
         var ared = 0; var an = 0
         y = ay - ah
         while (y <= ay + ah) {

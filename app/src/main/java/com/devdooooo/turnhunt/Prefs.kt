@@ -37,7 +37,7 @@ enum class Key(val label: String, val tpl: String?) {
  */
 enum class Spot(
     val label: String, val short: String, val group: Group,
-    px: Int, py: Int,
+    val px: Int, val py: Int,
     val key: Key? = null,
     val tpl: String? = null,
     val required: Boolean = false,
@@ -92,8 +92,22 @@ enum class Spot(
 }
 
 /** 모든 설정값 저장소 */
+@Volatile private var cache: Triple<Int, Int, Layout.M>? = null
+
 class Prefs(ctx: Context) {
-    private val sp = ctx.applicationContext.getSharedPreferences("cfg", Context.MODE_PRIVATE)
+    private val app = ctx.applicationContext
+    private val sp = app.getSharedPreferences("cfg", Context.MODE_PRIVATE)
+
+    /** 기본 위치(폰 2340×1080 기준)를 이 화면 비율에 맞춘 값 (태블릿 등) */
+    private fun defFx(s: Spot): Float { val (w, h, m) = lay(); return (m.x(s.px.toFloat()) / w).coerceIn(0f, 1f) }
+    private fun defFy(s: Spot): Float { val (_, h, m) = lay(); return (m.y(s.py.toFloat()) / h).coerceIn(0f, 1f) }
+    private fun lay(): Triple<Int, Int, Layout.M> {
+        val c = cache
+        if (c != null) return c
+        val p = Util.screenSize(app)
+        val w = maxOf(p.x, p.y); val h = minOf(p.x, p.y)
+        return Triple(w, h, Layout.of(w, h)).also { cache = it }
+    }
 
     private fun b(k: String, d: Boolean) = sp.getBoolean(k, d)
     private fun i(k: String, d: Int) = sp.getInt(k, d)
@@ -101,8 +115,8 @@ class Prefs(ctx: Context) {
     private fun pi(k: String, v: Int) = sp.edit().putInt(k, v).apply()
 
     // ---- 위치 (화면 비율 0..1 로 저장 → 해상도가 달라도 같은 자리) ----
-    fun fx(s: Spot) = sp.getFloat("x_${s.name}", s.fx)
-    fun fy(s: Spot) = sp.getFloat("y_${s.name}", s.fy)
+    fun fx(s: Spot) = if (sp.contains("x_${s.name}")) sp.getFloat("x_${s.name}", s.fx) else defFx(s)
+    fun fy(s: Spot) = if (sp.contains("y_${s.name}")) sp.getFloat("y_${s.name}", s.fy) else defFy(s)
     fun setPos(s: Spot, fx: Float, fy: Float) {
         sp.edit().putFloat("x_${s.name}", fx.coerceIn(0f, 1f)).putFloat("y_${s.name}", fy.coerceIn(0f, 1f))
             .putBoolean("set_${s.name}", true).apply()
