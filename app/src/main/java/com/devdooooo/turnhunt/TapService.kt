@@ -373,7 +373,9 @@ class TapService : AccessibilityService() {
             val p = Prefs(this)
             if (run) { lp.gravity = Gravity.BOTTOM or Gravity.LEFT; lp.x = 0; lp.y = 0 }
             else { lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; lp.x = p.overlayX; lp.y = p.overlayY }
-            statusView?.maxWidth = ((if (run) 170 else 400) * resources.displayMetrics.density).toInt()
+            // 실행 중 작은 바는 왼쪽 검은 여백 안에만 (경험치 숫자·HP바를 가리지 않게)
+            statusView?.maxWidth = ((if (run) 120 else 400) * resources.displayMetrics.density).toInt()
+            statusView?.minWidth = ((if (run) 0 else 120) * resources.displayMetrics.density).toInt()
             runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).updateViewLayout(v, lp) }
         }
         playBtn?.tint = if (run) 0xFF2EE66B.toInt() else Color.WHITE

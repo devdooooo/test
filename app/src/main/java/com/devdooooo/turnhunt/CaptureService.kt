@@ -44,6 +44,9 @@ class CaptureService : Service() {
         var bmp: android.graphics.Bitmap? = null
         var bmpW = 0
         @Volatile var seq = 0L
+        /** 이미지 찾기가 화면 그림을 마지막으로 원한 시각 — 사냥 중(안 쓸 때)은 복사를 줄여 배터리 절약 */
+        @Volatile var wantAt = 0L
+        private var keptAt = 0L
     }
 
     private lateinit var thread: HandlerThread
@@ -156,6 +159,10 @@ class CaptureService : Service() {
 
     /** 이미지 찾기용으로 화면 복사 (줄 끝 여백 포함 폭, 버퍼에 다 들어가는 줄까지만) */
     private fun keepFrame(img: android.media.Image) {
+        // 최근 3초 안에 이미지 찾기를 안 썼으면 2초에 한 번만 복사
+        val t = SystemClock.uptimeMillis()
+        if (t - wantAt > 3000 && t - keptAt < 2000) return
+        keptAt = t
         val plane = img.planes[0]
         val buf = plane.buffer
         val rowPx = plane.rowStride / plane.pixelStride

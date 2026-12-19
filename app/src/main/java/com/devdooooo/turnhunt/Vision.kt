@@ -97,6 +97,7 @@ object Vision {
     @Synchronized private fun grab(): Pair<Mat, Float>? {
         val rgba: Mat
         val w: Int
+        CaptureService.wantAt = android.os.SystemClock.uptimeMillis()
         synchronized(CaptureService.lock) {
             val b = CaptureService.bmp ?: return null
             val cur = frame
@@ -164,6 +165,7 @@ object Vision {
     fun portalBlobs(ctx: Context): List<Hit> {
         if (!init(ctx)) return emptyList()
         val rgba = Mat(); val w: Int
+        CaptureService.wantAt = android.os.SystemClock.uptimeMillis()
         synchronized(CaptureService.lock) {
             val b = CaptureService.bmp ?: return emptyList()
             w = CaptureService.bmpW
@@ -253,6 +255,7 @@ object Vision {
     fun readExp(ctx: Context): Double? {
         if (!init(ctx)) return null
         val part: android.graphics.Bitmap
+        CaptureService.wantAt = android.os.SystemClock.uptimeMillis()
         synchronized(CaptureService.lock) {
             val b = CaptureService.bmp ?: return null
             val s = CaptureService.bmpW / BASE_W.toFloat()

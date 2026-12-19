@@ -46,6 +46,8 @@ class Hunter(private val svc: TapService) {
     /** 경험치 % 를 3번 읽어 가장 많이 나온 값 */
     private suspend fun readExpStable(): Double? {
         val v = ArrayList<Double>()
+        // 화면 복사를 자주 하도록 알리고 새 화면이 들어올 때까지 잠깐
+        CaptureService.wantAt = now(); pause(600)
         repeat(3) {
             withContext(Dispatchers.Default) { Vision.readExp(svc) }?.let { v += it }
             pause(250)
@@ -61,6 +63,8 @@ class Hunter(private val svc: TapService) {
 
     /** delay 대신: 기다리는 동안 오렌 설벽에서 HP가 떨어지면 Danger */
     private suspend fun pause(ms: Long) {
+        // 화면 녹화가 꺼지면(알림에서 녹화 중지 등) 아무것도 못 보므로 바로 멈춤
+        if (!CaptureService.active) throw Stop("화면 녹화가 꺼졌어요 — ▶ 를 다시 눌러 녹화를 허용해 주세요")
         if (!guardOn) { delay(ms); return }
         val end = now() + ms
         while (true) {
@@ -118,16 +122,16 @@ class Hunter(private val svc: TapService) {
 
     /** cond 가 2번 연속 맞을 때까지 기다림. 시간 안에 안 되면 false */
     private suspend fun waitFor(ms: Long, cond: (Reading) -> Boolean): Boolean {
+        // 화면이 멈춰 있으면 새 판독이 안 오므로 '같은 판독 객체'가 아니라 '조건이 0.4초 이상 계속 맞는지'로 판단
         val end = now() + ms
-        var hit = 0
-        var last: Reading? = null
+        var since = 0L
         while (now() < end) {
             val r = CaptureService.reading
-            if (r != null && r !== last) {
-                last = r
-                if (cond(r)) { if (++hit >= 2) return true } else hit = 0
-            }
-            pause(250)
+            if (r != null && cond(r)) {
+                if (since == 0L) since = now()
+                if (now() - since >= 400) return true
+            } else since = 0L
+            pause(150)
         }
         DLog.i("  기다림 ${ms}ms 시간 초과 — 판독 ${CaptureService.reading?.text()}")
         return false
@@ -458,7 +462,7 @@ class Hunter(private val svc: TapService) {
         if (manaSet && press(Spot.INT_SET, 300)) { manaSet = false; DLog.i("  지능 세트로 변경"); setStatus("턴 ${turn + 1} · 지능 세트") }
         // 리포트: 사냥 시작 경험치 (텔포보다 먼저, 빠르게 한 번)
         huntStartAt = now()
-        expStart = withContext(Dispatchers.Default) { Vision.readExp(svc) } ?: readExpStable()
+        expStart = readExpStable()
         DLog.i("  사냥 시작 경험치 $expStart%")
         val pr = p
         var lowMp = 0; var lowHp = 0; var dead = 0
@@ -473,13 +477,20 @@ class Hunter(private val svc: TapService) {
         var lastDrop = now()
         var lastTele = 0L
         var teles = 0
+        var unknownSince = 0L
         if (teleOn && read().ats) {
             setStatus("턴 ${turn + 1} · 텔레포트 (적 찾기)")
             press(Spot.TELE, 300); lastTele = now(); lastDrop = now(); teles++
         }
         while (true) {
             pause(500)
-            val r = CaptureService.reading ?: continue
+            val r0 = CaptureService.reading
+            // 게임 화면을 계속 못 읽음 (세로 화면·다른 앱·퍼플 끊김) → 60초면 멈춤
+            if (r0 == null || r0.zone == Zone.UNKNOWN) {
+                if (unknownSince == 0L) unknownSince = now()
+                else if (now() - unknownSince > 60_000) throw Stop("1분 동안 게임 화면을 못 읽었어요 — 퍼플 연결·화면을 확인하세요")
+            } else unknownSince = 0L
+            val r = r0 ?: continue
             if (r === last) continue
             last = r
             if (now() - lastLog > 3000) { lastLog = now(); DLog.i("  사냥 판독 ${r.text()} 텔포$teles") }
@@ -506,7 +517,8 @@ class Hunter(private val svc: TapService) {
                 lastTele = now(); lastDrop = now(); lastMp = -1; teles++
             }
 
-            if (!r.ats) {
+            // ATS 아이콘이 안 보여도 MP가 줄고 있으면(싸우는 중) ATS는 켜져 있는 것 — 같은 키라 잘못 누르면 꺼지므로 건드리지 않음
+            if (!r.ats && now() - lastDrop > 6000) {
                 if (atsOffSince == 0L) atsOffSince = now()
                 else if (now() - atsOffSince > 6000) {
                     if (++atsRetry > 3) throw Stop("ATS가 자꾸 꺼져요 — 남은 ATS 시간을 확인하세요")
