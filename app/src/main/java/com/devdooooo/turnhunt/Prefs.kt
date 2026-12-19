@@ -56,7 +56,7 @@ enum class Spot(
     // 여관·정비
     INN_KEY("여관열쇠", "여관열쇠", Group.TOWN, 2229, 637, key = Key.F10, required = true),
     MANA_SET("장비 → 마나회복 세트 (여관 도착 즉시)", "마나세트", Group.TOWN, 2089, 638, key = Key.F9),
-    MEDITATE("메디테이션", "메디", Group.TOWN, 1760, 902, key = Key.NONE, required = true),
+    MEDITATE("메디테이션", "메디", Group.TOWN, 1760, 902, key = Key.F7, required = true),
     INT_SET("장비 → 지능 세트 (ATS 켤 때)", "지능세트", Group.TOWN, 2089, 638, key = Key.F9),
     BUFF1("버프 1", "버프1", Group.TOWN, 1620, 902, key = Key.NONE),
     BUFF2("버프 2", "버프2", Group.TOWN, 1690, 902, key = Key.NONE),
