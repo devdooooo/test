@@ -248,6 +248,22 @@ class MainActivity : Activity() {
             DLog.clear()
             ui.postDelayed({ logText.text = DLog.sizeText() }, 300)
         }
+        // ---- 녹화 ----
+        val recs = Recorder.files(this)
+        dbg.addView(sub("🎥 녹화: 플로팅 바 [녹화]로 시작·멈춤 (최대 10분, 최근 5개 보관)\n" +
+            if (recs.isEmpty()) "저장된 녹화 없음" else recs.joinToString("\n") { "· ${it.name} (${it.length() / 1024 / 1024}MB)" }))
+        button(dbg, "최근 녹화 Claude에게 보내기 (공유)") {
+            val f = Recorder.files(this).firstOrNull()
+            if (f == null) Toast.makeText(this, "저장된 녹화가 없어요", Toast.LENGTH_SHORT).show() else Recorder.share(this, f)
+        }
+        button(dbg, "최근 녹화 다운로드 (다운로드/TurnHunt 폴더)") {
+            val f = Recorder.files(this).firstOrNull()
+            if (f == null) Toast.makeText(this, "저장된 녹화가 없어요", Toast.LENGTH_SHORT).show()
+            else Thread {
+                val ok = Recorder.download(this, f)
+                ui.post { Toast.makeText(this, if (ok) "다운로드/TurnHunt 폴더에 저장했어요" else "저장하지 못했어요", Toast.LENGTH_LONG).show() }
+            }.start()
+        }
         button(dbg, "관리자 모드 끄기") { p.admin = false; DLog.init(this); recreate() }
         }
 

@@ -148,20 +148,21 @@ class CaptureService : Service() {
                     try {
                         // 세로 화면(다른 앱)에서는 판독하지 않음
                         reading = if (img.width > img.height) Screen.read(img, Prefs(this@CaptureService)) else null
-                        keepFrame(img)
+                        keepFrame(img, Recorder.on)
+                        if (Recorder.on) synchronized(lock) { bmp?.let { Recorder.onFrame(it, bmpW) } }
                     } finally { img.close() }
                 }
                 aliveAt = SystemClock.uptimeMillis()
             } catch (_: Exception) { }
-            h.postDelayed(this, 250)
+            h.postDelayed(this, if (Recorder.on) 100 else 250)
         }
     }
 
     /** 이미지 찾기용으로 화면 복사 (줄 끝 여백 포함 폭, 버퍼에 다 들어가는 줄까지만) */
-    private fun keepFrame(img: android.media.Image) {
-        // 최근 3초 안에 이미지 찾기를 안 썼으면 2초에 한 번만 복사
+    private fun keepFrame(img: android.media.Image, force: Boolean = false) {
+        // 최근 3초 안에 이미지 찾기를 안 썼으면 2초에 한 번만 복사 (녹화 중엔 매번)
         val t = SystemClock.uptimeMillis()
-        if (t - wantAt > 3000 && t - keptAt < 2000) return
+        if (!force && t - wantAt > 3000 && t - keptAt < 2000) return
         keptAt = t
         val plane = img.planes[0]
         val buf = plane.buffer
@@ -184,10 +185,10 @@ class CaptureService : Service() {
     }
 
     override fun onDestroy() {
+        if (::h.isInitialized) runCatching { h.removeCallbacksAndMessages(null); h.post { Recorder.close() } }
         synchronized(lock) { bmp?.recycle(); bmp = null }
         active = false
         reading = null
-        if (::h.isInitialized) h.removeCallbacksAndMessages(null)
         vd?.release(); vd = null
         reader?.close(); reader = null
         projection?.stop(); projection = null

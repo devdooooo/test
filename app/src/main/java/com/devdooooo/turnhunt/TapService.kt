@@ -182,6 +182,7 @@ class TapService : AccessibilityService() {
     private var barLp: WindowManager.LayoutParams? = null
     private var playBtn: BarButton? = null
     private var editBtn: BarButton? = null
+    private var recBtn: BarButton? = null
     private var statusView: TextView? = null
     private var fixedStatus: String? = null
     /** 실행 중에는 숨기는 버튼 (바를 왼쪽 아래 검은 여백으로 작게 옮겨서 대화창·버튼을 가리지 않게) */
@@ -271,6 +272,11 @@ class TapService : AccessibilityService() {
         val reportBtn = btn(BarIcon.AREA, "리포트", 0xFFFFD43B.toInt()) {
             startActivity(Intent(this, ReportActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
+        // 녹화 (관리자만) — 실행 중에도 보임
+        recBtn = btn(BarIcon.REC, "녹화", 0xFFFF5252.toInt()) { toggleRec() }.apply {
+            visibility = if (p.admin) View.VISIBLE else View.GONE
+        }
+        Recorder.onChange = { h.post { refreshRec() } }
         editBtn = btn(BarIcon.TARGET, "위치", Color.WHITE) {
             if (hunter.running) Controller.pause(this)
             editor.toggle()
@@ -334,6 +340,41 @@ class TapService : AccessibilityService() {
         }, 500)
     }
 
+    // ---------- 녹화 (관리자) ----------
+    private var recWasOn = false
+    private val recTick = object : Runnable {
+        override fun run() { refreshRec(); if (Recorder.on) h.postDelayed(this, 1000) }
+    }
+
+    private fun toggleRec() {
+        if (Recorder.on) { Recorder.stop(); return }
+        if (!CaptureService.active) {
+            CaptureService.startAfterReady = false
+            startActivity(Intent(this, ProjectionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            Toast.makeText(this, "화면 녹화를 허용한 뒤 [녹화]를 다시 눌러 주세요", Toast.LENGTH_LONG).show()
+            return
+        }
+        Recorder.start(this)
+        Toast.makeText(this, "녹화 시작 — 다시 누르면 멈춰요 (최대 10분)", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun refreshRec() {
+        val b = recBtn ?: return
+        if (Recorder.on) {
+            val t = Recorder.elapsedSec
+            b.set(BarIcon.REC_STOP, "%d:%02d".format(t / 60, t % 60))
+            if (!recWasOn) { recWasOn = true; h.removeCallbacks(recTick); h.postDelayed(recTick, 1000) }
+        } else {
+            b.set(BarIcon.REC, "녹화")
+            if (recWasOn) {
+                recWasOn = false
+                val f = Recorder.lastFile
+                Toast.makeText(this, if (f != null) "녹화 저장됨 (${f.length() / 1024 / 1024}MB) — 설정 › 리포트 탭 › 녹화에서 보내기" else "녹화를 저장하지 못했어요",
+                    Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     /** 찾은 버튼 자리에 3초간 이름표 */
     private fun showFound(found: Map<Key, Vision.Hit>) {
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
@@ -367,6 +408,7 @@ class TapService : AccessibilityService() {
     /** 실행 중이면 ▶ 초록, 위치 편집 중이면 노란 배경 */
     fun refreshPlay() {
         val run = hunter.running
+        recBtn?.visibility = if (Prefs(this).admin || Recorder.on) View.VISIBLE else View.GONE
         val v = bar; val lp = barLp
         if (v != null && lp != null && run != compact) {
             compact = run

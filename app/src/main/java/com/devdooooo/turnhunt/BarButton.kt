@@ -13,7 +13,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /** 플로팅 바 아이콘 종류 — 폰마다 모양이 다른 이모지 대신 직접 그림 */
-enum class BarIcon { GRIP, PLAY, PAUSE, SETTINGS, TARGET, TRASH, EYE, AREA, CLOSE, CHEVRON_L, CHEVRON_R }
+enum class BarIcon { GRIP, PLAY, PAUSE, SETTINGS, TARGET, TRASH, EYE, AREA, CLOSE, CHEVRON_L, CHEVRON_R, REC, REC_STOP }
 
 /** 아이콘 + 아래 짧은 이름표로 된 플로팅 바 버튼 */
 class BarButton(ctx: Context, icon: BarIcon, label: String, tint: Int) : LinearLayout(ctx) {
@@ -105,6 +105,14 @@ private class IconView(ctx: Context, var icon: BarIcon, var tint: Int) : View(ct
                 val s = 3.2f * dp
                 for ((x, y) in listOf(cx - r * 0.85f to cy - r * 0.65f, cx + r * 0.85f to cy + r * 0.65f))
                     c.drawRect(x - s, y - s, x + s, y + s, fill)
+            }
+            BarIcon.REC -> {   // 녹화: 동그라미 안 점
+                c.drawCircle(cx, cy, r * 0.85f, stroke)
+                c.drawCircle(cx, cy, r * 0.45f, fill)
+            }
+            BarIcon.REC_STOP -> {   // 녹화 멈춤: 네모
+                c.drawCircle(cx, cy, r * 0.85f, stroke)
+                c.drawRoundRect(RectF(cx - r * 0.38f, cy - r * 0.38f, cx + r * 0.38f, cy + r * 0.38f), 2 * dp, 2 * dp, fill)
             }
             BarIcon.CLOSE -> {   // 종료: X
                 val d = r * 0.7f
