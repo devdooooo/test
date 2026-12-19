@@ -52,6 +52,13 @@ class Prefs(ctx: Context) {
     var searchIntervalMs: Long get() = l("searchIntervalMs", 1000); set(v) = sp.edit().putLong("searchIntervalMs", v).apply()
     var searchCooldownMs: Long get() = l("searchCooldownMs", 4000); set(v) = sp.edit().putLong("searchCooldownMs", v).apply()
 
+    // 7. 디버프 감지
+    var debuffEnabled: Boolean get() = b("debuffEnabled", false); set(v) = sp.edit().putBoolean("debuffEnabled", v).apply()
+    var debuffThreshold: Long get() = l("debuffThreshold", 82); set(v) = sp.edit().putLong("debuffThreshold", v).apply()
+    var debuffInterval: Long get() = l("debuffInterval", 300); set(v) = sp.edit().putLong("debuffInterval", v).apply()
+    var debuffCooldown: Long get() = l("debuffCooldown", 3000); set(v) = sp.edit().putLong("debuffCooldown", v).apply()
+    var debuffStripPct: Long get() = l("debuffStripPct", 10); set(v) = sp.edit().putLong("debuffStripPct", v).apply()
+
     var lastNoti: String get() = s("lastNoti", "-"); set(v) = sp.edit().putString("lastNoti", v).apply()
 
     // 플로팅 바 위치

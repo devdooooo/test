@@ -14,6 +14,7 @@ android {
         val run = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionCode = run
         versionName = "1.$run"
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }   // 폰용만 넣어서 용량 줄이기
     }
     // 빌드 서버에서는 고정 키(KS_PATH)로 서명 → 매번 지우지 않고 업데이트 가능
     val ksPath = System.getenv("KS_PATH")
@@ -40,4 +41,6 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     // 한국어 글자 인식 (기기 안에서 동작, 인터넷 불필요)
     implementation("com.google.mlkit:text-recognition-korean:16.0.1")
+    // 디버프 아이콘 이미지 비교
+    implementation("org.opencv:opencv:4.10.0")
 }

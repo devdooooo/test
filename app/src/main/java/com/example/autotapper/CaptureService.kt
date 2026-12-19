@@ -154,10 +154,13 @@ class CaptureService : Service() {
         val now0 = SystemClock.uptimeMillis()
         val wantOcr = now0 < Search.ocrUntil && !ocrBusy && now0 - lastOcr >= 120 &&
             (Search.testActive(now0) || (p.running && p.searchEnabled))
-        if (rules.isEmpty() && !wantOcr) return
+        val wantDebuff = !debuffBusy && now0 - lastDebuff >= p.debuffInterval.coerceAtLeast(100) &&
+            (Debuff.testActive(now0) || (p.running && p.debuffEnabled)) && Search.isLandscape(this)
+        if (rules.isEmpty() && !wantOcr && !wantDebuff) return
         val img = reader?.acquireLatestImage() ?: return  // 화면 변화가 없으면 새 프레임이 없음
         try {
             if (wantOcr) runCatching { startOcr(img, p) }
+            if (wantDebuff) runCatching { startDebuff(img, p) }
             val plane = img.planes[0]
             val buf = plane.buffer
             val t = SystemClock.uptimeMillis()
@@ -246,6 +249,70 @@ class CaptureService : Service() {
         if (now - Search.lastTele < p.searchCooldownMs) return
         val c = Search.cfg(this)
         TapService.instance?.teleport(c.tx, c.ty)
+    }
+
+    // ---------- 7. 디버프 감지 (별도 스레드에서 이미지 비교 → 색감지를 늦추지 않음) ----------
+    private val debuffExec = java.util.concurrent.Executors.newSingleThreadExecutor()
+    @Volatile private var debuffBusy = false
+    private var lastDebuff = 0L
+    private val debuffHits = IntArray(Debuff.TYPES.size)
+    private val debuffFired = LongArray(Debuff.TYPES.size)
+    private var lastDebuffToast = 0L
+    private val mainH = Handler(android.os.Looper.getMainLooper())
+
+    private fun startDebuff(img: android.media.Image, p: Prefs) {
+        val plane = img.planes[0]
+        val rowPx = plane.rowStride / plane.pixelStride
+        val sh = (img.height * p.debuffStripPct.coerceIn(3, 40) / 100).toInt().coerceAtLeast(20)
+        // 맨 위 줄만 복사 (버퍼 앞부분 = 화면 위쪽)
+        val bmp = android.graphics.Bitmap.createBitmap(rowPx, sh, android.graphics.Bitmap.Config.ARGB_8888)
+        plane.buffer.rewind()
+        bmp.copyPixelsFromBuffer(plane.buffer)
+        plane.buffer.rewind()
+        val w = img.width
+        debuffBusy = true
+        lastDebuff = SystemClock.uptimeMillis()
+        debuffExec.execute {
+            try {
+                if (!Debuff.init(this)) { mainH.post { toastOnce("디버프 감지 준비 실패 (OpenCV)") }; return@execute }
+                val rgba = org.opencv.core.Mat(); org.opencv.android.Utils.bitmapToMat(bmp, rgba)
+                val strip = org.opencv.core.Mat()
+                org.opencv.imgproc.Imgproc.cvtColor(org.opencv.core.Mat(rgba, org.opencv.core.Rect(0, 0, w, sh)), strip,
+                    org.opencv.imgproc.Imgproc.COLOR_RGBA2RGB)
+                val sc = Debuff.scores(strip)
+                rgba.release(); strip.release()
+                mainH.post { onDebuff(sc, p) }
+            } catch (_: Throwable) {
+            } finally { bmp.recycle(); debuffBusy = false }
+        }
+    }
+
+    private fun toastOnce(s: String) {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastDebuffToast > 1500) { lastDebuffToast = now; android.widget.Toast.makeText(this, s, android.widget.Toast.LENGTH_SHORT).show() }
+    }
+
+    private fun onDebuff(sc: DoubleArray, p: Prefs) {
+        val now = SystemClock.uptimeMillis()
+        val thr = p.debuffThreshold / 100.0
+        if (Debuff.testActive(now)) {
+            toastOnce("디버프 일치율 (기준 ${p.debuffThreshold}%)\n" + Debuff.TYPES.indices.joinToString(" · ") {
+                "${Debuff.TYPES[it].second} ${(sc[it] * 100).toInt()}%${if (sc[it] >= thr) " ✓" else ""}"
+            })
+            return
+        }
+        if (!p.running || !p.debuffEnabled) return
+        val list = Debuff.list(this)
+        for (i in sc.indices) {
+            val d = list.getOrNull(i) ?: continue
+            if (d.on && sc[i] >= thr) debuffHits[i]++ else debuffHits[i] = 0
+            // 2번 연속으로 보여야 발동 (순간 오인식 방지), 계속 걸려 있으면 재실행 대기마다 다시 발동
+            if (debuffHits[i] >= 2 && now - debuffFired[i] >= p.debuffCooldown) {
+                debuffFired[i] = now
+                TapService.instance?.triggerRepeat(d.x.toFloat(), d.y.toFloat(), d.times, d.delayMs)
+                break   // 한 번에 하나씩
+            }
+        }
     }
 
     override fun onDestroy() {

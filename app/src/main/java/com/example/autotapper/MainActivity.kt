@@ -69,6 +69,14 @@ class MainActivity : Activity() {
     private val notiDelay = mutableListOf<EditText>()
     private val watchOn = mutableListOf<Switch>()
 
+    // 7. 디버프 감지
+    private lateinit var swDebuff: Switch; private lateinit var debuffRows: LinearLayout
+    private lateinit var etDebThr: EditText; private lateinit var etDebInt: EditText
+    private lateinit var etDebCd: EditText; private lateinit var etDebStrip: EditText
+    private val debOn = mutableListOf<Switch>()
+    private val debTimes = mutableListOf<EditText>()
+    private val debDelay = mutableListOf<EditText>()
+
     private var built = false
     private var skipSave = false
 
@@ -191,6 +199,19 @@ class MainActivity : Activity() {
                     "• 퍼플에서 스와이프가 캐릭터 이동으로 처리될 수 있으니 테스트로 먼저 확인하세요.")
         }!!
 
+        // ---- 7. 디버프 감지 ----
+        swDebuff = section("7. 디버프 감지", "버프 줄에 사일런스·커스 패럴라이즈·디케이 포션이 보이면 D 터치", p.debuffEnabled) { body ->
+            label(body, "디버프별 터치 (D1·D2·D3 위치는 🎯 에서 지정)")
+            debuffRows = rows(body)
+            etDebThr = field(body, "일치율 기준 (%, 높을수록 엄격)", p.debuffThreshold.toString(), number = true)
+            etDebInt = field(body, "검사 간격 (ms)", p.debuffInterval.toString(), number = true)
+            etDebCd = field(body, "같은 디버프 재실행 대기 (ms)", p.debuffCooldown.toString(), number = true)
+            etDebStrip = field(body, "버프 줄 검색 높이 (화면 위쪽 %)", p.debuffStripPct.toString(), number = true)
+            pill(body, "🧪  5초 뒤 10초 동안 디버프 일치율 보기", ACCENT_SOFT, ACCENT) { debuffTest() }
+            hint(body, "• 화면 맨 위 버프 줄에서 아이콘을 이미지로 찾습니다. 화면 녹화가 필요하고, 가로 화면에서만 동작해요.\n" +
+                    "• 2번 연속으로 보이면 발동하고, 디버프가 계속 걸려 있으면 재실행 대기마다 다시 터치합니다.\n" +
+                    "• 처음엔 테스트로 일치율을 확인하세요: 디버프가 없을 때 기준보다 낮고, 걸렸을 때 높게 나와야 합니다.")
+        }!!
         built = true
 
         // ---- 실행 버튼 ----
@@ -252,7 +273,7 @@ class MainActivity : Activity() {
 
         label(body, "화면 녹화 켜기 (색감지에 필요)")
         guide(body,
-            "3번 색감지 스위치를 켜고 ▶ 시작 (또는 위 6번 버튼)",
+            "3번 색감지 / 6번 / 7번 디버프 감지 중 하나를 켜고 ▶ 시작 (또는 위 6번 버튼)",
             "\"녹화 또는 전송을 시작할까요?\" 팝업이 뜨면",
             "Android 14 이상: '단일 앱'이 아니라 '전체 화면'을 선택 → 시작",
             "상단 알림에 '두두 오토클릭커 실행 중'이 보이면 켜진 것",
@@ -275,7 +296,8 @@ class MainActivity : Activity() {
             "N1, N2…  키워드별 알림 터치 위치",
             "W1 → C1  색 감시 지점과 그 짝 터치 위치 (W 길게 누르면 ON/OFF)",
             "W 옆 작은 칩: 지금 색 RGB · 빨강 ✓ / 빨강 아님 (🎯 편집 중)",
-            "S  캐릭터 위치 (주변 보라 점선 타원 = 검색 범위) · T  찾으면 터치할 텔레포트 버튼")
+            "S  캐릭터 위치 (주변 보라 점선 타원 = 검색 범위) · T  찾으면 터치할 텔레포트 버튼",
+            "D1·D2·D3  디버프(사일런스·커스 패럴라이즈·디케이 포션) 걸리면 터치할 곳 (분홍)")
 
         label(body, "팁")
         guide(body,
@@ -498,6 +520,7 @@ class MainActivity : Activity() {
     private fun loadFields() {
         swColor.isChecked = p.colorEnabled
         buildRows()
+        buildDebuffRows()
         profileText.text = "현재 프로필: ${p.profileName.ifEmpty { "(없음)" }}\n" +
                 "저장된 프로필: ${Profiles.names(this).joinToString(", ").ifEmpty { "없음" }}"
     }
@@ -624,6 +647,58 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun buildDebuffRows() {
+        debuffRows.removeAllViews(); debOn.clear(); debTimes.clear(); debDelay.clear()
+        Debuff.list(this).forEachIndexed { i, d ->
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = rounded(0xFFF9FAFB.toInt(), 10, LINE)
+                setPadding(dp(10), dp(8), dp(8), dp(10))
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
+            }
+            val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            top.addView(android.widget.ImageView(this).apply {
+                runCatching { setImageBitmap(assets.open("debuff/${d.key}.png").use { android.graphics.BitmapFactory.decodeStream(it) }) }
+                layoutParams = LinearLayout.LayoutParams(dp(30), dp(30)).apply { rightMargin = dp(8) }
+            })
+            top.addView(tag("D${i + 1}"))
+            top.addView(TextView(this).apply {
+                text = d.name; textSize = 14.5f; setTextColor(TEXT); setTypeface(null, Typeface.BOLD)
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            })
+            val sw = Switch(this).apply {
+                isChecked = d.on
+                val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+                thumbTintList = ColorStateList(states, intArrayOf(Color.WHITE, Color.WHITE))
+                trackTintList = ColorStateList(states, intArrayOf(ACCENT, 0xFFD1D5DB.toInt()))
+            }
+            debOn += sw; top.addView(sw)
+            box.addView(top)
+            val rep = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, 0)
+            }
+            rep.addView(small("터치 (${d.x}, ${d.y})  ×", 1f))
+            val t = input(d.times.toString(), "1", true, w = 52); debTimes += t
+            rep.addView(t); rep.addView(small(" 회   간격 "))
+            val dl = input(d.delayMs.toString(), "300", true, w = 70); debDelay += dl
+            rep.addView(dl); rep.addView(small(" ms"))
+            box.addView(rep)
+            debuffRows.addView(box)
+        }
+    }
+
+    private fun debuffTest() {
+        save()
+        if (TapService.instance == null) { toast("먼저 접근성에서 두두 오토클릭커를 켜 주세요"); return }
+        if (!CaptureService.active) {
+            toast("화면 녹화를 먼저 켜 주세요 (사용설명서 6번) — 켠 뒤 다시 누르세요")
+            startActivity(Intent(this, ProjectionActivity::class.java)); return
+        }
+        ui.postDelayed({ Debuff.testUntil = android.os.SystemClock.uptimeMillis() + 10_000 }, 5000)
+        toast("5초 뒤 10초 동안 일치율 표시 — 게임 화면으로 전환하세요")
+        moveTaskToBack(true)
+    }
+
     private fun setWatch(i: Int, f: (WatchR) -> Unit) {
         save()
         val list = Rules.watch(this)
@@ -744,6 +819,19 @@ class MainActivity : Activity() {
         p.searchSwipeMs = (etSearchSwipe.text.toString().toLongOrNull() ?: 800).coerceIn(120, 5000)
         p.searchIntervalMs = (etSearchInt.text.toString().toLongOrNull() ?: 1000).coerceAtLeast(0)
         p.searchCooldownMs = (etSearchCd.text.toString().toLongOrNull() ?: 4000).coerceAtLeast(500)
+        p.debuffEnabled = swDebuff.isChecked
+        p.debuffThreshold = (etDebThr.text.toString().toLongOrNull() ?: 82).coerceIn(50, 99)
+        p.debuffInterval = (etDebInt.text.toString().toLongOrNull() ?: 300).coerceAtLeast(100)
+        p.debuffCooldown = (etDebCd.text.toString().toLongOrNull() ?: 3000).coerceAtLeast(300)
+        p.debuffStripPct = (etDebStrip.text.toString().toLongOrNull() ?: 10).coerceIn(3, 40)
+        Debuff.list(this).also { l ->
+            l.forEachIndexed { i, d ->
+                debOn.getOrNull(i)?.let { d.on = it.isChecked }
+                debTimes.getOrNull(i)?.let { d.times = (it.text.toString().toIntOrNull() ?: d.times).coerceIn(1, 50) }
+                debDelay.getOrNull(i)?.let { d.delayMs = (it.text.toString().toLongOrNull() ?: d.delayMs).coerceAtLeast(100) }
+            }
+            Debuff.save(this, l)
+        }
         p.vibrate = swVib.isChecked
         p.sound = swSound.isChecked
 

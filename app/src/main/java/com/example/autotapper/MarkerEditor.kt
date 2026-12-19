@@ -35,7 +35,9 @@ class MarkerEditor(private val ctx: Context) {
     enum class Kind(val prefix: String, val color: Int) {
         AUTO("A", 0x00E676), WATCH("W", 0x2F7BFF), COLOR("C", 0x5CB8FF), NOTI("N", 0xFF4D4D),
         // 6. 텍스트 검색: 캐릭터 중심 S (보라, 주변 타원이 검색 범위), 텔레포트 터치 T (주황)
-        SEARCH("S", 0xB36BFF), TELE("T", 0xFF9F1C)
+        SEARCH("S", 0xB36BFF), TELE("T", 0xFF9F1C),
+        // 7. 디버프 감지 시 터치할 곳 D1·D2·D3 (분홍)
+        DEBUFF("D", 0xFF5FD2)
     }
     enum class Mode { OFF, VIEW, EDIT, DELETE }
 
@@ -102,6 +104,7 @@ class MarkerEditor(private val ctx: Context) {
             addMarker(Kind.SEARCH, 0, c.x1, c.y1)
             addMarker(Kind.TELE, 0, c.tx, c.ty)
         }
+        if (Prefs(ctx).debuffEnabled) Debuff.list(ctx).forEachIndexed { i, d -> addMarker(Kind.DEBUFF, i, d.x, d.y, on = d.on) }
     }
 
     // ---------- W 색 정보 칩 (편집 중) ----------
@@ -221,7 +224,7 @@ class MarkerEditor(private val ctx: Context) {
             append(kind.prefix)
             if (kind != Kind.SEARCH && kind != Kind.TELE) append(index + 1)
             if (out) append(" 밖!")
-            else if (!on && (kind == Kind.WATCH || kind == Kind.COLOR)) append(" OFF")
+            else if (!on && (kind == Kind.WATCH || kind == Kind.COLOR || kind == Kind.DEBUFF)) append(" OFF")
         }
         val v = MarkerView(ctx, label, deleting = mode == Mode.DELETE, dim = !on || out, base = kind.color)
         val lp = params(x, y)
@@ -273,6 +276,7 @@ class MarkerEditor(private val ctx: Context) {
             Kind.NOTI -> Rules.noti(ctx).also { if (i < it.size) { it[i].x = x; it[i].y = y; Rules.saveNoti(ctx, it) } }
             Kind.SEARCH -> Search.cfg(ctx).also { it.x1 = x; it.y1 = y; Search.save(ctx, it) }
             Kind.TELE -> Search.cfg(ctx).also { it.tx = x; it.ty = y; Search.save(ctx, it) }
+            Kind.DEBUFF -> Debuff.list(ctx).also { if (i < it.size) { it[i].x = x; it[i].y = y; Debuff.save(ctx, it) } }
         }
     }
 
@@ -284,6 +288,7 @@ class MarkerEditor(private val ctx: Context) {
             }
             Kind.NOTI -> Rules.noti(ctx).also { if (i < it.size) { it.removeAt(i); Rules.saveNoti(ctx, it) } }
             Kind.SEARCH, Kind.TELE -> { toast("S·T는 지울 수 없어요 — 6번 텍스트 검색을 끄면 숨겨져요"); return }
+            Kind.DEBUFF -> { toast("D는 지울 수 없어요 — 7번 디버프 감지에서 끄세요"); return }
         }
         rebuild()
     }
@@ -315,7 +320,7 @@ class MarkerEditor(private val ctx: Context) {
                 val (x, y) = center(it.size); it += NotiR(if (it.isEmpty()) "캐릭터가 공격받고 있습니다" else "", x, y); Rules.saveNoti(ctx, it)
                 if (it.size > 1) toast("N${it.size} 추가 — 키워드는 설정 화면 2번에서 입력")
             }
-            Kind.SEARCH, Kind.TELE -> {}
+            Kind.SEARCH, Kind.TELE, Kind.DEBUFF -> {}
         }
         rebuild()
     }
@@ -333,6 +338,7 @@ class MarkerEditor(private val ctx: Context) {
             if (it.tx != cx(it.tx) || it.ty != cy(it.ty)) { it.tx = cx(it.tx); it.ty = cy(it.ty); moved++ }
         }; Rules.saveWatch(ctx, l) }
         Rules.noti(ctx).also { l -> l.forEach { if (it.x != cx(it.x) || it.y != cy(it.y)) { it.x = cx(it.x); it.y = cy(it.y); moved++ } }; Rules.saveNoti(ctx, l) }
+        Debuff.list(ctx).also { l -> l.forEach { if (it.x != cx(it.x) || it.y != cy(it.y)) { it.x = cx(it.x); it.y = cy(it.y); moved++ } }; Debuff.save(ctx, l) }
         Search.cfg(ctx).also { c ->
             val b = listOf(c.x1, c.y1, c.x2, c.y2, c.tx, c.ty)
             c.x1 = cx(c.x1); c.y1 = cy(c.y1); c.tx = cx(c.tx); c.ty = cy(c.ty)

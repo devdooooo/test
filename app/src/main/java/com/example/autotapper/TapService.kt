@@ -385,7 +385,7 @@ object Controller {
         p.running = true
         if (p.autoEnabled) svc.startAuto() else svc.stopAuto()
         // 색 감지를 쓰는데 화면 캡처가 아직 없으면 녹화 허용 창 띄우기 (종료 전까지 한 번만)
-        if ((p.colorEnabled || p.searchEnabled) && !CaptureService.active) {
+        if ((p.colorEnabled || p.searchEnabled || p.debuffEnabled) && !CaptureService.active) {
             ctx.startActivity(Intent(ctx, ProjectionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
         svc.refreshOverlay()
