@@ -567,7 +567,21 @@ class Hunter(private val svc: TapService) {
         click(Spot.INNKEEPER, 4000, 1500)
         if (click(Spot.RENT, 4000, 1500, fallback = false)) {
             if (find("ALREADY") != null) setStatus("이미 빌린 방이 있어요 → 방으로 들어가기")
-            else for (s in Spot.EXTRAS) if (pr.isOn(s)) { svc.tapSpot(s); pause(pr.buyGap.toLong()) }
+            else {
+                // '열쇠는 몇 개나 빌리시겠습니까?' (기본 1개) → OK
+                var ok: Vision.Hit? = null
+                val end = now() + 3000
+                while (now() < end) { ok = find("QTY_OK"); if (ok != null) break; pause(150) }
+                if (ok != null) {
+                    setStatus("열쇠 1개 → OK")
+                    svc.tap(ok.x, ok.y)
+                    pause(1200)
+                    DLog.i(if (find("RENTED") != null) "  방 대여 완료 (4시간)" else "  OK 눌렀지만 대여 완료 글을 못 봤어요")
+                } else {
+                    DLog.i("  열쇠 개수 창(OK)을 못 찾음 — 최고 ${Vision.last["QTY_OK"]}"); DLog.shot("notfound_QTY_OK")
+                }
+                for (s in Spot.EXTRAS) if (pr.isOn(s)) { svc.tapSpot(s); pause(pr.buyGap.toLong()) }
+            }
         }
 
         setStatus("셀레나 대화 → 방 또는 홀로 들어간다")

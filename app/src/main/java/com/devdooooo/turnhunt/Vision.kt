@@ -38,6 +38,8 @@ object Vision {
         put("RENT", Spec(DIALOG, 0.85))
         put("ENTER_ROOM", Spec(DIALOG, 0.85))
         put("ALREADY", Spec(DIALOG, 0.85))
+        put("QTY_OK", Spec(DIALOG, 0.80, tx = 30, ty = 16))  // 열쇠 개수 창 아래 OK·CANCEL 줄 → OK
+        put("RENTED", Spec(DIALOG, 0.85))                     // '대여 기간은 4시간이며' (대여 완료)
         put("PORTAL", Spec(GAME, 0.72))
         put("PORTAL2", Spec(GAME, 0.72))
         put("PORTAL_TITLE", Spec(DIALOG, 0.85))               // 대화창 제목 '공간의 일그러짐' (열렸는지 확인)
