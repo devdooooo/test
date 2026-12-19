@@ -120,13 +120,13 @@ class Hunter(private val svc: TapService) {
     /**
      * 화면에서 이미지를 찾아 누름. timeout 안에 못 찾으면 마커 위치를 누름(fallback=true) 또는 false.
      */
-    private suspend fun click(s: Spot, timeout: Long, after: Long = 700, fallback: Boolean = true): Boolean {
-        val name = s.tpl ?: run { svc.tapSpot(s); delay(after); return true }
+    private suspend fun click(s: Spot, timeout: Long, after: Long = 700, fallback: Boolean = true, double: Boolean = false): Boolean {
+        val name = s.tpl ?: run { if (double) svc.doubleTapSpot(s) else svc.tapSpot(s); delay(after); return true }
         val end = now() + timeout
         while (true) {
             val h = find(name)
             if (h != null) {
-                svc.tap(h.x, h.y)
+                if (double) svc.doubleTap(h.x, h.y) else svc.tap(h.x, h.y)
                 delay(after)
                 return true
             }
@@ -135,7 +135,7 @@ class Hunter(private val svc: TapService) {
         }
         if (!fallback) return false
         setStatus("$status (이미지 못 찾음 → 마커 위치)")
-        svc.tapSpot(s)
+        if (double) svc.doubleTapSpot(s) else svc.tapSpot(s)
         delay(after)
         return true
     }
@@ -207,7 +207,8 @@ class Hunter(private val svc: TapService) {
         repeat(2) {
             setStatus("턴 ${turn + 1} · 축순 → ##버땅12시")
             press(Spot.TELEPORT, 1200)
-            repeat(p.bookmarkTaps.coerceIn(1, 3)) { i -> click(Spot.BOOKMARK, if (i == 0) 4000 else 1500, 500) }
+            // 기억 목록 줄은 더블 터치해야 이동함
+            click(Spot.BOOKMARK, 4000, 500, double = true)
             if (waitFor(10_000) { it.zone == Zone.NORMAL || it.zone == Zone.COMBAT }) { delay(1500); return }
         }
         throw Stop("축순 이동이 안 돼요 — 축순 버튼(F6)·기억 목록 이름(##버땅12시)을 확인하세요")

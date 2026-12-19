@@ -118,6 +118,23 @@ class TapService : AccessibilityService() {
         dispatchGesture(g, null, null)
     }
 
+    /** 더블 터치: 한 동작 안에 두 번 (50ms 누름, 140ms 뒤 다시) */
+    fun doubleTap(x: Float, y: Float) {
+        if (!canTapNow()) return
+        val path = Path().apply { moveTo(x, y) }
+        val g = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 50))
+            .addStroke(GestureDescription.StrokeDescription(path, 140, 50))
+            .build()
+        dispatchGesture(g, null, null)
+    }
+
+    fun doubleTapSpot(s: Spot) {
+        val scr = Util.screenSize(this)
+        val p = Prefs(this)
+        doubleTap(p.px(s, scr.x), p.py(s, scr.y))
+    }
+
     // ---------- 턴사냥 상태 ----------
     fun onStatus() {
         if (!hunter.running) fixedStatus = hunter.status
