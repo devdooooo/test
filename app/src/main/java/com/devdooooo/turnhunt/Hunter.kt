@@ -258,53 +258,62 @@ class Hunter(private val svc: TapService) {
     }
 
     /**
-     * 공간의 일그러짐 찾기. 축순 도착 자리가 매번 달라서 화면에서 여러 번 찾음:
-     *  - 1.5초 동안 프레임 6장에서 일그러짐 이미지(2종) 후보를 모아, 같은 자리끼리 점수를 더해 순위
-     *  - 1등을 누르고 대화창 제목 '공간의 일그러짐'이 뜨는지 확인 → 안 뜨면 다시 찾아서 다음 후보 (최대 5번)
-     *  - 끝까지 못 찾으면 마지막으로 마커 위치
+     * 공간의 일그러짐 열기 — 이상한 곳으로 걸어가지 않게:
+     *  1) 화면 3장에서 일그러짐 안의 보라색 소용돌이(색) + 일그러짐 이미지로 후보를 찾음
+     *  2) 확실한 후보가 있을 때만 누름 → 6초 안에 대화창 제목 '공간의 일그러짐'이 뜨면 성공
+     *  3) 후보가 없거나 대화창이 안 뜨면 그 자리에서 더 헤매지 않고 축순으로 다시 이동해서 처음부터 (최대 4번)
      */
     private suspend fun openPortal(): Boolean {
         if (seen("PORTAL_TITLE")) return true
-        val tried = ArrayList<Vision.Hit>()
-        repeat(5) { attempt ->
-            setStatus("턴 ${turn + 1} · 공간의 일그러짐 찾는 중 (${attempt + 1}/5)")
+        repeat(4) { attempt ->
+            setStatus("턴 ${turn + 1} · 공간의 일그러짐 찾는 중 (${attempt + 1}/4)")
             val cands = scanPortal()
             DLog.i("  일그러짐 후보: " + cands.take(5).joinToString(" ") { "%.2f@(%.0f,%.0f)".format(it.score, it.x, it.y) })
-            if (cands.isEmpty()) DLog.shot("portal_none")
-            // 방금 눌러 본 자리(캐릭터가 안 움직였으면 같은 화면 자리)는 뒤로
-            val c = cands.firstOrNull { h -> tried.none { kotlin.math.abs(it.x - h.x) < 40 && kotlin.math.abs(it.y - h.y) < 40 } }
-                ?: cands.firstOrNull()
+            val c = cands.firstOrNull()
             if (c != null) {
-                tried += c
                 svc.tap(c.x, c.y)
                 // 걸어가서 대화창이 열릴 때까지
-                if (waitImage("PORTAL_TITLE", 4000)) { DLog.i("  일그러짐 대화창 열림"); delay(500); return true }
+                if (waitImage("PORTAL_TITLE", 6000)) { DLog.i("  일그러짐 대화창 열림"); delay(500); return true }
                 DLog.i("  대화창 안 열림 (제목 ${Vision.last["PORTAL_TITLE"]})"); DLog.shot("portal_miss")
-            } else delay(500)
+            } else {
+                DLog.i("  일그러짐 후보 없음"); DLog.shot("portal_none")
+            }
+            if (attempt < 3) {
+                // 헤매지 말고 축순으로 다시 처음 자리로
+                setStatus("턴 ${turn + 1} · 일그러짐 실패 → 축순 다시")
+                press(Spot.TELEPORT, 1200)
+                click(Spot.BOOKMARK, 4000, 500, double = true)
+                delay(2500)
+            }
         }
-        setStatus("턴 ${turn + 1} · 일그러짐 못 찾음 → 마커 위치")
-        svc.tapSpot(Spot.PORTAL)
-        return waitImage("PORTAL_TITLE", 4000)
+        return false
     }
 
-    /** 여러 프레임에서 일그러짐 후보를 모아 점수순으로 */
+    /** 화면 3장에서 일그러짐 후보: 보라 소용돌이 덩어리 (+ 근처에 일그러짐 이미지가 맞으면 가산점). 확실한 것만 점수순 */
     private suspend fun scanPortal(): List<Vision.Hit> {
         data class C(var x: Float, var y: Float, var sum: Double, var n: Int)
         val list = ArrayList<C>()
         val scr = Util.screenSize(svc)
-        val near = scr.x * 0.03f
-        repeat(6) {
+        val near = scr.x * 0.035f
+        repeat(3) {
             val hits = withContext(Dispatchers.Default) {
-                Vision.findAll(svc, "PORTAL", 0.55) + Vision.findAll(svc, "PORTAL2", 0.55)
+                val blobs = Vision.portalBlobs(svc)
+                val tpl = Vision.findAll(svc, "PORTAL", 0.6) + Vision.findAll(svc, "PORTAL2", 0.6)
+                DLog.i("    보라=${blobs.joinToString(" ") { "%.0f@(%.0f,%.0f)".format(it.score, it.x, it.y) }} 이미지=${tpl.joinToString(" ") { "%.2f@(%.0f,%.0f)".format(it.score, it.x, it.y) }}")
+                // 보라 덩어리 점수 = 넓이/1000 (+ 근처 이미지 점수), 이미지만 0.72 이상이면 그것도 후보
+                blobs.map { b ->
+                    val t = tpl.filter { kotlin.math.abs(it.x - b.x) < near * 2 && kotlin.math.abs(it.y - b.y) < near * 2 }.maxOfOrNull { it.score } ?: 0.0
+                    Vision.Hit(b.x, b.y, b.score / 1000.0 + t)
+                } + tpl.filter { it.score >= 0.72 && blobs.none { b -> kotlin.math.abs(it.x - b.x) < near * 2 && kotlin.math.abs(it.y - b.y) < near * 2 } }
             }
             for (h in hits) {
                 val c = list.firstOrNull { kotlin.math.abs(it.x - h.x) < near && kotlin.math.abs(it.y - h.y) < near }
-                if (c == null) list += C(h.x, h.y, h.score, 1)
-                else { c.sum += h.score; c.n++; if (h.score > c.sum / c.n) { c.x = h.x; c.y = h.y } }
+                if (c == null) list += C(h.x, h.y, h.score, 1) else { c.sum += h.score; c.n++ }
             }
             delay(250)
         }
-        return list.sortedByDescending { it.sum }.map { Vision.Hit(it.x, it.y, it.sum / it.n) }
+        // 3장 중 2장 이상에서 보인 것만 (순간 반짝임·지나가는 몹 제외)
+        return list.filter { it.n >= 2 }.sortedByDescending { it.sum }.map { Vision.Hit(it.x, it.y, it.sum / it.n) }
     }
 
     /**

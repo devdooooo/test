@@ -156,6 +156,54 @@ object Vision {
         return Hit((bx * scale).toFloat(), (by * scale).toFloat(), best)
     }
 
+    /**
+     * 공간의 일그러짐 가운데 보라색 소용돌이 덩어리 찾기 (색: B-G ≥ 25, R-G ≥ 5, B ≥ 120).
+     * 실측: 일그러짐 = 넓이 380~800 (2340 기준), 눈밭·나무는 거의 0. 위쪽 버프 아이콘 줄·화면 밖 여백은 제외.
+     * score = 넓이(px)
+     */
+    fun portalBlobs(ctx: Context): List<Hit> {
+        if (!init(ctx)) return emptyList()
+        val rgba = Mat(); val w: Int
+        synchronized(CaptureService.lock) {
+            val b = CaptureService.bmp ?: return emptyList()
+            w = CaptureService.bmpW
+            Utils.bitmapToMat(b, rgba)
+        }
+        val crop = Mat(rgba, Rect(0, 0, minOf(w, rgba.cols()), rgba.rows()))
+        val scale = crop.cols() / BASE_W.toFloat()
+        val img = Mat()
+        Imgproc.resize(crop, img, Size(BASE_W.toDouble(), (crop.rows() / scale).toDouble()), 0.0, 0.0, Imgproc.INTER_AREA)
+        rgba.release()
+        val ch = ArrayList<Mat>(); Core.split(img, ch); img.release()
+        val r = Mat(); val g = Mat(); val bl = Mat()
+        ch[0].convertTo(r, CvType.CV_16S); ch[1].convertTo(g, CvType.CV_16S); ch[2].convertTo(bl, CvType.CV_16S)
+        val bg = Mat(); Core.subtract(bl, g, bg)
+        val rg = Mat(); Core.subtract(r, g, rg)
+        val m1 = Mat(); Core.compare(bg, org.opencv.core.Scalar(25.0), m1, Core.CMP_GE)
+        val m2 = Mat(); Core.compare(rg, org.opencv.core.Scalar(5.0), m2, Core.CMP_GE)
+        val m3 = Mat(); Core.compare(bl, org.opencv.core.Scalar(120.0), m3, Core.CMP_GE)
+        val m = Mat(); Core.bitwise_and(m1, m2, m); Core.bitwise_and(m, m3, m)
+        // 게임 화면만: 가로 440~1900, 세로 60~850 (위쪽 버프 줄·아래 UI 제외)
+        val keep = Mat.zeros(m.size(), m.type())
+        val gx0 = 440; val gx1 = minOf(1900, m.cols()); val gy0 = 60; val gy1 = minOf(850, m.rows())
+        if (gx1 > gx0 && gy1 > gy0) Mat(keep, Rect(gx0, gy0, gx1 - gx0, gy1 - gy0)).setTo(org.opencv.core.Scalar(255.0))
+        Core.bitwise_and(m, keep, m)
+        val k = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(15.0, 15.0))
+        Imgproc.morphologyEx(m, m, Imgproc.MORPH_CLOSE, k)
+        val lab = Mat(); val st = Mat(); val cen = Mat()
+        val n = Imgproc.connectedComponentsWithStats(m, lab, st, cen)
+        val out = ArrayList<Hit>()
+        for (i in 1 until n) {
+            val area = st.get(i, Imgproc.CC_STAT_AREA)[0]
+            if (area < 250) continue
+            val cx = cen.get(i, 0)[0]; val cy = cen.get(i, 1)[0]
+            out += Hit((cx * scale).toFloat(), (cy * scale).toFloat(), area)
+        }
+        listOf(r, g, bl, bg, rg, m1, m2, m3, m, keep, lab, st, cen).forEach { it.release() }
+        ch.forEach { it.release() }
+        return out.sortedByDescending { it.score }
+    }
+
     /** 기준 이상으로 맞는 곳을 모두 (위에서 아래 순서). 같은 줄이 여러 개인 대화 선택지용 */
     fun findAll(ctx: Context, name: String, thr: Double? = null): List<Hit> {
         if (!init(ctx)) return emptyList()
