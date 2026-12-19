@@ -55,7 +55,7 @@ class MainActivity : Activity() {
     private lateinit var swColor: Switch; private lateinit var etColorInt: EditText; private lateinit var etColorCd: EditText
     private lateinit var swVib: Switch; private lateinit var swSound: Switch
     private lateinit var swSearch: Switch; private lateinit var etSearchKw: EditText; private lateinit var etSearchRows: EditText
-    private lateinit var etSearchRange: EditText
+    private lateinit var etSearchRange: EditText; private lateinit var etSearchRangeH: EditText
     private lateinit var etSearchSwipe: EditText; private lateinit var etSearchInt: EditText; private lateinit var etSearchCd: EditText
     private lateinit var profileText: TextView
 
@@ -176,9 +176,10 @@ class MainActivity : Activity() {
         // ---- 6. 텍스트 검색 텔레포트 ----
         swSearch = section("6. 텍스트 검색 텔레포트 (테스트 기능)", "캐릭터 주변을 빙글빙글 훑어 몬스터 이름을 찾으면 T 터치 (가로 화면만)", p.searchEnabled) { body ->
             etSearchKw = field(body, "찾을 글자 (쉼표로 구분)", p.searchKeywords)
-            etSearchRange = field(body, "검색 범위 (캐릭터 중심, 화면의 %)", p.searchRangePct.toString(), number = true)
-            etSearchRows = field(body, "원 몇 바퀴로 검색 (안쪽 → 바깥)", p.searchRows.toString(), number = true)
-            etSearchSwipe = field(body, "가장 큰 원 한 바퀴 시간 (ms, 작을수록 빠름)", p.searchSwipeMs.toString(), number = true)
+            etSearchRange = field(body, "검색 범위 가로 (화면 가로의 %)", p.searchRangeW.toString(), number = true)
+            etSearchRangeH = field(body, "검색 범위 세로 (화면 세로의 %)", p.searchRangeH.toString(), number = true)
+            etSearchRows = field(body, "원 몇 바퀴로 검색 (많을수록 빽빽하게)", p.searchRows.toString(), number = true)
+            etSearchSwipe = field(body, "가장 큰 원 한 바퀴 시간 (ms, 길수록 꼼꼼하게)", p.searchSwipeMs.toString(), number = true)
             etSearchInt = field(body, "한 바퀴 끝나고 쉬는 시간 (ms)", p.searchIntervalMs.toString(), number = true)
             etSearchCd = field(body, "텔레포트 후 다시 찾기까지 대기 (ms)", p.searchCooldownMs.toString(), number = true)
             pill(body, "🔎  5초 뒤 검색 테스트 (텔레포트 안 함, 인식 글자 표시)", ACCENT_SOFT, ACCENT) { searchTest() }
@@ -737,9 +738,10 @@ class MainActivity : Activity() {
         p.colorCooldown = etColorCd.text.toString().toLongOrNull() ?: 1000
         p.searchEnabled = swSearch.isChecked
         p.searchKeywords = etSearchKw.text.toString()
-        p.searchRangePct = (etSearchRange.text.toString().toLongOrNull() ?: 50).coerceIn(10, 100)
-        p.searchRows = (etSearchRows.text.toString().toLongOrNull() ?: 3).coerceIn(1, 8)
-        p.searchSwipeMs = (etSearchSwipe.text.toString().toLongOrNull() ?: 350).coerceIn(80, 3000)
+        p.searchRangeW = (etSearchRange.text.toString().toLongOrNull() ?: 42).coerceIn(10, 100)
+        p.searchRangeH = (etSearchRangeH.text.toString().toLongOrNull() ?: 56).coerceIn(10, 100)
+        p.searchRows = (etSearchRows.text.toString().toLongOrNull() ?: 8).coerceIn(1, 15)
+        p.searchSwipeMs = (etSearchSwipe.text.toString().toLongOrNull() ?: 800).coerceIn(120, 5000)
         p.searchIntervalMs = (etSearchInt.text.toString().toLongOrNull() ?: 1000).coerceAtLeast(0)
         p.searchCooldownMs = (etSearchCd.text.toString().toLongOrNull() ?: 4000).coerceAtLeast(500)
         p.vibrate = swVib.isChecked

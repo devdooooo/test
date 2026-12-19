@@ -149,16 +149,16 @@ class TapService : AccessibilityService() {
         }
 
         // 캐릭터(S) 중심으로 안쪽 → 바깥 원을 한 바퀴씩 (빙글빙글)
-        val rings = p.searchRows.toInt().coerceIn(1, 8)
+        val rings = p.searchRows.toInt().coerceIn(1, 15)
         val c = Search.cfg(this)
-        val (mrx, mry) = Search.radii(this, c, p.searchRangePct)
+        val (mrx, mry) = Search.radii(this, c, p)
         val k = (searchRow + 1f) / rings
         val rx = mrx * k; val ry = mry * k
         val oval = android.graphics.RectF(c.x1 - rx, c.y1 - ry, c.x1 + rx, c.y1 + ry)
         val path = Path().apply {
             addOval(oval, if (searchRow % 2 == 0) Path.Direction.CW else Path.Direction.CCW)
         }
-        val dur = (swipe * (0.5f + 0.5f * k)).toLong().coerceAtLeast(80)   // 안쪽 원은 빠르게, 가장 큰 원 = 설정 시간
+        val dur = (swipe * k).toLong().coerceAtLeast(120)   // 커서 속도 일정: 둘레에 비례 (가장 큰 원 = 설정 시간)
         dispatchGesture(
             GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, dur)).build(),
             null, null
@@ -183,7 +183,7 @@ class TapService : AccessibilityService() {
     /** 5초 뒤 검색 1회 테스트: 텔레포트하지 않고 인식된 글자를 보여줌 */
     fun startSearchTest(delaySec: Int = 5) {
         val p = Prefs(this)
-        val rows = p.searchRows.toInt().coerceIn(1, 8)
+        val rows = p.searchRows.toInt().coerceIn(1, 15)
         val dur = rows * (p.searchSwipeMs + p.tapGap + 100) + 1500
         hs.postDelayed({
             if (!Search.isLandscape(this))

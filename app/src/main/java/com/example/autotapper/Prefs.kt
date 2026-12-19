@@ -42,9 +42,13 @@ class Prefs(ctx: Context) {
     // 6. 텍스트 검색 텔레포트
     var searchEnabled: Boolean get() = b("searchEnabled", false); set(v) = sp.edit().putBoolean("searchEnabled", v).apply()
     var searchKeywords: String get() = s("searchKeywords", "구울, 다이어울프, 에틴, 개빡침"); set(v) = sp.edit().putString("searchKeywords", v).apply()
-    var searchRangePct: Long get() = l("searchRangePct", 50); set(v) = sp.edit().putLong("searchRangePct", v).apply()
-    var searchRows: Long get() = l("searchRings", 3); set(v) = sp.edit().putLong("searchRings", v).apply()
-    var searchSwipeMs: Long get() = l("searchRingMs", 350); set(v) = sp.edit().putLong("searchRingMs", v).apply()
+    /** 검색 타원 크기: 화면 가로의 W%, 세로의 H% (사진 속 빨간 원 ≈ 가로 42%, 세로 56%) */
+    var searchRangeW: Long get() = l("searchRangeW", 42); set(v) = sp.edit().putLong("searchRangeW", v).apply()
+    var searchRangeH: Long get() = l("searchRangeH", 56); set(v) = sp.edit().putLong("searchRangeH", v).apply()
+    /** 원 바퀴 수 — 많을수록 빽빽하게 */
+    var searchRows: Long get() = l("searchRings2", 8); set(v) = sp.edit().putLong("searchRings2", v).apply()
+    /** 가장 큰 원 한 바퀴 시간 — 길수록 꼼꼼하게 (이름이 뜰 시간 확보) */
+    var searchSwipeMs: Long get() = l("searchRingMs2", 800); set(v) = sp.edit().putLong("searchRingMs2", v).apply()
     var searchIntervalMs: Long get() = l("searchIntervalMs", 1000); set(v) = sp.edit().putLong("searchIntervalMs", v).apply()
     var searchCooldownMs: Long get() = l("searchCooldownMs", 4000); set(v) = sp.edit().putLong("searchCooldownMs", v).apply()
 

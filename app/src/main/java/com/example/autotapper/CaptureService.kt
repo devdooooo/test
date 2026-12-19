@@ -207,7 +207,7 @@ class CaptureService : Service() {
 
     /** 검색 영역만 잘라서 OCR (작은 글자를 위해 1.5배 확대). 색 감시와 별도로 비동기 실행 */
     private fun startOcr(img: android.media.Image, p: Prefs) {
-        val r = Search.rect(this, Search.cfg(this), p.searchRangePct)
+        val r = Search.rect(this, Search.cfg(this), p)
         if (!r.intersect(0, 0, img.width, img.height)) return
         if (r.width() < 20 || r.height() < 20) return
         val plane = img.planes[0]

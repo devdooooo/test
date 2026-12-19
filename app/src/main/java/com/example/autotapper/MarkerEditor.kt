@@ -156,7 +156,7 @@ class MarkerEditor(private val ctx: Context) {
                 cv.drawOval(dp, dp, width - dp, height - dp, pnt)
             }
         }
-        val r = Search.rect(ctx, c, Prefs(ctx).searchRangePct)
+        val r = Search.rect(ctx, c, Prefs(ctx))
         val lp = WindowManager.LayoutParams(
             r.width().coerceAtLeast(1), r.height().coerceAtLeast(1),
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -173,7 +173,7 @@ class MarkerEditor(private val ctx: Context) {
         val v = region ?: return; val lp = regionLp ?: return
         val c = Search.cfg(ctx)
         c.x1 = x; c.y1 = y
-        val r = Search.rect(ctx, c, Prefs(ctx).searchRangePct)
+        val r = Search.rect(ctx, c, Prefs(ctx))
         lp.x = r.left; lp.y = r.top; lp.width = r.width().coerceAtLeast(1); lp.height = r.height().coerceAtLeast(1)
         runCatching { wm.updateViewLayout(v, lp) }
     }
