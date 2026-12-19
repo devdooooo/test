@@ -39,6 +39,8 @@ object Vision {
         put("ENTER_ROOM", Spec(DIALOG, 0.85))
         put("ALREADY", Spec(DIALOG, 0.85))
         put("PORTAL", Spec(GAME, 0.72))
+        put("PORTAL2", Spec(GAME, 0.72))
+        put("PORTAL_TITLE", Spec(DIALOG, 0.85))               // 대화창 제목 '공간의 일그러짐' (열렸는지 확인)
         put("INNKEEPER", Spec(GAME, 0.78))
         Key.BUTTONS.forEach { put(it.tpl!!, Spec(null, 0.90)) }
     }

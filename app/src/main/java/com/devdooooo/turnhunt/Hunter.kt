@@ -218,8 +218,7 @@ class Hunter(private val svc: TapService) {
     private suspend fun enter() {
         repeat(3) {
             if (read().zone == Zone.COMBAT) return
-            setStatus("턴 ${turn + 1} · 공간의 일그러짐")
-            click(Spot.PORTAL, 3000, 1500)
+            if (!openPortal()) return@repeat
             val abyss = p.huntAbyss
             setStatus("턴 ${turn + 1} · ${if (abyss) "버림받은 자들의 땅:심연" else "버림받은 자들의 땅"} 선택")
             if (pickOption(abyss)) {
@@ -229,6 +228,61 @@ class Hunter(private val svc: TapService) {
             }
         }
         throw Stop("입장이 안 돼요 — 공간의 일그러짐 대화가 안 열리거나, 오늘 이용 시간이 끝났을 수 있어요")
+    }
+
+    private suspend fun seen(name: String) = find(name) != null
+
+    private suspend fun waitImage(name: String, ms: Long): Boolean {
+        val end = now() + ms
+        while (now() < end) { if (seen(name)) return true; delay(250) }
+        return false
+    }
+
+    /**
+     * 공간의 일그러짐 찾기. 축순 도착 자리가 매번 달라서 화면에서 여러 번 찾음:
+     *  - 1.5초 동안 프레임 6장에서 일그러짐 이미지(2종) 후보를 모아, 같은 자리끼리 점수를 더해 순위
+     *  - 1등을 누르고 대화창 제목 '공간의 일그러짐'이 뜨는지 확인 → 안 뜨면 다시 찾아서 다음 후보 (최대 5번)
+     *  - 끝까지 못 찾으면 마지막으로 마커 위치
+     */
+    private suspend fun openPortal(): Boolean {
+        if (seen("PORTAL_TITLE")) return true
+        val tried = ArrayList<Vision.Hit>()
+        repeat(5) { attempt ->
+            setStatus("턴 ${turn + 1} · 공간의 일그러짐 찾는 중 (${attempt + 1}/5)")
+            val cands = scanPortal()
+            // 방금 눌러 본 자리(캐릭터가 안 움직였으면 같은 화면 자리)는 뒤로
+            val c = cands.firstOrNull { h -> tried.none { kotlin.math.abs(it.x - h.x) < 40 && kotlin.math.abs(it.y - h.y) < 40 } }
+                ?: cands.firstOrNull()
+            if (c != null) {
+                tried += c
+                svc.tap(c.x, c.y)
+                // 걸어가서 대화창이 열릴 때까지
+                if (waitImage("PORTAL_TITLE", 4000)) { delay(500); return true }
+            } else delay(500)
+        }
+        setStatus("턴 ${turn + 1} · 일그러짐 못 찾음 → 마커 위치")
+        svc.tapSpot(Spot.PORTAL)
+        return waitImage("PORTAL_TITLE", 4000)
+    }
+
+    /** 여러 프레임에서 일그러짐 후보를 모아 점수순으로 */
+    private suspend fun scanPortal(): List<Vision.Hit> {
+        data class C(var x: Float, var y: Float, var sum: Double, var n: Int)
+        val list = ArrayList<C>()
+        val scr = Util.screenSize(svc)
+        val near = scr.x * 0.03f
+        repeat(6) {
+            val hits = withContext(Dispatchers.Default) {
+                Vision.findAll(svc, "PORTAL", 0.55) + Vision.findAll(svc, "PORTAL2", 0.55)
+            }
+            for (h in hits) {
+                val c = list.firstOrNull { kotlin.math.abs(it.x - h.x) < near && kotlin.math.abs(it.y - h.y) < near }
+                if (c == null) list += C(h.x, h.y, h.score, 1)
+                else { c.sum += h.score; c.n++; if (h.score > c.sum / c.n) { c.x = h.x; c.y = h.y } }
+            }
+            delay(250)
+        }
+        return list.sortedByDescending { it.sum }.map { Vision.Hit(it.x, it.y, it.sum / it.n) }
     }
 
     /**
