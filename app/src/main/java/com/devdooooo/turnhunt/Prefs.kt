@@ -150,6 +150,8 @@ class Prefs(ctx: Context) {
     var buffGap: Int get() = i("buffGap", 1500); set(v) = pi("buffGap", v)
     /** ATS 중 이 초 동안 MP가 안 줄면(= 싸우는 중 아님) 텔레포트 */
     var teleIdleSec: Int get() = i("teleIdleSec", 3); set(v) = pi("teleIdleSec", v)
+    /** 마지막 텔레포트 후 이 초가 지나면 싸우는 중이어도 무조건 텔레포트 (0 = 끔) */
+    var teleMaxSec: Int get() = i("teleMaxSec", 15); set(v) = pi("teleMaxSec", v)
     var maxTurns: Int get() = i("maxTurns", 0); set(v) = pi("maxTurns", v)
     /** 입장할 사냥터: false = 버림받은 자들의 땅, true = 버림받은 자들의 땅:심연 */
     var huntAbyss: Boolean get() = b("huntAbyss", false); set(v) = pb("huntAbyss", v)

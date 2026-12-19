@@ -171,7 +171,7 @@ class Hunter(private val svc: TapService) {
                 return true
             }
             if (now() >= end) break
-            pause(300)
+            pause(150)
         }
         DLog.i("  [${s.short}] 이미지 못 찾음 ${timeout}ms — 최고 ${Vision.last[name]}")
         DLog.shot("notfound_$name")
@@ -277,10 +277,10 @@ class Hunter(private val svc: TapService) {
     private suspend fun teleport() {
         repeat(2) {
             setStatus("턴 ${turn + 1} · 축순 → ##버땅12시")
-            press(Spot.TELEPORT, 1200)
-            // 기억 목록 줄은 더블 터치해야 이동함
-            click(Spot.BOOKMARK, 4000, 500, double = true)
-            if (waitFor(10_000) { it.zone == Zone.NORMAL || it.zone == Zone.COMBAT }) { pause(1500); return }
+            press(Spot.TELEPORT, 400)
+            // 기억 목록 줄은 더블 터치해야 이동함 (목록이 뜨는 즉시 찾음)
+            click(Spot.BOOKMARK, 4000, 300, double = true)
+            if (waitFor(10_000) { it.zone == Zone.NORMAL || it.zone == Zone.COMBAT }) { pause(400); return }
         }
         throw Stop("축순 이동이 안 돼요 — 축순 버튼(F6)·기억 목록 이름(##버땅12시)을 확인하세요")
     }
@@ -294,8 +294,8 @@ class Hunter(private val svc: TapService) {
             setStatus("턴 ${turn + 1} · ${if (abyss) "버림받은 자들의 땅:심연" else "버림받은 자들의 땅"} 선택")
             if (pickOption(abyss)) {
                 setStatus("턴 ${turn + 1} · 발을 내딛는다")
-                click(Spot.OPT_STEP, 4000, 300)
-                if (waitFor(10_000) { it.zone == Zone.COMBAT }) { pause(1500); return }
+                click(Spot.OPT_STEP, 4000, 200)
+                if (waitFor(10_000) { it.zone == Zone.COMBAT }) { pause(300); return }
             }
         }
         throw Stop("입장이 안 돼요 — 공간의 일그러짐 대화가 안 열리거나, 오늘 이용 시간이 끝났을 수 있어요")
@@ -305,7 +305,7 @@ class Hunter(private val svc: TapService) {
 
     private suspend fun waitImage(name: String, ms: Long): Boolean {
         val end = now() + ms
-        while (now() < end) { if (seen(name)) return true; pause(250) }
+        while (now() < end) { if (seen(name)) return true; pause(150) }
         return false
     }
 
@@ -325,7 +325,7 @@ class Hunter(private val svc: TapService) {
             if (c != null) {
                 svc.tap(c.x, c.y)
                 // 걸어가서 대화창이 열릴 때까지
-                if (waitImage("PORTAL_TITLE", 6000)) { DLog.i("  일그러짐 대화창 열림"); pause(500); return true }
+                if (waitImage("PORTAL_TITLE", 6000)) { DLog.i("  일그러짐 대화창 열림"); pause(150); return true }
                 DLog.i("  대화창 안 열림 (제목 ${Vision.last["PORTAL_TITLE"]})"); DLog.shot("portal_miss")
             } else {
                 DLog.i("  일그러짐 후보 없음"); DLog.shot("portal_none")
@@ -342,8 +342,8 @@ class Hunter(private val svc: TapService) {
     /** 축순 → ##버땅12시 로 다시 이동하고 오렌 설벽(노멀존) 확인. 마을(안전존)에 떨어지면 한 번 더 */
     private suspend fun retele() {
         repeat(3) {
-            press(Spot.TELEPORT, 1200)
-            click(Spot.BOOKMARK, 4000, 500, double = true)
+            press(Spot.TELEPORT, 400)
+            click(Spot.BOOKMARK, 4000, 300, double = true)
             pause(2500)
             val r = read()
             if (r.zone == Zone.NORMAL) return
@@ -358,7 +358,7 @@ class Hunter(private val svc: TapService) {
         val list = ArrayList<C>()
         val scr = Util.screenSize(svc)
         val near = scr.x * 0.035f
-        repeat(3) {
+        repeat(3) { frame ->
             val hits = withContext(Dispatchers.Default) {
                 // 1순위: 이름표 '공간의 일그러짐' 글자 (밤에도 보임) → 그 아래 몸통
                 val labels = Vision.portalLabels(svc)
@@ -375,11 +375,13 @@ class Hunter(private val svc: TapService) {
                     Vision.Hit(b.x, b.y, b.score / 1000.0 + t)
                 } + tpl.filter { it.score >= 0.72 && blobs.none { b -> kotlin.math.abs(it.x - b.x) < near * 2 && kotlin.math.abs(it.y - b.y) < near * 2 } }
             }
+            // 이름표를 확실하게(0.8 이상) 찾았으면 더 볼 것 없이 바로
+            hits.firstOrNull { it.score >= 2.8 }?.let { return listOf(it) }
             for (h in hits) {
                 val c = list.firstOrNull { kotlin.math.abs(it.x - h.x) < near && kotlin.math.abs(it.y - h.y) < near }
                 if (c == null) list += C(h.x, h.y, h.score, 1) else { c.sum += h.score; c.n++ }
             }
-            pause(250)
+            if (frame < 2) pause(200)
         }
         // 3장 중 2장 이상에서 보인 것만 (순간 반짝임·지나가는 몹 제외)
         return list.filter { it.n >= 2 }.sortedByDescending { it.sum }.map { Vision.Hit(it.x, it.y, it.sum / it.n) }
@@ -404,10 +406,10 @@ class Hunter(private val svc: TapService) {
             DLog.i("  선택지 땅=${Vision.last["OPT_LAND"]} 심연=${Vision.last["OPT_ABYSS"]} → ${pick?.let { "%.0f,%.0f".format(it.x, it.y) } ?: "못 고름"}")
             if (pick != null) {
                 svc.tap(pick.x, pick.y)
-                pause(1200)
+                pause(400)
                 return true
             }
-            pause(300)
+            pause(150)
         }
         DLog.shot("option_fail")
         return false
@@ -435,6 +437,7 @@ class Hunter(private val svc: TapService) {
         // 적 찾기 텔레포트: ATS가 켜지면 바로 한 번, 그 뒤 N초 동안 MP가 안 줄면(안 싸우면) 또
         val teleOn = pr.isOn(Spot.TELE)
         val idleMs = pr.teleIdleSec.coerceIn(1, 60) * 1000L
+        val maxMs = pr.teleMaxSec.coerceIn(0, 600) * 1000L   // 0 = 끔
         var lastMp = -1
         var lastLog = 0L
         var lastDrop = now()
@@ -465,8 +468,10 @@ class Hunter(private val svc: TapService) {
             if (r.mp <= pr.mpReturn) { if (++lowMp >= 3) { setStatus("MP 부족 → 귀환"); return } } else lowMp = 0
 
             // ATS 켜져 있는데 N초 동안 MP 그대로 → 텔레포트로 적 찾기
-            if (teleOn && r.ats && r.zone == Zone.COMBAT && now() - lastDrop >= idleMs && now() - lastTele >= idleMs) {
-                DLog.i("  텔레포트: ${idleMs / 1000}초 동안 MP 그대로 (${r.mp}%)")
+            val idle = now() - lastDrop >= idleMs && now() - lastTele >= idleMs
+            val tooLong = maxMs > 0 && now() - lastTele >= maxMs
+            if (teleOn && r.ats && r.zone == Zone.COMBAT && (idle || tooLong)) {
+                DLog.i(if (idle) "  텔레포트: ${idleMs / 1000}초 동안 MP 그대로 (${r.mp}%)" else "  텔레포트: 마지막 텔포 후 ${maxMs / 1000}초 지남 (무조건)")
                 press(Spot.TELE, 300)
                 lastTele = now(); lastDrop = now(); lastMp = -1; teles++
             }
