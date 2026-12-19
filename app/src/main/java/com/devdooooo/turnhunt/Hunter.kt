@@ -16,7 +16,7 @@ class Stop(val msg: String, val done: Boolean = false) : Exception(msg)
 /**
  * 턴사냥 순서 — 버튼·글자·NPC는 화면에서 이미지로 찾아서 누름
  *   [정비] 마나 세트 → 메디테이션 → MP 가득 → 인트 세트 → 버프
- *   [이동] 순간이동 키 → 목록에서 '##버땅12시' 찾기 → 노멀존 확인
+ *   [이동] 축순 키(F6) → 목록에서 '##버땅12시' 찾기 → 노멀존 확인
  *   [입장] 공간의 일그러짐 → '버림받은 자들의 땅' → '발을 내딛는다' → 전투존 확인
  *   [사냥] ATS 켜기 → MP·HP·존·ATS 감시
  *   [귀환] (ATS 끄기) → 여관열쇠 키 → 안전존 확인
@@ -205,12 +205,12 @@ class Hunter(private val svc: TapService) {
     // ---------- 이동 ----------
     private suspend fun teleport() {
         repeat(2) {
-            setStatus("턴 ${turn + 1} · 순간이동 → 북마크")
+            setStatus("턴 ${turn + 1} · 축순 → ##버땅12시")
             press(Spot.TELEPORT, 1200)
             repeat(p.bookmarkTaps.coerceIn(1, 3)) { i -> click(Spot.BOOKMARK, if (i == 0) 4000 else 1500, 500) }
             if (waitFor(10_000) { it.zone == Zone.NORMAL || it.zone == Zone.COMBAT }) { delay(1500); return }
         }
-        throw Stop("순간이동이 안 돼요 — 순간이동 버튼·북마크 이름(##버땅12시)을 확인하세요")
+        throw Stop("축순 이동이 안 돼요 — 축순 버튼(F6)·기억 목록 이름(##버땅12시)을 확인하세요")
     }
 
     // ---------- 입장 ----------

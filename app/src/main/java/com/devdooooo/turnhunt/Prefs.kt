@@ -44,8 +44,8 @@ enum class Spot(
     val optional: Boolean = false
 ) {
     // 입장·사냥
-    TELEPORT("순간이동", "순간이동", Group.ENTER, 2176, 750, key = Key.F9, required = true),
-    BOOKMARK("북마크 첫 줄 (##버땅12시)", "북마크", Group.ENTER, 542, 56, tpl = "BOOKMARK"),
+    TELEPORT("축순 (축복받은 순간이동 주문서)", "축순", Group.ENTER, 2087, 446, key = Key.F6, required = true),
+    BOOKMARK("축순 기억 목록 첫 줄 (##버땅12시)", "기억목록", Group.ENTER, 542, 56, tpl = "BOOKMARK"),
     PORTAL("공간의 일그러짐", "일그러짐", Group.ENTER, 1250, 540, tpl = "PORTAL"),
     OPT_LAND("대화: 버림받은 자들의 땅", "버땅선택", Group.ENTER, 590, 492, tpl = "OPT_LAND"),
     OPT_STEP("대화: 발을 내딛는다", "발을내딛음", Group.ENTER, 559, 363, tpl = "OPT_STEP"),

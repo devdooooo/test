@@ -89,17 +89,17 @@ class MainActivity : Activity() {
         val guide = card("사용 순서")
         guide.addView(sub(
             "1. 아래 '퍼플 버튼'에서 행동마다 누를 퍼플 키(F1~F12, Alt+G 등)를 고르기 — 버튼은 화면에서 글자로 찾아 눌러요\n" +
-            "2. 북마크 이름을 ##버땅12시 로 (다른 이름이면 [위치] › 📷 이미지 등록)\n" +
+            "2. 축순 기억 목록 이름을 ##버땅12시 로 (다른 이름이면 [위치] › 📷 이미지 등록)\n" +
             "3. 대화 선택지·두루마리 목록·셀레나·공간의 일그러짐은 이미지로 자동으로 찾아요\n" +
             "4. 여관·사냥터·오렌 설벽 어디서든 ▶ 실행 — 지금 위치를 보고 이어서 시작\n" +
             "5. 정지: 플로팅 바 ■ 또는 볼륨 다운 키. 문제가 생기면 스스로 멈추고 알림\n\n" +
-            "턴: MP 가득 → 순간이동 → 일그러짐 입장 → ATS 사냥 → MP 부족·HP 위험 → 여관열쇠 → 메디 → 반복\n" +
+            "턴: MP 가득 → 축순(##버땅12시) → 일그러짐 입장 → ATS 사냥 → MP 부족·HP 위험 → 여관열쇠 → 메디 → 반복\n" +
             "여관열쇠로 안 들어가지면: 귀환 → 말하는 두루마리 › 말하는 섬 여관 → 셀레나 › 방을 대여한다 (이미 빌렸으면 건너뜀) → 셀레나 › 방 또는 홀로 들어간다"
         ))
 
         // ---- 퍼플 버튼 ----
         val keyCard = card("퍼플 버튼 (행동마다 누를 키)")
-        keyCard.addView(sub("탭해서 바꾸기. '안 씀'이면 그 단계를 건너뛰어요 (순간이동·ATS·여관열쇠는 꼭 필요)"))
+        keyCard.addView(sub("탭해서 바꾸기. '안 씀'이면 그 단계를 건너뛰어요 (축순·ATS·여관열쇠는 꼭 필요)"))
         for (sp in Spot.values().filter { it.isAction }) keyRow(keyCard, sp)
 
         // ---- 턴 설정 ----
@@ -108,7 +108,7 @@ class MainActivity : Activity() {
         num(cfg, "HP 위험 귀환 (% 이하)", p.hpReturn) { p.hpReturn = it.coerceIn(0, 95) }
         num(cfg, "MP 가득 기준 (% 이상)", p.mpFull) { p.mpFull = it.coerceIn(50, 100) }
         num(cfg, "MP 회복 최대 대기 (분)", p.restMaxMin) { p.restMaxMin = it.coerceIn(1, 120) }
-        num(cfg, "북마크 탭 횟수 (1 또는 2)", p.bookmarkTaps) { p.bookmarkTaps = it.coerceIn(1, 3) }
+        num(cfg, "기억 목록 탭 횟수 (1 또는 2)", p.bookmarkTaps) { p.bookmarkTaps = it.coerceIn(1, 3) }
         num(cfg, "세트·버프 사이 간격 (ms)", p.buffGap) { p.buffGap = it.coerceIn(300, 10000) }
         num(cfg, "말하는 두루마리 후 대기 (ms)", p.talkWait) { p.talkWait = it.coerceIn(1000, 20000) }
         num(cfg, "대여 후 추가 터치 간격 (ms)", p.buyGap) { p.buyGap = it.coerceIn(300, 10000) }

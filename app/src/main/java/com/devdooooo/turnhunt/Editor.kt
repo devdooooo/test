@@ -229,7 +229,7 @@ class Editor(private val ctx: Context) {
         if (Spot.values().any { it.group == group && it.optional }) lines += "탭 = 켜기/끄기 (흐린 것 = 꺼짐)"
         lines += "글자·NPC는 이미지로 자동으로 찾아 누르고, 마커는 못 찾았을 때만 씀. 퍼플 버튼은 설정에서 키(F1~F12 등)를 고르면 자동"
         when (group) {
-            Group.ENTER -> lines += "북마크 이름이 ##버땅12시와 다르면: 목록을 열고 📷 켜고 북마크 마커를 그 줄에 두고 탭"
+            Group.ENTER -> lines += "기억 목록 이름이 ##버땅12시와 다르면: 축순으로 목록을 열고 📷 켜고 기억목록 마커를 그 줄에 두고 탭"
             Group.TOWN -> lines += "여기 마커는 설정에서 키를 '위치 마커'로 고른 것만 보여요"
             Group.INN -> lines += "추가 1~3: 방을 대여할 때 확인 창 등이 더 뜨면 누를 곳 (탭해서 켜기)"
             Group.SENSE -> {
