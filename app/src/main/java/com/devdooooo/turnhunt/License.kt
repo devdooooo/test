@@ -105,7 +105,8 @@ object License {
     /** server.txt 에서 서버 주소 받아오기 (6시간에 한 번) */
     private fun refreshServerUrl(ctx: Context) {
         val s = sp(ctx)
-        if (System.currentTimeMillis() - s.getLong("urlAt", 0) < 6 * 3_600_000L) return
+        // 주소가 아직 없으면 매번, 있으면 6시간에 한 번 확인
+        if (serverUrl(ctx).isNotEmpty() && System.currentTimeMillis() - s.getLong("urlAt", 0) < 6 * 3_600_000L) return
         runCatching {
             val c = URL(SERVER_FILE).openConnection() as HttpURLConnection
             c.connectTimeout = 8000; c.readTimeout = 8000; c.useCaches = false
