@@ -30,6 +30,24 @@ class Hunter(private val svc: TapService) {
 
     private enum class Phase { REST, GO, ENTER, HUNT, BACK }
 
+    /** 오류가 이어진 시작 시각 (단계를 하나 끝내면 0으로) */
+    private var errSince = 0L
+    private val ERR_LIMIT_MS = 30_000L
+
+    /** 30초 동안 계속 오류 → ATS 끄고 말하는 두루마리로 말하는 섬 여관 → 매크로 종료 */
+    private suspend fun safeExit(msg: String) {
+        DLog.i("⛔ 30초 동안 오류가 계속됨 → 말하는 두루마리 › 여관 › 종료"); DLog.shot("safe_exit", force = true)
+        val moved = runCatching {
+            setStatus("30초 동안 오류 → 말하는 섬 여관으로 이동")
+            if (CaptureService.reading?.ats == true) { press(Spot.ATS, 300); waitFor(3000) { !it.ats } }
+            if (!press(Spot.TALK_SCROLL, 1200)) false
+            else if (!click(Spot.TALK_INN, 5000, 300, fallback = false)) false
+            else waitFor(8000) { it.zone == Zone.SAFE }
+        }.getOrElse { DLog.i("  피신 중 오류: $it"); false }
+        svc.onHuntEnded((if (moved) "30초 동안 오류가 계속돼서 말하는 섬 여관으로 이동하고 멈췄어요"
+            else "30초 동안 오류가 계속돼서 멈췄어요 (여관 이동도 실패 — 캐릭터 위치를 확인하세요)") + "\n마지막 오류: $msg", false)
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var job: Job? = null
     var turn = 0; private set
@@ -85,15 +103,33 @@ class Hunter(private val svc: TapService) {
         if (running) return
         turn = 0
         manaSet = false
+        errSince = 0L
         job = scope.launch {
-            try {
-                run()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Stop) {
-                svc.onHuntEnded(e.msg, e.done)
-            } catch (e: Throwable) {
-                svc.onHuntEnded("오류: ${e.javaClass.simpleName} ${e.message ?: ""}", false)
+            while (true) {
+                val msg: String
+                try {
+                    run()
+                    return@launch
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Stop) {
+                    // 목표 달성·인증·화면 녹화 꺼짐은 다시 시도하지 않고 바로 멈춤
+                    if (e.done || e.msg.startsWith("🔑") || !CaptureService.active) { svc.onHuntEnded(e.msg, e.done); return@launch }
+                    msg = e.msg
+                } catch (e: Throwable) {
+                    msg = "오류: ${e.javaClass.simpleName} ${e.message ?: ""}"
+                }
+                // 오류 → 30초 동안은 지금 화면에서 다시 시도, 그래도 계속 오류면 말하는 섬 여관으로 피신 후 종료
+                guardOn = false
+                if (errSince == 0L) errSince = now()
+                val sec = (now() - errSince) / 1000
+                DLog.i("⚠ 오류 (${sec}초째): $msg"); DLog.shot("error")
+                if (now() - errSince >= ERR_LIMIT_MS) {
+                    safeExit(msg)
+                    return@launch
+                }
+                setStatus("⚠ $msg → 다시 시도 (${sec}초/30초)")
+                delay(3000)
             }
         }
     }
@@ -262,6 +298,7 @@ class Hunter(private val svc: TapService) {
                     Phase.REST
                 }
             }
+            errSince = 0L   // 단계를 하나 끝냄 = 정상 → 오류 시간 초기화
         }
     }
 
