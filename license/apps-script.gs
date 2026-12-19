@@ -11,7 +11,7 @@
  * 시트 '사용자' 탭 (앱이 처음 확인할 때 기기코드 줄이 자동으로 생김)
  *  - 상태: 허용 / 차단   → 차단하면 다음 ▶ 부터 못 씀
  *  - 만료일: 이 날짜까지 정식 사용 (비어 있으면 체험)
- *  - +30일: 체크하면 만료일이 30일 늘어남 (오늘 또는 남은 만료일 기준) 후 체크 해제
+ *  - 30일 연장: 체크하면 만료일이 30일 늘어남 (오늘 또는 남은 만료일 기준) 후 체크 해제
  *  - 체험턴: 인증 전 쓴 턴 수 (10이 되면 체험 끝) — 0으로 고치면 체험 다시
  *  - 총턴, 첫사용, 마지막사용, 버전: 자동 기록
  */
@@ -19,11 +19,11 @@
 const SHEET_ID = '1sBkwpwVMyM72dyYxxagRAdwE94zftEgQqnsOhmGZdX0';
 const TRIAL = 10;
 const SHEET = '사용자';
-const HEAD = ['기기코드', '상태', '만료일', '+30일', '체험턴', '총턴', '첫사용', '마지막사용', '버전', '메모'];
+const HEAD = ['기기코드', '상태', '만료일', '30일 연장', '체험턴', '총턴', '첫사용', '마지막사용', '버전', '메모'];
 
 function setup() {
   sheet_();
-  // '+30일' 체크 연장용 트리거 (한 번만)
+  // '30일 연장' 체크용 트리거 (한 번만)
   if (!ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'onSheetEdit')) {
     ScriptApp.newTrigger('onSheetEdit').forSpreadsheet(SHEET_ID).onEdit().create();
   }
@@ -59,8 +59,10 @@ function doGet(e) {
     let r = -1;
     for (let i = 0; i < codes.length; i++) if (String(codes[i][0]).toUpperCase() === code) { r = i + 2; break; }
     if (r < 0) {
-      sh.appendRow([code, '허용', '', false, 0, 0, now, now, p.v || '', '']);
-      r = sh.getLastRow();
+      // 체크박스가 1000줄까지 깔려 있어 appendRow 는 맨 아래(1001줄)에 붙음 → 첫 빈 줄에 쓰기
+      const e0 = codes.findIndex(c => !String(c[0]).trim());
+      r = e0 < 0 ? codes.length + 2 : e0 + 2;
+      sh.getRange(r, 1, 1, HEAD.length).setValues([[code, '허용', '', false, 0, 0, now, now, p.v || '', '']]);
     }
     const row = sh.getRange(r, 1, 1, HEAD.length).getValues()[0];
     const blocked = String(row[1]) === '차단';
@@ -85,7 +87,7 @@ function doGet(e) {
   }
 }
 
-/** '+30일' 체크 → 만료일 30일 연장 */
+/** '30일 연장' 체크 → 만료일 30일 연장 */
 function onSheetEdit(e) {
   const rg = e.range, sh = rg.getSheet();
   if (sh.getName() !== SHEET || rg.getColumn() !== 4 || rg.getRow() < 2 || String(e.value).toUpperCase() !== 'TRUE') return;
