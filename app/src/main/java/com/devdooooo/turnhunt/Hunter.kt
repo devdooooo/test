@@ -104,6 +104,8 @@ class Hunter(private val svc: TapService) {
         turn = 0
         manaSet = false
         errSince = 0L
+        // 녹화 켜 둔 상태면 처음부터 한 사이클 끝날 때까지 녹화
+        if (Recorder.armed && !Recorder.on) Recorder.start(svc)
         job = scope.launch {
             while (true) {
                 val msg: String
@@ -135,6 +137,7 @@ class Hunter(private val svc: TapService) {
     }
 
     fun stop() {
+        Recorder.stop()
         job?.cancel()
         job = null
         setStatus("정지")
@@ -283,6 +286,7 @@ class Hunter(private val svc: TapService) {
                 Phase.BACK -> {
                     goBack()
                     turn++
+                    if (Recorder.on && Recorder.armed) { Recorder.armed = false; Recorder.stop(); DLog.i("  🎥 한 사이클 완료 → 녹화 끝") }
                     withContext(Dispatchers.IO) { License.addTrialTurn(svc) }
                     if (!License.isLicensed(svc)) DLog.i("  체험 ${License.trialUsed(svc)}/${License.TRIAL_TURNS}턴")
                     // 리포트: 여관 도착 후 경험치 읽어서 이번 턴 획득량 기록

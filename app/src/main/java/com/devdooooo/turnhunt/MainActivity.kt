@@ -250,7 +250,7 @@ class MainActivity : Activity() {
         }
         // ---- 녹화 ----
         val recs = Recorder.files(this)
-        dbg.addView(sub("🎥 녹화: 플로팅 바 [녹화]로 시작·멈춤 (최대 10분, 최근 5개 보관)\n" +
+        dbg.addView(sub("🎥 녹화: 플로팅 바 [녹화]를 켜 두면(녹화대기) ▶ 실행부터 한 사이클 끝날 때까지 자동 녹화 (최근 5개 보관)\n" +
             if (recs.isEmpty()) "저장된 녹화 없음" else recs.joinToString("\n") { "· ${it.name} (${it.length() / 1024 / 1024}MB)" }))
         button(dbg, "최근 녹화 Claude에게 보내기 (공유)") {
             val f = Recorder.files(this).firstOrNull()

@@ -146,6 +146,7 @@ class TapService : AccessibilityService() {
 
     /** 턴이 멈춤 (오류 또는 목표 완료) → 알림 + 진동 */
     fun onHuntEnded(msg: String, done: Boolean) {
+        Recorder.stop()   // 오류·완료로 끝나면 녹화도 멈춤
         DLog.i("■ ${if (done) "완료" else "정지"}: $msg · 판독 ${CaptureService.reading?.text()} · 이미지 ${Vision.last}")
         DLog.shot("stop", force = true)
         val p = Prefs(this)
@@ -346,16 +347,15 @@ class TapService : AccessibilityService() {
         override fun run() { refreshRec(); if (Recorder.on) h.postDelayed(this, 1000) }
     }
 
+    /** [녹화]: 켜 두면 ▶ 실행부터 한 사이클(여관 복귀)까지 자동 녹화. 녹화 중에 누르면 바로 멈춤 */
     private fun toggleRec() {
-        if (Recorder.on) { Recorder.stop(); return }
-        if (!CaptureService.active) {
-            CaptureService.startAfterReady = false
-            startActivity(Intent(this, ProjectionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            Toast.makeText(this, "화면 녹화를 허용한 뒤 [녹화]를 다시 눌러 주세요", Toast.LENGTH_LONG).show()
-            return
-        }
-        Recorder.start(this)
-        Toast.makeText(this, "녹화 시작 — 다시 누르면 멈춰요 (최대 10분)", Toast.LENGTH_SHORT).show()
+        if (Recorder.on) { Recorder.armed = false; Recorder.stop(); return }
+        Recorder.armed = !Recorder.armed
+        if (Recorder.armed && hunter.running) Recorder.start(this)   // 이미 실행 중이면 지금부터 이번 사이클 끝까지
+        Toast.makeText(this, if (!Recorder.armed) "녹화 꺼짐"
+            else if (Recorder.on) "녹화 시작 — 이번 사이클이 끝나면 자동으로 멈춰요"
+            else "녹화 켜짐 — ▶ 실행하면 처음부터 한 사이클 끝날 때까지 녹화해요", Toast.LENGTH_LONG).show()
+        refreshRec()
     }
 
     private fun refreshRec() {
@@ -365,7 +365,8 @@ class TapService : AccessibilityService() {
             b.set(BarIcon.REC_STOP, "%d:%02d".format(t / 60, t % 60))
             if (!recWasOn) { recWasOn = true; h.removeCallbacks(recTick); h.postDelayed(recTick, 1000) }
         } else {
-            b.set(BarIcon.REC, "녹화")
+            b.set(BarIcon.REC, if (Recorder.armed) "녹화대기" else "녹화")
+            b.tint = if (Recorder.armed) 0xFFFFD43B.toInt() else 0xFFFF5252.toInt()
             if (recWasOn) {
                 recWasOn = false
                 val f = Recorder.lastFile

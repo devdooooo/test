@@ -23,13 +23,15 @@ import java.util.Locale
 
 /**
  * 관리자용 화면 녹화 (mp4). 화면 감지에 쓰는 캡처 프레임을 그대로 받아 H.264 로 저장 → 따로 녹화 허용이 필요 없음.
- * 가로 1170 정도로 줄이고 초당 약 10장. 최대 10분이면 자동으로 멈춤. files/rec 에 최근 5개만 보관.
+ * 가로 1170 정도로 줄이고 초당 약 10장. 최대 20분이면 자동으로 멈춤. files/rec 에 최근 5개만 보관.
  * 시작·멈춤은 아무 스레드에서 요청하고, 실제 인코딩은 캡처 스레드에서만 함 ([onFrame]).
  */
 object Recorder {
-    private const val MAX_MS = 10 * 60_000L
+    private const val MAX_MS = 20 * 60_000L
     private const val KEEP = 5
     @Volatile var on = false; private set
+    /** 녹화 켜 둠: 다음 ▶ 실행부터 한 사이클(여관 복귀)까지 자동 녹화 */
+    @Volatile var armed = false
     @Volatile private var wantStop = false
     @Volatile var startedAt = 0L; private set
     @Volatile var lastFile: File? = null; private set
@@ -90,7 +92,7 @@ object Recorder {
         return runCatching {
             val fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, outW, outH).apply {
                 setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                setInteger(MediaFormat.KEY_BIT_RATE, 2_500_000)
+                setInteger(MediaFormat.KEY_BIT_RATE, 1_200_000)
                 setInteger(MediaFormat.KEY_FRAME_RATE, 10)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
             }
