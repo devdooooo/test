@@ -17,7 +17,7 @@ import java.util.concurrent.Executors
 /**
  * 디버그 기록: 실패 원인을 찾기 위한 로그 + 화면 캡처.
  *  - files/log/log.txt : 시간 · 단계 · 터치 좌표 · 이미지 일치율 · 판독값(존/MP/HP/ATS)
- *  - files/log/*.jpg   : 이미지를 못 찾았을 때 / 멈췄을 때 화면 (최근 12장)
+ *  - files/log 폴더의 jpg : 이미지를 못 찾았을 때 / 멈췄을 때 화면 (최근 12장)
  * 설정 화면에서 [다운로드] (Download/TurnHunt 폴더) 또는 [Claude에게 보내기] (공유)
  */
 object DLog {
