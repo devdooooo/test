@@ -1,9 +1,9 @@
 /**
  * 두두 턴사냥 인증 서버 (구글 시트 + Apps Script)
  *
- * 설치
- *  1. 새 구글 시트 만들기 → 메뉴 [확장 프로그램] → [Apps Script]
- *  2. 이 코드 전체를 붙여넣고 저장 (💾)
+ * 설치 (휴대폰도 가능 — 크롬에서 '데스크톱 사이트'로)
+ *  1. https://script.google.com/home/projects/create 열기 (새 프로젝트)
+ *  2. 원래 코드를 지우고 이 코드 전체를 붙여넣고 저장 (💾)
  *  3. 위쪽 함수 목록에서 setup 을 고르고 [실행] → 권한 허용 → 시트에 '사용자' 탭이 생김
  *  4. [배포] → [새 배포] → 유형 '웹 앱' → 실행: 나 / 액세스 권한: 모든 사용자 → [배포]
  *  5. 나오는 웹 앱 URL(https://script.google.com/macros/s/…/exec)을 Claude에게 보내기
@@ -15,14 +15,22 @@
  *  - 체험턴: 인증 전 쓴 턴 수 (10이 되면 체험 끝) — 0으로 고치면 체험 다시
  *  - 총턴, 첫사용, 마지막사용, 버전: 자동 기록
  */
+/** 연결할 구글 시트 (주소의 /d/ 와 /edit 사이) */
+const SHEET_ID = '1sBkwpwVMyM72dyYxxagRAdwE94zftEgQqnsOhmGZdX0';
 const TRIAL = 10;
 const SHEET = '사용자';
 const HEAD = ['기기코드', '상태', '만료일', '+30일', '체험턴', '총턴', '첫사용', '마지막사용', '버전', '메모'];
 
-function setup() { sheet_(); }
+function setup() {
+  sheet_();
+  // '+30일' 체크 연장용 트리거 (한 번만)
+  if (!ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'onSheetEdit')) {
+    ScriptApp.newTrigger('onSheetEdit').forSpreadsheet(SHEET_ID).onEdit().create();
+  }
+}
 
 function sheet_() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ss = SpreadsheetApp.openById(SHEET_ID);
   let sh = ss.getSheetByName(SHEET);
   if (!sh) {
     sh = ss.insertSheet(SHEET);
@@ -78,7 +86,7 @@ function doGet(e) {
 }
 
 /** '+30일' 체크 → 만료일 30일 연장 */
-function onEdit(e) {
+function onSheetEdit(e) {
   const rg = e.range, sh = rg.getSheet();
   if (sh.getName() !== SHEET || rg.getColumn() !== 4 || rg.getRow() < 2 || String(e.value).toUpperCase() !== 'TRUE') return;
   const cell = sh.getRange(rg.getRow(), 3);
