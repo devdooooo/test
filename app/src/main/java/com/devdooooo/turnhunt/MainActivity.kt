@@ -222,6 +222,7 @@ class MainActivity : Activity() {
         toggle(cfg, "입장: 버림받은 자들의 땅:심연 (끄면 버림받은 자들의 땅)", p.huntAbyss) { p.huntAbyss = it }
         toggle(cfg, "여관열쇠 쓰기 전에 ATS 끄기", p.atsOffBeforeReturn) { p.atsOffBeforeReturn = it }
         toggle(cfg, "멈추면 진동", p.vibrate) { p.vibrate = it }
+        toggle(cfg, "멈추면 알림 소리", p.sound) { p.sound = it }
 
         // ===== 탭 4: 리포트 (+ 관리자 기록) =====
         root = pages[3]

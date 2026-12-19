@@ -46,6 +46,8 @@ class CaptureService : Service() {
         @Volatile var seq = 0L
         /** 이미지 찾기가 화면 그림을 마지막으로 원한 시각 — 사냥 중(안 쓸 때)은 복사를 줄여 배터리 절약 */
         @Volatile var wantAt = 0L
+        /** 마지막으로 새 화면(프레임)이 들어온 시각 — 오래 안 오면 화면이 멈춘 것 */
+        @Volatile var frameAt = 0L
         private var keptAt = 0L
     }
 
@@ -145,6 +147,7 @@ class CaptureService : Service() {
                 setupDisplay()
                 val img = reader?.acquireLatestImage()
                 if (img != null) {
+                    frameAt = SystemClock.uptimeMillis()
                     try {
                         // 세로 화면(다른 앱)에서는 판독하지 않음
                         reading = if (img.width > img.height) Screen.read(img, Prefs(this@CaptureService)) else null

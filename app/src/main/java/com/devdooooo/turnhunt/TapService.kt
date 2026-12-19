@@ -171,10 +171,15 @@ class TapService : AccessibilityService() {
             .setAutoCancel(true)
             .build()
         runCatching { nm.notify(7, n) }
+        // 알림 소리 (무음 채널이어도 들리게 직접 재생)
+        if (Prefs(this).sound) runCatching {
+            val uri = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION)
+            android.media.RingtoneManager.getRingtone(this, uri)?.play()
+        }
         if (Prefs(this).vibrate) runCatching {
             @Suppress("DEPRECATION")
             val v = getSystemService(VIBRATOR_SERVICE) as Vibrator
-            v.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 400, 200, 400), -1))
+            v.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 500, 250, 500, 250, 800), -1))
         }
     }
 

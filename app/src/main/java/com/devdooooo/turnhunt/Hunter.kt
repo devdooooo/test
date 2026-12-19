@@ -11,7 +11,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** 턴을 멈춰야 하는 상황 (msg = 사용자에게 보여줄 이유) */
-class Stop(val msg: String, val done: Boolean = false) : Exception(msg)
+/** fatal = 다시 시도해도 소용없음 (사망·연결 끊김) → 바로 멈추고 알림 */
+class Stop(val msg: String, val done: Boolean = false, val fatal: Boolean = false) : Exception(msg)
 
 /** 오렌 설벽에서 맞아서 피신해야 함 */
 class Danger(val hp: Int) : Exception("HP $hp%")
@@ -100,9 +101,11 @@ class Hunter(private val svc: TapService) {
     private suspend fun pause(ms: Long) {
         // 화면 녹화가 꺼지면(알림에서 녹화 중지 등) 아무것도 못 보므로 바로 멈춤
         if (!CaptureService.active) throw Stop("화면 녹화가 꺼졌어요 — ▶ 를 다시 눌러 녹화를 허용해 주세요")
+        watchdog()
         if (!guardOn) { delay(ms); return }
         val end = now() + ms
         while (true) {
+            watchdog()
             val r = CaptureService.reading
             val th = p.escapeHp
             if (r != null && r.zone == Zone.NORMAL && th > 0 && r.hp in 4..th) {
@@ -113,6 +116,38 @@ class Hunter(private val svc: TapService) {
             delay(minOf(left, 250))
         }
     }
+    // ---------- 감시: 사망 · 퍼플 연결 끊김 ----------
+    private var deadSince = 0L
+    private var lostSince = 0L
+    /** 이번 실행에서 HP 바를 제대로 읽은 적 있음 (위치가 틀려 늘 0 으로 읽히는 경우 사망으로 오인 방지) */
+    private var hpSeen = false
+
+    /** 기다리는 동안 계속 확인. 사망이나 연결 끊김이면 다시 시도하지 않고 바로 멈춤(fatal) */
+    private fun watchdog() {
+        val t = now()
+        val r = CaptureService.reading
+        // 사망: 게임 화면(존 글자 보임)인데 HP 바가 3초 넘게 비어 있음
+        if (r != null && r.hp >= 10) hpSeen = true
+        if (hpSeen && r != null && r.zone != Zone.UNKNOWN && r.hp == 0) {
+            if (deadSince == 0L) deadSince = t
+            else if (t - deadSince > 3000) {
+                DLog.shot("dead", force = true)
+                throw Stop("💀 캐릭터가 죽은 것 같아요 (HP 0) — 매크로를 멈췄어요", fatal = true)
+            }
+        } else deadSince = 0L
+        // 연결 끊김: 화면이 30초 넘게 안 바뀜(게임은 계속 움직임) 또는 25초 넘게 게임 화면이 아님
+        val frozen = CaptureService.frameAt > 0 && t - CaptureService.frameAt > 30_000
+        val notGame = r == null || r.zone == Zone.UNKNOWN
+        if (frozen || notGame) {
+            if (lostSince == 0L) lostSince = t
+            else if (frozen || t - lostSince > 25_000) {
+                DLog.shot("lost", force = true)
+                throw Stop(if (frozen) "📡 화면이 30초 동안 멈춰 있어요 — 퍼플 연결이 끊겼는지 확인하세요"
+                    else "📡 25초 동안 게임 화면이 아니에요 — 퍼플 연결·재접속 창을 확인하세요", fatal = true)
+            }
+        } else lostSince = 0L
+    }
+
     private val p get() = Prefs(svc)
     private fun now() = SystemClock.uptimeMillis()
 
@@ -120,6 +155,7 @@ class Hunter(private val svc: TapService) {
         if (running) return
         turn = 0
         manaSet = false; recovering = false; mediOn = false
+        deadSince = 0L; lostSince = 0L; hpSeen = false
         errSince = 0L
         // 녹화 켜 둔 상태면 처음부터 한 사이클 끝날 때까지 녹화
         if (Recorder.armed && !Recorder.on) Recorder.start(svc)
@@ -133,7 +169,7 @@ class Hunter(private val svc: TapService) {
                     throw e
                 } catch (e: Stop) {
                     // 목표 달성·인증·화면 녹화 꺼짐은 다시 시도하지 않고 바로 멈춤
-                    if (e.done || e.msg.startsWith("🔑") || !CaptureService.active) { svc.onHuntEnded(e.msg, e.done); return@launch }
+                    if (e.done || e.fatal || e.msg.startsWith("🔑") || !CaptureService.active) { svc.onHuntEnded(e.msg, e.done); return@launch }
                     msg = e.msg
                 } catch (e: Throwable) {
                     msg = "오류: ${e.javaClass.simpleName} ${e.message ?: ""}"

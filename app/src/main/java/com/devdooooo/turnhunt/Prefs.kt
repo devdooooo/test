@@ -175,6 +175,7 @@ class Prefs(ctx: Context) {
     /** 관리자 모드 (제목 7번 탭) — 디버그 기록은 관리자만 */
     var admin: Boolean get() = b("admin", false); set(v) = pb("admin", v)
     var vibrate: Boolean get() = b("vibrate", true); set(v) = pb("vibrate", v)
+    var sound: Boolean get() = b("sound", true); set(v) = pb("sound", v)
 
     // ---- 상태 ----
     var running: Boolean get() = b("running", false); set(v) = pb("running", v)
