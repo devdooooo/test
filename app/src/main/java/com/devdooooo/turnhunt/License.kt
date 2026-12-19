@@ -40,6 +40,10 @@ object License {
     const val TRIAL_TURNS = 10
     private const val PUB = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEtnbANTgfLCa6QZhzmge3Vm9bo6yNBz1uUfcH6/EyLIgf2BLUcv6G6PcyC85kvMjz6MEzlJuLKQhzNc8+vznLNQ=="
     private const val BLOCKLIST = "https://raw.githubusercontent.com/devdooooo/test/turnhunt/license/blocklist.txt"
+    /** 구글 시트 서버(Apps Script 웹 앱) 주소를 적어 두는 파일 — 주소가 바뀌어도 앱을 다시 빌드할 필요 없음 */
+    private const val SERVER_FILE = "https://raw.githubusercontent.com/devdooooo/test/turnhunt/license/server.txt"
+    /** 서버에 마지막으로 통과한 뒤 이 시간까지는 서버가 안 돼도 허용 */
+    private const val GRACE_MS = 24 * 3_600_000L
 
     private fun sp(ctx: Context) = ctx.applicationContext.getSharedPreferences("lic", Context.MODE_PRIVATE)
 
@@ -56,9 +60,67 @@ object License {
     }
 
     // ---------- 체험 ----------
-    fun trialUsed(ctx: Context) = sp(ctx).getInt("trial", 0)
-    fun addTrialTurn(ctx: Context) { if (!isLicensed(ctx)) sp(ctx).edit().putInt("trial", trialUsed(ctx) + 1).apply() }
+    fun trialUsed(ctx: Context) = if (hasServer(ctx)) TRIAL_TURNS - sp(ctx).getInt("sTrialLeft", TRIAL_TURNS) else sp(ctx).getInt("trial", 0)
     fun trialLeft(ctx: Context) = (TRIAL_TURNS - trialUsed(ctx)).coerceAtLeast(0)
+
+    /** 턴 하나 끝 — 서버가 있으면 서버가 세고(재설치해도 그대로), 없으면 폰에 저장. 네트워크라 백그라운드에서 */
+    fun addTrialTurn(ctx: Context) {
+        if (hasServer(ctx)) { serverCall(ctx, "turn"); return }
+        if (!isLicensed(ctx)) sp(ctx).edit().putInt("trial", sp(ctx).getInt("trial", 0) + 1).apply()
+    }
+
+    // ---------- 구글 시트 서버 ----------
+    fun serverUrl(ctx: Context): String = sp(ctx).getString("serverUrl", "") ?: ""
+    fun hasServer(ctx: Context) = serverUrl(ctx).startsWith("https://")
+
+    /**
+     * 서버에 물어보기 (op = check | turn). 응답: {ok, blocked, expiry:"yyyyMMdd", trialLeft, now}
+     * 성공하면 결과와 시각을 저장. 실패하면 false (저장된 결과는 유지 → 24시간 여유)
+     */
+    fun serverCall(ctx: Context, op: String): Boolean {
+        refreshServerUrl(ctx)
+        val base = serverUrl(ctx)
+        if (!base.startsWith("https://")) return false
+        return runCatching {
+            val ver = runCatching { Updater.currentCode(ctx) }.getOrDefault(0)
+            val u = "$base?op=$op&code=${deviceCode(ctx)}&v=$ver"
+            val c = URL(u).openConnection() as HttpURLConnection
+            c.connectTimeout = 10000; c.readTimeout = 15000; c.instanceFollowRedirects = true
+            val body = c.inputStream.bufferedReader().readText()
+            c.disconnect()
+            val j = org.json.JSONObject(body)
+            val e = sp(ctx).edit()
+                .putBoolean("sOk", j.optBoolean("ok", false))
+                .putBoolean("blocked", j.optBoolean("blocked", false))
+                .putString("sExpiry", j.optString("expiry", ""))
+                .putInt("sTrialLeft", j.optInt("trialLeft", 0))
+                .putLong("sAt", System.currentTimeMillis())
+            val srv = j.optLong("now", 0)
+            if (srv > 0) e.putLong("srvTime", maxOf(srv, sp(ctx).getLong("srvTime", 0)))
+            e.apply()
+            true
+        }.getOrDefault(false)
+    }
+
+    /** server.txt 에서 서버 주소 받아오기 (6시간에 한 번) */
+    private fun refreshServerUrl(ctx: Context) {
+        val s = sp(ctx)
+        if (System.currentTimeMillis() - s.getLong("urlAt", 0) < 6 * 3_600_000L) return
+        runCatching {
+            val c = URL(SERVER_FILE).openConnection() as HttpURLConnection
+            c.connectTimeout = 8000; c.readTimeout = 8000; c.useCaches = false
+            if (c.responseCode == 200) {
+                val url = c.inputStream.bufferedReader().readLines().map { it.trim() }.firstOrNull { it.startsWith("https://") } ?: ""
+                s.edit().putString("serverUrl", url).putLong("urlAt", System.currentTimeMillis()).apply()
+            }
+            c.disconnect()
+        }
+    }
+
+    private fun serverFresh(ctx: Context) = System.currentTimeMillis() - sp(ctx).getLong("sAt", 0) < GRACE_MS
+    private fun serverExpiry(ctx: Context) = sp(ctx).getString("sExpiry", "") ?: ""
+    /** 서버(시트)에 적힌 만료일로 인증됨 */
+    private fun serverLicensed(ctx: Context) = hasServer(ctx) && serverFresh(ctx) && serverExpiry(ctx).length == 8 && expiryEnd(serverExpiry(ctx)) > trustedNow(ctx)
 
     // ---------- 시간 (폰 시계 되돌리기 방지) ----------
     private fun trustedNow(ctx: Context): Long = maxOf(System.currentTimeMillis(), sp(ctx).getLong("srvTime", 0))
@@ -101,24 +163,40 @@ object License {
 
     fun isBlocked(ctx: Context) = sp(ctx).getBoolean("blocked", false)
 
+    /** 인증키(서명) 또는 시트 만료일로 인증됨 */
     fun isLicensed(ctx: Context): Boolean {
+        if (isBlocked(ctx)) return false
+        if (serverLicensed(ctx)) return true
         val info = savedInfo(ctx) ?: return false
-        return !isBlocked(ctx) && expiryEnd(info.expiry) > trustedNow(ctx)
+        return expiryEnd(info.expiry) > trustedNow(ctx)
     }
 
+    /** 만료일 (시트·인증키 중 늦은 것) */
+    private fun bestExpiry(ctx: Context): String? = listOfNotNull(
+        serverExpiry(ctx).takeIf { it.length == 8 && serverLicensed(ctx) },
+        savedInfo(ctx)?.expiry?.takeIf { expiryEnd(it) > trustedNow(ctx) }
+    ).maxOrNull()
+
     fun daysLeft(ctx: Context): Int {
-        val info = savedInfo(ctx) ?: return 0
-        return ((expiryEnd(info.expiry) - trustedNow(ctx)) / 86_400_000L).toInt().coerceAtLeast(0)
+        val exp = bestExpiry(ctx) ?: return 0
+        return ((expiryEnd(exp) - trustedNow(ctx)) / 86_400_000L).toInt().coerceAtLeast(0)
     }
 
     fun fmt(exp: String) = if (exp.length == 8) "${exp.substring(0, 4)}.${exp.substring(4, 6)}.${exp.substring(6, 8)}" else exp
 
     /** 실행해도 되는지: 인증됨 또는 체험 남음 */
-    fun canRun(ctx: Context) = isLicensed(ctx) || (!isBlocked(ctx) && trialLeft(ctx) > 0)
+    fun canRun(ctx: Context): Boolean {
+        if (isBlocked(ctx)) return false
+        if (isLicensed(ctx)) return true
+        // 서버가 있으면 최근 24시간 안에 서버 확인을 통과했어야 체험 가능
+        if (hasServer(ctx) && !serverFresh(ctx)) return false
+        return trialLeft(ctx) > 0
+    }
 
     fun statusText(ctx: Context): String = when {
         isBlocked(ctx) -> "⛔ 사용 중지된 기기예요 — 관리자에게 문의하세요"
-        isLicensed(ctx) -> "✓ 정식 인증 · ${fmt(savedInfo(ctx)!!.expiry)}까지 (${daysLeft(ctx)}일 남음)"
+        isLicensed(ctx) -> "✓ 정식 인증 · ${fmt(bestExpiry(ctx) ?: "")}까지 (${daysLeft(ctx)}일 남음)"
+        hasServer(ctx) && !serverFresh(ctx) -> "📡 인증 서버 확인이 필요해요 — 인터넷 연결 후 [다시 확인]"
         savedInfo(ctx) != null -> "⌛ 인증 만료 (${fmt(savedInfo(ctx)!!.expiry)}) — 새 인증키가 필요해요"
         trialLeft(ctx) > 0 -> "체험 중 · ${trialLeft(ctx)}턴 남음 (전체 ${TRIAL_TURNS}턴)"
         else -> "체험 ${TRIAL_TURNS}턴이 끝났어요 — 정식 인증이 필요해요"
@@ -126,6 +204,9 @@ object License {
 
     /** 하루 한 번 차단 명단·서버 시각 확인 (백그라운드에서 호출) */
     fun checkOnline(ctx: Context, force: Boolean = false) {
+        // 시트 서버가 있으면 서버가 차단·시간까지 알려줌
+        refreshServerUrl(ctx)
+        if (hasServer(ctx)) { serverCall(ctx, "check"); return }
         val s = sp(ctx)
         val now = System.currentTimeMillis()
         if (!force && now - s.getLong("lastCheck", 0) < 12 * 3_600_000L) return
@@ -172,7 +253,7 @@ class LicenseActivity : Activity() {
         val status = TextView(this).apply { textSize = 14f; setTextColor(0xFF13261B.toInt()); setPadding(0, px(8), 0, px(4)) }
         root.addView(status)
         root.addView(TextView(this).apply {
-            text = "아래 기기코드를 관리자에게 보내면 30일 인증키를 받아요. 받은 인증키를 붙여넣고 [등록]을 누르세요."
+            text = "아래 기기코드를 관리자에게 보내 주세요. 관리자가 등록하면 [다시 확인]으로 바로 쓸 수 있어요. 인증키를 받았다면 붙여넣고 [등록]."
             textSize = 13f; setTextColor(0xFF5F6F66.toInt()); setLineSpacing(0f, 1.25f)
         })
         root.addView(TextView(this).apply {
@@ -213,12 +294,16 @@ class LicenseActivity : Activity() {
             if (err == null) { Toast.makeText(this, "인증됐어요! ${License.daysLeft(this)}일 사용할 수 있어요", Toast.LENGTH_LONG).show(); refresh(); et.setText("") }
             else Toast.makeText(this, err, Toast.LENGTH_LONG).show()
         }
+        btn(root, "다시 확인", false, false) {
+            status.text = "확인 중…"
+            Thread { License.checkOnline(this, force = true); runOnUiThread { refresh() } }.start()
+        }
         btn(root, "닫기", false, false) { finish() }
         refresh()
         setContentView(root)
         window.setLayout((resources.displayMetrics.widthPixels * if (resources.displayMetrics.widthPixels > resources.displayMetrics.heightPixels) 0.5 else 0.92).toInt(),
             android.view.WindowManager.LayoutParams.WRAP_CONTENT)
         window.setBackgroundDrawable(GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = 18 * dp })
-        Thread { License.checkOnline(this); runOnUiThread { refresh() } }.start()
+        Thread { License.checkOnline(this, force = true); runOnUiThread { refresh() } }.start()
     }
 }

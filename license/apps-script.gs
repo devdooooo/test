@@ -1,0 +1,95 @@
+/**
+ * 두두 턴사냥 인증 서버 (구글 시트 + Apps Script)
+ *
+ * 설치
+ *  1. 새 구글 시트 만들기 → 메뉴 [확장 프로그램] → [Apps Script]
+ *  2. 이 코드 전체를 붙여넣고 저장 (💾)
+ *  3. 위쪽 함수 목록에서 setup 을 고르고 [실행] → 권한 허용 → 시트에 '사용자' 탭이 생김
+ *  4. [배포] → [새 배포] → 유형 '웹 앱' → 실행: 나 / 액세스 권한: 모든 사용자 → [배포]
+ *  5. 나오는 웹 앱 URL(https://script.google.com/macros/s/…/exec)을 Claude에게 보내기
+ *
+ * 시트 '사용자' 탭 (앱이 처음 확인할 때 기기코드 줄이 자동으로 생김)
+ *  - 상태: 허용 / 차단   → 차단하면 다음 ▶ 부터 못 씀
+ *  - 만료일: 이 날짜까지 정식 사용 (비어 있으면 체험)
+ *  - +30일: 체크하면 만료일이 30일 늘어남 (오늘 또는 남은 만료일 기준) 후 체크 해제
+ *  - 체험턴: 인증 전 쓴 턴 수 (10이 되면 체험 끝) — 0으로 고치면 체험 다시
+ *  - 총턴, 첫사용, 마지막사용, 버전: 자동 기록
+ */
+const TRIAL = 10;
+const SHEET = '사용자';
+const HEAD = ['기기코드', '상태', '만료일', '+30일', '체험턴', '총턴', '첫사용', '마지막사용', '버전', '메모'];
+
+function setup() { sheet_(); }
+
+function sheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(SHEET);
+    sh.appendRow(HEAD);
+    sh.setFrozenRows(1);
+    sh.getRange('A1:J1').setFontWeight('bold').setBackground('#e4f3ea');
+    sh.getRange('B2:B1000').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(['허용', '차단']).build());
+    sh.getRange('D2:D1000').insertCheckboxes();
+    sh.getRange('C2:C1000').setNumberFormat('yyyy-mm-dd');
+    sh.getRange('G2:H1000').setNumberFormat('yyyy-mm-dd hh:mm');
+    sh.setColumnWidth(1, 150);
+  }
+  return sh;
+}
+
+function doGet(e) {
+  const p = (e && e.parameter) || {};
+  const code = String(p.code || '').toUpperCase().trim();
+  if (!/^DUDU-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code)) return out_({ ok: false, msg: 'bad code' });
+  const lock = LockService.getScriptLock();
+  lock.waitLock(8000);
+  try {
+    const sh = sheet_();
+    const now = new Date();
+    const codes = sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), 1).getValues();
+    let r = -1;
+    for (let i = 0; i < codes.length; i++) if (String(codes[i][0]).toUpperCase() === code) { r = i + 2; break; }
+    if (r < 0) {
+      sh.appendRow([code, '허용', '', false, 0, 0, now, now, p.v || '', '']);
+      r = sh.getLastRow();
+    }
+    const row = sh.getRange(r, 1, 1, HEAD.length).getValues()[0];
+    const blocked = String(row[1]) === '차단';
+    const exp = row[2] instanceof Date ? row[2] : (row[2] ? new Date(row[2]) : null);
+    const licensed = !!exp && !isNaN(exp) && exp.getTime() + 86400000 > now.getTime();
+    let trial = Number(row[4]) || 0, total = Number(row[5]) || 0;
+    if (p.op === 'turn') {
+      total++;
+      if (!licensed) trial++;
+      sh.getRange(r, 5, 1, 2).setValues([[trial, total]]);
+    }
+    sh.getRange(r, 8, 1, 2).setValues([[now, p.v || row[8]]]);
+    return out_({
+      ok: !blocked && (licensed || trial < TRIAL),
+      blocked: blocked,
+      expiry: exp && !isNaN(exp) ? Utilities.formatDate(exp, Session.getScriptTimeZone(), 'yyyyMMdd') : '',
+      trialLeft: Math.max(0, TRIAL - trial),
+      now: now.getTime()
+    });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** '+30일' 체크 → 만료일 30일 연장 */
+function onEdit(e) {
+  const rg = e.range, sh = rg.getSheet();
+  if (sh.getName() !== SHEET || rg.getColumn() !== 4 || rg.getRow() < 2 || String(e.value).toUpperCase() !== 'TRUE') return;
+  const cell = sh.getRange(rg.getRow(), 3);
+  const cur = cell.getValue();
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const base = (cur instanceof Date && cur > today) ? new Date(cur) : today;
+  base.setDate(base.getDate() + 30);
+  cell.setValue(base).setNumberFormat('yyyy-mm-dd');
+  rg.setValue(false);
+}
+
+function out_(o) {
+  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+}

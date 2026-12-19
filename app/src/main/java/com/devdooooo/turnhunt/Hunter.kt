@@ -247,7 +247,7 @@ class Hunter(private val svc: TapService) {
                 Phase.BACK -> {
                     goBack()
                     turn++
-                    License.addTrialTurn(svc)
+                    withContext(Dispatchers.IO) { License.addTrialTurn(svc) }
                     if (!License.isLicensed(svc)) DLog.i("  체험 ${License.trialUsed(svc)}/${License.TRIAL_TURNS}턴")
                     // 리포트: 여관 도착 후 경험치 읽어서 이번 턴 획득량 기록
                     val e0 = expStart

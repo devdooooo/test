@@ -396,14 +396,25 @@ class TapService : AccessibilityService() {
 /** 실행 / 정지 / 종료 — 앱 화면, 플로팅 바, 볼륨키, 알림에서 공통으로 사용 */
 object Controller {
 
+    @Volatile private var checkedAt = 0L
+
     fun start(ctx: Context): Boolean {
+        // 인증 서버 확인 (네트워크라 백그라운드에서 → 끝나면 다시 start). 1분 안에 확인했으면 건너뜀
+        if (android.os.SystemClock.uptimeMillis() - checkedAt > 60_000) {
+            Toast.makeText(ctx, "인증 확인 중…", Toast.LENGTH_SHORT).show()
+            Thread {
+                License.checkOnline(ctx, force = true)
+                checkedAt = android.os.SystemClock.uptimeMillis()
+                android.os.Handler(android.os.Looper.getMainLooper()).post { start(ctx) }
+            }.start()
+            return false
+        }
         val svc = TapService.instance
         if (svc == null) {
             Toast.makeText(ctx, "먼저 접근성에서 두두 턴사냥을 켜 주세요", Toast.LENGTH_SHORT).show()
             return false
         }
         val p = Prefs(ctx)
-        Thread { License.checkOnline(ctx) }.start()
         if (!License.canRun(ctx)) {
             Toast.makeText(ctx, License.statusText(ctx), Toast.LENGTH_LONG).show()
             ctx.startActivity(Intent(ctx, LicenseActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
