@@ -55,11 +55,37 @@ class MainActivity : Activity() {
         window.statusBarColor = BG
         if (Build.VERSION.SDK_INT >= 23) window.decorView.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
 
-        root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(px(16), px(20), px(16), px(40))
+        // ---- 화면: 위 페이지(스크롤) + 아래 탭 바 ----
+        val pages = Array(TABS.size) {
+            LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(16), px(16), px(16), px(24)) }
         }
-        setContentView(ScrollView(this).apply { setBackgroundColor(BG); addView(root) })
+        val frame = android.widget.FrameLayout(this)
+        val scrolls = pages.map { pg -> ScrollView(this).apply { addView(pg); visibility = android.view.View.GONE } }
+        scrolls.forEach { frame.addView(it) }
+        val tabBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(Color.WHITE)
+            elevation = 8 * dp
+        }
+        val tabViews = TABS.mapIndexed { i, (icon, label) ->
+            TextView(this).apply {
+                text = "$icon\n$label"; textSize = 11f; gravity = Gravity.CENTER
+                setPadding(0, px(8), 0, px(10))
+                setOnClickListener { selectTab(i) }
+            }.also { tabBar.addView(it, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)) }
+        }
+        selectTab = { i ->
+            scrolls.forEachIndexed { k, v -> v.visibility = if (k == i) android.view.View.VISIBLE else android.view.View.GONE }
+            tabViews.forEachIndexed { k, v -> v.setTextColor(if (k == i) ACCENT else SUB); v.typeface = if (k == i) Typeface.DEFAULT_BOLD else Typeface.DEFAULT }
+            p.lastTab = i
+        }
+        setContentView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(BG)
+            addView(frame, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(tabBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        })
+        root = pages[0]
 
         // 제목을 7번 연속 탭하면 관리자 모드 켜기/끄기 (디버그 기록 칸이 관리자에게만 보임)
         var taps = 0; var lastTap = 0L
@@ -112,11 +138,15 @@ class MainActivity : Activity() {
             "여관열쇠로 안 들어가지면: 귀환 → 말하는 두루마리 › 말하는 섬 여관 → 셀레나 › 방을 대여한다 (이미 빌렸으면 건너뜀) → 셀레나 › 방 또는 홀로 들어간다"
         ))
 
+        // ===== 탭 2: 퍼플 버튼 =====
+        root = pages[1]
         // ---- 퍼플 버튼 ----
         val keyCard = card("퍼플 버튼 (행동마다 누를 키)")
         keyCard.addView(sub("탭해서 바꾸기. '안 씀'이면 그 단계를 건너뛰어요 (축순·ATS·여관열쇠는 꼭 필요)"))
         for (sp in Spot.values().filter { it.isAction }) keyRow(keyCard, sp)
 
+        // ===== 탭 3: 턴 설정 =====
+        root = pages[2]
         // ---- 턴 설정 ----
         val cfg = card("턴 설정")
         num(cfg, "MP 귀환 기준 (% 이하)", p.mpReturn) { p.mpReturn = it.coerceIn(0, 90) }
@@ -134,6 +164,8 @@ class MainActivity : Activity() {
         toggle(cfg, "여관열쇠 쓰기 전에 ATS 끄기", p.atsOffBeforeReturn) { p.atsOffBeforeReturn = it }
         toggle(cfg, "멈추면 진동", p.vibrate) { p.vibrate = it }
 
+        // ===== 탭 4: 리포트 (+ 관리자 기록) =====
+        root = pages[3]
         // ---- ATS 리포트 ----
         val rep = card("ATS 리포트")
         rep.addView(sub("턴마다 화면 왼쪽 아래 경험치 %를 읽어서 1회당 · 시간당 · 일간 · 주간으로 보여줘요. 플로팅 바 [리포트]로도 열 수 있어요."))
@@ -160,12 +192,19 @@ class MainActivity : Activity() {
         button(dbg, "관리자 모드 끄기") { p.admin = false; DLog.init(this); recreate() }
         }
 
+        // ===== 탭 5: 이미지 =====
+        root = pages[4]
         // ---- 위치 상태 ----
         val sp = card("이미지로 찾는 것 (등록은 플로팅 바 [위치] › 📷)")
         spotText = sub("")
         sp.addView(spotText)
 
+        selectTab(p.lastTab.coerceIn(0, TABS.size - 1))
     }
+
+    /** 아래 탭: 아이콘 글자, 이름 */
+    private val TABS = listOf("🏠" to "홈", "🎮" to "퍼플 버튼", "⚙️" to "턴 설정", "📊" to "리포트", "🖼️" to "이미지")
+    private var selectTab: (Int) -> Unit = {}
 
     override fun onResume() {
         super.onResume()
