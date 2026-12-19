@@ -42,7 +42,7 @@ object Vision {
         put("TALK_TRIA", Spec(DIALOG, 0.88))                                   // 두루마리 목록 '[트리아] 중앙 시장'
         put("SHOP_SEARCH", Spec(DIALOG, 0.85))                                 // '사고 싶은 아이템을 입력하세요.'
         put("SUG_SCROLL", Spec(intArrayOf(430, 92, 800, 200), 0.88))           // 검색어 아래 목록의 '순간이동 주문서'
-        put("FILT_BLESS", Spec(DIALOG, 0.88, tx = 80, ty = 16))                 // '축복전체 ▾' → 글자가 아니라 ▾ 화살표를 눌러야 펼쳐짐
+        put("FILT_BLESS", Spec(DIALOG, 0.88, tx = 97, ty = 16))                 // '축복전체 ▾' → 글자가 아니라 ▾ 화살표를 눌러야 펼쳐짐
         put("FILT_OPT", Spec(intArrayOf(430, 140, 800, 260), 0.90))            // 펼친 목록의 '축복'
         put("RES_ROW", Spec(intArrayOf(430, 130, 800, 660), 0.93, topmost = true))   // 검색 결과 첫 줄(축순 그림 + 이름, 가장 싼 것)
         put("YES_NO", Spec(intArrayOf(1100, 940, 1700, 1075), 0.88, tx = 36, ty = 12))  // 아래 채팅줄 'Yes/ No' → Yes
