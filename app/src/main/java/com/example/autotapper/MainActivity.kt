@@ -792,7 +792,7 @@ class MainActivity : Activity() {
         p.colorInterval = etColorInt.text.toString().toLongOrNull() ?: 200
         p.colorCooldown = etColorCd.text.toString().toLongOrNull() ?: 1000
         p.debuffEnabled = swDebuff.isChecked
-        p.debuffThreshold = (etDebThr.text.toString().toLongOrNull() ?: 82).coerceIn(50, 99)
+        p.debuffThreshold = (etDebThr.text.toString().toLongOrNull() ?: 70).coerceIn(50, 99)
         p.debuffInterval = (etDebInt.text.toString().toLongOrNull() ?: 300).coerceAtLeast(100)
         p.debuffCooldown = (etDebCd.text.toString().toLongOrNull() ?: 3000).coerceAtLeast(300)
         Debuff.list(this).also { l ->
