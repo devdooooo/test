@@ -46,7 +46,7 @@ class Prefs(ctx: Context) {
     var searchRangeW: Long get() = l("searchRangeW", 42); set(v) = sp.edit().putLong("searchRangeW", v).apply()
     var searchRangeH: Long get() = l("searchRangeH", 56); set(v) = sp.edit().putLong("searchRangeH", v).apply()
     /** 원 바퀴 수 — 많을수록 빽빽하게 */
-    var searchRows: Long get() = l("searchRings2", 8); set(v) = sp.edit().putLong("searchRings2", v).apply()
+    var searchRows: Long get() = l("searchRings3", 10); set(v) = sp.edit().putLong("searchRings3", v).apply()
     /** 가장 큰 원 한 바퀴 시간 — 길수록 꼼꼼하게 (이름이 뜰 시간 확보) */
     var searchSwipeMs: Long get() = l("searchRingMs2", 800); set(v) = sp.edit().putLong("searchRingMs2", v).apply()
     var searchIntervalMs: Long get() = l("searchIntervalMs", 1000); set(v) = sp.edit().putLong("searchIntervalMs", v).apply()

@@ -740,7 +740,7 @@ class MainActivity : Activity() {
         p.searchKeywords = etSearchKw.text.toString()
         p.searchRangeW = (etSearchRange.text.toString().toLongOrNull() ?: 42).coerceIn(10, 100)
         p.searchRangeH = (etSearchRangeH.text.toString().toLongOrNull() ?: 56).coerceIn(10, 100)
-        p.searchRows = (etSearchRows.text.toString().toLongOrNull() ?: 8).coerceIn(1, 15)
+        p.searchRows = (etSearchRows.text.toString().toLongOrNull() ?: 10).coerceIn(1, 15)
         p.searchSwipeMs = (etSearchSwipe.text.toString().toLongOrNull() ?: 800).coerceIn(120, 5000)
         p.searchIntervalMs = (etSearchInt.text.toString().toLongOrNull() ?: 1000).coerceAtLeast(0)
         p.searchCooldownMs = (etSearchCd.text.toString().toLongOrNull() ?: 4000).coerceAtLeast(500)

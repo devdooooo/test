@@ -152,7 +152,9 @@ class TapService : AccessibilityService() {
         val rings = p.searchRows.toInt().coerceIn(1, 15)
         val c = Search.cfg(this)
         val (mrx, mry) = Search.radii(this, c, p)
-        val k = (searchRow + 1f) / rings
+        // 원 반지름을 가운데부터 고르게: (i+0.5)/rings → 가장 안쪽 원이 중심 근처까지 덮고,
+        // 타원 안 어느 점이든 가장 가까운 원과의 거리가 '원 간격의 절반' 이하 (안쪽도 꽉 차게)
+        val k = (searchRow + 0.5f) / rings
         val rx = mrx * k; val ry = mry * k
         val oval = android.graphics.RectF(c.x1 - rx, c.y1 - ry, c.x1 + rx, c.y1 + ry)
         val path = Path().apply {
