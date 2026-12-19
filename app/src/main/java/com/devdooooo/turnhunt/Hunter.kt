@@ -551,7 +551,7 @@ class Hunter(private val svc: TapService) {
                 DLog.i("  상점 축순 줄 후보 %.2f (그림 확인 %s)".format(r.score, if (ok) "✓" else "✗"))
                 if (ok) {
                     // 누를 곳: 줄 안 (템플릿 기준 67,28 — 이름 아래 가격 줄 근처)
-                    val (sx, sy) = r.left + r.w * 67f / 282f to r.top + r.h * 28f / 30f
+                    val (sx, sy) = r.left + r.w * 67f / 242f to r.top + r.h * 28f / 30f
                     return Vision.Hit(sx, sy, r.score)
                 }
             }
