@@ -9,6 +9,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 
 /** 턴을 멈춰야 하는 상황 (msg = 사용자에게 보여줄 이유) */
 /** fatal = 다시 시도해도 소용없음 (사망·연결 끊김) → 바로 멈추고 알림 */
@@ -501,17 +502,34 @@ class Hunter(private val svc: TapService) {
         if (!typeText("순간이동")) return false
         if (!tapTpl("SUG_SCROLL", 4000, 900)) return false
         setStatus("축순 구매 · 축복만 보기")
-        if (!tapTpl("FILT_BLESS", 3000, 600)) return false
-        if (!tapTpl("FILT_OPT", 3000, 1200)) return false
-        setStatus("축순 구매 · 가장 싼 축순 → 상점으로 이동")
-        if (!tapTpl("RES_ROW", 4000, 500)) return false
-        if (!waitTpl("YES_NO", 2000)) { tapTpl("RES_ROW", 2000, 500) }   // 한 번 더 눌러야 뜨는 경우
-        if (!tapTpl("YES_NO", 3000, 500)) return false
+        // '축복전체 ▾' 는 한 번 눌러서는 목록이 안 펼쳐질 때가 있음 → 펼쳐질 때까지 최대 3번
+        var opened2 = false
+        repeat(3) {
+            if (opened2) return@repeat
+            if (!tapTpl("FILT_BLESS", 3000, 300)) return false
+            opened2 = waitTpl("FILT_OPT", 1500)
+        }
+        if (!opened2) { DLog.i("  '축복' 목록이 안 펼쳐짐"); DLog.shot("buy_nofilter"); return false }
+        if (!tapTpl("FILT_OPT", 2000, 1200)) return false
+        setStatus("축순 구매 · 가장 싼 축순 더블클릭 → 이동")
+        // 맨 위(가장 싼) 축순 줄을 더블클릭 2번 → '이동하시겠습니까? (y/n)' → Yes
+        var asked = false
+        repeat(2) {
+            if (asked) return@repeat
+            val row = find("RES_ROW") ?: run { pause(800); find("RES_ROW") }
+            if (row == null) { DLog.i("  검색 결과에 축순 줄이 없음 — 최고 ${Vision.last["RES_ROW"]}"); return@repeat }
+            svc.doubleTap(row.x, row.y); pause(350)
+            svc.doubleTap(row.x, row.y)
+            asked = waitTpl("YES_NO", 3000)
+        }
+        if (!asked) { DLog.i("  '이동하시겠습니까' 가 안 뜸"); DLog.shot("buy_noyes"); return false }
+        if (!tapTpl("YES_NO", 2000, 500)) return false
         if (!waitTpl("BUY_BTN", 10_000)) { DLog.i("  상점 창이 안 열림"); DLog.shot("buy_noshop"); return false }
         pause(600)
         setStatus("축순 구매 · ${cnt}개 입력")
-        // 상점 창에서 축순 그림인 줄만 (다른 물건이면 못 찾아서 사지 않음)
-        if (!tapTpl("SHOP_ROW", 3000, 500)) { DLog.i("  상점에 축순 모양 물건이 없음 → 안 삼"); return false }
+        // 판매자 상점에서 축순이 어디 있는지 모르므로 이미지로 찾음 (없으면 목록을 넘기며 찾기)
+        val row = findScrollInShop() ?: run { DLog.i("  상점에서 축순 모양 물건을 못 찾음 → 안 삼"); DLog.shot("buy_norow"); return false }
+        svc.tap(row.x, row.y); pause(500)
         if (!typeText(cnt.toString())) return false
         setStatus("축순 구매 · Buy")
         if (!tapTpl("BUY_BTN", 3000, 300)) return false
@@ -520,6 +538,30 @@ class Hunter(private val svc: TapService) {
         setStatus("축순 ${cnt}개 구매 완료")
         pause(800)
         return true
+    }
+
+    /** 상점 창에서 축순 줄 찾기: 줄(그림+이름) 일치 + 축순 그림 한 번 더 확인. 안 보이면 목록을 위로 넘김 */
+    private suspend fun findScrollInShop(): Vision.Hit? {
+        repeat(8) { n ->
+            val rows = withContext(Dispatchers.Default) { Vision.findAll(svc, "SHOP_ROW") }
+            val icons = withContext(Dispatchers.Default) { Vision.findAll(svc, "SCROLL_ICON") }
+            for (r in rows) {
+                // 같은 줄(세로 위치)에 축순 그림이 있어야 인정
+                val ok = icons.any { abs(it.y - (r.top + r.h / 2)) < r.h && it.x < r.left + r.w / 3 }
+                DLog.i("  상점 축순 줄 후보 %.2f (그림 확인 %s)".format(r.score, if (ok) "✓" else "✗"))
+                if (ok) {
+                    // 누를 곳: 줄 안 (템플릿 기준 67,28 — 이름 아래 가격 줄 근처)
+                    val (sx, sy) = r.left + r.w * 67f / 282f to r.top + r.h * 28f / 30f
+                    return Vision.Hit(sx, sy, r.score)
+                }
+            }
+            if (n == 7) return null
+            setStatus("축순 구매 · 상점 목록 넘겨서 찾는 중 (${n + 1})")
+            val (x1, y1) = Vision.toDev(640f, 520f); val (x2, y2) = Vision.toDev(640f, 160f)
+            svc.swipe(x1, y1, x2, y2)
+            pause(900)
+        }
+        return null
     }
 
     /** 구매 2번까지 시도, 그래도 안 되면 말하는 섬 여관으로 가서 멈춤 */

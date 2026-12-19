@@ -176,6 +176,14 @@ class TapService : AccessibilityService() {
     /** 키보드 닫기 (뒤로) */
     fun hideKeyboard() { performGlobalAction(GLOBAL_ACTION_BACK) }
 
+    /** 끌기 (목록 넘기기) */
+    fun swipe(x1: Float, y1: Float, x2: Float, y2: Float, ms: Long = 450) {
+        if (!canTapNow()) return
+        DLog.i("  끌기 (%.0f,%.0f)→(%.0f,%.0f)".format(x1, y1, x2, y2))
+        val path = Path().apply { moveTo(x1, y1); lineTo(x2, y2) }
+        dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, ms)).build(), null, null)
+    }
+
     /** 더블 터치: 한 동작 안에 두 번 (50ms 누름, 140ms 뒤 다시) */
     fun doubleTap(x: Float, y: Float) {
         if (!canTapNow()) { DLog.i("  더블터치 안 함 (%.0f,%.0f)".format(x, y)); return }
