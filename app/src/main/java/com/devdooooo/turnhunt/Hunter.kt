@@ -456,7 +456,69 @@ class Hunter(private val svc: TapService) {
             // 가득 참 → 지능 세트로 되돌리고 출발
             if (manaSet) { setStatus("턴 ${turn + 1} · 지능 세트"); switchSet(1) }
         }
+        if (pr.sellNalppa) sellNalppa()
         for (b in Spot.BUFFS) if (press(b, 0)) { setStatus(b.label); pause(pr.buffGap.toLong()) }
+    }
+
+    // ---------- 날빠 판매 (요정사냥과 같은 방식) ----------
+    /** 말하는 두루마리 › [오렌] 텔레포터 → 잡화상 비우스 → Sell → 목록 맨 밑 '날이 빠진 무기' 줄마다 ▲ → Sell. 실패해도 사냥은 계속 */
+    private suspend fun sellNalppa() {
+        val t = "턴 ${turn + 1} · 날빠 판매"
+        // 오렌으로
+        var arrived = false
+        for (n in 0 until 2) {
+            setStatus("$t · 말하는 두루마리 → [오렌] 텔레포터")
+            if (!press(Spot.TALK_SCROLL, 1200)) { DLog.i("  날빠 판매 건너뜀 — 말하는 두루마리 키 없음"); return }
+            val town = waitHit("TALK_TOWN", 4000)
+            if (town == null) { DLog.i("  두루마리에서 '[오렌] 텔레포터'를 못 찾음 — 최고 ${Vision.last["TALK_TOWN"]}"); DLog.shot("notfound_TALK_TOWN"); closeWindows(); continue }
+            svc.tap(town.x, town.y)
+            if (waitFor(8000) { it.zone == Zone.SAFE }) { pause(p.talkWait.toLong()); arrived = true; break }
+            closeWindows()
+        }
+        if (!arrived) { DLog.i("  날빠 판매 실패 — 오렌에 못 감"); return }
+        // 비우스 대화
+        var opened = find("BIUS_TITLE") != null
+        for (n in 0 until 3) {
+            if (opened) break
+            setStatus("$t · 잡화상 비우스 대화 (${n + 1}/3)")
+            val npc = waitHit("BIUS_NPC", 2500)
+            if (npc == null) { DLog.i("  비우스 못 찾음 — 최고 ${Vision.last["BIUS_NPC"]}"); DLog.shot("notfound_BIUS_NPC"); continue }
+            svc.tap(npc.x, npc.y)
+            opened = waitHit("BIUS_TITLE", 3000) != null
+            if (!opened) closeWindows()
+        }
+        if (!opened) { DLog.i("  날빠 판매 실패 — 비우스 대화창이 안 열림"); closeWindows(); return }
+        // Sell → 판매 목록
+        setStatus("$t · Sell")
+        val sell = waitHit("SELL_BTN", 3000)
+        if (sell == null) { DLog.i("  날빠 판매 실패 — 'Sell' 버튼 못 찾음 — 최고 ${Vision.last["SELL_BTN"]}"); closeWindows(); return }
+        svc.tap(sell.x, sell.y); pause(800)
+        if (waitHit("SELL_OK", 4000) == null) { DLog.i("  날빠 판매 실패 — 판매 목록이 안 열림"); DLog.shot("sell_nolist"); closeWindows(); return }
+        pause(400)
+        // 목록 맨 밑으로 (날빠는 아래쪽)
+        setStatus("$t · 목록 맨 밑으로")
+        repeat(4) {
+            val (x1, y1) = Vision.toDev(700f, 560f); val (x2, y2) = Vision.toDev(700f, 110f)
+            svc.swipe(x1, y1, x2, y2, 350); pause(450)
+        }
+        pause(500)
+        val rows = withContext(Dispatchers.Default) { Vision.findAll(svc, "SELL_ROW") }.sortedBy { it.top }
+        DLog.i("  날빠 줄 ${rows.size}개: " + rows.joinToString(" ") { "%.2f@(%.0f,%.0f)".format(it.score, it.left, it.top) })
+        if (rows.isEmpty()) { DLog.i("  날빠 없음 — 판매 안 함"); closeWindows(); return }
+        // 줄마다 개수 ▲ 한 번 (0 → 1). ▲ = 이름 템플릿(162×26) 왼쪽 위에서 (287, 50)
+        for (r in rows) {
+            val k = r.w / 162f
+            svc.tap(r.left + 287 * k, r.top + 50 * k)
+            pause(350)
+        }
+        setStatus("$t · ${rows.size}개 Sell")
+        val ok = find("SELL_OK")
+        if (ok == null) { DLog.i("  날빠 판매 실패 — 목록 아래 'Sell' 못 찾음"); closeWindows(); return }
+        svc.tap(ok.x, ok.y); pause(1200)
+        val end = now() + 3000
+        while (now() < end && find("SELL_OK") != null) pause(250)
+        if (find("SELL_OK") == null) DLog.i("  날빠 ${rows.size}개 판매 완료")
+        else { DLog.i("  날빠 판매 확인 안 됨 (목록이 안 닫힘)"); DLog.shot("sell_noclose"); closeWindows() }
     }
 
     // ---------- 이동 ----------

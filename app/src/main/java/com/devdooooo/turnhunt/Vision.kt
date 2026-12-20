@@ -59,6 +59,13 @@ object Vision {
         put("PORTAL2", Spec(GAME, 0.72))
         put("PORTAL_TITLE", Spec(DIALOG, 0.85))               // 대화창 제목 '공간의 일그러짐' (열렸는지 확인)
         put("INNKEEPER", Spec(GAME, 0.78))
+        // 날빠 판매 (요정사냥과 같은 방식): 말하는 두루마리 '[오렌] 텔레포터' → 잡화상 비우스 → Sell
+        put("TALK_TOWN", Spec(DIALOG, 0.88))                                   // 두루마리 즐겨찾기 '[오렌] 텔레포터'
+        put("BIUS_NPC", Spec(intArrayOf(800, 150, 1500, 800), 0.75))           // 오렌 텔레포터 옆 잡화상 비우스
+        put("BIUS_TITLE", Spec(intArrayOf(430, 0, 760, 120), 0.85))            // 대화창 제목 '비우스:'
+        put("SELL_BTN", Spec(DIALOG, 0.85))                                    // 대화창 'Sell'
+        put("SELL_ROW", Spec(DIALOG, 0.88))                                    // 판매 목록 '날이 빠진 무기' 줄
+        put("SELL_OK", Spec(intArrayOf(700, 560, 1030, 700), 0.80))            // 판매 목록 아래 'Sell'
         // PC방 던전 안내인 '오라클' (말하는 섬 여관 앞)
         put("ORA_NPC", Spec(GAME, 0.85, tx = 103, ty = 62))   // 이름표 '[PC방 던전 안내인]' → 그 아래 캐릭터를 누름
         put("ORA_TITLE", Spec(DIALOG, 0.88))                  // 대화창 제목 '오라클:'

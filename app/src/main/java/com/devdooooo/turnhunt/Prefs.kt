@@ -172,6 +172,8 @@ class Prefs(ctx: Context) {
     var huntAbyss: Boolean get() = b("huntAbyss", false); set(v) = pb("huntAbyss", v)
     /** PC방: 축순 대신 말하는 섬 여관 앞 '오라클(PC방 던전 안내인)'으로 바로 이동 */
     var pcRoom: Boolean get() = b("pcRoom", false); set(v) = pb("pcRoom", v)
+    /** MP가 다 차면 축순 쓰기 전에 오렌 잡화상(비우스)에서 날빠 판매 */
+    var sellNalppa: Boolean get() = b("sellNalppa", false); set(v) = pb("sellNalppa", v)
     var atsOffBeforeReturn: Boolean get() = b("atsOff", true); set(v) = pb("atsOff", v)
     /** 디버그 기록 (로그 + 실패 화면) */
     var debugLog: Boolean get() = b("debugLog", true); set(v) = pb("debugLog", v)
