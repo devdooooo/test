@@ -14,3 +14,4 @@
 - 다운로드: https://github.com/devdooooo/test/releases/download/elfats-latest/ElfATS.apk
 - 마을: 오렌 비우스(날빠 판매·뚱빨 유지 구매) → 하이네 시반(화살) → 켄트(어스 파티)
 - 판매: 날빠·마물의 기운
+- 말하는 두루마리: 퀵슬롯 F2 탭 → F9 → 위치 → F1 탭
