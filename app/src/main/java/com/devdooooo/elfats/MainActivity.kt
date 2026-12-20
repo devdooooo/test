@@ -226,6 +226,11 @@ class MainActivity : Activity() {
         modeBtn = button(cfg, "사냥 장소: " + modes[p.huntMode.coerceIn(0, 2)]) {
             android.app.AlertDialog.Builder(this).setTitle("사냥 장소").setItems(modes) { _, i -> p.huntMode = i; modeBtn.text = "사냥 장소: " + modes[i] }.show()
         }
+        val pcNames = Prefs.PC_DUNGEONS.map { it.first }.toTypedArray()
+        lateinit var pcBtn: TextView
+        pcBtn = button(cfg, "PC방 던전: " + pcNames[p.pcDungeon.coerceIn(0, pcNames.size - 1)]) {
+            android.app.AlertDialog.Builder(this).setTitle("PC방 오라클 › ATS 가능 사냥터").setItems(pcNames) { _, i -> p.pcDungeon = i; pcBtn.text = "PC방 던전: " + pcNames[i] }.show()
+        }
         num(cfg, "화살이 몇 개 이하면 보충하러 (0 = 개수 안 봄)", p.arrowMin) { p.arrowMin = it.coerceIn(0, 99999) }
         toggle(cfg, "여관열쇠 쓰기 전에 ATS 끄기", p.atsOffBeforeReturn) { p.atsOffBeforeReturn = it }
         toggle(cfg, "멈추면 진동", p.vibrate) { p.vibrate = it }

@@ -122,6 +122,16 @@ enum class Spot(
 @Volatile private var cache: Triple<Int, Int, Layout.M>? = null
 
 class Prefs(ctx: Context) {
+    companion object {
+        /** PC방 오라클 'ATS 가능 사냥터' (노란 글씨) — 이름, 이미지 */
+        val PC_DUNGEONS = listOf(
+            "버림받은 자들의 땅" to "ORA_LAND",
+            "버림받은 자들의 땅:심연" to "ORA_ABYSS",
+            "그림자 신전" to "ORA_SHADOW",
+            "그림자 신전:심연" to "ORA_SHADOW_ABYSS"
+        )
+    }
+
     private val app = ctx.applicationContext
     private val sp = app.getSharedPreferences("cfg", Context.MODE_PRIVATE)
 
@@ -232,6 +242,8 @@ class Prefs(ctx: Context) {
     var maxTurns: Int get() = i("maxTurns", 0); set(v) = pi("maxTurns", v)
     /** 입장할 사냥터: false = 버림받은 자들의 땅, true = 버림받은 자들의 땅:심연 */
     var huntAbyss: Boolean get() = b("huntAbyss", false); set(v) = pb("huntAbyss", v)
+    /** PC방 오라클에서 갈 ATS 던전 (0..3, PC_DUNGEONS) */
+    var pcDungeon: Int get() = i("pcDungeon", if (huntAbyss) 1 else 0); set(v) = pi("pcDungeon", v)
     /** PC방: 축순 대신 말하는 섬 여관 앞 '오라클(PC방 던전 안내인)'으로 바로 이동 */
     /** 사냥 장소: 0 = ATS 던전(축순 → 일그러짐), 1 = 필드(축순 기억 위치에서 바로 ATS), 2 = PC방 던전(오라클) */
     var huntMode: Int get() = i("huntMode", if (b("pcRoom", false)) 2 else 0); set(v) = pi("huntMode", v)

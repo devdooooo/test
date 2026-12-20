@@ -86,6 +86,8 @@ object Vision {
         put("ORA_TITLE", Spec(DIALOG, 0.88))                  // 대화창 제목 '오라클:'
         put("ORA_LAND", Spec(DIALOG, 0.88))                   // '버림받은 자들의 땅 [Lv30~49]'
         put("ORA_ABYSS", Spec(DIALOG, 0.90))                  // '버림받은 자들의 땅:심연' (땅 줄과 0.80 정도라 구분됨)
+        put("ORA_SHADOW", Spec(DIALOG, 0.90))                 // '그림자 신전 [Lv40~59]'
+        put("ORA_SHADOW_ABYSS", Spec(DIALOG, 0.90))           // '그림자 신전:심연'
         Key.BUTTONS.forEach { put(it.tpl!!, Spec(null, 0.90)) }
     }
 

@@ -715,7 +715,8 @@ class Hunter(private val svc: TapService) {
     // ---------- PC방: 오라클로 이동 ----------
     /** 말하는 두루마리 → 말하는 섬 여관(앞) → 오라클 → 버땅/심연 → ATS 남은시간으로 입장 확인. 사냥터 안이면 true */
     private suspend fun pcGo(): Boolean {
-        val abyss = p.huntAbyss
+        val d = p.pcDungeon.coerceIn(0, Prefs.PC_DUNGEONS.size - 1)
+        val (dName, dTpl) = Prefs.PC_DUNGEONS[d]
         repeat(3) { tries ->
             // 오라클이 안 보이면(여관 방 안 등) 말하는 두루마리로 여관 앞으로
             if (find("ORA_NPC") == null) {
@@ -735,10 +736,16 @@ class Hunter(private val svc: TapService) {
                 if (waitHit("ORA_TITLE", 2500) != null) { opened = true; break }
             }
             if (!opened) { closeWindows(); return@repeat }
-            // 버림받은 자들의 땅 / 심연
-            val name = if (abyss) "ORA_ABYSS" else "ORA_LAND"
-            setStatus("턴 ${turn + 1} · PC방 · ${if (abyss) "버림받은 자들의 땅:심연" else "버림받은 자들의 땅"}")
-            val opt = waitHit(name, 2500)
+            // ATS 가능 사냥터 (노란 글씨): 버림받은 자들의 땅 / 심연 / 그림자 신전 / 심연
+            val name = dTpl
+            setStatus("턴 ${turn + 1} · PC방 · $dName")
+            var opt: Vision.Hit? = null
+            val oEnd = now() + 2500
+            while (opt == null && now() < oEnd) {
+                val hits = withContext(Dispatchers.Default) { Vision.findAll(svc, name) }
+                opt = hits.firstOrNull { Vision.isYellow(it) } ?: hits.firstOrNull()
+                if (opt == null) pause(200)
+            }
             if (opt == null) { DLog.i("  오라클 목록에서 못 찾음 — 최고 ${Vision.last[name]}"); DLog.shot("notfound_$name"); closeWindows(); return@repeat }
             svc.tap(opt.x, opt.y)
             // 이동 기다림 (여관 앞을 벗어남). '발을 내딛는다'가 나오면 누름
