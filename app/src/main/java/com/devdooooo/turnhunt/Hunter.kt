@@ -502,21 +502,28 @@ class Hunter(private val svc: TapService) {
         }
         pause(500)
         val rows = withContext(Dispatchers.Default) { Vision.findAll(svc, "SELL_ROW") }.sortedBy { it.top }
-        DLog.i("  날빠 줄 ${rows.size}개: " + rows.joinToString(" ") { "%.2f@(%.0f,%.0f)".format(it.score, it.left, it.top) })
-        if (rows.isEmpty()) { DLog.i("  날빠 없음 — 판매 안 함"); closeWindows(); return }
+        val mamul = if (p.sellMamul) withContext(Dispatchers.Default) { Vision.findAll(svc, "SELL_ROW2") }.sortedBy { it.top } else emptyList()
+        DLog.i("  날빠 줄 ${rows.size}개 · 마물의 기운 줄 ${mamul.size}개")
+        if (rows.isEmpty() && mamul.isEmpty()) { DLog.i("  날빠·마물 없음 — 판매 안 함"); closeWindows(); return }
         // 줄마다 개수 ▲ 한 번 (0 → 1). ▲ = 이름 템플릿(162×26) 왼쪽 위에서 (287, 50)
         for (r in rows) {
             val k = r.w / 162f
             svc.tap(r.left + 287 * k, r.top + 50 * k)
             pause(350)
         }
-        setStatus("$t · ${rows.size}개 Sell")
+        // 마물의 기운: 같은 줄 모양 → ▲ = 이름 템플릿(162×26) 왼쪽 위에서 (287, 51)
+        for (r in mamul) {
+            val k = r.w / 162f
+            svc.tap(r.left + 287 * k, r.top + 51 * k)
+            pause(350)
+        }
+        setStatus("$t · 날빠 ${rows.size} · 마물 ${mamul.size} Sell")
         val ok = find("SELL_OK")
         if (ok == null) { DLog.i("  날빠 판매 실패 — 목록 아래 'Sell' 못 찾음"); closeWindows(); return }
         svc.tap(ok.x, ok.y); pause(1200)
         val end = now() + 3000
         while (now() < end && find("SELL_OK") != null) pause(250)
-        if (find("SELL_OK") == null) DLog.i("  날빠 ${rows.size}개 판매 완료")
+        if (find("SELL_OK") == null) DLog.i("  날빠 ${rows.size}개 · 마물의 기운 ${mamul.size}줄 판매 완료")
         else { DLog.i("  날빠 판매 확인 안 됨 (목록이 안 닫힘)"); DLog.shot("sell_noclose"); closeWindows() }
     }
 

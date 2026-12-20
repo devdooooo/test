@@ -175,6 +175,8 @@ class Prefs(ctx: Context) {
     var pcRoom: Boolean get() = b("pcRoom", false); set(v) = pb("pcRoom", v)
     /** MP가 다 차면 축순 쓰기 전에 오렌 잡화상(비우스)에서 날빠 판매 */
     var sellNalppa: Boolean get() = b("sellNalppa", false); set(v) = pb("sellNalppa", v)
+    /** 날빠 팔 때 '마물의 기운'도 같이 판매 */
+    var sellMamul: Boolean get() = b("sellMamul", true); set(v) = pb("sellMamul", v)
     var atsOffBeforeReturn: Boolean get() = b("atsOff", true); set(v) = pb("atsOff", v)
     /** 디버그 기록 (로그 + 실패 화면) */
     var debugLog: Boolean get() = b("debugLog", true); set(v) = pb("debugLog", v)

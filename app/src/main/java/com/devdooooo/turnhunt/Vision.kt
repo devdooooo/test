@@ -65,6 +65,7 @@ object Vision {
         put("BIUS_TITLE", Spec(intArrayOf(430, 0, 760, 120), 0.85))            // 대화창 제목 '비우스:'
         put("SELL_BTN", Spec(DIALOG, 0.85))                                    // 대화창 'Sell'
         put("SELL_ROW", Spec(DIALOG, 0.88))                                    // 판매 목록 '날이 빠진 무기' 줄
+        put("SELL_ROW2", Spec(DIALOG, 0.88))                                   // 판매 목록 '마물의 기운' 줄
         put("SELL_OK", Spec(intArrayOf(700, 560, 1030, 700), 0.80))            // 판매 목록 아래 'Sell'
         // PC방 던전 안내인 '오라클' (말하는 섬 여관 앞)
         put("ORA_NPC", Spec(GAME, 0.85, tx = 103, ty = 62))   // 이름표 '[PC방 던전 안내인]' → 그 아래 캐릭터를 누름

@@ -224,6 +224,7 @@ class MainActivity : Activity() {
         toggle(cfg, "입장: 버림받은 자들의 땅:심연 (끄면 버림받은 자들의 땅)", p.huntAbyss) { p.huntAbyss = it }
         toggle(cfg, "PC방: 축순 대신 오라클(PC방 던전 안내인)로 이동", p.pcRoom) { p.pcRoom = it }
         toggle(cfg, "날빠판매 ON (MP 다 차면 축순 전에 오렌 비우스에서 판매 — 두루마리 즐겨찾기에 '[오렌] 텔레포터' 필요)", p.sellNalppa) { p.sellNalppa = it }
+        toggle(cfg, "날빠 팔 때 마물의 기운도 같이 판매", p.sellMamul) { p.sellMamul = it }
         toggle(cfg, "여관열쇠 쓰기 전에 ATS 끄기", p.atsOffBeforeReturn) { p.atsOffBeforeReturn = it }
         toggle(cfg, "멈추면 진동", p.vibrate) { p.vibrate = it }
         toggle(cfg, "멈추면 알림 소리", p.sound) { p.sound = it }
