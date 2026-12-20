@@ -155,6 +155,47 @@ object Vision {
         return out to m
     }
 
+    /**
+     * 장비 세트 아이콘 읽기 — 1 = 지능, 2 = 엠틱. null = 못 읽음.
+     * 아이콘 전체(장비 글자·화살표)는 1·2가 거의 같아서 점수 차이가 안 남(실측 0.82 vs 0.80)
+     * → 아이콘 자리를 먼저 찾고, 그 안에서 가운데 숫자 부분만 따로 비교 (실측 0.90 vs 0.68).
+     */
+    @Synchronized fun readEquip(ctx: Context): Triple<Int?, Double, Double>? {
+        if (!init(ctx)) return null
+        val t1 = tpl(ctx, "EQUIP1") ?: return null
+        val t2 = tpl(ctx, "EQUIP2") ?: return null
+        val (f, _) = grab() ?: return null
+        val r = SPECS["EQUIP1"]?.roi ?: intArrayOf(1450, 820, 1900, 1080)
+        val x0 = r[0].coerceIn(0, f.cols() - 1); val y0 = r[1].coerceIn(0, f.rows() - 1)
+        val roi = Rect(x0, y0, (r[2] - x0).coerceAtMost(f.cols() - x0), (r[3] - y0).coerceAtMost(f.rows() - y0))
+        if (t1.cols() > roi.width || t1.rows() > roi.height || t2.cols() > roi.width || t2.rows() > roi.height) return null
+        val area = Mat(f, roi)
+        fun best(t: Mat, img: Mat): Core.MinMaxLocResult {
+            val res = Mat(); Imgproc.matchTemplate(img, t, res, Imgproc.TM_CCOEFF_NORMED)
+            val mm = Core.minMaxLoc(res); res.release(); return mm
+        }
+        val m1 = best(t1, area); val m2 = best(t2, area)
+        val icon = if (m1.maxVal >= m2.maxVal) m1 else m2
+        val tw = maxOf(t1.cols(), t2.cols()); val th = maxOf(t1.rows(), t2.rows())
+        last["EQUIP"] = "아이콘 %.2f".format(icon.maxVal)
+        if (icon.maxVal < 0.65) return Triple(null, 0.0, 0.0)
+        // 찾은 아이콘 자리 (여유 4px)
+        val ix = (icon.maxLoc.x.toInt() - 4).coerceAtLeast(0); val iy = (icon.maxLoc.y.toInt() - 4).coerceAtLeast(0)
+        val box = Mat(area, Rect(ix, iy, minOf(tw + 8, area.cols() - ix), minOf(th + 8, area.rows() - iy)))
+        fun digit(t: Mat) = Mat(t, Rect(t.cols() * 14 / 64, t.rows() * 24 / 64, t.cols() * 36 / 64, t.rows() * 36 / 64))
+        val d1 = digit(t1); val d2 = digit(t2)
+        val a = if (d1.cols() <= box.cols() && d1.rows() <= box.rows()) best(d1, box).maxVal else 0.0
+        val b = if (d2.cols() <= box.cols() && d2.rows() <= box.rows()) best(d2, box).maxVal else 0.0
+        last["EQUIP"] = "아이콘 %.2f · 숫자1 %.2f 숫자2 %.2f".format(icon.maxVal, a, b)
+        val res = when {
+            maxOf(a, b) < 0.70 -> null
+            a - b >= 0.10 -> 1
+            b - a >= 0.10 -> 2
+            else -> null
+        }
+        return Triple(res, a, b)
+    }
+
     /** 이름의 이미지를 최근 화면에서 찾음 (기준 일치율 이상일 때만). 좌표는 실제 화면 px */
     fun find(ctx: Context, name: String): Hit? {
         if (!init(ctx)) return null

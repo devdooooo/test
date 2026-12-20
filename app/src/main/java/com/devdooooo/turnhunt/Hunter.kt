@@ -42,17 +42,11 @@ class Hunter(private val svc: TapService) {
         var tries = 0
         while (true) {
             CaptureService.wantAt = now(); pause(250)
-            val a = find("EQUIP1"); val b = find("EQUIP2")
-            val sa = a?.score ?: 0.0; val sb = b?.score ?: 0.0
+            val e = withContext(Dispatchers.Default) { Vision.readEquip(svc) }
+            val r = e?.first; val sa = e?.second ?: 0.0; val sb = e?.third ?: 0.0
             tries++
-            val r = when {
-                a == null && b == null -> null
-                kotlin.math.abs(sa - sb) < 0.06 -> null
-                sa > sb -> 1
-                else -> 2
-            }
             if (r != null || now() >= end) {
-                DLog.i("  장비 세트 읽기: ${r ?: "?"} (${tries}번 · 1=%.2f 2=%.2f)".format(sa, sb))
+                DLog.i("  장비 세트 읽기: ${r ?: "?"} (${tries}번 · 숫자 1=%.2f 2=%.2f)".format(sa, sb))
                 return r
             }
         }
