@@ -1000,7 +1000,7 @@ class Hunter(private val svc: TapService) {
                 tried.removeAll { now() - it.third > 3000 }
                 val all = withContext(Dispatchers.Default) { Vision.findUndeads(svc) }
                 val u = all.filter { h -> tried.none { abs(it.first - h.left) < 80 && abs(it.second - h.top) < 80 } }
-                    .map { it to Math.hypot((it.left - 1170f).toDouble(), (it.top - 450f).toDouble()) }
+                    .map { it to Math.hypot((it.left - 1170f).toDouble(), (it.top - 390f).toDouble()) }
                     .filter { it.second <= 520 }
                     .minByOrNull { it.second }?.first
                 if (u != null && press(Spot.TURN_UNDEAD, 100)) {

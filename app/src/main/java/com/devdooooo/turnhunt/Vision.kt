@@ -370,18 +370,20 @@ object Vision {
         Imgproc.resize(g, half, Size(720.0, 425.0), 0.0, 0.0, Imgproc.INTER_AREA); g.release()
         val out = ArrayList<Hit>()
         val res = Mat()
-        for (i in 0 until 6) {
+        // 모습 12개 (fb 2/5: 태블릿 녹화에서 6개 추가). 기준 0.66 — 눕거나 다른 몬스터는 0.64 이하였음
+        for (i in 0 until 12) {
             val t = tpl(ctx, "UD_$i") ?: continue
             Imgproc.matchTemplate(half, t, res, Imgproc.TM_CCOEFF_NORMED)
             repeat(4) {
                 val mm = Core.minMaxLoc(res)
-                if (mm.maxVal < 0.62) return@repeat
+                if (mm.maxVal < 0.66) return@repeat
                 val lx = mm.maxLoc.x.toInt(); val ly = mm.maxLoc.y.toInt()
                 val sub = Mat(half, Rect(lx, ly, t.cols(), t.rows()))
                 val mean = org.opencv.core.MatOfDouble(); val sd = org.opencv.core.MatOfDouble()
                 Core.meanStdDev(sub, mean, sd); val s = sd.toArray()[0]; sub.release()
-                if ((mm.maxVal >= 0.62 && s >= 25) || (mm.maxVal >= 0.66 && s >= 8)) {
-                    val cx = 450f + (lx + t.cols() / 2f) * 2f; val cy = (ly + t.rows() / 2f) * 2f
+                val cx = 450f + (lx + t.cols() / 2f) * 2f; val cy = (ly + t.rows() / 2f) * 2f
+                val me = abs(cx - 1170f) < 50 && abs(cy - 390f) < 70   // 내 캐릭터 자리는 빼기
+                if (s >= 8 && !me) {
                     if (out.none { abs(it.left - cx) < 70 && abs(it.top - cy) < 70 }) out += Hit(m.x(cx), m.y(cy), mm.maxVal, cx, cy)
                 }
                 // 이 자리 주변은 지우고 다음 후보
