@@ -1243,10 +1243,8 @@ class Hunter(private val svc: TapService) {
         // 맨 밑 화면에 보이는 것만 판매 (날빠·마물은 늘 아래에 쌓임)
         val pr = p
         val rows = if (pr.isOn(Spot.SELL_NALPPA)) withContext(Dispatchers.Default) { Vision.findAll(svc, "SELL_ROW") }.sortedBy { it.top } else emptyList()
-        val mamul = if (pr.isOn(Spot.SELL_MAMUL) && Vision.hasUser(svc, "SELL_ROW2"))
+        val mamul = if (pr.isOn(Spot.SELL_MAMUL))
             withContext(Dispatchers.Default) { Vision.findAll(svc, "SELL_ROW2") }.sortedBy { it.top } else emptyList()
-        if (pr.isOn(Spot.SELL_MAMUL) && !Vision.hasUser(svc, "SELL_ROW2"))
-            EventLog.add(svc, EventLog.Kind.INFO, "마물 판매 건너뜀 — 판매 목록의 '마물의 기운' 줄을 [위치] › 상점 › '마물판매' 📷로 등록해 주세요")
         DLog.i("  날빠 줄 ${rows.size}개 · 마물 줄 ${mamul.size}개")
         if (rows.isEmpty() && mamul.isEmpty()) {
             EventLog.add(svc, EventLog.Kind.INFO, "팔 날빠·마물 없음 — 판매 안 함")
@@ -1258,10 +1256,10 @@ class Hunter(private val svc: TapService) {
             svc.tap(r.left + 287 * k, r.top + 50 * k)
             pause(350)
         }
-        // 마물(내가 등록한 이미지): ▲ 칸은 모든 줄이 같은 세로줄(기준 x 837), 이름 가운데보다 37 아래
-        val s = Vision.toDev(1f, 0f).first - Vision.toDev(0f, 0f).first
+        // 마물의 기운: 같은 줄 모양 → ▲ = 이름 템플릿(162×26) 왼쪽 위에서 (287, 51)
         for (r in mamul) {
-            svc.tap(Vision.toDev(837f, 0f).first, r.y + 37 * s)
+            val k = r.w / 162f
+            svc.tap(r.left + 287 * k, r.top + 51 * k)
             pause(350)
         }
         setStatus("판매 · 날빠 ${rows.size} · 마물 ${mamul.size} Sell")

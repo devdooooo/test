@@ -90,7 +90,7 @@ enum class Spot(
     SHOP_NPC_E("오렌 잡화상 비우스 (좌표로 누름 — 오렌 텔레포터 도착 자리가 늘 같음)", "비우스", Group.SHOP, 1753, 468),
     SHOP_SELL_TAB("상점 대화: Sell", "판매탭", Group.SHOP, 745, 464, tpl = "SELL_BTN"),
     SELL_NALPPA("판매: 날빠", "날빠판매", Group.SHOP, 620, 360, optional = true),
-    SELL_MAMUL("판매: 마물의 기운 (판매 목록에서 그 줄을 📷 등록)", "마물판매", Group.SHOP, 620, 420, tpl = "SELL_ROW2", optional = true),
+    SELL_MAMUL("판매: 마물의 기운", "마물판매", Group.SHOP, 620, 420, tpl = "SELL_ROW2", optional = true),
     SHOP_BUY_TAB("상점 대화: Buy", "구매탭", Group.SHOP, 595, 464),
     BUY_ARROW("구매: 화살 (하이네 시반, 이미지로 자동)", "화살구매", Group.SHOP, 620, 360, optional = true),
     BUY_TELE("구매: 축순", "축순구매", Group.SHOP, 620, 420, optional = true),
@@ -171,7 +171,7 @@ class Prefs(ctx: Context) {
     /** 켜짐: 행동은 키가 '안 씀'이 아니면, 추가 터치는 스위치 */
     fun isOn(s: Spot) = when {
         s.isAction -> key(s) != Key.NONE
-        s.optional -> b("on_${s.name}", s == Spot.BUY_ARROW || s == Spot.SELL_NALPPA || s == Spot.BUY_RED)
+        s.optional -> b("on_${s.name}", s == Spot.BUY_ARROW || s == Spot.SELL_NALPPA || s == Spot.SELL_MAMUL || s == Spot.BUY_RED)
         else -> true
     }
     fun setOn(s: Spot, v: Boolean) = pb("on_${s.name}", v)
