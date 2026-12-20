@@ -243,6 +243,8 @@ class Prefs(ctx: Context) {
     var running: Boolean get() = b("running", false); set(v) = pb("running", v)
     var overlayX: Int get() = i("overlayX", 0); set(v) = pi("overlayX", v)
     var overlayY: Int get() = i("overlayY", 0); set(v) = pi("overlayY", v)
+    /** 플로팅 바 접힘 */
+    var barFolded: Boolean get() = b("barFolded", false); set(v) = pb("barFolded", v)
     var lastTab: Int get() = i("lastTab", 0); set(v) = pi("lastTab", v)
     var lastStop: String get() = sp.getString("lastStop", "") ?: ""; set(v) = sp.edit().putString("lastStop", v).apply()
 
