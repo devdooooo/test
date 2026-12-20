@@ -1198,13 +1198,22 @@ class Hunter(private val svc: TapService) {
             if (!waitTpl("ARROW_BUY_OK", 4000)) { DLog.i("  비우스 구매 목록 안 열림"); DLog.shot("red_nolist"); closeWindows(); return@repeat }
             pause(300)
             // '체력 회복제' 줄이 보일 때까지 목록 넘기기
+            // 목록이 멈춘 상태에서 같은 자리에 두 번 보여야 '체력 회복제' 줄로 인정
+            // (넘긴 뒤 목록이 아직 미끄러지는 중에 누르면 아래 줄 — 비취 물약 등 — 이 눌림)
             var row: Vision.Hit? = null
-            for (i in 0 until 6) {
-                row = withContext(Dispatchers.Default) { Vision.findAll(svc, "ROW_RED") }.firstOrNull()
-                if (row != null) break
+            for (i in 0 until 8) {
+                pause(500)
+                val a1 = withContext(Dispatchers.Default) { Vision.findAll(svc, "ROW_RED") }.firstOrNull()
+                if (a1 != null) {
+                    pause(500)
+                    val a2 = withContext(Dispatchers.Default) { Vision.findAll(svc, "ROW_RED") }.firstOrNull()
+                    if (a2 != null && kotlin.math.abs(a2.top - a1.top) < 4 && kotlin.math.abs(a2.left - a1.left) < 4) { row = a2; break }
+                    continue   // 아직 움직이는 중 → 다시 확인
+                }
                 setStatus("뚱빨 구매 · 목록 넘기는 중 (${i + 1})")
-                val (x1, y1) = Vision.toDev(700f, 520f); val (x2, y2) = Vision.toDev(700f, 300f)
-                svc.swipe(x1, y1, x2, y2, 350); pause(600)
+                // 천천히 짧게 넘김 (튕겨서 지나치지 않게)
+                val (x1, y1) = Vision.toDev(700f, 480f); val (x2, y2) = Vision.toDev(700f, 330f)
+                svc.swipe(x1, y1, x2, y2, 700); pause(900)
             }
             if (row == null) { DLog.i("  구매 목록에 체력 회복제 없음 — ${Vision.last["ROW_RED"]}"); DLog.shot("red_norow"); closeWindows(); return@repeat }
             // 개수칸 = 줄 템플릿(162×32) 왼쪽 위에서 (334, 52)
@@ -1212,6 +1221,12 @@ class Hunter(private val svc: TapService) {
             setStatus("뚱빨 구매 · ${need}개 입력 (지금 ${have ?: "?"}개)")
             svc.tap(row.left + 334 * k, row.top + 52 * k)
             pause(700)
+            // 누른 뒤에도 '체력 회복제' 줄이 그 자리에 그대로 있는지 다시 확인 (아니면 취소)
+            val chk = withContext(Dispatchers.Default) { Vision.findAll(svc, "ROW_RED") }.firstOrNull()
+            if (chk != null && kotlin.math.abs(chk.top - row.top) > 6) {
+                DLog.i("  체력 회복제 줄이 움직임 → 취소하고 다시"); if (svc.editField() != null) { svc.hideKeyboard(); pause(500) }
+                closeWindows(); return@repeat
+            }
             if (!typeText(need.toString())) { if (svc.editField() != null) { svc.hideKeyboard(); pause(500) }; closeWindows(); return@repeat }
             pause(500)
             if (!tapTpl("ARROW_BUY_OK", 2000, 1200)) { closeWindows(); return@repeat }
