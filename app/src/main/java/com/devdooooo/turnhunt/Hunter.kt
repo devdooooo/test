@@ -171,8 +171,10 @@ class Hunter(private val svc: TapService) {
         // 사망: 게임 화면(존 글자 보임)인데 HP 바가 3초 넘게 비어 있음
         if (r != null && r.hp >= 10) hpSeen = true
         if (hpSeen && r != null && r.zone != Zone.UNKNOWN && r.hp == 0) {
+            // HP·MP가 둘 다 0이면 바가 안 읽히는 화면(던전 시간 끝나 튕김·로딩·창 가림)일 때가 많음 → 15초 더 지켜봄 (fb 4/5)
+            val limit = if (r.mp > 0) 3000L else 15_000L
             if (deadSince == 0L) deadSince = t
-            else if (t - deadSince > 3000) {
+            else if (t - deadSince > limit) {
                 DLog.shot("dead", force = true)
                 throw Stop("💀 캐릭터가 죽은 것 같아요 (HP 0) — 매크로를 멈췄어요", fatal = true)
             }
