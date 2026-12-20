@@ -54,8 +54,9 @@ enum class Spot(
     ATS("ATS 켜기/끄기", "ATS", Group.ENTER, 2266, 626, key = Key.ALTG, required = true),
     TELE("텔레포트 (적 회피·적 찾기)", "텔포", Group.ENTER, 2042, 874, key = Key.F11),
     // 요정: MP 관리 · 디버프
-    SOUL("소울 (HP → MP)", "소울", Group.ENTER, 1620, 826, key = Key.NONE),
-    HEAL("힐", "힐", Group.ENTER, 1690, 826, key = Key.NONE),
+    SOUL("소울 (HP → MP)", "소울", Group.ENTER, 1620, 826, key = Key.F6),
+    HEAL("힐 (일반)", "힐", Group.ENTER, 1690, 826, key = Key.NONE),
+    GHEAL("익힐", "익힐", Group.ENTER, 1690, 902, key = Key.NONE),
     DEBUFF_FIX("디버프 해결 (해독제·정화 등)", "디버프해결", Group.ENTER, 1760, 826, key = Key.NONE),
 
     // 여관·정비
@@ -207,6 +208,12 @@ class Prefs(ctx: Context) {
     // ---- 요정: MP 관리 (소울 + 힐) — 기능만, 수치는 추후 고도화 ----
     /** MP가 이 % 이하이고 HP가 soulMinHp % 이상이면 소울 (HP → MP) */
     var soulMp: Int get() = i("soulMp", 30); set(v) = pi("soulMp", v)
+    /** 소울 조합: 0 = 소울 1번 + 힐 2번, 1 = 소울 1번 + 익힐 1번 */
+    var mpCombo: Int get() = i("mpCombo", 0); set(v) = pi("mpCombo", v)
+    /** 소울 조합 간격(초), MP가 soulLowMp % 미만이면 soulLowSec 초 */
+    var soulSec: Int get() = i("soulSec", 60); set(v) = pi("soulSec", v)
+    var soulLowMp: Int get() = i("soulLowMp", 25); set(v) = pi("soulLowMp", v)
+    var soulLowSec: Int get() = i("soulLowSec", 25); set(v) = pi("soulLowSec", v)
     var soulMinHp: Int get() = i("soulMinHp", 60); set(v) = pi("soulMinHp", v)
     /** HP가 이 % 이하면 힐 */
     var healHp: Int get() = i("healHp", 60); set(v) = pi("healHp", v)

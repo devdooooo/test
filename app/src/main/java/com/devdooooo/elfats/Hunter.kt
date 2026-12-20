@@ -954,7 +954,7 @@ class Hunter(private val svc: TapService) {
         var unknownSince = 0L
         // 요정: MP 관리 · 회피 · 디버프
         val soulOn = pr.isOn(Spot.SOUL); val healOn = pr.isOn(Spot.HEAL); val fixOn = pr.isOn(Spot.DEBUFF_FIX)
-        var lastSoul = 0L; var lastHeal = 0L; var lastTimerHeal = now(); var souls = 0; var heals = 0
+        var lastSoul = now(); var lastHeal = 0L; var lastTimerHeal = now(); var souls = 0; var heals = 0
         var lastEye = 0L; var lastDebuff = 0L
         var lastArrowRead = 0L; var lowArrow = 0; var arrows = -1
         val huntMaxMs = pr.huntMaxMin.coerceIn(0, 600) * 60_000L
@@ -1027,9 +1027,16 @@ class Hunter(private val svc: TapService) {
             //  · 소울: MP 낮고 HP 넉넉 → HP를 MP로
             //  · 힐: HP 낮으면
             //  · 주기 힐: MP가 넉넉하면 N초마다 힐
-            if (soulOn && r.mp <= pr.soulMp && r.hp >= pr.soulMinHp && now() - lastSoul >= 1500) {
-                press(Spot.SOUL, 300); lastSoul = now(); souls++
-                if (souls == 1 || souls % 20 == 0) EventLog.add(svc, EventLog.Kind.MP, "소울 (MP ${r.mp}% · HP ${r.hp}%) · 이번 사냥 ${souls}번")
+            //  · 소울 조합: 기본 60초에 한 번, MP 25% 미만이면 25초에 한 번 → 소울 1번 + 힐 2번 (또는 익힐 1번)
+            val comboSec = if (r.mp < pr.soulLowMp) pr.soulLowSec else pr.soulSec
+            if (soulOn && r.hp >= pr.soulMinHp && now() - lastSoul >= comboSec.coerceIn(5, 600) * 1000L) {
+                press(Spot.SOUL, 700)
+                val ghOn = pr.isOn(Spot.GHEAL)
+                val how = if (pr.mpCombo == 1 && ghOn) { press(Spot.GHEAL, 700); "익힐" }
+                    else if (healOn) { press(Spot.HEAL, 800); press(Spot.HEAL, 700); "힐 2번" } else "힐 없음"
+                lastSoul = now(); lastHeal = now(); souls++
+                if (souls == 1 || souls % 10 == 0) EventLog.add(svc, EventLog.Kind.MP, "소울 + $how (MP ${r.mp}% · HP ${r.hp}% · ${comboSec}초 간격) · 이번 사냥 ${souls}번")
+                continue
             } else if (healOn && r.hp <= pr.healHp && r.mp > pr.mpReturn && now() - lastHeal >= 1500) {
                 press(Spot.HEAL, 300); lastHeal = now(); heals++
                 if (heals == 1 || heals % 20 == 0) EventLog.add(svc, EventLog.Kind.MP, "힐 (HP ${r.hp}% · MP ${r.mp}%) · 이번 사냥 ${heals}번")

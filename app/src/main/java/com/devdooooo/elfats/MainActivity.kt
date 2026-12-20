@@ -242,7 +242,14 @@ class MainActivity : Activity() {
         toggle(elf, "맞으면(HP 감소) 텔레포트", p.hitTele) { p.hitTele = it }
         toggle(elf, "몬스터 회피 (구울·에틴·다이어울프·해골 돌격병 보이면 텔레포트)", p.avoidOn) { p.avoidOn = it }
         elf.addView(sub(MonsterEye.statusText(this)))
-        num(elf, "소울: MP가 몇 % 이하면", p.soulMp) { p.soulMp = it.coerceIn(0, 100) }
+        val combos = arrayOf("소울 1번 + 일반 힐 2번", "소울 1번 + 익힐 1번")
+        lateinit var comboBtn: TextView
+        comboBtn = button(elf, "소울 조합: " + combos[p.mpCombo.coerceIn(0, 1)]) {
+            android.app.AlertDialog.Builder(this).setTitle("소울 엠회복 조합").setItems(combos) { _, i -> p.mpCombo = i; comboBtn.text = "소울 조합: " + combos[i] }.show()
+        }
+        num(elf, "소울 조합 간격 (초, 기본 60)", p.soulSec) { p.soulSec = it.coerceIn(5, 600) }
+        num(elf, "MP가 몇 % 미만이면 (기본 25)", p.soulLowMp) { p.soulLowMp = it.coerceIn(0, 100) }
+        num(elf, "그때 간격 (초, 기본 25)", p.soulLowSec) { p.soulLowSec = it.coerceIn(5, 600) }
         num(elf, "소울: HP가 몇 % 이상일 때만", p.soulMinHp) { p.soulMinHp = it.coerceIn(0, 100) }
         num(elf, "힐: HP가 몇 % 이하면", p.healHp) { p.healHp = it.coerceIn(0, 100) }
         toggle(elf, "주기 힐: MP가 넉넉하면 N초마다 힐", p.healTimerOn) { p.healTimerOn = it }
