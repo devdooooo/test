@@ -391,7 +391,7 @@ class MarkerEditor(private val ctx: Context) {
             Mode.EDIT -> {
                 val pr = Prefs(ctx)
                 if (pr.autoEnabled) btn("+오토", G) { add(Kind.AUTO) }
-                if (pr.colorEnabled && Rules.watch(ctx).isEmpty()) btn("+물약", G) { add(Kind.WATCH) }
+                if (pr.colorEnabled && Rules.watch(ctx).isEmpty()) btn("+HP감시", G) { add(Kind.WATCH) }
                 if (pr.notiEnabled) btn("+알림", G) { add(Kind.NOTI) }
                 if (!pr.autoEnabled && !pr.colorEnabled && !pr.notiEnabled && !pr.debuffEnabled)
                     toast("설정에서 쓸 기능(오토클릭·푸쉬알림·색감지·디버프)을 먼저 켜 주세요")
