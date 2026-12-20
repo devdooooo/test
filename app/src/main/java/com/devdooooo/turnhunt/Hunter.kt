@@ -789,6 +789,7 @@ class Hunter(private val svc: TapService) {
         val idleMs = pr.teleIdleSec.coerceIn(1, 60) * 1000L
         val maxMs = pr.teleMaxSec.coerceIn(0, 600) * 1000L   // 0 = 끔
         var lastMp = -1
+        var lastHp = -1
         var lastLog = 0L
         var lastDrop = now()
         var lastTele = 0L
@@ -825,6 +826,16 @@ class Hunter(private val svc: TapService) {
             if (r.hp <= 3) { if (++dead >= 6) throw Stop("HP가 0이에요 — 사망한 것 같아요") } else dead = 0
             if (r.hp in 4..pr.hpReturn) { if (++lowHp >= 2) { setStatus("HP 위험 → 귀환"); return } } else lowHp = 0
             if (r.mp <= pr.mpReturn) { if (++lowMp >= 3) { setStatus("MP 부족 → 귀환"); return } } else lowMp = 0
+
+            // ATS 켜져 있는데 HP가 줄었으면(맞는 중) → 바로 텔레포트 (연달아 누르지 않게 1.5초 간격)
+            val hpDown = lastHp >= 0 && r.hp in 1 until lastHp
+            lastHp = r.hp
+            if (teleOn && r.ats && inAts && hpDown && now() - lastTele >= 1500) {
+                DLog.i("  텔레포트: HP 감소 (${r.hp}%) → 바로 텔포")
+                press(Spot.TELE, 300)
+                lastTele = now(); lastDrop = now(); lastMp = -1; lastHp = -1; teles++
+                continue
+            }
 
             // ATS 켜져 있는데 N초 동안 MP 그대로 → 텔레포트로 적 찾기
             val idle = now() - lastDrop >= idleMs && now() - lastTele >= idleMs
