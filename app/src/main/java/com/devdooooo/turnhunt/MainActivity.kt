@@ -165,6 +165,7 @@ class MainActivity : Activity() {
 
         // ---- 자동 업데이트 (화면 열 때 새 버전 확인 → 누르면 받아서 바로 설치) ----
         updateBtn = button(stCard, "업데이트 확인 중…") { checkUpdate(install = true) }
+        button(stCard, "🔧 업데이트 설치가 안 될 때 (권한 바로가기)") { installHelp(null) }
 
         // ---- 처음 설정 ----
         val setup = card("처음 설정 (한 번만)")
@@ -287,6 +288,11 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         refresh()
+        // 설치 화면에서 돌아왔는데 버전이 그대로면 → 설치가 안 된 것 → 권한 바로가기 안내
+        if (installAt > 0 && System.currentTimeMillis() - installAt > 2500) {
+            val code = installCode; installAt = 0
+            if (Updater.currentCode(this) < code) installHelp("v0.$code 설치가 끝나지 않았어요")
+        }
         // 화면을 열 때마다 새 버전 확인 (10분에 한 번)
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - lastAutoCheck > 10 * 60_000L || lastAutoCheck == 0L) { lastAutoCheck = now; checkUpdate(install = false) }
@@ -372,6 +378,32 @@ class MainActivity : Activity() {
     }
 
     private var lastAutoCheck = 0L
+    private var installAt = 0L
+    private var installCode = 0L
+
+    /** 업데이트 설치가 안 될 때: 권한·차단 설정으로 바로 가는 목록 */
+    private fun installHelp(reason: String?) {
+        val items = arrayOf(
+            "① '이 출처의 앱 설치' 허용 (두두 턴사냥)" + if (Updater.canInstall(this)) "  ✓ 허용됨" else "  ⚠ 꺼져 있음",
+            "② 보안 위험 자동 차단 끄기 (삼성: 보안 및 개인정보 보호)",
+            "③ 앱 정보 · 권한 (두두 턴사냥)",
+            "④ 브라우저로 직접 받기 (다운로드 후 파일 눌러 설치)",
+            "⑤ 다시 받아서 설치",
+        )
+        android.app.AlertDialog.Builder(this)
+            .setTitle((reason?.let { "$it\n" } ?: "") + "설치가 안 될 때")
+            .setItems(items) { _, i -> runCatching {
+                when (i) {
+                    0 -> Updater.openInstallPermission(this)
+                    1 -> startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
+                    2 -> startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                    3 -> startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/devdooooo/test/releases/download/turnhunt-latest/TurnHunt.apk")))
+                    else -> { newCode = 0; checkUpdate(install = true) }
+                }
+            }.onFailure { Toast.makeText(this, "그 화면을 열 수 없어요 — 설정에서 직접 찾아 주세요", Toast.LENGTH_LONG).show() } }
+            .setNegativeButton("닫기", null)
+            .show()
+    }
     private var newCode = 0L
 
     private fun showNew(code: Long) {
@@ -424,8 +456,12 @@ class MainActivity : Activity() {
             val f = Updater.download(this) { pct -> ui.post { updateBtn.text = "v0.$code 받는 중… $pct%" } }
             ui.post {
                 updating = false
-                if (f == null) updateBtn.text = "받기 실패 — 눌러서 다시 시도"
-                else { showNew(code); Updater.install(this, f) }
+                if (f == null) { updateBtn.text = "받기 실패 — 눌러서 다시 시도"; installHelp("새 버전을 받지 못했어요") }
+                else {
+                    showNew(code)
+                    try { Updater.install(this, f); installAt = System.currentTimeMillis(); installCode = code }
+                    catch (e: Exception) { installHelp("설치 화면을 열지 못했어요") }
+                }
             }
         }.start()
     }
