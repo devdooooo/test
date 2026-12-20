@@ -372,7 +372,7 @@ class Hunter(private val svc: TapService) {
                     rest()
                     licJob?.join(); licJob = null
                     if (!License.canRun(svc)) throw Stop("🔑 ${License.statusText(svc)}")
-                    // 개선용 자동 보내기: 켜면 매 턴 녹화해서 보냄 (최대 10판, 다 보내면 저절로 꺼짐)
+                    // 개선용 자동 보내기: 켜면 매 턴 녹화해서 보냄 (최대 5판, 다 보내면 저절로 꺼짐)
                     val pp = p
                     if (pp.admin && pp.fbOn && pp.fbToken.isNotBlank() && pp.fbLeft > 0 && !Recorder.on) {
                         pp.fbLeft = pp.fbLeft - 1

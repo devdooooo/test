@@ -190,7 +190,7 @@ class Prefs(ctx: Context) {
     var fbOn: Boolean get() = b("fbOn", false); set(v) = pb("fbOn", v)
     var fbToken: String get() = sp.getString("fbToken", "") ?: ""; set(v) = sp.edit().putString("fbToken", v).apply()
     var fbSent: Int get() = i("fbSent", 0); set(v) = pi("fbSent", v)
-    /** 남은 녹화 판 수 (켤 때 10으로) */
+    /** 남은 녹화 판 수 (켤 때 5로) */
     var fbLeft: Int get() = i("fbLeft", 0); set(v) = pi("fbLeft", v)
     var vibrate: Boolean get() = b("vibrate", true); set(v) = pb("vibrate", v)
     var sound: Boolean get() = b("sound", true); set(v) = pb("sound", v)

@@ -273,8 +273,8 @@ class MainActivity : Activity() {
             }.start()
         }
         // ---- 개선용 자동 보내기 ----
-        dbg.addView(sub("📤 개선용 자동 보내기: 켜면 매 판 녹화해서 녹화+기록을 GitHub 릴리즈(turnhunt-latest, fb_ 파일)에 올려요 (최대 10판, 끝나면 저절로 꺼짐) → Claude가 보고 개선. 남은 판 ${p.fbLeft} · 보낸 횟수 ${p.fbSent} · 마지막 ${Feedback.lastResult.ifEmpty { "-" }}"))
-        toggle(dbg, "개선용 자동 보내기 켜기 (10판)", p.fbOn) { p.fbOn = it; p.fbLeft = if (it) 10 else 0 }
+        dbg.addView(sub("📤 개선용 자동 보내기: 켜면 매 판 녹화해서 녹화+기록을 GitHub 릴리즈(turnhunt-latest, fb_ 파일)에 올려요 (최대 5판, 끝나면 저절로 꺼짐) → Claude가 보고 개선. 남은 판 ${p.fbLeft} · 보낸 횟수 ${p.fbSent} · 마지막 ${Feedback.lastResult.ifEmpty { "-" }}"))
+        toggle(dbg, "개선용 자동 보내기 켜기 (5판)", p.fbOn) { p.fbOn = it; p.fbLeft = if (it) 5 else 0 }
         val tok = EditText(this).apply {
             hint = "GitHub 토큰 (github_pat_…)"; setText(p.fbToken); textSize = 13f; setTextColor(Color.WHITE); setHintTextColor(0x88FFFFFF.toInt())
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
