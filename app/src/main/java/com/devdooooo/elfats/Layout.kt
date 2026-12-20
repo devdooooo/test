@@ -1,4 +1,4 @@
-package com.devdooooo.turnhunt
+package com.devdooooo.elfats
 
 import kotlin.math.max
 import kotlin.math.min

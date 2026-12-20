@@ -4,10 +4,10 @@ plugins {
 }
 
 android {
-    namespace = "com.devdooooo.turnhunt"
+    namespace = "com.devdooooo.elfats"
     compileSdk = 35
     defaultConfig {
-        applicationId = "com.devdooooo.turnhunt"
+        applicationId = "com.devdooooo.elfats"
         minSdk = 26
         targetSdk = 35
         // GitHub Actions 빌드 번호로 버전 자동 증가 (업데이트 설치 가능하게)

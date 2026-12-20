@@ -1,4 +1,4 @@
-package com.devdooooo.turnhunt
+package com.devdooooo.elfats
 
 import android.app.Activity
 import android.content.Context
@@ -13,12 +13,12 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * 앱 안에서 업데이트: GitHub 릴리즈(turnhunt-latest)의 버전을 확인하고 APK를 받아 설치 화면을 띄움.
+ * 앱 안에서 업데이트: GitHub 릴리즈(elfats-latest)의 버전을 확인하고 APK를 받아 설치 화면을 띄움.
  * 릴리즈 본문에 "versionCode=숫자" 가 적혀 있음 (빌드 워크플로가 기록).
  */
 object Updater {
-    private const val API = "https://api.github.com/repos/devdooooo/test/releases/tags/turnhunt-latest"
-    private const val APK = "https://github.com/devdooooo/test/releases/download/turnhunt-latest/TurnHunt.apk"
+    private const val API = "https://api.github.com/repos/devdooooo/test/releases/tags/elfats-latest"
+    private const val APK = "https://github.com/devdooooo/test/releases/download/elfats-latest/ElfATS.apk"
 
     fun currentCode(ctx: Context): Long {
         val pi = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
@@ -39,7 +39,7 @@ object Updater {
     /** APK 다운로드 (진행률 0~100 콜백). 백그라운드에서 호출 */
     fun download(ctx: Context, onProgress: (Int) -> Unit): File? = runCatching {
         val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
-        val out = File(dir, "TurnHunt.apk")
+        val out = File(dir, "ElfATS.apk")
         var url = URL(APK)
         var c: HttpURLConnection
         var hops = 0

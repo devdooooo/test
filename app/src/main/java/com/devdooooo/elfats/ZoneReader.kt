@@ -1,4 +1,4 @@
-package com.devdooooo.turnhunt
+package com.devdooooo.elfats
 
 import android.content.Context
 import android.media.Image

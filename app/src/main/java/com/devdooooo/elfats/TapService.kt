@@ -1,4 +1,4 @@
-package com.devdooooo.turnhunt
+package com.devdooooo.elfats
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
@@ -32,19 +32,20 @@ import android.widget.Toast
  * 접근성 서비스
  *  - 실제 화면 터치
  *  - 화면 위 플로팅 바 (이동 · 실행 · 정지 · 위치 · 설정 · 종료) + 진행 상태 한 줄
- *  - 턴사냥 진행([Hunter])
+ *  - 요정사냥 진행([Hunter])
  *  - 볼륨 다운 = 정지
  */
 class TapService : AccessibilityService() {
 
     companion object {
         @Volatile var instance: TapService? = null
-        const val ALERT_CH = "turnhunt_alert"
+        const val ALERT_CH = "elfats_alert"
     }
 
     private val h = Handler(Looper.getMainLooper())
     val hunter by lazy { Hunter(this) }
     val editor by lazy { Editor(this) }
+    val learn by lazy { LearnOverlay(this) }
 
     override fun onServiceConnected() {
         instance = this
@@ -88,7 +89,7 @@ class TapService : AccessibilityService() {
     override fun onKeyEvent(event: KeyEvent): Boolean {
         if (hunter.running && event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && event.action == KeyEvent.ACTION_DOWN) {
             Controller.pause(this)
-            Toast.makeText(this, "두두 턴사냥 정지", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "두두 요정사냥 정지", Toast.LENGTH_SHORT).show()
             return true
         }
         return false
@@ -202,7 +203,7 @@ class TapService : AccessibilityService() {
         doubleTap(p.px(s, scr.x), p.py(s, scr.y))
     }
 
-    // ---------- 턴사냥 상태 ----------
+    // ---------- 요정사냥 상태 ----------
     fun onStatus() {
         if (!hunter.running) fixedStatus = hunter.status
         updateStatusText()
@@ -216,15 +217,16 @@ class TapService : AccessibilityService() {
         val p = Prefs(this)
         p.running = false
         p.lastStop = msg
+        EventLog.add(this, if (done) EventLog.Kind.INFO else EventLog.Kind.STOP, "${if (done) "완료" else "정지"}: $msg")
         refreshPlay()
         updateStatusText("${if (done) "완료" else "정지"}: $msg")
-        alert(if (done) "턴사냥 완료" else "턴사냥 정지", msg)
+        alert(if (done) "요정사냥 완료" else "요정사냥 정지", msg)
         if (msg.startsWith("🔑")) startActivity(Intent(this, LicenseActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     private fun alert(title: String, msg: String) {
         val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(ALERT_CH, "턴사냥 정지 알림", NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(NotificationChannel(ALERT_CH, "요정사냥 정지 알림", NotificationManager.IMPORTANCE_HIGH))
         val openPi = PendingIntent.getActivity(this, 3, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val n = Notification.Builder(this, ALERT_CH)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
@@ -342,6 +344,16 @@ class TapService : AccessibilityService() {
         val reportBtn = btn(BarIcon.AREA, "리포트", 0xFFFFD43B.toInt()) {
             startActivity(Intent(this, ReportActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
+        // 활동 기록 (회피·구매·입장·실패) — 실행 중에도 보임
+        val logBtn = btn(BarIcon.EYE, "기록", 0xFFB2F2BB.toInt()) {
+            startActivity(Intent(this, EventLogActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        // 몬스터 학습 사진 모으기
+        val learnBtn = btn(BarIcon.TARGET, "학습", 0xFFFFA94D.toInt()) {
+            if (hunter.running) Toast.makeText(this, "학습 중엔 게임 터치가 막혀요 — ATS는 계속 돌아요", Toast.LENGTH_SHORT).show()
+            editor.close()
+            learn.toggle()
+        }
         // 녹화 (관리자만) — 실행 중에도 보임
         recBtn = btn(BarIcon.REC, "녹화", 0xFFFF5252.toInt()) { toggleRec() }.apply {
             visibility = if (p.admin) View.VISIBLE else View.GONE
@@ -358,7 +370,8 @@ class TapService : AccessibilityService() {
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
         val close = btn(BarIcon.CLOSE, "종료", 0xFFFF6B6B.toInt()) { Controller.exit(this) }
-        runHide = listOf(handle, playBtn!!, scanBtn, editBtn!!, gear, close)
+        runHide = listOf(handle, playBtn!!, scanBtn, editBtn!!, gear, close, learnBtn)
+        logBtn.visibility = View.VISIBLE
         // 리포트는 실행 중에도 보이게 (왼쪽 아래 작은 바에 정지와 같이)
         reportBtn.visibility = View.VISIBLE
 
@@ -441,7 +454,7 @@ class TapService : AccessibilityService() {
             val g = Recorder.galleryOk
             if (recSaving && g != null) {
                 recSaving = false
-                Toast.makeText(this, if (g) "🎥 녹화를 갤러리에 저장했어요 (동영상 › TurnHunt)" else "갤러리에 저장하지 못했어요 — 설정 › 리포트 탭에서 보내기를 써 주세요",
+                Toast.makeText(this, if (g) "🎥 녹화를 갤러리에 저장했어요 (동영상 › ElfATS)" else "갤러리에 저장하지 못했어요 — 설정 › 리포트 탭에서 보내기를 써 주세요",
                     Toast.LENGTH_LONG).show()
             }
         }
@@ -468,6 +481,7 @@ class TapService : AccessibilityService() {
 
     fun hideOverlay() {
         editor.close()
+        learn.close()
         bar?.let { runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(it) } }
         bar = null; barLp = null; playBtn = null; editBtn = null; statusView = null
     }
@@ -525,7 +539,7 @@ object Controller {
         }
         val svc = TapService.instance
         if (svc == null) {
-            Toast.makeText(ctx, "먼저 접근성에서 두두 턴사냥을 켜 주세요", Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, "먼저 접근성에서 두두 요정사냥을 켜 주세요", Toast.LENGTH_SHORT).show()
             return false
         }
         val p = Prefs(ctx)
@@ -553,7 +567,7 @@ object Controller {
         p.running = true
         svc.hunter.start()
         svc.refreshPlay()
-        Toast.makeText(ctx, "턴사냥 시작", Toast.LENGTH_SHORT).show()
+        Toast.makeText(ctx, "요정사냥 시작", Toast.LENGTH_SHORT).show()
         return true
     }
 

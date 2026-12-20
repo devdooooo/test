@@ -1,4 +1,4 @@
-package com.devdooooo.turnhunt
+package com.devdooooo.elfats
 
 import android.app.Activity
 import android.content.Context
@@ -18,7 +18,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * ATS 리포트: 턴마다 경험치(%)를 기록하고 1회당 · 시간당 · 일간 · 주간으로 정리.
+ * ATS 리포트: 턴마다 경험치(%)를 기록하고 1회당 · 시간당 · 일간 · 주간 · 월간으로 정리.
  * 기록: files/report.jsonl — 한 줄에 한 턴 {end: 끝난 시각, turnMs: 턴 전체(회복 포함), huntMs: 사냥 시간, gain: 경험치 %}
  * 경험치는 화면 왼쪽 아래 '73.5405%'를 읽은 값의 차이. 레벨업하면 (100 - 전) + 후.
  */
@@ -63,7 +63,7 @@ object Report {
 
     fun summary(ctx: Context): String {
         val list = all(ctx)
-        if (list.isEmpty()) return "아직 기록이 없어요.\n턴사냥을 한 번 돌고 여관에 돌아오면 기록돼요.\n(경험치는 화면 왼쪽 아래 % 숫자를 읽어요)"
+        if (list.isEmpty()) return "아직 기록이 없어요.\n사냥을 한 번 돌고 여관에 돌아오면 기록돼요.\n(경험치는 화면 왼쪽 아래 % 숫자를 읽어요)"
         val now = System.currentTimeMillis()
         val today0 = dayStart(now)
         val week0 = today0 - 6 * 86_400_000L
@@ -98,6 +98,28 @@ object Report {
             if (dl.isEmpty()) continue
             sb.append("  ${df.format(Date(s))}  ${pct(dl.sumOf { it.gain })} · ${dl.size}회 · ${dur(dl.sumOf { it.turnMs })}\n")
         }
+        // 월간: 이번 달 + 최근 30일 (주 단위)
+        val month0 = Calendar.getInstance().apply { timeInMillis = today0; set(Calendar.DAY_OF_MONTH, 1) }.timeInMillis
+        val month = list.filter { it.end >= month0 }
+        val mf = SimpleDateFormat("M월", Locale.KOREA)
+        sb.append("\n■ 월간 (${mf.format(Date(now))})\n")
+        sb.append("  합계 ${pct(month.sumOf { it.gain })} · ${month.size}회 · ${dur(month.sumOf { it.turnMs })}\n")
+        if (month.isNotEmpty()) sb.append("  시간당 ${pct(perHour(month))} · 하루 평균 ${pct(month.sumOf { it.gain } / (((today0 - month0) / 86_400_000L) + 1))}\n")
+        for (w in 0..3) {
+            val e = today0 + 86_400_000L - w * 7 * 86_400_000L
+            val s0 = e - 7 * 86_400_000L
+            val wl = list.filter { it.end in s0 until e }
+            if (wl.isEmpty()) continue
+            sb.append("  ${df.format(Date(s0))}~${df.format(Date(e - 1))}  ${pct(wl.sumOf { it.gain })} · ${wl.size}회\n")
+        }
+
+        // 활동 횟수 (활동 기록에서)
+        fun cnt(from: Long): String {
+            val c = EventLog.counts(ctx, from)
+            fun n(vararg k: EventLog.Kind) = k.sumOf { c[it] ?: 0 }
+            return "회피 ${n(EventLog.Kind.AVOID)} · 맞고 텔포 ${n(EventLog.Kind.HIT)} · 구매 ${n(EventLog.Kind.BUY)} · 판매 ${n(EventLog.Kind.SELL)} · 실패 ${n(EventLog.Kind.FAIL)}"
+        }
+        sb.append("\n■ 활동 횟수\n  오늘  ${cnt(today0)}\n  7일  ${cnt(week0)}\n  이번 달  ${cnt(month0)}\n")
         sb.append("\n경험치는 레벨 대비 % (화면 왼쪽 아래 숫자)")
         return sb.toString()
     }

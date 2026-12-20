@@ -49,6 +49,14 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.Material.Light.Dialog.NoActionBar" />
 
+        <!-- 활동 기록 팝업 -->
+        <activity
+            android:name=".EventLogActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Material.Light.Dialog.NoActionBar" />
+
         <!-- 화면 녹화 허용용 투명 화면 -->
         <activity
             android:name=".ProjectionActivity"

@@ -1,4 +1,4 @@
-package com.devdooooo.turnhunt
+package com.devdooooo.elfats
 
 import android.content.ContentValues
 import android.content.Context
@@ -18,7 +18,7 @@ import java.util.concurrent.Executors
  * 디버그 기록: 실패 원인을 찾기 위한 로그 + 화면 캡처.
  *  - files/log/log.txt : 시간 · 단계 · 터치 좌표 · 이미지 일치율 · 판독값(존/MP/HP/ATS)
  *  - files/log 폴더의 jpg : 이미지를 못 찾았을 때 / 멈췄을 때 화면 (최근 12장)
- * 설정 화면에서 [다운로드] (Download/TurnHunt 폴더) 또는 [Claude에게 보내기] (공유)
+ * 설정 화면에서 [다운로드] (Download/ElfATS 폴더) 또는 [Claude에게 보내기] (공유)
  */
 object DLog {
     private const val MAX_BYTES = 1_500_000L
@@ -98,25 +98,25 @@ object DLog {
         io.execute { dir?.listFiles()?.forEach { it.delete() } }
     }
 
-    /** Download/TurnHunt 폴더에 복사. 복사한 파일 수 */
+    /** Download/ElfATS 폴더에 복사. 복사한 파일 수 */
     fun download(ctx: Context): Int {
         val stamp = ff.format(Date())
         var n = 0
         for (f in files()) {
-            val outName = if (f.name == "log.txt") "turnhunt_log_$stamp.txt" else f.name
+            val outName = if (f.name == "log.txt") "elfats_log_$stamp.txt" else f.name
             val mime = if (f.name.endsWith(".txt")) "text/plain" else "image/jpeg"
             runCatching {
                 if (Build.VERSION.SDK_INT >= 29) {
                     val cv = ContentValues().apply {
                         put(MediaStore.Downloads.DISPLAY_NAME, outName)
                         put(MediaStore.Downloads.MIME_TYPE, mime)
-                        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/TurnHunt")
+                        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/ElfATS")
                     }
                     val uri = ctx.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv) ?: return@runCatching
                     ctx.contentResolver.openOutputStream(uri)?.use { o -> f.inputStream().use { it.copyTo(o) } }
                 } else {
                     @Suppress("DEPRECATION")
-                    val d = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "TurnHunt").apply { mkdirs() }
+                    val d = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "ElfATS").apply { mkdirs() }
                     f.copyTo(File(d, outName), overwrite = true)
                 }
                 n++
@@ -133,7 +133,7 @@ object DLog {
         val i = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
             type = "*/*"
             putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-            putExtra(Intent.EXTRA_TEXT, "두두 턴사냥 디버그 기록 — 실패 원인 찾아줘")
+            putExtra(Intent.EXTRA_TEXT, "두두 요정사냥 디버그 기록 — 실패 원인 찾아줘")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         ctx.startActivity(Intent.createChooser(i, "디버그 기록 보내기").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

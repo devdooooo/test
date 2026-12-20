@@ -1,4 +1,4 @@
-package com.devdooooo.turnhunt
+package com.devdooooo.elfats
 
 import android.app.Activity
 import android.content.ClipData
@@ -37,7 +37,7 @@ import java.util.TimeZone
  *    받아올 때 서버 시각(Date)을 기억해서 폰 시계를 되돌려도 만료가 늦춰지지 않게.
  */
 object License {
-    const val TRIAL_TURNS = 10
+    const val TRIAL_TURNS = 10   // 체험: 사냥 10사이클 (귀환까지 1회)
     private const val PUB = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE6GPzJoMqbrBsRzU8/F0akTM8qDLYluTBvnlPSsusvjrj49yHwbZVOHMhoiru92P6q+MNlHvhdeIU1S9NS2jhXw=="
     private const val BLOCKLIST = "https://raw.githubusercontent.com/devdooooo/test/turnhunt/license/blocklist.txt"
     /** 구글 시트 서버(Apps Script 웹 앱) 주소를 적어 두는 파일 — 주소가 바뀌어도 앱을 다시 빌드할 필요 없음 */
@@ -50,7 +50,7 @@ object License {
     fun deviceCode(ctx: Context): String {
         @Suppress("HardwareIds")
         val id = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ANDROID_ID) ?: "none"
-        val h = MessageDigest.getInstance("SHA-256").digest(("dudu-turnhunt:$id").toByteArray())
+        val h = MessageDigest.getInstance("SHA-256").digest(("dudu-elfats:$id").toByteArray())
         val abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   // 헷갈리는 0 O 1 I 뺌
         val sb = StringBuilder()
         var bits = 0L; var n = 0
@@ -83,7 +83,7 @@ object License {
         if (!base.startsWith("https://")) return false
         return runCatching {
             val ver = runCatching { Updater.currentCode(ctx) }.getOrDefault(0)
-            val u = "$base?op=$op&code=${deviceCode(ctx)}&v=$ver"
+            val u = "$base?op=$op&code=${deviceCode(ctx)}&v=$ver&app=elfats"
             val c = URL(u).openConnection() as HttpURLConnection
             c.connectTimeout = 10000; c.readTimeout = 15000; c.instanceFollowRedirects = true
             val body = c.inputStream.bufferedReader().readText()
@@ -279,7 +279,7 @@ class LicenseActivity : Activity() {
         }
         btn(row, "코드 보내기", false, true) {
             startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"; putExtra(Intent.EXTRA_TEXT, "두두 턴사냥 인증 요청\n기기코드: $code")
+                type = "text/plain"; putExtra(Intent.EXTRA_TEXT, "두두 요정사냥 인증 요청\n기기코드: $code")
             }, "기기코드 보내기"))
         }
         root.addView(row)

@@ -1,4 +1,4 @@
-package com.devdooooo.turnhunt
+package com.devdooooo.elfats
 
 import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
@@ -19,7 +19,7 @@ class Stop(val msg: String, val done: Boolean = false, val fatal: Boolean = fals
 class Danger(val hp: Int) : Exception("HP $hp%")
 
 /**
- * 턴사냥 순서 — 버튼·글자·NPC는 화면에서 이미지로 찾아서 누름
+ * 요정사냥 순서 — 버튼·글자·NPC는 화면에서 이미지로 찾아서 누름
  *   [정비] 마나 세트 → 메디테이션 → MP 가득 → 인트 세트 → 버프
  *   [이동] 축순 키(F6) → 목록에서 '##버땅12시' 찾기 → 노멀존 확인
  *   [입장] 공간의 일그러짐 → '버림받은 자들의 땅' → '발을 내딛는다' → 전투존 확인
@@ -89,6 +89,7 @@ class Hunter(private val svc: TapService) {
     /** 30초 동안 계속 오류 → ATS 끄고 말하는 두루마리로 말하는 섬 여관 → 매크로 종료 */
     private suspend fun safeExit(msg: String) {
         DLog.i("⛔ 30초 동안 오류가 계속됨 → 말하는 두루마리 › 여관 › 종료"); DLog.shot("safe_exit", force = true)
+        EventLog.add(svc, EventLog.Kind.FAIL, "30초 동안 오류 → 말하는 섬 여관으로 피신 후 종료 ($msg)")
         val moved = runCatching {
             setStatus("30초 동안 오류 → 말하는 섬 여관으로 이동")
             if (CaptureService.reading?.ats == true) { press(Spot.ATS, 300); waitFor(3000) { !it.ats } }
@@ -199,6 +200,7 @@ class Hunter(private val svc: TapService) {
         errSince = 0L
         // 녹화 켜 둔 상태면 처음부터 한 사이클 끝날 때까지 녹화
         if (Recorder.armed && !Recorder.on) Recorder.start(svc)
+        EventLog.add(svc, EventLog.Kind.START, "요정사냥 시작")
         job = scope.launch {
             while (true) {
                 val msg: String
@@ -216,7 +218,7 @@ class Hunter(private val svc: TapService) {
                 }
                 // 오류 → 30초 동안은 지금 화면에서 다시 시도, 그래도 계속 오류면 말하는 섬 여관으로 피신 후 종료
                 guardOn = false
-                if (errSince == 0L) errSince = now()
+                if (errSince == 0L) { errSince = now(); EventLog.add(svc, EventLog.Kind.FAIL, msg) }
                 val sec = (now() - errSince) / 1000
                 DLog.i("⚠ 오류 (${sec}초째): $msg"); DLog.shot("error")
                 if (now() - errSince >= ERR_LIMIT_MS) {
@@ -230,6 +232,7 @@ class Hunter(private val svc: TapService) {
     }
 
     fun stop() {
+        if (running) EventLog.add(svc, EventLog.Kind.STOP, "정지 (사용자)")
         Recorder.stop()
         job?.cancel()
         job = null
@@ -378,6 +381,7 @@ class Hunter(private val svc: TapService) {
                         val inside = phase == Phase.GO && p.pcRoom && pcGo()
                         if (phase == Phase.GO && !p.pcRoom) teleport()
                         if (!inside) enter()
+                        EventLog.add(svc, EventLog.Kind.ENTER, "사냥터 입장 (${turn + 1}번째${if (p.pcRoom) " · PC방" else ""})")
                         Phase.HUNT
                     } catch (d: Danger) {
                         guardOn = false
@@ -385,7 +389,11 @@ class Hunter(private val svc: TapService) {
                         Phase.REST
                     } finally { guardOn = false }
                 }
-                Phase.HUNT -> { hunt(); huntEndAt = now(); Phase.BACK }
+                Phase.HUNT -> {
+                    hunt(); huntEndAt = now()
+                    EventLog.add(svc, EventLog.Kind.RETURN, "귀환 — $backReason (사냥 ${(huntEndAt - huntStartAt) / 60_000}분)")
+                    Phase.BACK
+                }
                 Phase.BACK -> {
                     goBack()
                     // 여관 도착 즉시 마나 세트 + 메디 (경험치 기록·서버 확인은 그 다음)
@@ -403,6 +411,7 @@ class Hunter(private val svc: TapService) {
                         DLog.i("  리포트: 경험치 $e0 → $e1 (%+.4f%%) 턴 %d초 사냥 %d초".format(g, (now() - turnStartAt) / 1000, (huntEndAt - huntStartAt) / 1000))
                     }
                     turnStartAt = now(); expStart = null
+                    town()
                     if (p.maxTurns in 1..turn) throw Stop("목표 ${turn}턴 완료", done = true)
                     Phase.REST
                 }
@@ -415,6 +424,7 @@ class Hunter(private val svc: TapService) {
     private suspend fun escape(hp: Int) {
         setStatus("턴 ${turn + 1} · HP 감소(${hp}%) → 여관으로 피신")
         DLog.i("  이동 중 HP ${hp}% → 여관으로 피신"); DLog.shot("escape", force = true)
+        EventLog.add(svc, EventLog.Kind.HIT, "이동 중 공격받음 (HP ${hp}%) → 여관으로 피신")
         goBack()
         startRecover()
     }
@@ -579,6 +589,7 @@ class Hunter(private val svc: TapService) {
         if (!tapTpl("BUY_BTN", 3000, 300)) return false
         if (!waitTpl("BUY_OK", 5000)) { DLog.i("  '구매에 성공하였습니다'가 안 보임"); DLog.shot("buy_nook"); return false }
         DLog.i("  🛒 축순 ${cnt}개 구매 성공")
+        EventLog.add(svc, EventLog.Kind.BUY, "축순 ${cnt}개 구매 (트리아 중앙 시장)")
         setStatus("축순 ${cnt}개 구매 완료")
         pause(800)
         return true
@@ -613,6 +624,7 @@ class Hunter(private val svc: TapService) {
         repeat(2) { n ->
             if (buyScrolls()) return
             DLog.i("  축순 구매 실패 ${n + 1}/2")
+            EventLog.add(svc, EventLog.Kind.FAIL, "축순 구매 실패 ${n + 1}/2")
             if (svc.editField() != null) { svc.hideKeyboard(); pause(500) }
             closeWindows()
         }
@@ -845,7 +857,7 @@ class Hunter(private val svc: TapService) {
         var last: Reading? = null
         // 적 찾기 텔레포트: ATS가 켜지면 바로 한 번, 그 뒤 N초 동안 MP가 안 줄면(안 싸우면) 또
         val teleOn = pr.isOn(Spot.TELE)
-        val idleMs = pr.teleIdleSec.coerceIn(1, 60) * 1000L
+        val idleMs = pr.teleIdleSec.coerceIn(0, 60) * 1000L   // 0 = 끔 (요정은 기본 끔)
         val maxMs = pr.teleMaxSec.coerceIn(0, 600) * 1000L   // 0 = 끔
         var lastMp = -1
         var lastHp = -1
@@ -854,7 +866,13 @@ class Hunter(private val svc: TapService) {
         var lastTele = 0L
         var teles = 0
         var unknownSince = 0L
-        if (teleOn && read().ats) {
+        // 요정: MP 관리 · 회피 · 디버프
+        val soulOn = pr.isOn(Spot.SOUL); val healOn = pr.isOn(Spot.HEAL); val fixOn = pr.isOn(Spot.DEBUFF_FIX)
+        var lastSoul = 0L; var lastHeal = 0L; var lastTimerHeal = now(); var souls = 0; var heals = 0
+        var lastEye = 0L; var lastDebuff = 0L
+        val huntMaxMs = pr.huntMaxMin.coerceIn(0, 600) * 60_000L
+        backReason = "?"
+        if (teleOn && read().ats && idleMs > 0) {
             setStatus("턴 ${turn + 1} · 텔레포트 (적 찾기)")
             press(Spot.TELE, 300); lastTele = now(); lastDrop = now(); teles++
         }
@@ -883,21 +901,58 @@ class Hunter(private val svc: TapService) {
             else if (now() - outSince > 5000) throw Stop("사냥터 밖으로 나왔어요 (${r.zone.label}) — 이용 시간 종료·사망 여부를 확인하세요")
 
             if (r.hp <= 3) { if (++dead >= 6) throw Stop("HP가 0이에요 — 사망한 것 같아요") } else dead = 0
-            if (r.hp in 4..pr.hpReturn) { if (++lowHp >= 2) { setStatus("HP 위험 → 귀환"); return } } else lowHp = 0
-            if (r.mp <= pr.mpReturn) { if (++lowMp >= 3) { setStatus("MP 부족 → 귀환"); return } } else lowMp = 0
+            if (r.hp in 4..pr.hpReturn) { if (++lowHp >= 2) { backReason = "HP 위험 ${r.hp}%"; setStatus("HP 위험 → 귀환"); return } } else lowHp = 0
+            // 소울로 MP를 채우는 중이면 MP 귀환을 조금 미룸 (HP가 남아 있으면 소울 먼저)
+            val soulCan = soulOn && r.hp >= pr.soulMinHp
+            if (r.mp <= pr.mpReturn && !soulCan) { if (++lowMp >= 3) { backReason = "MP 부족 ${r.mp}%"; setStatus("MP 부족 → 귀환"); return } } else lowMp = 0
+            if (huntMaxMs > 0 && now() - huntStartAt >= huntMaxMs) { backReason = "사냥 ${pr.huntMaxMin}분 (화살·물약 보충)"; setStatus("사냥 시간 → 귀환"); return }
+
+            // 몬스터 회피: 학습한 적 몬스터(구울·에틴·다이어울프·해골 돌격병)가 보이면 텔레포트 (1초에 한 번 확인)
+            if (pr.avoidOn && teleOn && inAts && now() - lastEye >= 1000) {
+                lastEye = now()
+                val mon = withContext(Dispatchers.Default) { MonsterEye.detect(svc) }
+                if (mon != null && now() - lastTele >= 1200) {
+                    EventLog.add(svc, EventLog.Kind.AVOID, "$mon 발견 → 텔레포트")
+                    press(Spot.TELE, 300)
+                    lastTele = now(); lastDrop = now(); lastMp = -1; lastHp = -1; teles++
+                    continue
+                }
+            }
+
+            // 디버프: 아이콘이 보이면 해결 키 (2초에 한 번 확인)
+            if (pr.debuffOn && fixOn && now() - lastDebuff >= 2000) {
+                lastDebuff = now()
+                val d = withContext(Dispatchers.Default) { Debuff.detect(svc) }
+                if (d != null) { EventLog.add(svc, EventLog.Kind.DEBUFF, "$d 걸림 → 해결 키"); press(Spot.DEBUFF_FIX, 400); continue }
+            }
+
+            // MP 관리 (기능만 — 순서·수치는 추후 고도화)
+            //  · 소울: MP 낮고 HP 넉넉 → HP를 MP로
+            //  · 힐: HP 낮으면
+            //  · 주기 힐: MP가 넉넉하면 N초마다 힐
+            if (soulOn && r.mp <= pr.soulMp && r.hp >= pr.soulMinHp && now() - lastSoul >= 1500) {
+                press(Spot.SOUL, 300); lastSoul = now(); souls++
+                if (souls == 1 || souls % 20 == 0) EventLog.add(svc, EventLog.Kind.MP, "소울 (MP ${r.mp}% · HP ${r.hp}%) · 이번 사냥 ${souls}번")
+            } else if (healOn && r.hp <= pr.healHp && r.mp > pr.mpReturn && now() - lastHeal >= 1500) {
+                press(Spot.HEAL, 300); lastHeal = now(); heals++
+                if (heals == 1 || heals % 20 == 0) EventLog.add(svc, EventLog.Kind.MP, "힐 (HP ${r.hp}% · MP ${r.mp}%) · 이번 사냥 ${heals}번")
+            } else if (healOn && pr.healTimerOn && r.mp >= pr.healTimerMp && now() - lastTimerHeal >= pr.healTimerSec.coerceIn(1, 600) * 1000L) {
+                press(Spot.HEAL, 300); lastTimerHeal = now(); lastHeal = now(); heals++
+            }
 
             // ATS 켜져 있는데 HP가 줄었으면(맞는 중) → 바로 텔레포트 (연달아 누르지 않게 1.5초 간격)
             val hpDown = lastHp >= 0 && r.hp in 1 until lastHp
             lastHp = r.hp
-            if (teleOn && r.ats && inAts && hpDown && now() - lastTele >= 1500) {
+            if (pr.hitTele && teleOn && r.ats && inAts && hpDown && now() - lastTele >= 1500) {
                 DLog.i("  텔레포트: HP 감소 (${r.hp}%) → 바로 텔포")
+                EventLog.add(svc, EventLog.Kind.HIT, "공격받음 (HP ${r.hp}%) → 텔레포트")
                 press(Spot.TELE, 300)
                 lastTele = now(); lastDrop = now(); lastMp = -1; lastHp = -1; teles++
                 continue
             }
 
             // ATS 켜져 있는데 N초 동안 MP 그대로 → 텔레포트로 적 찾기
-            val idle = now() - lastDrop >= idleMs && now() - lastTele >= idleMs
+            val idle = idleMs > 0 && now() - lastDrop >= idleMs && now() - lastTele >= idleMs
             val tooLong = maxMs > 0 && now() - lastTele >= maxMs
             if (teleOn && r.ats && inAts && (idle || tooLong)) {
                 DLog.i(if (idle) "  텔레포트: ${idleMs / 1000}초 동안 MP 그대로 (${r.mp}%)" else "  텔레포트: 마지막 텔포 후 ${maxMs / 1000}초 지남 (무조건)")
@@ -914,6 +969,50 @@ class Hunter(private val svc: TapService) {
                     atsOffSince = 0
                 }
             } else { atsOffSince = 0; atsRetry = 0 }
+        }
+    }
+
+    /** 이번 사냥을 끝낸 이유 (활동 기록용) */
+    private var backReason = "?"
+
+    // ---------- 마을 정리: 판매 · 구매 (기능만 — 위치·확인은 추후 고도화) ----------
+    /**
+     * 상점 NPC → 판매 탭 → 켠 물건(날빠·마물) → 확인 → 닫기
+     * 상점 NPC → 구매 탭 → 켠 물건(화살·축순·와퍼·뚱빨) → 개수 입력 → 확인 → 닫기
+     * 지금은 [위치] › 상점 마커 위치를 그대로 누름. 성공 확인(이미지)은 다음 버전.
+     */
+    private suspend fun town() {
+        val pr = p
+        if (!pr.townOn) return
+        val sells = Spot.SELLS.filter { pr.isOn(it) }
+        val buys = Spot.BUYS.filter { pr.isOn(it) }
+        if (sells.isEmpty() && buys.isEmpty()) return
+        if (!pr.isSet(Spot.SHOP_NPC_E)) {
+            EventLog.add(svc, EventLog.Kind.FAIL, "마을 정리 건너뜀 — 상점 NPC 위치를 아직 안 정했어요 ([위치] › 상점)")
+            return
+        }
+        val gap = pr.shopGap.coerceIn(300, 10_000).toLong()
+        if (sells.isNotEmpty()) {
+            setStatus("마을 정리 · 판매 (${sells.joinToString(" ") { it.short }})")
+            svc.tapSpot(Spot.SHOP_NPC_E); pause(gap)
+            svc.tapSpot(Spot.SHOP_SELL_TAB); pause(gap)
+            for (s in sells) { svc.tapSpot(s); pause(gap / 2) }
+            svc.tapSpot(Spot.SHOP_OK); pause(gap)
+            EventLog.add(svc, EventLog.Kind.SELL, sells.joinToString(", ") { it.label.removePrefix("판매: ") } + " 판매 시도")
+            closeWindows()
+        }
+        for (b in buys) {
+            val cnt = pr.buyCnt(b)
+            val name = b.label.removePrefix("구매: ")
+            setStatus("마을 정리 · $name ${cnt}개 구매")
+            svc.tapSpot(Spot.SHOP_NPC_E); pause(gap)
+            svc.tapSpot(Spot.SHOP_BUY_TAB); pause(gap)
+            svc.tapSpot(b); pause(gap / 2)
+            // 개수 입력칸이 뜨면 바로 입력
+            if (svc.editField() != null) typeText(cnt.toString())
+            svc.tapSpot(Spot.SHOP_OK); pause(gap)
+            EventLog.add(svc, EventLog.Kind.BUY, "$name ${cnt}개 구매 시도")
+            closeWindows()
         }
     }
 

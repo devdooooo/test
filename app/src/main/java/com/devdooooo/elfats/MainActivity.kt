@@ -1,4 +1,4 @@
-package com.devdooooo.turnhunt
+package com.devdooooo.elfats
 
 import android.Manifest
 import android.app.Activity
@@ -50,6 +50,7 @@ class MainActivity : Activity() {
     private lateinit var statusText: TextView
     private lateinit var spotText: TextView
     private lateinit var logText: TextView
+    private lateinit var learnText: TextView
     private lateinit var licText: TextView
     private lateinit var updateBtn: TextView
     private var updating = false
@@ -109,8 +110,8 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams(px(40), px(40)).apply { rightMargin = px(12) })
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(TextView(this@MainActivity).apply { text = "두두 턴사냥"; textSize = 20f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD })
-                addView(TextView(this@MainActivity).apply { text = "리니지 클래식 ATS 자동 턴사냥 · v0.${Updater.currentCode(this@MainActivity)}"; textSize = 12f; setTextColor(0xCCFFFFFF.toInt()) })
+                addView(TextView(this@MainActivity).apply { text = "두두 요정사냥"; textSize = 20f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD })
+                addView(TextView(this@MainActivity).apply { text = "리니지 클래식 요정 ATS 완전 자동 · v0.${Updater.currentCode(this@MainActivity)}"; textSize = 12f; setTextColor(0xCCFFFFFF.toInt()) })
             })
         }
         val outer = LinearLayout(this).apply {
@@ -170,7 +171,7 @@ class MainActivity : Activity() {
         // ---- 처음 설정 ----
         val setup = card("처음 설정 (한 번만)")
         setup.addView(sub(
-            "① 접근성 › 설치된 앱 › 두두 턴사냥 켜기 — 막히면 ②를 한 뒤 다시\n" +
+            "① 접근성 › 설치된 앱 › 두두 요정사냥 켜기 — 막히면 ②를 한 뒤 다시\n" +
             "② 앱 정보 › 오른쪽 위 ⋮ › 제한된 설정 허용\n" +
             "③ 알림 권한 허용 (멈췄을 때 알림·진동)\n" +
             "④ 게임 화면에서 ▶ 실행 시 화면 녹화 허용 (전체 화면)"
@@ -194,7 +195,8 @@ class MainActivity : Activity() {
             "3. 대화 선택지·두루마리 목록·셀레나·공간의 일그러짐은 이미지로 자동으로 찾아요\n" +
             "4. 여관·사냥터·오렌 설벽 어디서든 ▶ 실행 — 지금 위치를 보고 이어서 시작\n" +
             "5. 정지: 플로팅 바 ■ 또는 볼륨 다운 키. 문제가 생기면 스스로 멈추고 알림\n\n" +
-            "턴: MP 가득 → 축순(##버땅12시) → 일그러짐 입장 → ATS 사냥 → MP 부족·HP 위험 → 여관열쇠 → 메디 → 반복\n" +
+            "사이클: 축순(##버땅12시) 또는 PC방 오라클 → 일그러짐 입장 → ATS 사냥(소울·힐로 MP 관리, 맞거나 적 몬스터가 보이면 텔레포트, 디버프 해결) → MP 부족·HP 위험·사냥 시간 → 여관열쇠 → 마을 정리(판매·구매) → 반복\n" +
+            "플로팅 바 [기록] = 활동 기록, [리포트] = 오늘·주간·월간 경험치, [학습] = 몬스터 사진 모으기\n" +
             "여관열쇠로 안 들어가지면: 귀환 → 말하는 두루마리 › 말하는 섬 여관 → 셀레나 › 방을 대여한다 (이미 빌렸으면 건너뜀) → 셀레나 › 방 또는 홀로 들어간다"
         ))
 
@@ -216,7 +218,7 @@ class MainActivity : Activity() {
         num(cfg, "세트·버프 사이 간격 (ms)", p.buffGap) { p.buffGap = it.coerceIn(300, 10000) }
         num(cfg, "말하는 두루마리 후 대기 (ms)", p.talkWait) { p.talkWait = it.coerceIn(1000, 20000) }
         num(cfg, "대여 후 추가 터치 간격 (ms)", p.buyGap) { p.buyGap = it.coerceIn(300, 10000) }
-        num(cfg, "텔레포트: MP가 안 줄면 몇 초 뒤 (적 찾기)", p.teleIdleSec) { p.teleIdleSec = it.coerceIn(1, 60) }
+        num(cfg, "텔레포트: MP가 안 줄면 몇 초 뒤 (적 찾기, 0 = 끔)", p.teleIdleSec) { p.teleIdleSec = it.coerceIn(0, 60) }
         num(cfg, "텔레포트: 마지막 텔포 후 몇 초 지나면 무조건 (0 = 끔)", p.teleMaxSec) { p.teleMaxSec = it.coerceIn(0, 600) }
         num(cfg, "최대 턴 수 (0 = 무제한)", p.maxTurns) { p.maxTurns = it.coerceIn(0, 999) }
         toggle(cfg, "축순이 없으면 자동 구매 (트리아 중앙 시장)", p.autoBuy) { p.autoBuy = it }
@@ -227,12 +229,60 @@ class MainActivity : Activity() {
         toggle(cfg, "멈추면 진동", p.vibrate) { p.vibrate = it }
         toggle(cfg, "멈추면 알림 소리", p.sound) { p.sound = it }
 
+        // ---- 요정: 사냥 중 ----
+        val elf = card("요정 · 사냥 중")
+        elf.addView(sub("소울·힐·디버프 해결 키는 '퍼플 버튼' 탭에서 정해요 (안 씀이면 꺼짐). 수치는 추후 고도화 예정"))
+        toggle(elf, "맞으면(HP 감소) 텔레포트", p.hitTele) { p.hitTele = it }
+        toggle(elf, "몬스터 회피 (구울·에틴·다이어울프·해골 돌격병 보이면 텔레포트)", p.avoidOn) { p.avoidOn = it }
+        elf.addView(sub(MonsterEye.statusText(this)))
+        num(elf, "소울: MP가 몇 % 이하면", p.soulMp) { p.soulMp = it.coerceIn(0, 100) }
+        num(elf, "소울: HP가 몇 % 이상일 때만", p.soulMinHp) { p.soulMinHp = it.coerceIn(0, 100) }
+        num(elf, "힐: HP가 몇 % 이하면", p.healHp) { p.healHp = it.coerceIn(0, 100) }
+        toggle(elf, "주기 힐: MP가 넉넉하면 N초마다 힐", p.healTimerOn) { p.healTimerOn = it }
+        num(elf, "주기 힐: MP가 몇 % 이상일 때", p.healTimerMp) { p.healTimerMp = it.coerceIn(0, 100) }
+        num(elf, "주기 힐: 몇 초에 한 번", p.healTimerSec) { p.healTimerSec = it.coerceIn(1, 600) }
+        toggle(elf, "디버프 걸리면 해결 키 누르기", p.debuffOn) { p.debuffOn = it }
+        num(elf, "사냥 몇 분마다 귀환 (화살·물약 보충, 0 = 끔)", p.huntMaxMin) { p.huntMaxMin = it.coerceIn(0, 600) }
+
+        // ---- 요정: 마을 정리 ----
+        val shop = card("요정 · 마을 정리 (판매·구매)")
+        shop.addView(sub("귀환 후 상점에서 켠 물건을 팔고 사요. 위치는 플로팅 바 [위치] › 상점 마커로 맞추고, 물건 줄 마커를 탭해서 켜요. (좌표·성공 확인은 추후 고도화)"))
+        toggle(shop, "마을 정리 켜기", p.townOn) { p.townOn = it }
+        num(shop, "화살 구매 개수", p.buyArrowCnt) { p.buyArrowCnt = it.coerceIn(1, 99999) }
+        num(shop, "축순 구매 개수", p.buyTeleCnt) { p.buyTeleCnt = it.coerceIn(1, 9999) }
+        num(shop, "와퍼 구매 개수", p.buyWaferCnt) { p.buyWaferCnt = it.coerceIn(1, 9999) }
+        num(shop, "뚱빨 구매 개수", p.buyRedCnt) { p.buyRedCnt = it.coerceIn(1, 9999) }
+        num(shop, "상점 터치 간격 (ms)", p.shopGap) { p.shopGap = it.coerceIn(300, 10000) }
+
         // ===== 탭 4: 리포트 (+ 관리자 기록) =====
         root = pages[3]
         // ---- ATS 리포트 ----
         val rep = card("ATS 리포트")
         rep.addView(sub("턴마다 화면 왼쪽 아래 경험치 %를 읽어서 1회당 · 시간당 · 일간 · 주간으로 보여줘요. 플로팅 바 [리포트]로도 열 수 있어요."))
         button(rep, "📊 리포트 보기", primary = true) { startActivity(Intent(this, ReportActivity::class.java)) }
+
+        // ---- 활동 기록 ----
+        val evc = card("활동 기록")
+        evc.addView(sub("누가 공격해서 텔레포트로 도망쳤는지, 화살을 샀는지, 다시 들어갔는지, 실패했는지 등을 시간순으로 남겨요. 플로팅 바 [기록]으로도 열 수 있어요."))
+        button(evc, "📝 활동 기록 보기", primary = true) { startActivity(Intent(this, EventLogActivity::class.java)) }
+
+        // ---- 몬스터 학습 ----
+        val lc = card("몬스터 학습 (회피용)")
+        learnText = sub("")
+        lc.addView(sub("플로팅 바 [학습] → 몬스터·동작(공격/이동/정지)을 고르고 화면의 그 몬스터를 탭하면 1장씩 모여요. '아님'(배경·다른 몹)도 꼭 모아 주세요. 다 모으면 [Claude에게 보내기]로 보내 주시면 학습해서 앱에 넣어요.\n화면 녹화 영상(mp4)을 보내 주셔도 돼요."))
+        lc.addView(learnText)
+        button(lc, "Claude에게 보내기 (zip 공유)") {
+            Thread { val ok = Learn.share(this); ui.post { if (!ok) Toast.makeText(this, "모은 사진이 없어요", Toast.LENGTH_SHORT).show() } }.start()
+        }
+        button(lc, "다운로드 (다운로드/ElfATS 폴더에 zip)") {
+            Thread { val ok = Learn.download(this); ui.post { Toast.makeText(this, if (ok) "다운로드/ElfATS 폴더에 저장했어요" else "모은 사진이 없거나 저장 실패", Toast.LENGTH_LONG).show() } }.start()
+        }
+        var learnArmed = false
+        lateinit var learnClr: TextView
+        learnClr = button(lc, "모은 사진 모두 지우기") {
+            if (!learnArmed) { learnArmed = true; learnClr.text = "한 번 더 누르면 지움" }
+            else { Learn.clear(this); learnArmed = false; learnClr.text = "모은 사진 모두 지우기"; refresh() }
+        }
 
         // ---- 디버그 기록 (관리자만) ----
         logText = sub("")
@@ -242,10 +292,10 @@ class MainActivity : Activity() {
         toggle(dbg, "기록 켜기", p.debugLog) { p.debugLog = it; DLog.init(this) }
         dbg.addView(logText)
         button(dbg, "Claude에게 보내기 (공유)") { DLog.share(this) }
-        button(dbg, "기록 다운로드 (다운로드/TurnHunt 폴더)") {
+        button(dbg, "기록 다운로드 (다운로드/ElfATS 폴더)") {
             Thread {
                 val n = DLog.download(this)
-                ui.post { Toast.makeText(this, if (n > 0) "다운로드/TurnHunt 폴더에 ${n}개 저장했어요" else "저장할 기록이 없어요", Toast.LENGTH_LONG).show() }
+                ui.post { Toast.makeText(this, if (n > 0) "다운로드/ElfATS 폴더에 ${n}개 저장했어요" else "저장할 기록이 없어요", Toast.LENGTH_LONG).show() }
             }.start()
         }
         button(dbg, "기록 지우기") {
@@ -260,12 +310,12 @@ class MainActivity : Activity() {
             val f = Recorder.files(this).firstOrNull()
             if (f == null) Toast.makeText(this, "저장된 녹화가 없어요", Toast.LENGTH_SHORT).show() else Recorder.share(this, f)
         }
-        button(dbg, "최근 녹화 다운로드 (다운로드/TurnHunt 폴더)") {
+        button(dbg, "최근 녹화 다운로드 (다운로드/ElfATS 폴더)") {
             val f = Recorder.files(this).firstOrNull()
             if (f == null) Toast.makeText(this, "저장된 녹화가 없어요", Toast.LENGTH_SHORT).show()
             else Thread {
                 val ok = Recorder.download(this, f)
-                ui.post { Toast.makeText(this, if (ok) "다운로드/TurnHunt 폴더에 저장했어요" else "저장하지 못했어요", Toast.LENGTH_LONG).show() }
+                ui.post { Toast.makeText(this, if (ok) "다운로드/ElfATS 폴더에 저장했어요" else "저장하지 못했어요", Toast.LENGTH_LONG).show() }
             }.start()
         }
         button(dbg, "관리자 모드 끄기") { p.admin = false; DLog.init(this); recreate() }
@@ -319,6 +369,7 @@ class MainActivity : Activity() {
         }
         keyButtons.forEach { (sp, tv) -> tv.text = p.key(sp).label }
         logText.text = DLog.sizeText()
+        learnText.text = Learn.summary(this)
         licText.text = License.statusText(this) + "\n기기코드 " + License.deviceCode(this)
         licText.setTextColor(if (License.isLicensed(this)) OK else if (License.canRun(this)) SUB else DANGER)
         Thread { License.checkOnline(this); ui.post { if (!isFinishing) licText.text = License.statusText(this) + "\n기기코드 " + License.deviceCode(this) } }.start()
@@ -384,9 +435,9 @@ class MainActivity : Activity() {
     /** 업데이트 설치가 안 될 때: 권한·차단 설정으로 바로 가는 목록 */
     private fun installHelp(reason: String?) {
         val items = arrayOf(
-            "① '이 출처의 앱 설치' 허용 (두두 턴사냥)" + if (Updater.canInstall(this)) "  ✓ 허용됨" else "  ⚠ 꺼져 있음",
+            "① '이 출처의 앱 설치' 허용 (두두 요정사냥)" + if (Updater.canInstall(this)) "  ✓ 허용됨" else "  ⚠ 꺼져 있음",
             "② 보안 위험 자동 차단 끄기 (삼성: 보안 및 개인정보 보호)",
-            "③ 앱 정보 · 권한 (두두 턴사냥)",
+            "③ 앱 정보 · 권한 (두두 요정사냥)",
             "④ 브라우저로 직접 받기 (다운로드 후 파일 눌러 설치)",
             "⑤ 다시 받아서 설치",
         )
@@ -397,7 +448,7 @@ class MainActivity : Activity() {
                     0 -> Updater.openInstallPermission(this)
                     1 -> startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
                     2 -> startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-                    3 -> startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/devdooooo/test/releases/download/turnhunt-latest/TurnHunt.apk")))
+                    3 -> startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/devdooooo/test/releases/download/elfats-latest/ElfATS.apk")))
                     else -> { newCode = 0; checkUpdate(install = true) }
                 }
             }.onFailure { Toast.makeText(this, "그 화면을 열 수 없어요 — 설정에서 직접 찾아 주세요", Toast.LENGTH_LONG).show() } }

@@ -1,4 +1,4 @@
-package com.devdooooo.turnhunt
+package com.devdooooo.elfats
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -67,6 +67,7 @@ class Editor(private val ctx: Context) {
         Group.TOWN -> 0xFF5BC0FF.toInt()
         Group.INN -> 0xFFFFA94D.toInt()
         Group.SENSE -> 0xFFFF7EDB.toInt()
+        Group.SHOP -> 0xFFFFD43B.toInt()
     }
 
     private fun params(w: Int, hgt: Int) = WindowManager.LayoutParams(
@@ -232,6 +233,7 @@ class Editor(private val ctx: Context) {
             Group.ENTER -> lines += "기억 목록 이름이 ##버땅12시와 다르면: 축순으로 목록을 열고 📷 켜고 기억목록 마커를 그 줄에 두고 탭"
             Group.TOWN -> lines += "여기 마커는 설정에서 키를 '위치 마커'로 고른 것만 보여요"
             Group.INN -> lines += "추가 1~3: 방을 대여할 때 확인 창 등이 더 뜨면 누를 곳 (탭해서 켜기)"
+            Group.SHOP -> lines += "마을 정리(판매·구매): 상점 NPC → 판매/구매 탭 → 물건 줄 → 확인 순서로 눌러요. 물건 줄은 탭해서 켜기 (켠 것만 사고 팔아요)"
             Group.SENSE -> {
                 lines += "MP·HP바 양 끝, 존 글자, ATS 아이콘 위에 맞추기"
                 lines += "지금: " + (CaptureService.reading?.text() ?: if (CaptureService.active) "읽는 중…" else "▶ 실행 전엔 화면 녹화가 꺼져 있어요")

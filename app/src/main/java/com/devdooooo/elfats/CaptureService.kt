@@ -1,4 +1,4 @@
-package com.devdooooo.turnhunt
+package com.devdooooo.elfats
 
 import android.app.Activity
 import android.app.Notification
@@ -37,7 +37,7 @@ class CaptureService : Service() {
         @Volatile var reading: Reading? = null
         /** 마지막으로 감지 루프가 돈 시각 */
         @Volatile var aliveAt = 0L
-        /** 녹화 허용 후 바로 턴사냥 시작 */
+        /** 녹화 허용 후 바로 요정사냥 시작 */
         @Volatile var startAfterReady = false
         /** 최근 화면 그림 (이미지 찾기용) — lock 으로 보호, seq 는 새 프레임마다 증가 */
         val lock = Any()
@@ -97,7 +97,7 @@ class CaptureService : Service() {
 
     private fun startFg() {
         val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CH, "두두 턴사냥", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(CH, "두두 요정사냥", NotificationManager.IMPORTANCE_LOW))
         val stopPi = PendingIntent.getService(
             this, 1, Intent(this, CaptureService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
@@ -107,7 +107,7 @@ class CaptureService : Service() {
         )
         val n = Notification.Builder(this, CH)
             .setSmallIcon(android.R.drawable.ic_menu_rotate)
-            .setContentTitle("두두 턴사냥 화면 감지 중")
+            .setContentTitle("두두 요정사냥 화면 감지 중")
             .setContentText("볼륨 다운 = 정지")
             .setContentIntent(openPi)
             .addAction(Notification.Action.Builder(null, "종료", stopPi).build())

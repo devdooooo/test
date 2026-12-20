@@ -1,4 +1,4 @@
-package com.devdooooo.turnhunt
+package com.devdooooo.elfats
 
 import android.content.ContentValues
 import android.content.Context
@@ -151,10 +151,10 @@ object Recorder {
                 lastFile = f
                 DLog.i("🎥 녹화 끝 ${f.name} ${f.length() / 1024}KB")
                 appCtx?.let { c ->
-                    // 갤러리(동영상/TurnHunt)에 바로 저장
+                    // 갤러리(동영상/ElfATS)에 바로 저장
                     Thread {
                         val ok = toGallery(c, f)
-                        DLog.i(if (ok) "  🎥 갤러리에 저장: Movies/TurnHunt/turnhunt_${f.name}" else "  🎥 갤러리 저장 실패")
+                        DLog.i(if (ok) "  🎥 갤러리에 저장: Movies/ElfATS/elfats_${f.name}" else "  🎥 갤러리 저장 실패")
                         galleryOk = ok
                         onChange?.invoke()
                         files(c).drop(KEEP).forEach { it.delete() }
@@ -176,14 +176,14 @@ object Recorder {
         muxing = false; track = -1; file = null
     }
 
-    /** 갤러리 동영상으로 저장 (Movies/TurnHunt) */
+    /** 갤러리 동영상으로 저장 (Movies/ElfATS) */
     fun toGallery(ctx: Context, f: File): Boolean = runCatching {
-        val name = "turnhunt_${f.name}"
+        val name = "elfats_${f.name}"
         if (Build.VERSION.SDK_INT >= 29) {
             val cv = ContentValues().apply {
                 put(MediaStore.Video.Media.DISPLAY_NAME, name)
                 put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/TurnHunt")
+                put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/ElfATS")
                 put(MediaStore.Video.Media.IS_PENDING, 1)
             }
             val cr = ctx.contentResolver
@@ -192,7 +192,7 @@ object Recorder {
             cr.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
         } else {
             @Suppress("DEPRECATION")
-            val d = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "TurnHunt").apply { mkdirs() }
+            val d = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "ElfATS").apply { mkdirs() }
             val out = File(d, name)
             f.copyTo(out, overwrite = true)
             android.media.MediaScannerConnection.scanFile(ctx, arrayOf(out.absolutePath), arrayOf("video/mp4"), null)
@@ -200,20 +200,20 @@ object Recorder {
         true
     }.getOrDefault(false)
 
-    /** Download/TurnHunt 폴더로 복사 */
+    /** Download/ElfATS 폴더로 복사 */
     fun download(ctx: Context, f: File): Boolean = runCatching {
         if (Build.VERSION.SDK_INT >= 29) {
             val cv = ContentValues().apply {
-                put(MediaStore.Downloads.DISPLAY_NAME, "turnhunt_${f.name}")
+                put(MediaStore.Downloads.DISPLAY_NAME, "elfats_${f.name}")
                 put(MediaStore.Downloads.MIME_TYPE, "video/mp4")
-                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/TurnHunt")
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/ElfATS")
             }
             val uri = ctx.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv) ?: return false
             ctx.contentResolver.openOutputStream(uri)?.use { o -> f.inputStream().use { it.copyTo(o) } }
         } else {
             @Suppress("DEPRECATION")
-            val d = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "TurnHunt").apply { mkdirs() }
-            f.copyTo(File(d, "turnhunt_${f.name}"), overwrite = true)
+            val d = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "ElfATS").apply { mkdirs() }
+            f.copyTo(File(d, "elfats_${f.name}"), overwrite = true)
         }
         true
     }.getOrDefault(false)
@@ -224,7 +224,7 @@ object Recorder {
         val i = Intent(Intent.ACTION_SEND).apply {
             type = "video/mp4"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_TEXT, "두두 턴사냥 녹화 — 확인해줘")
+            putExtra(Intent.EXTRA_TEXT, "두두 요정사냥 녹화 — 확인해줘")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         ctx.startActivity(Intent.createChooser(i, "녹화 보내기").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

@@ -1,4 +1,4 @@
-package com.devdooooo.turnhunt
+package com.devdooooo.elfats
 
 import android.app.Activity
 import android.content.Intent
@@ -26,7 +26,7 @@ class ProjectionActivity : Activity() {
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
         } else {
             CaptureService.startAfterReady = false
-            Toast.makeText(this, "화면 녹화가 거부되어 턴사냥을 시작할 수 없어요", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "화면 녹화가 거부되어 요정사냥을 시작할 수 없어요", Toast.LENGTH_SHORT).show()
         }
         finish()
     }

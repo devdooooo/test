@@ -1,4 +1,4 @@
-package com.devdooooo.turnhunt
+package com.devdooooo.elfats
 
 import android.content.Context
 import android.graphics.Point
@@ -11,7 +11,8 @@ enum class Group(val label: String) {
     ENTER("입장·사냥"),
     TOWN("여관·정비"),
     INN("여관 가기"),
-    SENSE("감지")
+    SENSE("감지"),
+    SHOP("상점")
 }
 
 /** 퍼플 화면 버튼 (이미지로 찾아서 누름). POS = 직접 정한 위치, NONE = 안 씀 */
@@ -51,13 +52,17 @@ enum class Spot(
     OPT_ABYSS("대화: 버림받은 자들의 땅:심연", "심연선택", Group.ENTER, 620, 544, tpl = "OPT_ABYSS"),
     OPT_STEP("대화: 발을 내딛는다", "발을내딛음", Group.ENTER, 559, 363, tpl = "OPT_STEP"),
     ATS("ATS 켜기/끄기", "ATS", Group.ENTER, 2266, 626, key = Key.ALTG, required = true),
-    TELE("텔레포트 (적 찾기)", "텔포", Group.ENTER, 2042, 874, key = Key.F11),
+    TELE("텔레포트 (적 회피·적 찾기)", "텔포", Group.ENTER, 2042, 874, key = Key.F11),
+    // 요정: MP 관리 · 디버프
+    SOUL("소울 (HP → MP)", "소울", Group.ENTER, 1620, 826, key = Key.NONE),
+    HEAL("힐", "힐", Group.ENTER, 1690, 826, key = Key.NONE),
+    DEBUFF_FIX("디버프 해결 (해독제·정화 등)", "디버프해결", Group.ENTER, 1760, 826, key = Key.NONE),
 
     // 여관·정비
     INN_KEY("여관열쇠", "여관열쇠", Group.TOWN, 2229, 637, key = Key.F10, required = true),
-    MANA_SET("장비 → 마나회복 세트 (여관 도착 즉시)", "마나세트", Group.TOWN, 2089, 638, key = Key.F9),
-    MEDITATE("메디테이션", "메디", Group.TOWN, 1760, 902, key = Key.F7, required = true),
-    INT_SET("장비 → 지능 세트 (ATS 켤 때)", "지능세트", Group.TOWN, 2089, 638, key = Key.F9),
+    MANA_SET("장비 → 마나회복 세트 (여관 도착 즉시)", "마나세트", Group.TOWN, 2089, 638, key = Key.NONE),
+    MEDITATE("메디테이션", "메디", Group.TOWN, 1760, 902, key = Key.NONE),
+    INT_SET("장비 → 사냥 세트 (ATS 켤 때)", "사냥세트", Group.TOWN, 2089, 638, key = Key.NONE),
     BUFF1("버프 1", "버프1", Group.TOWN, 1620, 902, key = Key.NONE),
     BUFF2("버프 2", "버프2", Group.TOWN, 1690, 902, key = Key.NONE),
     BUFF3("버프 3", "버프3", Group.TOWN, 1690, 978, key = Key.NONE),
@@ -74,6 +79,18 @@ enum class Spot(
     ENTER_ROOM("대화: 방 또는 홀로 들어간다", "방입장", Group.INN, 614, 336, tpl = "ENTER_ROOM"),
     SHOP_NPC("축순 구매: 트리아 시장에서 상점 검색 여는 곳", "상점검색", Group.INN, 566, 147),
 
+    // 상점 (마을 정리) — 위치는 [위치] › 상점에서 맞춤. 켠 것만 실행
+    SHOP_NPC_E("상점 NPC (판매·구매)", "상점NPC", Group.SHOP, 1170, 420),
+    SHOP_SELL_TAB("상점 대화: 판매", "판매탭", Group.SHOP, 600, 300),
+    SELL_NALPPA("판매: 날빠", "날빠판매", Group.SHOP, 620, 360, optional = true),
+    SELL_MAMUL("판매: 마물", "마물판매", Group.SHOP, 620, 420, optional = true),
+    SHOP_BUY_TAB("상점 대화: 구매", "구매탭", Group.SHOP, 600, 260),
+    BUY_ARROW("구매: 화살", "화살구매", Group.SHOP, 620, 360, optional = true),
+    BUY_TELE("구매: 축순", "축순구매", Group.SHOP, 620, 420, optional = true),
+    BUY_WAFER("구매: 와퍼", "와퍼구매", Group.SHOP, 620, 480, optional = true),
+    BUY_RED("구매: 뚱빨", "뚱빨구매", Group.SHOP, 620, 540, optional = true),
+    SHOP_OK("상점: 확인(OK·구매·판매 버튼)", "상점확인", Group.SHOP, 720, 640),
+
     // 감지 (화면 색을 읽는 곳)
     MP_L("MP바 왼쪽 끝", "MP◀", Group.SENSE, 1200, 880),
     MP_R("MP바 오른쪽 끝", "MP▶", Group.SENSE, 1500, 880),
@@ -89,6 +106,8 @@ enum class Spot(
     companion object {
         val EXTRAS = listOf(BUY1, BUY2, BUY3)
         val BUFFS = listOf(BUFF1, BUFF2, BUFF3)
+        val SELLS = listOf(SELL_NALPPA, SELL_MAMUL)
+        val BUYS = listOf(BUY_ARROW, BUY_TELE, BUY_WAFER, BUY_RED)
     }
 }
 
@@ -164,9 +183,39 @@ class Prefs(ctx: Context) {
     var talkWait: Int get() = i("talkWait", 3000); set(v) = pi("talkWait", v)
     var buffGap: Int get() = i("buffGap", 1500); set(v) = pi("buffGap", v)
     /** ATS 중 이 초 동안 MP가 안 줄면(= 싸우는 중 아님) 텔레포트 */
-    var teleIdleSec: Int get() = i("teleIdleSec", 3); set(v) = pi("teleIdleSec", v)
+    var teleIdleSec: Int get() = i("teleIdleSec", 0); set(v) = pi("teleIdleSec", v)
     /** 마지막 텔레포트 후 이 초가 지나면 싸우는 중이어도 무조건 텔레포트 (0 = 끔) */
-    var teleMaxSec: Int get() = i("teleMaxSec", 15); set(v) = pi("teleMaxSec", v)
+    var teleMaxSec: Int get() = i("teleMaxSec", 0); set(v) = pi("teleMaxSec", v)
+
+    // ---- 요정: MP 관리 (소울 + 힐) — 기능만, 수치는 추후 고도화 ----
+    /** MP가 이 % 이하이고 HP가 soulMinHp % 이상이면 소울 (HP → MP) */
+    var soulMp: Int get() = i("soulMp", 30); set(v) = pi("soulMp", v)
+    var soulMinHp: Int get() = i("soulMinHp", 60); set(v) = pi("soulMinHp", v)
+    /** HP가 이 % 이하면 힐 */
+    var healHp: Int get() = i("healHp", 60); set(v) = pi("healHp", v)
+    /** MP가 healTimerMp % 이상이면 healTimerSec 초에 한 번 힐 */
+    var healTimerOn: Boolean get() = b("healTimerOn", false); set(v) = pb("healTimerOn", v)
+    var healTimerMp: Int get() = i("healTimerMp", 70); set(v) = pi("healTimerMp", v)
+    var healTimerSec: Int get() = i("healTimerSec", 10); set(v) = pi("healTimerSec", v)
+    /** 몬스터(구울·에틴·다이어울프 등) 보이면 텔레포트 — 학습 모델이 들어가야 동작 */
+    var avoidOn: Boolean get() = b("avoidOn", true); set(v) = pb("avoidOn", v)
+    /** 맞으면(HP 감소) 텔레포트 */
+    var hitTele: Boolean get() = b("hitTele", true); set(v) = pb("hitTele", v)
+    /** 디버프 아이콘 보이면 해결 키 */
+    var debuffOn: Boolean get() = b("debuffOn", true); set(v) = pb("debuffOn", v)
+    /** 사냥 N분마다 귀환 (화살·물약 보충용, 0 = 끔) */
+    var huntMaxMin: Int get() = i("huntMaxMin", 0); set(v) = pi("huntMaxMin", v)
+    // ---- 마을 정리 (판매·구매) — 기능만, 좌표는 추후 고도화 ----
+    var townOn: Boolean get() = b("townOn", false); set(v) = pb("townOn", v)
+    var buyArrowCnt: Int get() = i("buyArrowCnt", 2000); set(v) = pi("buyArrowCnt", v)
+    var buyTeleCnt: Int get() = i("buyTeleCnt", 50); set(v) = pi("buyTeleCnt", v)
+    var buyWaferCnt: Int get() = i("buyWaferCnt", 10); set(v) = pi("buyWaferCnt", v)
+    var buyRedCnt: Int get() = i("buyRedCnt", 50); set(v) = pi("buyRedCnt", v)
+    var shopGap: Int get() = i("shopGap", 1200); set(v) = pi("shopGap", v)
+    fun buyCnt(s: Spot): Int = when (s) {
+        Spot.BUY_ARROW -> buyArrowCnt; Spot.BUY_TELE -> buyTeleCnt
+        Spot.BUY_WAFER -> buyWaferCnt; Spot.BUY_RED -> buyRedCnt; else -> 1
+    }
     var maxTurns: Int get() = i("maxTurns", 0); set(v) = pi("maxTurns", v)
     /** 입장할 사냥터: false = 버림받은 자들의 땅, true = 버림받은 자들의 땅:심연 */
     var huntAbyss: Boolean get() = b("huntAbyss", false); set(v) = pb("huntAbyss", v)
