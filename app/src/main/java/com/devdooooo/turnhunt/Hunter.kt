@@ -832,24 +832,22 @@ class Hunter(private val svc: TapService) {
         }
         setStatus("여관열쇠 사용")
         press(Spot.INN_KEY, 300)
-        if (waitFor(8000) { it.zone == Zone.SAFE }) { DLog.i("  여관열쇠로 안전존"); return }
-        DLog.i("  여관열쇠 후 안전존 아님: ${CaptureService.reading?.text()}"); DLog.shot("innkey_fail")
+        // 열쇠가 있으면 바로 이동함 → 3초 안에 안전존이 아니면 '여관 열쇠가 없습니다'로 보고 바로 사러 감
+        if (waitFor(3000) { it.zone == Zone.SAFE }) { DLog.i("  여관열쇠로 안전존"); return }
+        DLog.i("  여관열쇠 안 됨 (열쇠 없음?): ${CaptureService.reading?.text()}"); DLog.shot("innkey_fail")
 
-        // 여관열쇠로 안 됨 → 두루마리로 말섬 여관에 가서 셀레나에게
+        // 말하는 두루마리 → 말하는 섬 여관 → 열쇠 구매 → 여관열쇠로 방에 들어감
         goInnByScroll()
     }
 
     private suspend fun goInnByScroll() {
         val pr = p
-        if (read().zone != Zone.SAFE) {
-            setStatus("귀환 주문서")
-            if (!press(Spot.RETURN, 300)) throw Stop("여관열쇠가 안 써져요 — 귀환 주문서 버튼을 정하면 마을로 가서 여관에 들어가요")
-            if (!waitFor(10_000) { it.zone == Zone.SAFE }) throw Stop("귀환 주문서로 마을에 가지 못했어요 — 귀환 버튼을 확인하세요")
-            pause(1000)
-        }
-        setStatus("말하는 두루마리 → 말하는 섬 여관")
+        // 사냥터에서도 말하는 두루마리로 바로 (귀환 주문서 안 씀)
+        if (read().ats) { press(Spot.ATS, 300); waitFor(3000) { !it.ats } }
+        setStatus("여관열쇠 없음 → 말하는 두루마리 → 말하는 섬 여관")
         if (!press(Spot.TALK_SCROLL, 1200)) throw Stop("말하는 두루마리 버튼을 정해 주세요")
         if (!click(Spot.TALK_INN, 5000, 300, fallback = false)) throw Stop("두루마리 목록에서 '말하는 섬 › 여관'을 못 찾았어요")
+        waitFor(8000) { it.zone == Zone.SAFE }
         pause(pr.talkWait.toLong())
 
         setStatus("셀레나 대화 → 방을 대여한다")
@@ -873,8 +871,26 @@ class Hunter(private val svc: TapService) {
             }
         }
 
+        // 산 열쇠로 방에 들어감 (여관열쇠 F10) → 안 되면 셀레나 '방 또는 홀로 들어간다'
+        closeDialog()
+        setStatus("여관열쇠 사용 → 방으로")
+        press(Spot.INN_KEY, 300)
+        if (waitFor(4000) { it.zone == Zone.SAFE } && inRoomCheck()) { DLog.i("  산 여관열쇠로 방 이동"); return }
         setStatus("셀레나 대화 → 방 또는 홀로 들어간다")
         click(Spot.INNKEEPER, 4000, 1500)
         if (!click(Spot.ENTER_ROOM, 4000, 2500, fallback = false)) throw Stop("'방 또는 홀로 들어간다'를 못 찾았어요 — 셀레나 위치를 확인하세요")
+    }
+
+    /** 대화창 닫기 (ESC) */
+    private suspend fun closeDialog() {
+        keys[Key.ESC]?.let { svc.tap(it.x, it.y); pause(400) }
+    }
+
+    /** 여관 방 안인지: 셀레나(여관 주인) 이름이 안 보이면 방으로 이동한 것 */
+    private suspend fun inRoomCheck(): Boolean {
+        val tpl = Spot.INNKEEPER.tpl ?: return true
+        val end = now() + 3500
+        while (now() < end) { pause(400); if (find(tpl) == null) return true }
+        return false
     }
 }
