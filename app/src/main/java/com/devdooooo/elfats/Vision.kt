@@ -374,6 +374,54 @@ object Vision {
         return m?.value?.toDoubleOrNull()?.takeIf { it in 0.0..100.0 }
     }
 
+    private val arrTpl = LinkedHashMap<Char, Mat>()
+
+    /**
+     * 화살 개수 읽기: 화면의 (x, y) (실제 px, 위치 › 감지 › '화살 개수' 마커) 둘레 기준 160×34 칸에서 흰 숫자를 찾음.
+     * 숫자 그림은 ARR_0..9 (화살 칸 숫자를 캡처해서 넣을 예정) → 없으면 경험치 숫자(EXP_0..9)로 시도.
+     */
+    fun readArrows(ctx: Context, x: Float, y: Float): Int? {
+        if (!init(ctx)) return null
+        val part: android.graphics.Bitmap
+        val bw = 160; val bh = 34
+        CaptureService.wantAt = android.os.SystemClock.uptimeMillis()
+        synchronized(CaptureService.lock) {
+            val b = CaptureService.bmp ?: return null
+            val lm = Layout.of(CaptureService.bmpW, b.height)
+            val w = (bw * lm.s).toInt(); val h = (bh * lm.s).toInt()
+            val x0 = (x - w / 2).toInt().coerceIn(0, (CaptureService.bmpW - w).coerceAtLeast(0))
+            val y0 = (y - h / 2).toInt().coerceIn(0, (b.height - h).coerceAtLeast(0))
+            if (w < 8 || h < 8 || x0 + w > b.width || y0 + h > b.height) return null
+            part = android.graphics.Bitmap.createBitmap(b, x0, y0, w, h)
+        }
+        val rgba = Mat(); Utils.bitmapToMat(part, rgba); part.recycle()
+        val small = Mat(); Imgproc.resize(rgba, small, Size(bw.toDouble(), bh.toDouble()), 0.0, 0.0, Imgproc.INTER_AREA); rgba.release()
+        val ch = ArrayList<Mat>(); Core.split(small, ch); small.release()
+        val mn = Mat(); Core.min(ch[0], ch[1], mn); Core.min(mn, ch[2], mn); ch.forEach { it.release() }
+        val wf = Mat(); mn.convertTo(wf, CvType.CV_32F); mn.release()
+        synchronized(arrTpl) {
+            if (arrTpl.isEmpty()) for (c in "0123456789") {
+                val m = tpl(ctx, "ARR_$c") ?: tpl(ctx, "EXP_$c") ?: continue
+                val f = Mat(); m.convertTo(f, CvType.CV_32F); arrTpl[c] = f
+            }
+        }
+        data class Cand(val sc: Float, val x: Int, val c: Char)
+        val cands = ArrayList<Cand>()
+        val res = Mat()
+        for ((c, t) in arrTpl) {
+            if (t.cols() > wf.cols() || t.rows() > wf.rows()) continue
+            Imgproc.matchTemplate(wf, t, res, Imgproc.TM_CCOEFF_NORMED)
+            val arr = FloatArray(res.rows() * res.cols()); res.get(0, 0, arr)
+            for (i in arr.indices) if (arr[i] >= 0.65f) cands += Cand(arr[i], i % res.cols(), c)
+        }
+        res.release(); wf.release()
+        val pick = ArrayList<Cand>()
+        for (c in cands.sortedByDescending { it.sc }) if (pick.none { abs(it.x - c.x) < 7 }) pick += c
+        val txt = pick.sortedBy { it.x }.joinToString("") { it.c.toString() }
+        last["ARROW"] = txt
+        return Regex("\\d{1,5}").find(txt)?.value?.toIntOrNull()
+    }
+
     /** 기준 이상으로 맞는 곳을 모두 (위에서 아래 순서). 같은 줄이 여러 개인 대화 선택지용 */
     fun findAll(ctx: Context, name: String, thr: Double? = null): List<Hit> {
         if (!init(ctx)) return emptyList()

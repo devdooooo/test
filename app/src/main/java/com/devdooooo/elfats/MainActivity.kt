@@ -195,7 +195,7 @@ class MainActivity : Activity() {
             "3. 대화 선택지·두루마리 목록·셀레나·공간의 일그러짐은 이미지로 자동으로 찾아요\n" +
             "4. 여관·사냥터·오렌 설벽 어디서든 ▶ 실행 — 지금 위치를 보고 이어서 시작\n" +
             "5. 정지: 플로팅 바 ■ 또는 볼륨 다운 키. 문제가 생기면 스스로 멈추고 알림\n\n" +
-            "사이클: 축순(##버땅12시) 또는 PC방 오라클 → 일그러짐 입장 → ATS 사냥(소울·힐로 MP 관리, 맞거나 적 몬스터가 보이면 텔레포트, 디버프 해결) → MP 부족·HP 위험·사냥 시간 → 여관열쇠 → 마을 정리(판매·구매) → 반복\n" +
+            "요정은 턴사냥 없이 화살을 챙겨 ATS를 계속 돌려요:\n사냥터(ATS 던전·필드·PC방) → ATS 사냥(소울·힐 MP 관리, 맞거나 적 몬스터가 보이면 텔레포트, 디버프 해결) → 화살 부족·HP 위험·사냥 시간 → 말하는 두루마리로 마을 → 판매·화살 구매 → 다시 사냥터\n" +
             "플로팅 바 [기록] = 활동 기록, [리포트] = 오늘·주간·월간 경험치, [학습] = 몬스터 사진 모으기\n" +
             "여관열쇠로 안 들어가지면: 귀환 → 말하는 두루마리 › 말하는 섬 여관 → 셀레나 › 방을 대여한다 (이미 빌렸으면 건너뜀) → 셀레나 › 방 또는 홀로 들어간다"
         ))
@@ -210,21 +210,23 @@ class MainActivity : Activity() {
         // ===== 탭 3: 턴 설정 =====
         root = pages[2]
         // ---- 턴 설정 ----
-        val cfg = card("턴 설정")
+        val cfg = card("사냥 설정")
         num(cfg, "MP 귀환 기준 (% 이하)", p.mpReturn) { p.mpReturn = it.coerceIn(0, 90) }
         num(cfg, "HP 위험 귀환 (% 이하)", p.hpReturn) { p.hpReturn = it.coerceIn(0, 95) }
-        num(cfg, "MP 가득 기준 (% 이상)", p.mpFull) { p.mpFull = it.coerceIn(50, 100) }
-        num(cfg, "MP 회복 최대 대기 (분)", p.restMaxMin) { p.restMaxMin = it.coerceIn(1, 120) }
         num(cfg, "세트·버프 사이 간격 (ms)", p.buffGap) { p.buffGap = it.coerceIn(300, 10000) }
         num(cfg, "말하는 두루마리 후 대기 (ms)", p.talkWait) { p.talkWait = it.coerceIn(1000, 20000) }
-        num(cfg, "대여 후 추가 터치 간격 (ms)", p.buyGap) { p.buyGap = it.coerceIn(300, 10000) }
         num(cfg, "텔레포트: MP가 안 줄면 몇 초 뒤 (적 찾기, 0 = 끔)", p.teleIdleSec) { p.teleIdleSec = it.coerceIn(0, 60) }
         num(cfg, "텔레포트: 마지막 텔포 후 몇 초 지나면 무조건 (0 = 끔)", p.teleMaxSec) { p.teleMaxSec = it.coerceIn(0, 600) }
         num(cfg, "최대 턴 수 (0 = 무제한)", p.maxTurns) { p.maxTurns = it.coerceIn(0, 999) }
         toggle(cfg, "축순이 없으면 자동 구매 (트리아 중앙 시장)", p.autoBuy) { p.autoBuy = it }
         num(cfg, "축순 구매 개수", p.buyCount) { p.buyCount = it.coerceIn(1, 9999) }
         toggle(cfg, "입장: 버림받은 자들의 땅:심연 (끄면 버림받은 자들의 땅)", p.huntAbyss) { p.huntAbyss = it }
-        toggle(cfg, "PC방: 축순 대신 오라클(PC방 던전 안내인)로 이동", p.pcRoom) { p.pcRoom = it }
+        val modes = arrayOf("ATS 던전 (축순 → 공간의 일그러짐)", "필드 (축순 기억 위치에서 바로 ATS)", "PC방 던전 (말섬 여관 앞 오라클)")
+        lateinit var modeBtn: TextView
+        modeBtn = button(cfg, "사냥 장소: " + modes[p.huntMode.coerceIn(0, 2)]) {
+            android.app.AlertDialog.Builder(this).setTitle("사냥 장소").setItems(modes) { _, i -> p.huntMode = i; modeBtn.text = "사냥 장소: " + modes[i] }.show()
+        }
+        num(cfg, "화살이 몇 개 이하면 보충하러 (0 = 개수 안 봄)", p.arrowMin) { p.arrowMin = it.coerceIn(0, 99999) }
         toggle(cfg, "여관열쇠 쓰기 전에 ATS 끄기", p.atsOffBeforeReturn) { p.atsOffBeforeReturn = it }
         toggle(cfg, "멈추면 진동", p.vibrate) { p.vibrate = it }
         toggle(cfg, "멈추면 알림 소리", p.sound) { p.sound = it }
@@ -333,7 +335,7 @@ class MainActivity : Activity() {
     }
 
     /** 아래 탭: 아이콘 글자, 이름 */
-    private val TABS = listOf("🏠" to "홈", "🎮" to "퍼플 버튼", "⚙️" to "턴 설정", "📊" to "리포트", "🖼️" to "이미지")
+    private val TABS = listOf("🏠" to "홈", "🎮" to "퍼플 버튼", "⚙️" to "사냥 설정", "📊" to "리포트", "🖼️" to "이미지")
     private var selectTab: (Int) -> Unit = {}
 
     override fun onResume() {

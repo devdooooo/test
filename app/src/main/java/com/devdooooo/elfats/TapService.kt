@@ -111,6 +111,12 @@ class TapService : AccessibilityService() {
         tap(p.px(s, scr.x), p.py(s, scr.y))
     }
 
+    /** 마커 위치 (실제 화면 px) */
+    fun spotXY(s: Spot): Pair<Float, Float> {
+        val scr = Util.screenSize(this); val p = Prefs(this)
+        return p.px(s, scr.x) to p.py(s, scr.y)
+    }
+
     fun tap(x: Float, y: Float) {
         if (!canTapNow()) { DLog.i("  터치 안 함(가로·화면켜짐·잠금해제 아님) (%.0f,%.0f)".format(x, y)); return }
         DLog.i("  터치 (%.0f,%.0f)".format(x, y))

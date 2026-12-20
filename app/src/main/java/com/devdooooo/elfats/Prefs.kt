@@ -59,7 +59,7 @@ enum class Spot(
     DEBUFF_FIX("디버프 해결 (해독제·정화 등)", "디버프해결", Group.ENTER, 1760, 826, key = Key.NONE),
 
     // 여관·정비
-    INN_KEY("여관열쇠", "여관열쇠", Group.TOWN, 2229, 637, key = Key.F10, required = true),
+    INN_KEY("여관열쇠 (안 써도 됨)", "여관열쇠", Group.TOWN, 2229, 637, key = Key.NONE),
     MANA_SET("장비 → 마나회복 세트 (여관 도착 즉시)", "마나세트", Group.TOWN, 2089, 638, key = Key.NONE),
     MEDITATE("메디테이션", "메디", Group.TOWN, 1760, 902, key = Key.NONE),
     INT_SET("장비 → 사냥 세트 (ATS 켤 때)", "사냥세트", Group.TOWN, 2089, 638, key = Key.NONE),
@@ -69,7 +69,8 @@ enum class Spot(
 
     // 여관 가기 (여관열쇠가 안 될 때: 귀환 → 말하는 두루마리 → 말섬 여관 → 셀레나)
     RETURN("귀환 주문서", "귀환", Group.INN, 1620, 978, key = Key.NONE),
-    TALK_SCROLL("말하는 두루마리", "말두", Group.INN, 1961, 641, key = Key.F8),
+    TALK_SCROLL("말하는 두루마리 (마을로 화살 사러)", "말두", Group.INN, 1961, 641, key = Key.F8, required = true),
+    TALK_TOWN("두루마리 목록: 화살 사는 마을", "보충마을", Group.INN, 507, 380, tpl = "TALK_TOWN"),
     TALK_INN("두루마리 목록: 말하는 섬 여관", "말섬여관", Group.INN, 507, 316, tpl = "TALK_INN"),
     INNKEEPER("여관 주인 셀레나", "셀레나", Group.INN, 721, 476, tpl = "INNKEEPER"),
     RENT("대화: 방을 대여한다", "방대여", Group.INN, 569, 259, tpl = "RENT"),
@@ -97,7 +98,8 @@ enum class Spot(
     HP_L("HP바 왼쪽 끝", "HP◀", Group.SENSE, 765, 878),
     HP_R("HP바 오른쪽 끝", "HP▶", Group.SENSE, 1077, 878),
     ZONE("존 글자 (Safety zone)", "존", Group.SENSE, 1792, 826),
-    ATS_ICON("ATS 빨간 아이콘", "ATS표시", Group.SENSE, 1140, 740);
+    ATS_ICON("ATS 빨간 아이콘", "ATS표시", Group.SENSE, 1140, 740),
+    ARROW_CNT("화살 개수 숫자", "화살수", Group.SENSE, 1700, 980);
 
     val fx = px / 2340f
     val fy = py / 1080f
@@ -220,7 +222,12 @@ class Prefs(ctx: Context) {
     /** 입장할 사냥터: false = 버림받은 자들의 땅, true = 버림받은 자들의 땅:심연 */
     var huntAbyss: Boolean get() = b("huntAbyss", false); set(v) = pb("huntAbyss", v)
     /** PC방: 축순 대신 말하는 섬 여관 앞 '오라클(PC방 던전 안내인)'으로 바로 이동 */
-    var pcRoom: Boolean get() = b("pcRoom", false); set(v) = pb("pcRoom", v)
+    /** 사냥 장소: 0 = ATS 던전(축순 → 일그러짐), 1 = 필드(축순 기억 위치에서 바로 ATS), 2 = PC방 던전(오라클) */
+    var huntMode: Int get() = i("huntMode", if (b("pcRoom", false)) 2 else 0); set(v) = pi("huntMode", v)
+    val pcRoom: Boolean get() = huntMode == 2
+    val field: Boolean get() = huntMode == 1
+    /** 화살이 이 개수 이하면 보충하러 감 (0 = 개수 안 봄) */
+    var arrowMin: Int get() = i("arrowMin", 300); set(v) = pi("arrowMin", v)
     var atsOffBeforeReturn: Boolean get() = b("atsOff", true); set(v) = pb("atsOff", v)
     /** 디버그 기록 (로그 + 실패 화면) */
     var debugLog: Boolean get() = b("debugLog", true); set(v) = pb("debugLog", v)

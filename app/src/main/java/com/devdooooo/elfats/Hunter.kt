@@ -19,14 +19,13 @@ class Stop(val msg: String, val done: Boolean = false, val fatal: Boolean = fals
 class Danger(val hp: Int) : Exception("HP $hp%")
 
 /**
- * 요정사냥 순서 — 버튼·글자·NPC는 화면에서 이미지로 찾아서 누름
- *   [정비] 마나 세트 → 메디테이션 → MP 가득 → 인트 세트 → 버프
- *   [이동] 축순 키(F6) → 목록에서 '##버땅12시' 찾기 → 노멀존 확인
- *   [입장] 공간의 일그러짐 → '버림받은 자들의 땅' → '발을 내딛는다' → 전투존 확인
- *   [사냥] ATS 켜기 → MP·HP·존·ATS 감시
- *   [귀환] (ATS 끄기) → 여관열쇠 키 → 안전존 확인
- *          안 되면: 귀환 → 말하는 두루마리 → '말하는 섬 여관' → 셀레나 → '방을 대여한다'
- *                  → (이미 빌렸으면 그대로) → 셀레나 → '방 또는 홀로 들어간다'
+ * 요정 ATS 관리 순서 (턴사냥 아님 — 화살을 챙겨 ATS를 계속 돌림)
+ *   [마을]  판매(날빠·마물) → 구매(화살·축순·와퍼·뚱빨) → 버프
+ *   [이동]  ATS 던전: 축순 → 기억 목록 첫 줄 → 공간의 일그러짐 → 입장
+ *           필드: 축순 → 기억 목록 첫 줄 → 바로 ATS
+ *           PC방: 말섬 여관 앞 오라클 → 입장
+ *   [사냥]  ATS 켜기 → 화살 개수·MP·HP 감시, 소울·힐, 맞거나 적 몬스터 보이면 텔레포트, 디버프 해결
+ *   [보충]  화살 부족·HP 위험·사냥 시간 → (ATS 끄기) → 말하는 두루마리 → 화살 사는 마을 → [마을]
  */
 class Hunter(private val svc: TapService) {
 
@@ -362,7 +361,7 @@ class Hunter(private val svc: TapService) {
         }
         var phase = when (first.zone) {
             Zone.COMBAT -> Phase.HUNT
-            Zone.NORMAL -> Phase.ENTER
+            Zone.NORMAL -> if (pr0.field) Phase.HUNT else Phase.ENTER
             Zone.SAFE -> Phase.REST
             Zone.UNKNOWN -> throw Stop("존 글자(Safety zone 등)를 못 읽었어요 — 위치 › 감지 › '존'을 글자 위에 맞춰 주세요")
         }
@@ -370,7 +369,7 @@ class Hunter(private val svc: TapService) {
             phase = when (phase) {
                 Phase.REST -> {
                     if (turn == 0 && !License.canRun(svc)) throw Stop("🔑 ${License.statusText(svc)}")
-                    rest()
+                    restTown()
                     licJob?.join(); licJob = null
                     if (!License.canRun(svc)) throw Stop("🔑 ${License.statusText(svc)}")
                     Phase.GO
@@ -380,7 +379,7 @@ class Hunter(private val svc: TapService) {
                     try {
                         val inside = phase == Phase.GO && p.pcRoom && pcGo()
                         if (phase == Phase.GO && !p.pcRoom) teleport()
-                        if (!inside) enter()
+                        if (!inside && !p.field) enter()
                         EventLog.add(svc, EventLog.Kind.ENTER, "사냥터 입장 (${turn + 1}번째${if (p.pcRoom) " · PC방" else ""})")
                         Phase.HUNT
                     } catch (d: Danger) {
@@ -395,9 +394,7 @@ class Hunter(private val svc: TapService) {
                     Phase.BACK
                 }
                 Phase.BACK -> {
-                    goBack()
-                    // 여관 도착 즉시 마나 세트 + 메디 (경험치 기록·서버 확인은 그 다음)
-                    startRecover()
+                    goTown()
                     turn++
                     if (Recorder.on && Recorder.armed) { Recorder.armed = false; Recorder.stop(); DLog.i("  🎥 한 사이클 완료 → 녹화 끝") }
                     licJob = scope.launch(Dispatchers.IO) { runCatching { License.addTrialTurn(svc) } }   // 기다리지 않음
@@ -411,7 +408,6 @@ class Hunter(private val svc: TapService) {
                         DLog.i("  리포트: 경험치 $e0 → $e1 (%+.4f%%) 턴 %d초 사냥 %d초".format(g, (now() - turnStartAt) / 1000, (huntEndAt - huntStartAt) / 1000))
                     }
                     turnStartAt = now(); expStart = null
-                    town()
                     if (p.maxTurns in 1..turn) throw Stop("목표 ${turn}턴 완료", done = true)
                     Phase.REST
                 }
@@ -424,12 +420,34 @@ class Hunter(private val svc: TapService) {
     private suspend fun escape(hp: Int) {
         setStatus("턴 ${turn + 1} · HP 감소(${hp}%) → 여관으로 피신")
         DLog.i("  이동 중 HP ${hp}% → 여관으로 피신"); DLog.shot("escape", force = true)
-        EventLog.add(svc, EventLog.Kind.HIT, "이동 중 공격받음 (HP ${hp}%) → 여관으로 피신")
-        goBack()
-        startRecover()
+        EventLog.add(svc, EventLog.Kind.HIT, "이동 중 공격받음 (HP ${hp}%) → 마을로 피신")
+        goTown()
     }
 
-    // ---------- 정비 ----------
+    // ---------- 마을: 정리(판매·구매) + 버프 → 바로 출발 (요정은 MP 회복 대기 없음) ----------
+    private suspend fun restTown() {
+        val pr = p
+        town()
+        for (b in Spot.BUFFS) if (press(b, 0)) { setStatus(b.label); pause(pr.buffGap.toLong()) }
+    }
+
+    /** 사냥터 → 말하는 두루마리 → 화살 사는 마을 (안전존 확인) */
+    private suspend fun goTown() {
+        if (read().ats) { setStatus("ATS 끄기"); press(Spot.ATS, 300); waitFor(3000) { !it.ats } }
+        repeat(3) { n ->
+            setStatus("말하는 두루마리 → 화살 사는 마을 (${n + 1}/3)")
+            if (!press(Spot.TALK_SCROLL, 1200)) throw Stop("말하는 두루마리 버튼을 정해 주세요")
+            // 내가 등록한 마을 줄 이미지가 있으면 찾아 누르고, 없으면 마커 위치
+            click(Spot.TALK_TOWN, if (Vision.hasUser(svc, "TALK_TOWN")) 4000 else 300, 300)
+            if (waitFor(8000) { it.zone == Zone.SAFE }) { pause(p.talkWait.toLong()); DLog.i("  마을 도착"); return }
+            DLog.i("  마을로 못 감 (${CaptureService.reading?.text()})"); DLog.shot("town_fail")
+            closeWindows()
+        }
+        EventLog.add(svc, EventLog.Kind.FAIL, "말하는 두루마리로 마을 이동 실패")
+        throw Stop("말하는 두루마리로 마을에 못 갔어요 — [위치] › 여관 가기 › '보충마을' 마커를 두루마리 목록의 마을 줄에 맞춰 주세요")
+    }
+
+    // ---------- 정비 (턴사냥용, 요정은 안 씀) ----------
     private suspend fun rest() {
         val pr = p
         // 시작은 지능 세트로 가정. MP가 가득이면 세트 안 바꾸고 바로 출발,
@@ -491,7 +509,7 @@ class Hunter(private val svc: TapService) {
             }
             if (waitFor(10_000) { it.zone == Zone.NORMAL || it.zone == Zone.COMBAT }) { pause(400); return }
         }
-        throw Stop("축순 이동이 안 돼요 — 축순 버튼(F6)·기억 목록 이름(##버땅12시)을 확인하세요")
+        throw Stop("축순 이동이 안 돼요 — 축순 버튼·기억 목록 첫 줄(사냥터 이름, 다르면 [위치] › 📷 등록)을 확인하세요")
     }
 
     // ---------- 축순 구매 (트리아 중앙 시장 → 상점 검색 → 가장 싼 축순 → 개인 상점에서 구매) ----------
@@ -870,6 +888,7 @@ class Hunter(private val svc: TapService) {
         val soulOn = pr.isOn(Spot.SOUL); val healOn = pr.isOn(Spot.HEAL); val fixOn = pr.isOn(Spot.DEBUFF_FIX)
         var lastSoul = 0L; var lastHeal = 0L; var lastTimerHeal = now(); var souls = 0; var heals = 0
         var lastEye = 0L; var lastDebuff = 0L
+        var lastArrowRead = 0L; var lowArrow = 0; var arrows = -1
         val huntMaxMs = pr.huntMaxMin.coerceIn(0, 600) * 60_000L
         backReason = "?"
         if (teleOn && read().ats && idleMs > 0) {
@@ -888,14 +907,14 @@ class Hunter(private val svc: TapService) {
             if (r === last) continue
             last = r
             if (now() - lastLog > 3000) { lastLog = now(); DLog.i("  사냥 판독 ${r.text()} 텔포$teles") }
-            setStatus("턴 ${turn + 1} · 사냥 · MP ${r.mp}% HP ${r.hp}%${if (r.ats) "" else " · ATS 꺼짐"}${if (teleOn) " · 텔포 $teles" else ""}")
+            setStatus("${turn + 1}회차 · 사냥 · MP ${r.mp}% HP ${r.hp}%${if (arrows >= 0) " · 화살 $arrows" else ""}${if (r.ats) "" else " · ATS 꺼짐"}${if (teleOn) " · 텔포 $teles" else ""}")
 
             // MP가 줄었으면 싸우는 중
             if (lastMp >= 0 && r.mp < lastMp) lastDrop = now()
             lastMp = r.mp
 
             // ATS 사냥터 안 = 전투존 글자 또는 ATS 남은시간 글자 (존 글자를 못 읽으면 일단 안으로 봄)
-            val inAts = r.zone == Zone.COMBAT || (r.ats && r.atsTime) || r.zone == Zone.UNKNOWN
+            val inAts = r.zone == Zone.COMBAT || (r.ats && r.atsTime) || r.zone == Zone.UNKNOWN || (pr.field && r.zone == Zone.NORMAL)
             if (inAts) outSince = 0
             else if (outSince == 0L) outSince = now()
             else if (now() - outSince > 5000) throw Stop("사냥터 밖으로 나왔어요 (${r.zone.label}) — 이용 시간 종료·사망 여부를 확인하세요")
@@ -905,6 +924,16 @@ class Hunter(private val svc: TapService) {
             // 소울로 MP를 채우는 중이면 MP 귀환을 조금 미룸 (HP가 남아 있으면 소울 먼저)
             val soulCan = soulOn && r.hp >= pr.soulMinHp
             if (r.mp <= pr.mpReturn && !soulCan) { if (++lowMp >= 3) { backReason = "MP 부족 ${r.mp}%"; setStatus("MP 부족 → 귀환"); return } } else lowMp = 0
+            // 화살 개수: 3초마다 읽어서 2번 연속 기준 이하면 보충하러
+            if (pr.arrowMin > 0 && now() - lastArrowRead >= 3000) {
+                lastArrowRead = now()
+                val (ax, ay) = svc.spotXY(Spot.ARROW_CNT)
+                val n = withContext(Dispatchers.Default) { Vision.readArrows(svc, ax, ay) }
+                if (n != null) {
+                    arrows = n
+                    if (n <= pr.arrowMin) { if (++lowArrow >= 2) { backReason = "화살 ${n}개 (기준 ${pr.arrowMin})"; setStatus("화살 부족 → 보충"); return } } else lowArrow = 0
+                }
+            }
             if (huntMaxMs > 0 && now() - huntStartAt >= huntMaxMs) { backReason = "사냥 ${pr.huntMaxMin}분 (화살·물약 보충)"; setStatus("사냥 시간 → 귀환"); return }
 
             // 몬스터 회피: 학습한 적 몬스터(구울·에틴·다이어울프·해골 돌격병)가 보이면 텔레포트 (1초에 한 번 확인)
