@@ -70,6 +70,28 @@ object ZoneReader {
             rgba.put(yy, 0, row)
         }
         buf.rewind()
+        // 1) 흰 글자(Normal) 먼저: 존 글자 칸(±94 × ±17)에서 아주 흰 점 비율 + 분홍 점 비율
+        val bw = (94 * lm.s).toInt(); val bh = (17 * lm.s).toInt()
+        val bx0 = (zx - x0 - bw).toInt().coerceIn(0, cw - 1); val bx1 = (zx - x0 + bw).toInt().coerceIn(bx0 + 1, cw)
+        val by0 = (zy - y0 - bh).toInt().coerceIn(0, chh - 1); val by1 = (zy - y0 + bh).toInt().coerceIn(by0 + 1, chh)
+        var white = 0; var pink = 0; var n = 0
+        val px = ByteArray(4)
+        var yy2 = by0
+        while (yy2 < by1) {
+            var xx2 = bx0
+            while (xx2 < bx1) {
+                rgba.get(yy2, xx2, px)
+                val r = px[0].toInt() and 0xff; val g = px[1].toInt() and 0xff; val b = px[2].toInt() and 0xff
+                if (minOf(r, g, b) >= 225) white++
+                if (r - g >= 25 && r - b >= 8 && r >= 150 && g <= 215) pink++
+                n++; xx2 += 2
+            }
+            yy2 += 2
+        }
+        val wf = white.toFloat() / maxOf(n, 1); val pf = pink.toFloat() / maxOf(n, 1)
+        if (wf >= 0.035f && pf < 0.02f) { rgba.release(); last = "흰%.3f 분홍%.3f → 노멀".format(wf, pf); return Zone.NORMAL }
+
+        // 2) Safety / Combat 은 글자 모양 + 색 이미지 맞추기
         val small = Mat(); Imgproc.resize(rgba, small, Size(130.0, 30.0), 0.0, 0.0, Imgproc.INTER_AREA); rgba.release()
         val c = chans(small, bgrOrder = false); small.release()
         val sc = HashMap<Zone, Double>()
@@ -80,8 +102,12 @@ object ZoneReader {
             sc[z] = a + b
         }
         res.release(); c.gray.release(); c.rb.release()
-        val o = sc.entries.sortedByDescending { it.value }
-        last = o.joinToString(" ") { "%s%.2f".format(it.key.label, it.value) }
-        if (o[0].value >= 0.9 && o[0].value - o[1].value >= 0.15) o[0].key else null
+        val sS = sc[Zone.SAFE] ?: 0.0; val sC = sc[Zone.COMBAT] ?: 0.0
+        last = "흰%.3f 분홍%.3f 안전%.2f 전투%.2f".format(wf, pf, sS, sC)
+        when {
+            sS >= 0.9 && sS - sC >= 0.15 -> Zone.SAFE
+            sC >= 0.9 && sC - sS >= 0.15 -> Zone.COMBAT
+            else -> null
+        }
     }.getOrNull()
 }

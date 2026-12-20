@@ -222,7 +222,7 @@ object Vision {
         val m = Mat(); Core.bitwise_and(m1, m2, m); Core.bitwise_and(m, m3, m)
         // 게임 화면만: 가로 440~1900, 세로 60~850 (위쪽 버프 줄·아래 UI 제외)
         val keep = Mat.zeros(m.size(), m.type())
-        val gx0 = 440; val gx1 = minOf(1900, m.cols()); val gy0 = 60; val gy1 = minOf(850, m.rows())
+        val gx0 = 470; val gx1 = minOf(1870, m.cols()); val gy0 = 60; val gy1 = minOf(850, m.rows())
         if (gx1 > gx0 && gy1 > gy0) Mat(keep, Rect(gx0, gy0, gx1 - gx0, gy1 - gy0)).setTo(org.opencv.core.Scalar(255.0))
         Core.bitwise_and(m, keep, m)
         val k = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(15.0, 15.0))

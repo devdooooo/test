@@ -48,6 +48,8 @@ class CaptureService : Service() {
         @Volatile var wantAt = 0L
         /** 마지막으로 새 화면(프레임)이 들어온 시각 — 오래 안 오면 화면이 멈춘 것 */
         @Volatile var frameAt = 0L
+        private var lastZone = Zone.UNKNOWN
+        private var lastZoneAt = 0L
         private var keptAt = 0L
     }
 
@@ -154,7 +156,11 @@ class CaptureService : Service() {
                             val pr = Prefs(this@CaptureService)
                             val r = Screen.read(img, pr)
                             // 존은 글자 모양으로 (색만 보면 눈밭·얼음에서 틀림). 애매하면 '존?'
-                            r.copy(zone = ZoneReader.read(this@CaptureService, img, pr) ?: Zone.UNKNOWN)
+                            val z = ZoneReader.read(this@CaptureService, img, pr)
+                            val t = SystemClock.uptimeMillis()
+                            if (z != null) { lastZone = z; lastZoneAt = t }
+                            // 한두 장 애매한 건 2초 동안 직전 값으로 (깜빡임 방지)
+                            r.copy(zone = z ?: if (t - lastZoneAt < 2000) lastZone else Zone.UNKNOWN)
                         } else null
                         keepFrame(img, Recorder.on)
                         if (Recorder.on) synchronized(lock) { bmp?.let { Recorder.onFrame(it, bmpW) } }
