@@ -924,6 +924,8 @@ class Hunter(private val svc: TapService) {
         val maxMs = pr.teleMaxSec.coerceIn(0, 600) * 1000L   // 0 = 끔
         var lastMp = -1
         var lastHp = -1
+        var lastTu = 0L
+        var tus = 0
         var lastLog = 0L
         var lastDrop = now()
         var lastTele = 0L
@@ -969,6 +971,17 @@ class Hunter(private val svc: TapService) {
                 press(Spot.TELE, 300)
                 lastTele = now(); lastDrop = now(); lastMp = -1; lastHp = -1; teles++
                 continue
+            }
+
+            // ATS 보조: '선택받지 못한 자'가 보이면 턴 언데드(F5) → 그 몬스터 터치. 실패해도 그만 (대상 아니면 MP 안 듦)
+            if (pr.turnUndead && r.ats && inAts && now() - lastTu >= pr.tuGapMs) {
+                val u = withContext(Dispatchers.Default) { Vision.findUndead(svc) }
+                if (u != null && press(Spot.TURN_UNDEAD, 120)) {
+                    svc.tap(u.x, u.y)
+                    lastTu = now(); tus++
+                    if (tus % 10 == 1) DLog.i("  턴 언데드 ${tus}회 (%.2f @%.0f,%.0f)".format(u.score, u.x, u.y))
+                    pause(250)
+                }
             }
 
             // ATS 켜져 있는데 N초 동안 MP 그대로 → 텔레포트로 적 찾기

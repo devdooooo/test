@@ -52,6 +52,7 @@ enum class Spot(
     OPT_STEP("대화: 발을 내딛는다", "발을내딛음", Group.ENTER, 559, 363, tpl = "OPT_STEP"),
     ATS("ATS 켜기/끄기", "ATS", Group.ENTER, 2266, 626, key = Key.ALTG, required = true),
     TELE("텔레포트 (적 찾기)", "텔포", Group.ENTER, 2042, 874, key = Key.F11),
+    TURN_UNDEAD("턴 언데드 (선택받지 못한 자)", "턴언데드", Group.ENTER, 1985, 446, key = Key.F5),
 
     // 여관·정비
     INN_KEY("여관열쇠", "여관열쇠", Group.TOWN, 2229, 637, key = Key.F10, required = true),
@@ -174,6 +175,9 @@ class Prefs(ctx: Context) {
     /** PC방: 축순 대신 말하는 섬 여관 앞 '오라클(PC방 던전 안내인)'으로 바로 이동 */
     var pcRoom: Boolean get() = b("pcRoom", false); set(v) = pb("pcRoom", v)
     /** ATS 끝나고 귀환할 때 무게가 50% 이상이면 오렌 잡화상(비우스)에서 날빠 판매 후 여관으로 */
+    /** ATS 사냥 중 '선택받지 못한 자'가 보이면 턴 언데드(F5) → 그 몬스터 터치 */
+    var turnUndead: Boolean get() = b("turnUndead", false); set(v) = pb("turnUndead", v)
+    var tuGapMs: Int get() = i("tuGapMs", 2000); set(v) = pi("tuGapMs", v)
     var sellNalppa: Boolean get() = b("sellNalppa", false); set(v) = pb("sellNalppa", v)
     /** 날빠 팔 때 '마물의 기운'도 같이 판매 */
     var sellMamul: Boolean get() = b("sellMamul", true); set(v) = pb("sellMamul", v)

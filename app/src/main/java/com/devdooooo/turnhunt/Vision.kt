@@ -356,12 +356,42 @@ object Vision {
         }
     }
 
+    /**
+     * '선택받지 못한 자'(검은 날개 서큐버스형) 찾기 — 게임 화면을 절반 크기로 줄여 녹화에서 딴 6개 모습과 비교.
+     * 눈밭 빈 곳 오탐을 막으려 점수와 무늬 진하기(표준편차)를 같이 봄 (낮: 0.62·25, 밤: 0.66·8). 찾으면 그 몸 가운데(실제 좌표)
+     */
+    fun findUndead(ctx: Context): Hit? {
+        if (!init(ctx)) return null
+        val (f, m) = grab() ?: return null
+        val g = Mat(f, Rect(450, 0, 1440, 850)); val half = Mat()
+        Imgproc.resize(g, half, Size(720.0, 425.0), 0.0, 0.0, Imgproc.INTER_AREA); g.release()
+        var best: Hit? = null
+        val res = Mat()
+        for (i in 0 until 6) {
+            val t = tpl(ctx, "UD_$i") ?: continue
+            Imgproc.matchTemplate(half, t, res, Imgproc.TM_CCOEFF_NORMED)
+            val mm = Core.minMaxLoc(res)
+            val lx = mm.maxLoc.x.toInt(); val ly = mm.maxLoc.y.toInt()
+            val sub = Mat(half, Rect(lx, ly, t.cols(), t.rows()))
+            val mean = org.opencv.core.MatOfDouble(); val sd = org.opencv.core.MatOfDouble()
+            Core.meanStdDev(sub, mean, sd); val s = sd.toArray()[0]; sub.release()
+            val ok = (mm.maxVal >= 0.62 && s >= 25) || (mm.maxVal >= 0.66 && s >= 8)
+            if (ok && (best == null || mm.maxVal > best.score)) {
+                val cx = 450f + (lx + t.cols() / 2f) * 2f; val cy = (ly + t.rows() / 2f) * 2f
+                best = Hit(m.x(cx), m.y(cy), mm.maxVal)
+            }
+            if (i == 0) last["UNDEAD"] = "%.2f sd%.0f".format(mm.maxVal, s)
+        }
+        res.release(); half.release()
+        return best
+    }
+
     /** 게임 화면 축소본 (장면이 바뀌었는지 비교용) */
     fun thumb(): Mat? {
         val (f, _) = grab() ?: return null
         val g = Mat(f, Rect(450, 0, 1440, 850)); val t = Mat()
         Imgproc.resize(g, t, Size(72.0, 42.0), 0.0, 0.0, Imgproc.INTER_AREA)
-        g.release(); f.release()
+        g.release()   // f는 캐시된 화면이라 놓지 않음
         return t
     }
 
