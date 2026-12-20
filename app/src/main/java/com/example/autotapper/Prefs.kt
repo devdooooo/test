@@ -27,6 +27,7 @@ class Prefs(ctx: Context) {
     var colorTaps: String get() = s("colorTaps", "2200,802"); set(v) = sp.edit().putString("colorTaps", v).apply()
     var colorInterval: Long get() = l("colorInterval", 200); set(v) = sp.edit().putLong("colorInterval", v).apply()
     var colorCooldown: Long get() = l("colorCooldown", 1000); set(v) = sp.edit().putLong("colorCooldown", v).apply()
+    var hpThreshold: Int get() = l("hpThreshold", 70L).toInt(); set(v) = sp.edit().putLong("hpThreshold", v.toLong()).apply()
     var lastColor: String get() = s("lastColor", "-"); set(v) = sp.edit().putString("lastColor", v).apply()
 
     // 3. 푸시 알림 감지

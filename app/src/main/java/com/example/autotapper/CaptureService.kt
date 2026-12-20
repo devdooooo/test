@@ -47,6 +47,8 @@ class CaptureService : Service() {
     private var curW = 0
     private var curH = 0
     private val redSeen = HashMap<Int, Boolean>()
+    private var hpArmed = true
+    private var lastHpTap = 0L
     private val miss = HashMap<Int, Int>()
     private val lastFired = HashMap<Int, Long>()
     private var lastUiWrite = 0L
@@ -163,26 +165,18 @@ class CaptureService : Service() {
             val t = SystemClock.uptimeMillis()
             val lines = mutableListOf<String>()
 
-            rules.forEachIndexed { i, r ->
-                if (r.x !in 0 until img.width || r.y !in 0 until img.height) {
-                    lines += "W${i + 1}: 화면 밖"; return@forEachIndexed
-                }
-                val off = r.y * plane.rowStride + r.x * plane.pixelStride
-                val rr = buf.get(off).toInt() and 0xff
-                val gg = buf.get(off + 1).toInt() and 0xff
-                val bb = buf.get(off + 2).toInt() and 0xff
-                latest[i] = (rr shl 16) or (gg shl 8) or bb
-
-                // 판정: 빨강 계열인지만 봄. 빨강이었다가 빨강이 아니게 되면(2프레임 연속) C 터치
-                val red = Util.isRed(rr, gg, bb)
-                if (red) { redSeen[i] = true; miss[i] = 0 } else miss[i] = (miss[i] ?: 0) + 1
-                lines += "W${i + 1}${if (r.on) "" else " OFF"}: ${Rules.rgb(latest[i]!!)} → ${if (red) "빨강 ✓" else "빨강 아님"}"
-
-                if (p.running && p.colorEnabled && r.on && redSeen[i] == true && miss[i] == 2 &&
-                    t - (lastFired[i] ?: 0L) >= p.colorCooldown) {
-                    lastFired[i] = t
-                    redSeen[i] = false   // 다시 빨강이 된 뒤에만 다음 감지
-                    TapService.instance?.triggerTaps(listOf(r.tx.toFloat() to r.ty.toFloat()))
+            // HP바 판독 → 기준 이하로 떨어지면 물약(C) 한 번 터치. 기준보다 10% 회복하면 다시 준비
+            val rule = rules.firstOrNull()
+            if (p.colorEnabled && rule != null && Util.isLandscape(this)) {
+                val pct = HpBarReader.read(buf, img.width, img.height, plane.rowStride, plane.pixelStride, t)
+                if (pct == null) lines += "HP바: 못 찾음 (게임 화면 아래 HP바가 보이는지 확인)"
+                else {
+                    lines += "HP $pct% (기준 ${p.hpThreshold}% 이하면 물약 C 터치)"
+                    if (pct > p.hpThreshold + 10) hpArmed = true
+                    if (p.running && hpArmed && pct <= p.hpThreshold && t - lastHpTap >= p.colorCooldown) {
+                        hpArmed = false; lastHpTap = t
+                        TapService.instance?.triggerTaps(listOf(rule.tx.toFloat() to rule.ty.toFloat()))
+                    }
                 }
             }
 

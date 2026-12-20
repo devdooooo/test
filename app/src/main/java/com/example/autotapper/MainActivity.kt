@@ -171,12 +171,11 @@ class MainActivity : Activity() {
         }!!
 
         // ---- 3. 색감지 ----
-        swColor = section("3. 색감지", "감시 지점(W) 색이 바뀌면 짝(C) 위치 터치", p.colorEnabled) { body ->
-            label(body, "감시 지점 W → 터치 위치 C")
+        swColor = section("3. 색감지", "HP바를 읽어서 기준 이하면 물약(C) 터치", p.colorEnabled) { body ->
+            label(body, "물약 터치 위치 C (HP바는 자동으로 찾아요)")
             watchRows = rows(body)
-            pill(body, "+  감시 지점 추가", ACCENT_SOFT, ACCENT) { addRule("watch") }
-            hint(body, "판정: W 지점이 빨강 계열(R이 50 이상, G·B보다 30 이상 큼)이었다가 빨강이 아니게 되면 C 를 터치합니다. " +
-                    "🎯 편집 중 W 옆에 지금 색(RGB)과 빨강 여부가 표시됩니다. 화면 녹화가 켜져 있어야 동작해요.")
+            hint(body, "HP바 판독: 화면 아래 HP 바의 빨강 비율로 HP%를 계산합니다. 기준 이하로 떨어지면 C를 한 번 누르고, 기준보다 10% 더 회복하면 다시 준비합니다. " +
+                    "C 위치는 플로팅 바 🎯 편집에서 옮겨 주세요. 화면 녹화가 켜져 있어야 동작해요.")
             etColorInt = field(body, "검사 간격 (ms)", p.colorInterval.toString(), number = true)
             etColorCd = field(body, "재실행 대기 (ms)", p.colorCooldown.toString(), number = true)
             colorLive = info(body)
@@ -625,11 +624,15 @@ class MainActivity : Activity() {
             box.addView(rep)
             notiRows.addView(box)
         }
-        // 색 감시
+        // 색 감시 = HP바 자동 판독 + 물약 터치 C 1개
         watchRows.removeAllViews(); watchOn.clear()
         val watch = Rules.watch(this)
-        if (watch.isEmpty()) empty(watchRows, "감시 지점이 없습니다.")
-        watch.forEachIndexed { i, w ->
+        if (watch.isEmpty()) {
+            empty(watchRows, "물약 터치 위치가 없습니다.")
+            pill(watchRows, "+  물약 터치 위치 추가", ACCENT_SOFT, ACCENT) { addRule("watch") }
+        } else {
+            val w = watch[0]
+            val pr = Prefs(this)
             val box = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 background = rounded(0xFFF9FAFB.toInt(), 10, LINE)
@@ -637,25 +640,13 @@ class MainActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
             }
             val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            top.addView(tag("W${i + 1} → C${i + 1}"))
-            top.addView(small("빨강 계열 감지", 1f))
-            val sw = Switch(this).apply {
-                isChecked = w.on
-                val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
-                thumbTintList = ColorStateList(states, intArrayOf(Color.WHITE, Color.WHITE))
-                trackTintList = ColorStateList(states, intArrayOf(ACCENT, 0xFFD1D5DB.toInt()))
-            }
-            watchOn += sw
-            top.addView(sw)
-            top.addView(xBtn { removeRule("watch", i) })
+            top.addView(tag("HP바 → 물약 C"))
+            top.addView(small("자동 인식", 1f))
+            top.addView(xBtn { removeRule("watch", 0) })
             box.addView(top)
-            box.addView(small("W (${w.x}, ${w.y})   ·   C (${w.tx}, ${w.ty})").apply { setPadding(0, dp(4), 0, 0) })
-
-            // HP 프리셋 + 판정 초기화
+            box.addView(small("물약 터치 C (${w.tx}, ${w.ty})   ·   현재 기준 HP ${pr.hpThreshold}% 이하").apply { setPadding(0, dp(4), 0, 0) })
             val items = mutableListOf<Pair<String, () -> Unit>>()
-            listOf(70, 50, 30).forEach { pct ->
-                items += "HP$pct%" to { setWatch(i) { val (x, y) = HpBar.xy(pct); it.x = x; it.y = y; it.ref = null } }
-            }
+            listOf(80, 70, 50, 30).forEach { pct -> items += "HP$pct%" to { Prefs(this).hpThreshold = pct; buildRows() } }
             chips(box, items)
             watchRows.addView(box)
         }
