@@ -425,7 +425,7 @@ class Hunter(private val svc: TapService) {
                     // 리포트: 여관 도착 후 경험치 읽어서 이번 턴 획득량 기록
                     val e0 = expStart
                     val e1 = if (e0 != null) readExpStable() else null
-                    if (e0 != null && e1 != null) {
+                    if (e0 != null && e1 != null && e1 >= e0) {   // 줄었으면 판독 실수 → 기록 안 함 (fb 3/5)
                         val g = Report.gain(e0, e1)
                         Report.add(svc, Report.Turn(System.currentTimeMillis(), now() - turnStartAt, (huntEndAt - huntStartAt).coerceAtLeast(0), g))
                         DLog.i("  리포트: 경험치 $e0 → $e1 (%+.4f%%) 턴 %d초 사냥 %d초".format(g, (now() - turnStartAt) / 1000, (huntEndAt - huntStartAt) / 1000))
@@ -472,7 +472,10 @@ class Hunter(private val svc: TapService) {
                 setStatus("턴 ${turn + 1} · MP 회복 ${r.mp}% / ${pr.mpFull}%")
                 if (now() - lastLog > 10_000) { lastLog = now(); DLog.i("  회복 판독 ${r.text()}") }
                 if (r.mp >= pr.mpFull) { if (++full >= 2) break } else full = 0
-                if (r.mp > best) { best = r.mp; bestAt = now() }
+                // 직전 판독보다 오르면 '회복 중'. (예전엔 최고값 기준이라, 여관 도착 직후 MP 오판독(65%)이 최고값이 돼서
+                //  잘 차고 있는데도 90초 뒤 메디를 다시 눌러 메디가 끊겼음 — fb 3/5)
+                if (r.mp > best) bestAt = now()
+                best = r.mp
                 // 90초 동안 MP가 안 오르면 메디테이션 다시
                 if (medi && now() - bestAt > 90_000) {
                     if (++recast > 3) throw Stop("MP가 오르지 않아요 — 메디테이션 버튼을 확인하세요")
