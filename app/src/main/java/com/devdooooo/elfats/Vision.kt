@@ -79,6 +79,8 @@ object Vision {
         put("PARTY_EARTH", Spec(intArrayOf(560, 920, 1600, 1070), 0.85))       // '블레스 오브 어스:'
         put("PARTY_LEFT", Spec(intArrayOf(560, 920, 1600, 1070), 0.85))        // '파티를 떠났습니다.'
         put("PARTY_END", Spec(intArrayOf(560, 920, 1600, 1070), 0.88))         // '파티를 해산했습니다.'
+        put("BIUS_BUY", Spec(DIALOG, 0.85))                                    // 비우스 대화창 'Buy'
+        put("ROW_RED", Spec(DIALOG, 0.90))                                     // 구매 목록 '체력 회복제'(뚱빨) 줄: 빨간 물약 그림 + 이름
         put("ARROW_BUY_OK", Spec(intArrayOf(700, 560, 1030, 700), 0.80))       // 구매 목록 아래 'Buy'
         put("INNKEEPER", Spec(GAME, 0.78))
         // PC방 던전 안내인 '오라클' (말하는 섬 여관 앞)
@@ -396,6 +398,57 @@ object Vision {
         val m = Regex("(\\d{1,3})\\.(\\d{4})").find(txt)
         last["EXP"] = txt
         return m?.value?.toDoubleOrNull()?.takeIf { it in 0.0..100.0 }
+    }
+
+    private val qsTpl = LinkedHashMap<Char, Mat>()
+
+    /** 퀵슬롯 개수 칸 (기준 2340×1080, 퀵슬롯 F1 탭일 때): F5 = 뚱빨, F7 = 화살 */
+    val SLOT_F5 = intArrayOf(1614, 912, 1658, 940)
+    val SLOT_F7 = intArrayOf(1741, 912, 1806, 940)
+
+    /**
+     * 퀵슬롯 아이콘 오른쪽 아래 개수 숫자 읽기 (흰 숫자, 템플릿 QS_0..9 — 실제 녹화에서 자름).
+     * box = 기준 좌표 [x0, y0, x1, y1]. 못 읽으면 null
+     */
+    fun readSlotCount(ctx: Context, box: IntArray): Int? {
+        if (!init(ctx)) return null
+        val part: android.graphics.Bitmap
+        val bw = box[2] - box[0]; val bh = box[3] - box[1]
+        CaptureService.wantAt = android.os.SystemClock.uptimeMillis()
+        synchronized(CaptureService.lock) {
+            val b = CaptureService.bmp ?: return null
+            val lm = Layout.of(CaptureService.bmpW, b.height)
+            val x = lm.x(box[0].toFloat()).toInt(); val y = lm.y(box[1].toFloat()).toInt()
+            val w = (bw * lm.s).toInt(); val h = (bh * lm.s).toInt()
+            if (x < 0 || y < 0 || w < 8 || h < 8 || x + w > CaptureService.bmpW.coerceAtMost(b.width) || y + h > b.height) return null
+            part = android.graphics.Bitmap.createBitmap(b, x, y, w, h)
+        }
+        val rgba = Mat(); Utils.bitmapToMat(part, rgba); part.recycle()
+        val small = Mat(); Imgproc.resize(rgba, small, Size(bw.toDouble(), bh.toDouble()), 0.0, 0.0, Imgproc.INTER_AREA); rgba.release()
+        val ch = ArrayList<Mat>(); Core.split(small, ch); small.release()
+        val mn = Mat(); Core.min(ch[0], ch[1], mn); Core.min(mn, ch[2], mn); ch.forEach { it.release() }
+        val wf = Mat(); mn.convertTo(wf, CvType.CV_32F); mn.release()
+        synchronized(qsTpl) {
+            if (qsTpl.isEmpty()) for (c in "0123456789") {
+                val m = tpl(ctx, "QS_$c") ?: continue
+                val f = Mat(); m.convertTo(f, CvType.CV_32F); qsTpl[c] = f
+            }
+        }
+        data class Cand(val sc: Float, val x: Int, val c: Char)
+        val cands = ArrayList<Cand>()
+        val res = Mat()
+        for ((c, t) in qsTpl) {
+            if (t.cols() > wf.cols() || t.rows() > wf.rows()) continue
+            Imgproc.matchTemplate(wf, t, res, Imgproc.TM_CCOEFF_NORMED)
+            val arr = FloatArray(res.rows() * res.cols()); res.get(0, 0, arr)
+            for (i in arr.indices) if (arr[i] >= 0.82f) cands += Cand(arr[i], i % res.cols(), c)
+        }
+        res.release(); wf.release()
+        val pick = ArrayList<Cand>()
+        for (c in cands.sortedByDescending { it.sc }) if (pick.none { abs(it.x - c.x) < 6 }) pick += c
+        val txt = pick.sortedBy { it.x }.joinToString("") { it.c.toString() }
+        last["SLOT"] = txt
+        return txt.takeIf { it.isNotEmpty() && it.length <= 6 }?.toIntOrNull()
     }
 
     private val arrTpl = LinkedHashMap<Char, Mat>()

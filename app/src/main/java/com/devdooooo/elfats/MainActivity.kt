@@ -272,7 +272,7 @@ class MainActivity : Activity() {
         num(shop, "화살 구매 개수 (한 번에 최대 9999)", p.buyArrowCnt) { p.buyArrowCnt = it.coerceIn(1, 9999) }
         num(shop, "축순 구매 개수", p.buyTeleCnt) { p.buyTeleCnt = it.coerceIn(1, 9999) }
         num(shop, "와퍼 구매 개수", p.buyWaferCnt) { p.buyWaferCnt = it.coerceIn(1, 9999) }
-        num(shop, "뚱빨 구매 개수", p.buyRedCnt) { p.buyRedCnt = it.coerceIn(1, 9999) }
+        num(shop, "뚱빨 유지 개수 (퀵슬롯 F5 개수를 읽어 모자란 만큼 구매)", p.redKeep) { p.redKeep = it.coerceIn(1, 9999) }
         num(shop, "상점 터치 간격 (ms)", p.shopGap) { p.shopGap = it.coerceIn(300, 10000) }
 
         // ===== 탭 4: 리포트 (+ 관리자 기록) =====

@@ -995,8 +995,8 @@ class Hunter(private val svc: TapService) {
             // 화살 개수: 3초마다 읽어서 2번 연속 기준 이하면 보충하러
             if (pr.arrowMin > 0 && now() - lastArrowRead >= 3000) {
                 lastArrowRead = now()
-                val (ax, ay) = svc.spotXY(Spot.ARROW_CNT)
-                val n = withContext(Dispatchers.Default) { Vision.readArrows(svc, ax, ay) }
+                // 퀵슬롯 F7 칸의 화살 개수 (퀵슬롯 F1 탭)
+                val n = withContext(Dispatchers.Default) { Vision.readSlotCount(svc, Vision.SLOT_F7) }
                 if (n != null) {
                     arrows = n
                     if (n <= pr.arrowMin) { if (++lowArrow >= 2) { backReason = "화살 ${n}개 (기준 ${pr.arrowMin})"; setStatus("화살 부족 → 보충"); return } } else lowArrow = 0
@@ -1093,11 +1093,13 @@ class Hunter(private val svc: TapService) {
         if (sells.isEmpty() && buys.isEmpty()) return
         val gap = pr.shopGap.coerceIn(300, 10_000).toLong()
         // 판매: 날빠는 이미지로 찾아서 (오렌 잡화상 비우스 › Sell › 목록 맨 밑 › '날이 빠진 무기' 줄마다 ▲ › Sell)
+        // 오렌 비우스 한 번에: 날빠 팔기 + 뚱빨(체력 회복제) 사기
         if (pr.isOn(Spot.SELL_NALPPA)) sellNalppa()
+        if (pr.isOn(Spot.BUY_RED)) buyRed()
         if (pr.isOn(Spot.SELL_MAMUL)) EventLog.add(svc, EventLog.Kind.INFO, "마물 판매는 준비 중 — 판매 목록 화면을 보내 주시면 넣을게요")
         // 화살: 하이네 무기 방어구 상인(시반)에서 이미지로
         if (pr.isOn(Spot.BUY_ARROW)) buyArrows()
-        for (b in buys.filter { it != Spot.BUY_ARROW }) {
+        for (b in buys.filter { it != Spot.BUY_ARROW && it != Spot.BUY_RED }) {
             val cnt = pr.buyCnt(b)
             val name = b.label.removePrefix("구매: ")
             setStatus("마을 정리 · $name ${cnt}개 구매")
@@ -1175,6 +1177,53 @@ class Hunter(private val svc: TapService) {
         }
         EventLog.add(svc, EventLog.Kind.FAIL, "$label 구매 실패 (2번 시도)")
         return false
+    }
+
+    /**
+     * 뚱빨(체력 회복제) 유지: 퀵슬롯 F5 개수를 읽어서 유지 개수보다 모자란 만큼 비우스에서 삼.
+     * 비우스 → Buy → 목록을 넘겨 '체력 회복제' 줄 → 개수칸 → 입력 → Buy
+     */
+    private suspend fun buyRed() {
+        val pr = p
+        CaptureService.wantAt = now(); pause(400)
+        val have = withContext(Dispatchers.Default) { Vision.readSlotCount(svc, Vision.SLOT_F5) }
+        DLog.i("  뚱빨 F5 개수: ${have ?: "못 읽음"} (${Vision.last["SLOT"]})")
+        val cur = have ?: 0
+        val need = (pr.redKeep - cur).coerceAtMost(9999)
+        if (need <= 0) { DLog.i("  뚱빨 ${cur}개 ≥ 유지 ${pr.redKeep}개 → 안 삼"); return }
+        repeat(2) { n ->
+            if (!openShop()) return@repeat
+            setStatus("뚱빨 구매 · Buy")
+            if (!tapTpl("BIUS_BUY", 3000, 800)) { closeWindows(); return@repeat }
+            if (!waitTpl("ARROW_BUY_OK", 4000)) { DLog.i("  비우스 구매 목록 안 열림"); DLog.shot("red_nolist"); closeWindows(); return@repeat }
+            pause(300)
+            // '체력 회복제' 줄이 보일 때까지 목록 넘기기
+            var row: Vision.Hit? = null
+            for (i in 0 until 6) {
+                row = withContext(Dispatchers.Default) { Vision.findAll(svc, "ROW_RED") }.firstOrNull()
+                if (row != null) break
+                setStatus("뚱빨 구매 · 목록 넘기는 중 (${i + 1})")
+                val (x1, y1) = Vision.toDev(700f, 520f); val (x2, y2) = Vision.toDev(700f, 300f)
+                svc.swipe(x1, y1, x2, y2, 350); pause(600)
+            }
+            if (row == null) { DLog.i("  구매 목록에 체력 회복제 없음 — ${Vision.last["ROW_RED"]}"); DLog.shot("red_norow"); closeWindows(); return@repeat }
+            // 개수칸 = 줄 템플릿(162×32) 왼쪽 위에서 (334, 52)
+            val k = row.h / 32f
+            setStatus("뚱빨 구매 · ${need}개 입력 (지금 ${have ?: "?"}개)")
+            svc.tap(row.left + 334 * k, row.top + 52 * k)
+            pause(700)
+            if (!typeText(need.toString())) { if (svc.editField() != null) { svc.hideKeyboard(); pause(500) }; closeWindows(); return@repeat }
+            pause(500)
+            if (!tapTpl("ARROW_BUY_OK", 2000, 1200)) { closeWindows(); return@repeat }
+            val end = now() + 3000
+            while (now() < end && find("ARROW_BUY_OK") != null) pause(250)
+            if (find("ARROW_BUY_OK") == null) {
+                EventLog.add(svc, EventLog.Kind.BUY, "뚱빨 ${need}개 구매 (${have?.let { "${it}개 → " } ?: "개수 못 읽음 → "}${pr.redKeep}개 유지)")
+                return
+            }
+            DLog.i("  뚱빨 구매 목록이 안 닫힘 (${n + 1}/2)"); DLog.shot("red_noclose"); closeWindows()
+        }
+        EventLog.add(svc, EventLog.Kind.FAIL, "뚱빨 구매 실패")
     }
 
     /** 날빠(날이 빠진 무기) 판매 */

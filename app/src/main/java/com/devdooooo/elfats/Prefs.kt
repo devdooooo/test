@@ -95,7 +95,7 @@ enum class Spot(
     BUY_ARROW("구매: 화살 (하이네 시반, 이미지로 자동)", "화살구매", Group.SHOP, 620, 360, optional = true),
     BUY_TELE("구매: 축순", "축순구매", Group.SHOP, 620, 420, optional = true),
     BUY_WAFER("구매: 와퍼", "와퍼구매", Group.SHOP, 620, 480, optional = true),
-    BUY_RED("구매: 뚱빨", "뚱빨구매", Group.SHOP, 620, 540, optional = true),
+    BUY_RED("구매: 뚱빨 (오렌 비우스, F5 개수 유지)", "뚱빨구매", Group.SHOP, 620, 540, optional = true),
     SHOP_OK("상점 목록: Sell·Buy 확인 버튼", "상점확인", Group.SHOP, 782, 621, tpl = "SELL_OK"),
 
     // 감지 (화면 색을 읽는 곳)
@@ -171,7 +171,7 @@ class Prefs(ctx: Context) {
     /** 켜짐: 행동은 키가 '안 씀'이 아니면, 추가 터치는 스위치 */
     fun isOn(s: Spot) = when {
         s.isAction -> key(s) != Key.NONE
-        s.optional -> b("on_${s.name}", s == Spot.BUY_ARROW || s == Spot.SELL_NALPPA)
+        s.optional -> b("on_${s.name}", s == Spot.BUY_ARROW || s == Spot.SELL_NALPPA || s == Spot.BUY_RED)
         else -> true
     }
     fun setOn(s: Spot, v: Boolean) = pb("on_${s.name}", v)
@@ -241,6 +241,8 @@ class Prefs(ctx: Context) {
     var buyTeleCnt: Int get() = i("buyTeleCnt", 50); set(v) = pi("buyTeleCnt", v)
     var buyWaferCnt: Int get() = i("buyWaferCnt", 10); set(v) = pi("buyWaferCnt", v)
     var buyRedCnt: Int get() = i("buyRedCnt", 50); set(v) = pi("buyRedCnt", v)
+    /** 뚱빨(체력 회복제) 유지 개수 — 퀵슬롯 F5 개수를 읽어 모자란 만큼 삼 */
+    var redKeep: Int get() = i("redKeep", 100); set(v) = pi("redKeep", v)
     var shopGap: Int get() = i("shopGap", 1200); set(v) = pi("shopGap", v)
     fun buyCnt(s: Spot): Int = when (s) {
         Spot.BUY_ARROW -> buyArrowCnt; Spot.BUY_TELE -> buyTeleCnt
