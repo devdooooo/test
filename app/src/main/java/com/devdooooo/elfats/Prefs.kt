@@ -70,7 +70,7 @@ enum class Spot(
     // 여관 가기 (여관열쇠가 안 될 때: 귀환 → 말하는 두루마리 → 말섬 여관 → 셀레나)
     RETURN("귀환 주문서", "귀환", Group.INN, 1620, 978, key = Key.NONE),
     TALK_SCROLL("말하는 두루마리 (마을로 화살 사러)", "말두", Group.INN, 1961, 641, key = Key.F8, required = true),
-    TALK_TOWN("두루마리 목록: 화살 사는 마을", "보충마을", Group.INN, 507, 380, tpl = "TALK_TOWN"),
+    TALK_TOWN("두루마리 목록: [오렌] 텔레포터 (보충 마을)", "보충마을", Group.INN, 570, 133, tpl = "TALK_TOWN"),
     TALK_INN("두루마리 목록: 말하는 섬 여관", "말섬여관", Group.INN, 507, 316, tpl = "TALK_INN"),
     INNKEEPER("여관 주인 셀레나", "셀레나", Group.INN, 721, 476, tpl = "INNKEEPER"),
     RENT("대화: 방을 대여한다", "방대여", Group.INN, 569, 259, tpl = "RENT"),
@@ -81,16 +81,16 @@ enum class Spot(
     SHOP_NPC("축순 구매: 트리아 시장에서 상점 검색 여는 곳", "상점검색", Group.INN, 566, 147),
 
     // 상점 (마을 정리) — 위치는 [위치] › 상점에서 맞춤. 켠 것만 실행
-    SHOP_NPC_E("상점 NPC (판매·구매)", "상점NPC", Group.SHOP, 1170, 420),
-    SHOP_SELL_TAB("상점 대화: 판매", "판매탭", Group.SHOP, 600, 300),
+    SHOP_NPC_E("오렌 잡화상 (비우스)", "상점NPC", Group.SHOP, 1124, 450, tpl = "SHOP_NPC"),
+    SHOP_SELL_TAB("상점 대화: Sell", "판매탭", Group.SHOP, 745, 464, tpl = "SELL_BTN"),
     SELL_NALPPA("판매: 날빠", "날빠판매", Group.SHOP, 620, 360, optional = true),
     SELL_MAMUL("판매: 마물", "마물판매", Group.SHOP, 620, 420, optional = true),
-    SHOP_BUY_TAB("상점 대화: 구매", "구매탭", Group.SHOP, 600, 260),
-    BUY_ARROW("구매: 화살", "화살구매", Group.SHOP, 620, 360, optional = true),
+    SHOP_BUY_TAB("상점 대화: Buy", "구매탭", Group.SHOP, 595, 464),
+    BUY_ARROW("구매: 화살 (하이네 시반, 이미지로 자동)", "화살구매", Group.SHOP, 620, 360, optional = true),
     BUY_TELE("구매: 축순", "축순구매", Group.SHOP, 620, 420, optional = true),
     BUY_WAFER("구매: 와퍼", "와퍼구매", Group.SHOP, 620, 480, optional = true),
     BUY_RED("구매: 뚱빨", "뚱빨구매", Group.SHOP, 620, 540, optional = true),
-    SHOP_OK("상점: 확인(OK·구매·판매 버튼)", "상점확인", Group.SHOP, 720, 640),
+    SHOP_OK("상점 목록: Sell·Buy 확인 버튼", "상점확인", Group.SHOP, 782, 621, tpl = "SELL_OK"),
 
     // 감지 (화면 색을 읽는 곳)
     MP_L("MP바 왼쪽 끝", "MP◀", Group.SENSE, 1200, 880),
@@ -155,7 +155,7 @@ class Prefs(ctx: Context) {
     /** 켜짐: 행동은 키가 '안 씀'이 아니면, 추가 터치는 스위치 */
     fun isOn(s: Spot) = when {
         s.isAction -> key(s) != Key.NONE
-        s.optional -> b("on_${s.name}", false)
+        s.optional -> b("on_${s.name}", s == Spot.BUY_ARROW || s == Spot.SELL_NALPPA)
         else -> true
     }
     fun setOn(s: Spot, v: Boolean) = pb("on_${s.name}", v)
@@ -208,8 +208,10 @@ class Prefs(ctx: Context) {
     /** 사냥 N분마다 귀환 (화살·물약 보충용, 0 = 끔) */
     var huntMaxMin: Int get() = i("huntMaxMin", 0); set(v) = pi("huntMaxMin", v)
     // ---- 마을 정리 (판매·구매) — 기능만, 좌표는 추후 고도화 ----
-    var townOn: Boolean get() = b("townOn", false); set(v) = pb("townOn", v)
-    var buyArrowCnt: Int get() = i("buyArrowCnt", 2000); set(v) = pi("buyArrowCnt", v)
+    var townOn: Boolean get() = b("townOn", true); set(v) = pb("townOn", v)
+    var buyArrowCnt: Int get() = i("buyArrowCnt", 999); set(v) = pi("buyArrowCnt", v)
+    /** 은 화살 (끄면 그냥 화살) */
+    var silverArrow: Boolean get() = b("silverArrow", true); set(v) = pb("silverArrow", v)
     var buyTeleCnt: Int get() = i("buyTeleCnt", 50); set(v) = pi("buyTeleCnt", v)
     var buyWaferCnt: Int get() = i("buyWaferCnt", 10); set(v) = pi("buyWaferCnt", v)
     var buyRedCnt: Int get() = i("buyRedCnt", 50); set(v) = pi("buyRedCnt", v)

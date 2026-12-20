@@ -248,9 +248,10 @@ class MainActivity : Activity() {
 
         // ---- 요정: 마을 정리 ----
         val shop = card("요정 · 마을 정리 (판매·구매)")
-        shop.addView(sub("귀환 후 상점에서 켠 물건을 팔고 사요. 위치는 플로팅 바 [위치] › 상점 마커로 맞추고, 물건 줄 마커를 탭해서 켜요. (좌표·성공 확인은 추후 고도화)"))
+        shop.addView(sub("마을에 오면: ① 오렌 잡화상(비우스)에서 날빠 판매 → ② 말하는 두루마리 › [하이네] 무기 방어구 상인(시반)에서 화살 구매 → 사냥터로.\n말하는 두루마리 즐겨찾기에 '[오렌] 텔레포터'와 '[하이네] 무기 방어구 상인'이 있어야 해요. 켜고 끄기는 [위치] › 상점에서 '날빠판매'·'화살구매' 마커를 탭."))
         toggle(shop, "마을 정리 켜기", p.townOn) { p.townOn = it }
-        num(shop, "화살 구매 개수", p.buyArrowCnt) { p.buyArrowCnt = it.coerceIn(1, 99999) }
+        toggle(shop, "은 화살로 사기 (끄면 그냥 화살)", p.silverArrow) { p.silverArrow = it }
+        num(shop, "화살 구매 개수 (한 번에 최대 9999)", p.buyArrowCnt) { p.buyArrowCnt = it.coerceIn(1, 9999) }
         num(shop, "축순 구매 개수", p.buyTeleCnt) { p.buyTeleCnt = it.coerceIn(1, 9999) }
         num(shop, "와퍼 구매 개수", p.buyWaferCnt) { p.buyWaferCnt = it.coerceIn(1, 9999) }
         num(shop, "뚱빨 구매 개수", p.buyRedCnt) { p.buyRedCnt = it.coerceIn(1, 9999) }

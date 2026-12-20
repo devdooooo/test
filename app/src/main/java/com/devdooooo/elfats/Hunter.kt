@@ -438,7 +438,7 @@ class Hunter(private val svc: TapService) {
             setStatus("말하는 두루마리 → 화살 사는 마을 (${n + 1}/3)")
             if (!press(Spot.TALK_SCROLL, 1200)) throw Stop("말하는 두루마리 버튼을 정해 주세요")
             // 내가 등록한 마을 줄 이미지가 있으면 찾아 누르고, 없으면 마커 위치
-            click(Spot.TALK_TOWN, if (Vision.hasUser(svc, "TALK_TOWN")) 4000 else 300, 300)
+            click(Spot.TALK_TOWN, 4000, 300)
             if (waitFor(8000) { it.zone == Zone.SAFE }) { pause(p.talkWait.toLong()); DLog.i("  마을 도착"); return }
             DLog.i("  마을로 못 감 (${CaptureService.reading?.text()})"); DLog.shot("town_fail")
             closeWindows()
@@ -1016,25 +1016,17 @@ class Hunter(private val svc: TapService) {
         val sells = Spot.SELLS.filter { pr.isOn(it) }
         val buys = Spot.BUYS.filter { pr.isOn(it) }
         if (sells.isEmpty() && buys.isEmpty()) return
-        if (!pr.isSet(Spot.SHOP_NPC_E)) {
-            EventLog.add(svc, EventLog.Kind.FAIL, "마을 정리 건너뜀 — 상점 NPC 위치를 아직 안 정했어요 ([위치] › 상점)")
-            return
-        }
         val gap = pr.shopGap.coerceIn(300, 10_000).toLong()
-        if (sells.isNotEmpty()) {
-            setStatus("마을 정리 · 판매 (${sells.joinToString(" ") { it.short }})")
-            svc.tapSpot(Spot.SHOP_NPC_E); pause(gap)
-            svc.tapSpot(Spot.SHOP_SELL_TAB); pause(gap)
-            for (s in sells) { svc.tapSpot(s); pause(gap / 2) }
-            svc.tapSpot(Spot.SHOP_OK); pause(gap)
-            EventLog.add(svc, EventLog.Kind.SELL, sells.joinToString(", ") { it.label.removePrefix("판매: ") } + " 판매 시도")
-            closeWindows()
-        }
-        for (b in buys) {
+        // 판매: 날빠는 이미지로 찾아서 (오렌 잡화상 비우스 › Sell › 목록 맨 밑 › '날이 빠진 무기' 줄마다 ▲ › Sell)
+        if (pr.isOn(Spot.SELL_NALPPA)) sellNalppa()
+        if (pr.isOn(Spot.SELL_MAMUL)) EventLog.add(svc, EventLog.Kind.INFO, "마물 판매는 준비 중 — 판매 목록 화면을 보내 주시면 넣을게요")
+        // 화살: 하이네 무기 방어구 상인(시반)에서 이미지로
+        if (pr.isOn(Spot.BUY_ARROW)) buyArrows()
+        for (b in buys.filter { it != Spot.BUY_ARROW }) {
             val cnt = pr.buyCnt(b)
             val name = b.label.removePrefix("구매: ")
             setStatus("마을 정리 · $name ${cnt}개 구매")
-            svc.tapSpot(Spot.SHOP_NPC_E); pause(gap)
+            if (!openShop()) { EventLog.add(svc, EventLog.Kind.FAIL, "$name 구매 실패 — 잡화상 대화창이 안 열림"); continue }
             svc.tapSpot(Spot.SHOP_BUY_TAB); pause(gap)
             svc.tapSpot(b); pause(gap / 2)
             // 개수 입력칸이 뜨면 바로 입력
@@ -1043,6 +1035,106 @@ class Hunter(private val svc: TapService) {
             EventLog.add(svc, EventLog.Kind.BUY, "$name ${cnt}개 구매 시도")
             closeWindows()
         }
+    }
+
+    /** 오렌 잡화상(비우스) 대화창 열기 — 이미지로 찾아 누르고(없으면 마커) 제목 '비우스:'로 확인 */
+    private suspend fun openShop(): Boolean {
+        if (find("SHOP_TITLE") != null) return true
+        repeat(3) { n ->
+            setStatus("잡화상 대화 (${n + 1}/3)")
+            click(Spot.SHOP_NPC_E, 2500, 300)
+            if (waitTpl("SHOP_TITLE", 3000)) return true
+            DLog.i("  잡화상 대화창 안 열림 — 제목 ${Vision.last["SHOP_TITLE"]}"); DLog.shot("shop_noopen")
+            closeWindows()
+        }
+        return false
+    }
+
+    /**
+     * 화살 구매: 말하는 두루마리 › [하이네] 무기 방어구 상인 → 시반 → Buy → (은)화살 줄 개수칸 → 개수 입력 → Buy
+     * 2번까지 시도. 성공하면 true
+     */
+    private suspend fun buyArrows(): Boolean {
+        val pr = p
+        val cnt = pr.buyArrowCnt.coerceIn(1, 9999)
+        val rowName = if (pr.silverArrow) "ROW_SILVER" else "ROW_ARROW"
+        val label = if (pr.silverArrow) "은 화살" else "화살"
+        repeat(2) { n ->
+            setStatus("화살 구매 · 말하는 두루마리 → 하이네 무기 방어구 상인 (${n + 1}/2)")
+            if (find("ARROW_TITLE") == null) {
+                if (!press(Spot.TALK_SCROLL, 1200)) throw Stop("말하는 두루마리 버튼을 정해 주세요")
+                if (!tapTpl("TALK_ARROW", 4000, 300)) { DLog.i("  두루마리에서 '[하이네] 무기 방어구 상인'을 못 찾음"); closeWindows(); return@repeat }
+                waitFor(8000) { it.zone == Zone.SAFE }
+                pause(1500)
+                // 시반 누르기 → 대화창 '시반:'
+                var opened = false
+                for (i in 0 until 3) {
+                    val npc = waitHit("ARROW_NPC", 3000) ?: break
+                    svc.tap(npc.x, npc.y)
+                    if (waitTpl("ARROW_TITLE", 3000)) { opened = true; break }
+                }
+                if (!opened) { DLog.i("  시반 대화창 안 열림 — NPC ${Vision.last["ARROW_NPC"]}"); DLog.shot("arrow_nonpc"); closeWindows(); return@repeat }
+            }
+            setStatus("화살 구매 · Buy")
+            if (!tapTpl("ARROW_BUY_BTN", 3000, 800)) { closeWindows(); return@repeat }
+            if (!waitTpl("ARROW_BUY_OK", 4000)) { DLog.i("  구매 목록 안 열림"); DLog.shot("arrow_nolist"); closeWindows(); return@repeat }
+            pause(300)
+            val row = withContext(Dispatchers.Default) { Vision.findAll(svc, rowName) }.firstOrNull()
+            if (row == null) { DLog.i("  구매 목록에 $label 줄 없음 — ${Vision.last[rowName]}"); DLog.shot("arrow_norow"); closeWindows(); return@repeat }
+            // 개수칸 = 이름 템플릿 왼쪽 위에서 (262, 49) (기준 화면, 템플릿 높이 25)
+            val k = row.h / 25f
+            setStatus("화살 구매 · $label ${cnt}개 입력")
+            svc.tap(row.left + 262 * k, row.top + 49 * k)
+            pause(700)
+            if (!typeText(cnt.toString())) { DLog.i("  개수 입력 실패"); if (svc.editField() != null) { svc.hideKeyboard(); pause(500) }; closeWindows(); return@repeat }
+            pause(500)
+            setStatus("화살 구매 · Buy")
+            if (!tapTpl("ARROW_BUY_OK", 2000, 1200)) { closeWindows(); return@repeat }
+            val end = now() + 3000
+            while (now() < end && find("ARROW_BUY_OK") != null) pause(250)
+            if (find("ARROW_BUY_OK") == null) {
+                EventLog.add(svc, EventLog.Kind.BUY, "$label ${cnt}개 구매 (하이네 시반)")
+                return true
+            }
+            DLog.i("  구매 목록이 안 닫힘 (아데나 부족?)"); DLog.shot("arrow_noclose"); closeWindows()
+        }
+        EventLog.add(svc, EventLog.Kind.FAIL, "$label 구매 실패 (2번 시도)")
+        return false
+    }
+
+    /** 날빠(날이 빠진 무기) 판매 */
+    private suspend fun sellNalppa() {
+        if (!openShop()) { EventLog.add(svc, EventLog.Kind.FAIL, "날빠 판매 실패 — 잡화상 대화창이 안 열려요 ([위치] › 상점 › 상점NPC 마커 확인)"); return }
+        setStatus("판매 · Sell")
+        if (!tapTpl("SELL_BTN", 3000, 800)) { EventLog.add(svc, EventLog.Kind.FAIL, "날빠 판매 실패 — 'Sell' 버튼을 못 찾음"); closeWindows(); return }
+        if (!waitTpl("SELL_OK", 4000)) { EventLog.add(svc, EventLog.Kind.FAIL, "날빠 판매 실패 — 판매 목록이 안 열림"); DLog.shot("sell_nolist"); closeWindows(); return }
+        pause(400)
+        // 목록 맨 밑으로 (날빠는 아래쪽에 있음)
+        setStatus("판매 · 목록 맨 밑으로")
+        repeat(4) {
+            val (x1, y1) = Vision.toDev(700f, 560f); val (x2, y2) = Vision.toDev(700f, 110f)
+            svc.swipe(x1, y1, x2, y2, 350); pause(450)
+        }
+        pause(500)
+        val rows = withContext(Dispatchers.Default) { Vision.findAll(svc, "SELL_ROW") }.sortedBy { it.top }
+        DLog.i("  날빠 줄 ${rows.size}개: " + rows.joinToString(" ") { "%.2f@(%.0f,%.0f)".format(it.score, it.left, it.top) })
+        if (rows.isEmpty()) {
+            EventLog.add(svc, EventLog.Kind.INFO, "날빠 없음 — 판매 안 함")
+            closeWindows(); return
+        }
+        // 줄마다 개수 ▲ 한 번 (0 → 1). ▲ 자리 = 이름 템플릿(162×26) 왼쪽 위에서 (287, 50)
+        for (r in rows) {
+            val k = r.w / 162f
+            svc.tap(r.left + 287 * k, r.top + 50 * k)
+            pause(350)
+        }
+        setStatus("판매 · 날빠 ${rows.size}개 Sell")
+        if (!tapTpl("SELL_OK", 2000, 1200)) { EventLog.add(svc, EventLog.Kind.FAIL, "날빠 판매 실패 — 목록 아래 'Sell'을 못 찾음"); closeWindows(); return }
+        // 목록이 닫히면 판매 완료
+        val end = now() + 3000
+        while (now() < end && find("SELL_OK") != null) pause(250)
+        if (find("SELL_OK") == null) EventLog.add(svc, EventLog.Kind.SELL, "날빠(날이 빠진 무기) ${rows.size}개 판매")
+        else { EventLog.add(svc, EventLog.Kind.FAIL, "날빠 판매 확인 안 됨 (목록이 안 닫힘)"); DLog.shot("sell_noclose"); closeWindows() }
     }
 
     // ---------- 귀환 ----------

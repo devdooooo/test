@@ -57,7 +57,22 @@ object Vision {
         put("RENTED", Spec(DIALOG, 0.85))                     // '대여 기간은 4시간이며' (대여 완료)
         put("PORTAL", Spec(GAME, 0.72))
         put("PORTAL2", Spec(GAME, 0.72))
-        put("PORTAL_TITLE", Spec(DIALOG, 0.85))               // 대화창 제목 '공간의 일그러짐' (열렸는지 확인)
+        put("PORTAL_TITLE", Spec(DIALOG, 0.85))
+        // 요정: 오렌 잡화상(비우스) 판매 — 실제 퍼플 녹화에서 자름
+        put("TALK_TOWN", Spec(DIALOG, 0.88))                                   // 말하는 두루마리 즐겨찾기 '[오렌] 텔레포터'
+        put("SHOP_NPC", Spec(intArrayOf(800, 150, 1500, 800), 0.75))           // 오렌 텔레포터 옆 잡화상
+        put("SHOP_TITLE", Spec(intArrayOf(430, 0, 760, 120), 0.85))            // 대화창 제목 '비우스:'
+        put("SELL_BTN", Spec(DIALOG, 0.85))                                    // 대화창 'Sell' 버튼
+        put("SELL_ROW", Spec(DIALOG, 0.88))                                    // 판매 목록 '날이 빠진 무기' 줄 (이름)
+        put("SELL_OK", Spec(intArrayOf(700, 560, 1030, 700), 0.80))            // 판매 목록 아래 'Sell'
+        // 요정: 하이네 무기 방어구 상인(시반) 화살 구매
+        put("TALK_ARROW", Spec(DIALOG, 0.88))                                  // 말하는 두루마리 즐겨찾기 '[하이네] 무기 방어구 상인'
+        put("ARROW_NPC", Spec(intArrayOf(700, 60, 1600, 700), 0.75, tx = 30, ty = 80))   // 이름표 '시반 [무기 방어구 상인]' + 몸 → 몸을 누름
+        put("ARROW_TITLE", Spec(intArrayOf(430, 0, 760, 120), 0.85))           // 대화창 제목 '시반:'
+        put("ARROW_BUY_BTN", Spec(DIALOG, 0.85))                               // 대화창 'Buy'
+        put("ROW_ARROW", Spec(DIALOG, 0.90))                                   // 구매 목록 '+0 화살 [10]'
+        put("ROW_SILVER", Spec(DIALOG, 0.90))                                  // 구매 목록 '+0 은 화살 [5]'
+        put("ARROW_BUY_OK", Spec(intArrayOf(700, 560, 1030, 700), 0.80))       // 구매 목록 아래 'Buy'
         put("INNKEEPER", Spec(GAME, 0.78))
         // PC방 던전 안내인 '오라클' (말하는 섬 여관 앞)
         put("ORA_NPC", Spec(GAME, 0.85, tx = 103, ty = 62))   // 이름표 '[PC방 던전 안내인]' → 그 아래 캐릭터를 누름
