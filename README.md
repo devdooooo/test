@@ -9,3 +9,4 @@ MP 부족·HP 위험 → 여관열쇠 → 마나 세트·메디테이션 → 인
 - 화면 감지(MediaProjection): MP·HP바, 우하단 존 글자 색(Safety/Normal/Combat), ATS 빨간 아이콘
 - 터치(접근성 dispatchGesture): 위치는 화면 비율로 저장, 플로팅 바 [위치]에서 끌어서 지정
 - 빌드: `turnhunt` 브랜치 push → GitHub Actions. 커밋 메시지에 `[release]`가 있을 때만 `turnhunt-latest` 릴리즈
+- 날빠판매 ON: 날빠·마물의 기운을 오렌 비우스에서 판매
