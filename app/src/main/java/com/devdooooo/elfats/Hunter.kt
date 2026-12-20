@@ -464,7 +464,11 @@ class Hunter(private val svc: TapService) {
         var joined = false
         for (n in 1..3) {
             setStatus("어스 · 파티 초대 ($n/3)")
-            press(Spot.PARTY, 200)
+            // F2(퀵슬롯 탭) → F5(초대) → 어스 요정 누르기(타겟) → F1(탭 되돌리기)
+            press(Spot.PARTY_TAB, 400)
+            press(Spot.PARTY, 500)
+            click(Spot.PARTY_TARGET, 1500, 400)
+            press(Spot.PARTY_BACK, 300)
             val end = now() + 3000
             while (now() < end) {
                 if (isNew(chatHits("PARTY_JOIN"), baseJoin)) { joined = true; break }
