@@ -70,7 +70,9 @@ enum class Spot(
 
     // 여관 가기 (여관열쇠가 안 될 때: 귀환 → 말하는 두루마리 → 말섬 여관 → 셀레나)
     RETURN("귀환 주문서", "귀환", Group.INN, 1620, 978, key = Key.NONE),
-    TALK_SCROLL("말하는 두루마리 (마을로 화살 사러)", "말두", Group.INN, 1961, 641, key = Key.F8, required = true),
+    TALK_TAB("말하는 두루마리 ① 퀵슬롯 탭 바꾸기", "두루탭", Group.INN, 1700, 826, key = Key.F2),
+    TALK_SCROLL("말하는 두루마리 ② (퀵슬롯 F2 탭의 F9)", "말두", Group.INN, 1961, 641, key = Key.F9, required = true),
+    TAB_RESET("말하는 두루마리 ③ 위치 고른 뒤 퀵슬롯 탭 되돌리기", "탭초기화", Group.INN, 1620, 826, key = Key.F1),
     TALK_TOWN("두루마리 목록: [오렌] 텔레포터 (보충 마을)", "보충마을", Group.INN, 570, 133, tpl = "TALK_TOWN"),
     TALK_KENT("두루마리 목록: [켄트] 잡화 상인 (어스 받는 곳)", "켄트", Group.INN, 590, 161, tpl = "TALK_KENT"),
     PARTY_TAB("파티 초대 ① 퀵슬롯 탭 바꾸기", "파티탭", Group.TOWN, 1700, 826, key = Key.F2),

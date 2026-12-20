@@ -294,7 +294,22 @@ class Hunter(private val svc: TapService) {
      * 행동 실행: 정해 둔 퍼플 버튼을 누름 (위치 마커 모드면 마커).
      * 키가 '안 씀'이면 false.
      */
+    /** 말하는 두루마리를 쓰려고 퀵슬롯 탭을 바꿨는지 (목록에서 고른 뒤 F1으로 되돌림) */
+    private var tabDirty = false
+
+    /** 퀵슬롯 탭 되돌리기 (F1) */
+    private suspend fun tabReset() {
+        if (!tabDirty) return
+        tabDirty = false
+        press(Spot.TAB_RESET, 300)
+    }
+
     private suspend fun press(s: Spot, after: Long = 700): Boolean {
+        // 말하는 두루마리: 퀵슬롯 F2 탭 → F9 (목록에서 위치를 고른 뒤 F1 탭으로 되돌림)
+        if (s == Spot.TALK_SCROLL && p.isOn(Spot.TALK_TAB) && p.key(s) != Key.NONE) {
+            press(Spot.TALK_TAB, 400)
+            tabDirty = true
+        }
         when (val k = p.key(s)) {
             Key.NONE -> return false
             Key.POS -> { DLog.i("  [${s.short}] 위치 마커"); svc.tapSpot(s) }
@@ -314,6 +329,13 @@ class Hunter(private val svc: TapService) {
      * 화면에서 이미지를 찾아 누름. timeout 안에 못 찾으면 마커 위치를 누름(fallback=true) 또는 false.
      */
     private suspend fun click(s: Spot, timeout: Long, after: Long = 700, fallback: Boolean = true, double: Boolean = false): Boolean {
+        val r = clickRaw(s, timeout, after, fallback, double)
+        // 두루마리 목록에서 위치를 골랐으면 퀵슬롯 F1 탭으로 되돌림
+        if (s.name.startsWith("TALK_")) tabReset()
+        return r
+    }
+
+    private suspend fun clickRaw(s: Spot, timeout: Long, after: Long, fallback: Boolean, double: Boolean): Boolean {
         val name = s.tpl ?: run { if (double) svc.doubleTapSpot(s) else svc.tapSpot(s); pause(after); return true }
         val end = now() + timeout
         while (true) {
@@ -582,6 +604,7 @@ class Hunter(private val svc: TapService) {
             if (h != null) {
                 DLog.i("  [$name] 찾음 %.2f".format(h.score))
                 if (double) svc.doubleTap(h.x, h.y) else svc.tap(h.x, h.y)
+                if (name.startsWith("TALK_")) { pause(300); tabReset() }
                 pause(after); return true
             }
             if (now() >= end) break
@@ -612,6 +635,7 @@ class Hunter(private val svc: TapService) {
 
     private suspend fun closeWindows() {
         keys[Key.ESC]?.let { svc.tap(it.x, it.y); pause(400); svc.tap(it.x, it.y); pause(400) }
+        tabReset()
     }
 
     /** 한 번 구매 시도. 성공하면 true */
