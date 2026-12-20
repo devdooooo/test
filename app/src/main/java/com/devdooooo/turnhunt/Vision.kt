@@ -59,6 +59,11 @@ object Vision {
         put("PORTAL2", Spec(GAME, 0.72))
         put("PORTAL_TITLE", Spec(DIALOG, 0.85))               // 대화창 제목 '공간의 일그러짐' (열렸는지 확인)
         put("INNKEEPER", Spec(GAME, 0.78))
+        // PC방 던전 안내인 '오라클' (말하는 섬 여관 앞)
+        put("ORA_NPC", Spec(GAME, 0.85, tx = 103, ty = 62))   // 이름표 '[PC방 던전 안내인]' → 그 아래 캐릭터를 누름
+        put("ORA_TITLE", Spec(DIALOG, 0.88))                  // 대화창 제목 '오라클:'
+        put("ORA_LAND", Spec(DIALOG, 0.88))                   // '버림받은 자들의 땅 [Lv30~49]'
+        put("ORA_ABYSS", Spec(DIALOG, 0.90))                  // '버림받은 자들의 땅:심연' (땅 줄과 0.80 정도라 구분됨)
         Key.BUTTONS.forEach { put(it.tpl!!, Spec(null, 0.90)) }
     }
 

@@ -222,6 +222,7 @@ class MainActivity : Activity() {
         toggle(cfg, "축순이 없으면 자동 구매 (트리아 중앙 시장)", p.autoBuy) { p.autoBuy = it }
         num(cfg, "축순 구매 개수", p.buyCount) { p.buyCount = it.coerceIn(1, 9999) }
         toggle(cfg, "입장: 버림받은 자들의 땅:심연 (끄면 버림받은 자들의 땅)", p.huntAbyss) { p.huntAbyss = it }
+        toggle(cfg, "PC방: 축순 대신 오라클(PC방 던전 안내인)로 이동", p.pcRoom) { p.pcRoom = it }
         toggle(cfg, "여관열쇠 쓰기 전에 ATS 끄기", p.atsOffBeforeReturn) { p.atsOffBeforeReturn = it }
         toggle(cfg, "멈추면 진동", p.vibrate) { p.vibrate = it }
         toggle(cfg, "멈추면 알림 소리", p.sound) { p.sound = it }

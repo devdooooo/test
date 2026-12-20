@@ -170,6 +170,8 @@ class Prefs(ctx: Context) {
     var maxTurns: Int get() = i("maxTurns", 0); set(v) = pi("maxTurns", v)
     /** 입장할 사냥터: false = 버림받은 자들의 땅, true = 버림받은 자들의 땅:심연 */
     var huntAbyss: Boolean get() = b("huntAbyss", false); set(v) = pb("huntAbyss", v)
+    /** PC방: 축순 대신 말하는 섬 여관 앞 '오라클(PC방 던전 안내인)'으로 바로 이동 */
+    var pcRoom: Boolean get() = b("pcRoom", false); set(v) = pb("pcRoom", v)
     var atsOffBeforeReturn: Boolean get() = b("atsOff", true); set(v) = pb("atsOff", v)
     /** 디버그 기록 (로그 + 실패 화면) */
     var debugLog: Boolean get() = b("debugLog", true); set(v) = pb("debugLog", v)

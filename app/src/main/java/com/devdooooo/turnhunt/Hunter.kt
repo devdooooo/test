@@ -375,8 +375,9 @@ class Hunter(private val svc: TapService) {
                 Phase.GO, Phase.ENTER -> {
                     guardOn = true; guardHp = -1; lowHits = 0
                     try {
-                        if (phase == Phase.GO) teleport()
-                        enter()
+                        val inside = phase == Phase.GO && p.pcRoom && pcGo()
+                        if (phase == Phase.GO && !p.pcRoom) teleport()
+                        if (!inside) enter()
                         Phase.HUNT
                     } catch (d: Danger) {
                         guardOn = false
@@ -618,6 +619,61 @@ class Hunter(private val svc: TapService) {
         setStatus("축순 구매 실패 → 말하는 섬 여관으로 이동")
         if (press(Spot.TALK_SCROLL, 1200) && click(Spot.TALK_INN, 5000, 300, fallback = false)) waitFor(8000) { it.zone == Zone.SAFE }
         throw Stop("🛒 축순 구매에 실패해서 말하는 섬 여관으로 이동하고 멈췄어요 — 아데나·시장 화면을 확인하세요", fatal = true)
+    }
+
+    // ---------- PC방: 오라클로 이동 ----------
+    /** 말하는 두루마리 → 말하는 섬 여관(앞) → 오라클 → 버땅/심연 → ATS 남은시간으로 입장 확인. 사냥터 안이면 true */
+    private suspend fun pcGo(): Boolean {
+        val abyss = p.huntAbyss
+        repeat(3) { tries ->
+            // 오라클이 안 보이면(여관 방 안 등) 말하는 두루마리로 여관 앞으로
+            if (find("ORA_NPC") == null) {
+                setStatus("턴 ${turn + 1} · PC방 · 말하는 두루마리 → 말하는 섬 여관")
+                if (!press(Spot.TALK_SCROLL, 1200)) throw Stop("말하는 두루마리 버튼을 정해 주세요")
+                if (!click(Spot.TALK_INN, 5000, 300, fallback = false)) { closeWindows(); return@repeat }
+                waitFor(8000) { it.zone == Zone.SAFE }
+                pause(800)
+            }
+            // 오라클 누르기 → '오라클:' 대화창
+            setStatus("턴 ${turn + 1} · PC방 · 오라클 대화")
+            var opened = false
+            for (i in 0 until 3) {
+                val npc = waitHit("ORA_NPC", 3000)
+                if (npc == null) { DLog.i("  오라클 못 찾음 — 최고 ${Vision.last["ORA_NPC"]}"); DLog.shot("notfound_ORA_NPC"); break }
+                svc.tap(npc.x, npc.y)
+                if (waitHit("ORA_TITLE", 2500) != null) { opened = true; break }
+            }
+            if (!opened) { closeWindows(); return@repeat }
+            // 버림받은 자들의 땅 / 심연
+            val name = if (abyss) "ORA_ABYSS" else "ORA_LAND"
+            setStatus("턴 ${turn + 1} · PC방 · ${if (abyss) "버림받은 자들의 땅:심연" else "버림받은 자들의 땅"}")
+            val opt = waitHit(name, 2500)
+            if (opt == null) { DLog.i("  오라클 목록에서 못 찾음 — 최고 ${Vision.last[name]}"); DLog.shot("notfound_$name"); closeWindows(); return@repeat }
+            svc.tap(opt.x, opt.y)
+            // 이동 기다림 (여관 앞을 벗어남). '발을 내딛는다'가 나오면 누름
+            val end = now() + 10_000
+            while (now() < end) {
+                if (read().zone != Zone.SAFE) break
+                find("OPT_STEP")?.let { svc.tap(it.x, it.y); pause(1000) }
+                pause(250)
+            }
+            DLog.i("  PC방 이동 후 ${read().text()} (시도 ${tries + 1})")
+            if (read().zone == Zone.SAFE) { closeWindows(); return@repeat }
+            pause(1200)
+            if (enteredByAts()) return true
+            if (waitFor(6000) { it.zone == Zone.COMBAT || (it.ats && (it.atsTime || it.zone == Zone.UNKNOWN)) }) return true
+            return false   // 노멀존 등에 내림 → 원래 입장 과정(일그러짐)으로
+        }
+        throw Stop("PC방 오라클로 이동이 안 돼요 — 여관 앞 오라클이 보이는지, PC방 혜택이 켜져 있는지 확인하세요")
+    }
+
+    private suspend fun waitHit(name: String, ms: Long): Vision.Hit? {
+        val end = now() + ms
+        while (true) {
+            find(name)?.let { return it }
+            if (now() >= end) return null
+            pause(150)
+        }
     }
 
     // ---------- 입장 ----------
