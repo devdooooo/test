@@ -150,7 +150,12 @@ class CaptureService : Service() {
                     frameAt = SystemClock.uptimeMillis()
                     try {
                         // 세로 화면(다른 앱)에서는 판독하지 않음
-                        reading = if (img.width > img.height) Screen.read(img, Prefs(this@CaptureService)) else null
+                        reading = if (img.width > img.height) {
+                            val pr = Prefs(this@CaptureService)
+                            val r = Screen.read(img, pr)
+                            // 존은 글자 모양으로 (색만 보면 눈밭·얼음에서 틀림). 애매하면 '존?'
+                            r.copy(zone = ZoneReader.read(this@CaptureService, img, pr) ?: Zone.UNKNOWN)
+                        } else null
                         keepFrame(img, Recorder.on)
                         if (Recorder.on) synchronized(lock) { bmp?.let { Recorder.onFrame(it, bmpW) } }
                     } finally { img.close() }

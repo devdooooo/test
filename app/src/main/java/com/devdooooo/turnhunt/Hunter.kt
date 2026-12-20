@@ -36,10 +36,13 @@ class Hunter(private val svc: TapService) {
     private suspend fun readSet(): Int? {
         CaptureService.wantAt = now(); pause(250)
         val a = find("EQUIP1"); val b = find("EQUIP2")
+        // 두 점수가 비슷하면(아이콘이 가려졌거나 바뀌는 중) 모른다고 함 → 세트를 또 누르지 않음
+        val sa = a?.score ?: 0.0; val sb = b?.score ?: 0.0
         val r = when {
-            a != null && (b == null || a.score >= b.score) -> 1
-            b != null -> 2
-            else -> null
+            a == null && b == null -> null
+            kotlin.math.abs(sa - sb) < 0.06 -> null
+            sa > sb -> 1
+            else -> 2
         }
         DLog.i("  장비 세트 읽기: ${r ?: "?"} (1=${Vision.last["EQUIP1"]} 2=${Vision.last["EQUIP2"]})")
         return r
