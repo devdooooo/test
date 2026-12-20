@@ -926,6 +926,7 @@ class Hunter(private val svc: TapService) {
         var lastHp = -1
         var lastTu = 0L
         var tus = 0
+        val tried = ArrayList<Triple<Float, Float, Long>>()   // 최근 턴 건 자리 (기준 좌표, 시각) → 다른 대상 먼저
         var lastLog = 0L
         var lastDrop = now()
         var lastTele = 0L
@@ -975,9 +976,16 @@ class Hunter(private val svc: TapService) {
 
             // ATS 보조: '선택받지 못한 자'가 보이면 턴 언데드(F5) → 그 몬스터 터치. 실패해도 그만 (대상 아니면 MP 안 듦)
             if (pr.turnUndead && r.ats && inAts && now() - lastTu >= pr.tuGapMs) {
-                val u = withContext(Dispatchers.Default) { Vision.findUndead(svc) }
-                if (u != null && press(Spot.TURN_UNDEAD, 120)) {
+                // 캐릭터(화면 가운데) 가까운 것부터, 방금 건 자리는 3초 동안 빼고 → 바로 다음 대상
+                tried.removeAll { now() - it.third > 3000 }
+                val all = withContext(Dispatchers.Default) { Vision.findUndeads(svc) }
+                val u = all.filter { h -> tried.none { abs(it.first - h.left) < 80 && abs(it.second - h.top) < 80 } }
+                    .map { it to Math.hypot((it.left - 1170f).toDouble(), (it.top - 450f).toDouble()) }
+                    .filter { it.second <= 520 }
+                    .minByOrNull { it.second }?.first
+                if (u != null && press(Spot.TURN_UNDEAD, 100)) {
                     svc.tap(u.x, u.y)
+                    tried += Triple(u.left, u.top, now())
                     lastTu = now(); tus++
                     if (tus % 10 == 1) DLog.i("  턴 언데드 ${tus}회 (%.2f @%.0f,%.0f)".format(u.score, u.x, u.y))
                     pause(250)
