@@ -13,3 +13,4 @@
 - 빌드: `elfats` 브랜치 push → GitHub Actions. 커밋 메시지에 `[release]`가 있을 때만 `elfats-latest` 릴리즈 (ElfATS.apk)
 - 다운로드: https://github.com/devdooooo/test/releases/download/elfats-latest/ElfATS.apk
 - 마을: 오렌 비우스(날빠 판매·뚱빨 유지 구매) → 하이네 시반(화살) → 켄트(어스 파티)
+- 판매: 날빠·마물의 기운
