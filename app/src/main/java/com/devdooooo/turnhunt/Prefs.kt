@@ -73,6 +73,7 @@ enum class Spot(
     BUY3("대여 후 추가 터치 3", "추가3", Group.INN, 600, 540, optional = true),
     ENTER_ROOM("대화: 방 또는 홀로 들어간다", "방입장", Group.INN, 614, 336, tpl = "ENTER_ROOM"),
     SHOP_NPC("축순 구매: 트리아 시장에서 상점 검색 여는 곳", "상점검색", Group.INN, 566, 147),
+    BIUS("날빠 판매: 오렌 잡화상 비우스 (좌표로 누름)", "비우스", Group.INN, 1753, 468),
 
     // 감지 (화면 색을 읽는 곳)
     MP_L("MP바 왼쪽 끝", "MP◀", Group.SENSE, 1200, 880),

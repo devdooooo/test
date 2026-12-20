@@ -481,9 +481,8 @@ class Hunter(private val svc: TapService) {
         for (n in 0 until 3) {
             if (opened) break
             setStatus("$t · 잡화상 비우스 대화 (${n + 1}/3)")
-            val npc = waitHit("BIUS_NPC", 2500)
-            if (npc == null) { DLog.i("  비우스 못 찾음 — 최고 ${Vision.last["BIUS_NPC"]}"); DLog.shot("notfound_BIUS_NPC"); continue }
-            svc.tap(npc.x, npc.y)
+            // 오렌 텔레포터 도착 위치가 늘 같아서 비우스는 좌표로 누름 ([위치] › '비우스'로 조정)
+            svc.tapSpot(Spot.BIUS)
             opened = waitHit("BIUS_TITLE", 3000) != null
             if (!opened) closeWindows()
         }
@@ -495,7 +494,7 @@ class Hunter(private val svc: TapService) {
         svc.tap(sell.x, sell.y); pause(800)
         if (waitHit("SELL_OK", 4000) == null) { DLog.i("  날빠 판매 실패 — 판매 목록이 안 열림"); DLog.shot("sell_nolist"); closeWindows(); return }
         pause(400)
-        // 목록 맨 밑으로 (날빠는 아래쪽)
+        // 목록 맨 밑으로 — 날빠는 늘 맨 아래에 쌓이니 맨 밑 화면에 보이는 것만 판매
         setStatus("$t · 목록 맨 밑으로")
         repeat(4) {
             val (x1, y1) = Vision.toDev(700f, 560f); val (x2, y2) = Vision.toDev(700f, 110f)
