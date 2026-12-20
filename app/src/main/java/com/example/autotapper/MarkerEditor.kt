@@ -306,7 +306,7 @@ class MarkerEditor(private val ctx: Context) {
         when (kind) {
             Kind.AUTO -> Rules.auto(ctx).also { if (i < it.size) { it.removeAt(i); Rules.saveAuto(ctx, it) } }
             Kind.WATCH, Kind.COLOR -> Rules.watch(ctx).also {
-                if (i < it.size) { it.removeAt(i); Rules.saveWatch(ctx, it); toast("W${i + 1}·C${i + 1} 한 쌍 삭제") }
+                if (i < it.size) { it.removeAt(i); Rules.saveWatch(ctx, it); toast("물약 터치 위치 삭제") }
             }
             Kind.NOTI -> Rules.noti(ctx).also { if (i < it.size) { it.removeAt(i); Rules.saveNoti(ctx, it) } }
             Kind.DEBUFF -> { toast("D는 지울 수 없어요 — 6번 디버프 감지에서 끄세요"); return }
@@ -320,7 +320,7 @@ class MarkerEditor(private val ctx: Context) {
         if (i >= list.size) return
         list[i].on = !list[i].on
         Rules.saveWatch(ctx, list)
-        toast("W${i + 1} 감시 ${if (list[i].on) "ON" else "OFF"}")
+        toast("물약 터치 ${if (list[i].on) "ON" else "OFF"}")
         rebuild()
     }
 
