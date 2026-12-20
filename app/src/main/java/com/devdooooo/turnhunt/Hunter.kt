@@ -130,6 +130,8 @@ class Hunter(private val svc: TapService) {
     /** 사냥터 밖(이동·입장 중) HP 감시 켜짐 */
     private var guardOn = false
     private var lowHits = 0
+    /** 감시 시작 후 가장 높았던 HP (이보다 줄면 맞는 중) */
+    private var guardHp = -1
 
     /** delay 대신: 기다리는 동안 오렌 설벽에서 HP가 떨어지면 Danger */
     private suspend fun pause(ms: Long) {
@@ -141,9 +143,12 @@ class Hunter(private val svc: TapService) {
         while (true) {
             watchdog()
             val r = CaptureService.reading
-            val th = p.escapeHp
-            if (r != null && r.zone == Zone.NORMAL && th > 0 && r.hp in 4..th) {
-                if (++lowHits >= 2) { lowHits = 0; throw Danger(r.hp) }
+            // 이동·입장 중(여관 밖)에 HP가 조금이라도 줄면 → 여관으로 피신 (판독 흔들림 막으려 2%↑ 두 번 연속)
+            if (r != null && r.zone != Zone.SAFE && r.hp > 0) {
+                if (guardHp < 0 || r.hp > guardHp) guardHp = r.hp
+                if (r.hp <= guardHp - 2) {
+                    if (++lowHits >= 2) { lowHits = 0; val top = guardHp; guardHp = -1; DLog.i("  HP 감소 $top% → ${r.hp}%"); throw Danger(r.hp) }
+                } else lowHits = 0
             } else lowHits = 0
             val left = end - now()
             if (left <= 0) return
@@ -368,7 +373,7 @@ class Hunter(private val svc: TapService) {
                     Phase.GO
                 }
                 Phase.GO, Phase.ENTER -> {
-                    guardOn = true
+                    guardOn = true; guardHp = -1; lowHits = 0
                     try {
                         if (phase == Phase.GO) teleport()
                         enter()
@@ -405,14 +410,12 @@ class Hunter(private val svc: TapService) {
         }
     }
 
-    /** 오렌 설벽에서 맞음 → 여관열쇠로 피신 (안 되면 귀환 주문서) */
+    /** 이동·입장 중 맞음 → 여관으로 피신 (여관열쇠 → 없으면 말하는 두루마리로 말섬 여관 가서 열쇠 사서 방으로) */
     private suspend fun escape(hp: Int) {
-        setStatus("턴 ${turn + 1} · HP ${hp}% 맞는 중 → 여관열쇠 피신")
-        DLog.i("  오렌 설벽에서 HP ${hp}% → 피신"); DLog.shot("escape", force = true)
-        press(Spot.INN_KEY, 300)
-        if (waitFor(6000) { it.zone == Zone.SAFE }) return
-        if (press(Spot.RETURN, 300) && waitFor(8000) { it.zone == Zone.SAFE }) return
-        throw Stop("오렌 설벽에서 맞아서 피신하려 했는데 안전존에 못 갔어요 (HP ${hp}%)")
+        setStatus("턴 ${turn + 1} · HP 감소(${hp}%) → 여관으로 피신")
+        DLog.i("  이동 중 HP ${hp}% → 여관으로 피신"); DLog.shot("escape", force = true)
+        goBack()
+        startRecover()
     }
 
     // ---------- 정비 ----------
