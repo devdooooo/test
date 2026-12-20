@@ -514,15 +514,19 @@ class Hunter(private val svc: TapService) {
             (if (earth) "어스 받음" else "어스 못 봄") + (if (kicked) " · 강퇴됨 → 출발" else " · ${pr.partyWaitSec}초 동안 강퇴 안 됨 → 그냥 출발"))
     }
 
+    /** 방금 두루마리로 오렌 텔레포터에 도착했는지 (비우스 좌표가 맞는 자리) */
+    private var atOren = false
+
     /** 사냥터 → 말하는 두루마리 → 화살 사는 마을 (안전존 확인) */
     private suspend fun goTown() {
+        atOren = false
         if (read().ats) { setStatus("ATS 끄기"); press(Spot.ATS, 300); waitFor(3000) { !it.ats } }
         repeat(3) { n ->
             setStatus("말하는 두루마리 → 화살 사는 마을 (${n + 1}/3)")
             if (!press(Spot.TALK_SCROLL, 1200)) throw Stop("말하는 두루마리 버튼을 정해 주세요")
             // 내가 등록한 마을 줄 이미지가 있으면 찾아 누르고, 없으면 마커 위치
             click(Spot.TALK_TOWN, 4000, 300)
-            if (waitFor(8000) { it.zone == Zone.SAFE }) { pause(p.talkWait.toLong()); DLog.i("  마을 도착"); return }
+            if (waitFor(8000) { it.zone == Zone.SAFE }) { pause(p.talkWait.toLong()); DLog.i("  오렌 도착"); atOren = true; return }
             DLog.i("  마을로 못 감 (${CaptureService.reading?.text()})"); DLog.shot("town_fail")
             closeWindows()
         }
@@ -1118,8 +1122,14 @@ class Hunter(private val svc: TapService) {
         val gap = pr.shopGap.coerceIn(300, 10_000).toLong()
         // 판매: 날빠는 이미지로 찾아서 (오렌 잡화상 비우스 › Sell › 목록 맨 밑 › '날이 빠진 무기' 줄마다 ▲ › Sell)
         // 오렌 비우스 한 번에: 날빠 팔기 + 뚱빨(체력 회복제) 사기
-        if (pr.isOn(Spot.SELL_NALPPA) || pr.isOn(Spot.SELL_MAMUL)) sellNalppa()
-        if (pr.isOn(Spot.BUY_RED)) buyRed()
+        // 비우스는 오렌 텔레포터 도착 자리 기준 좌표라, 먼저 두루마리 › [오렌] 텔레포터로 날아가야 함
+        val bius = pr.isOn(Spot.SELL_NALPPA) || pr.isOn(Spot.SELL_MAMUL) || pr.isOn(Spot.BUY_RED)
+        if (bius) {
+            if (!atOren) goTown()
+            if (pr.isOn(Spot.SELL_NALPPA) || pr.isOn(Spot.SELL_MAMUL)) sellNalppa()
+            if (pr.isOn(Spot.BUY_RED)) buyRed()
+            atOren = false
+        }
         // 화살: 하이네 무기 방어구 상인(시반)에서 이미지로
         if (pr.isOn(Spot.BUY_ARROW)) buyArrows()
         for (b in buys.filter { it != Spot.BUY_ARROW && it != Spot.BUY_RED }) {
