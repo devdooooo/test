@@ -334,6 +334,41 @@ object Vision {
         return out.sortedByDescending { it.score }
     }
 
+    // ---------- 무게 % 읽기 (왼쪽 아래 가방 칸의 회색 막대) ----------
+    /** 가방(무게) 칸 막대가 왼쪽부터 얼마나 찼는지 % (글자 위 줄 y 965~967, 안쪽 x 498~563). 못 읽으면 null */
+    fun readWeight(): Int? {
+        synchronized(CaptureService.lock) {
+            val b = CaptureService.bmp ?: return null
+            val lm = Layout.of(CaptureService.bmpW, b.height)
+            var filled = 0
+            for (cx in 498..563) {
+                var sum = 0; var n = 0
+                for (cy in 965..967) {
+                    val x = lm.x(cx.toFloat()).toInt(); val y = lm.y(cy.toFloat()).toInt()
+                    if (x !in 0 until b.width || y !in 0 until b.height) return null
+                    val c = b.getPixel(x, y)
+                    sum += minOf((c shr 16) and 255, (c shr 8) and 255, c and 255); n++
+                }
+                if (sum / n >= 85) filled = cx - 497 else if (cx - 497 - filled > 3) break   // 왼쪽부터 이어진 밝은 칸까지
+            }
+            last["WEIGHT"] = "$filled/66"
+            return (filled * 100 / 66).coerceIn(0, 100)
+        }
+    }
+
+    /** 게임 화면 축소본 (장면이 바뀌었는지 비교용) */
+    fun thumb(): Mat? {
+        val (f, _) = grab() ?: return null
+        val g = Mat(f, Rect(450, 0, 1440, 850)); val t = Mat()
+        Imgproc.resize(g, t, Size(72.0, 42.0), 0.0, 0.0, Imgproc.INTER_AREA)
+        g.release(); f.release()
+        return t
+    }
+
+    fun sceneDiff(a: Mat, b: Mat): Double {
+        val d = Mat(); Core.absdiff(a, b, d); val m = Core.mean(d).`val`[0]; d.release(); return m
+    }
+
     // ---------- 경험치 % 읽기 (LEV 칸 오른쪽 '73.5405%') ----------
     private val expTpl = HashMap<Char, Mat>()
 

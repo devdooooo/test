@@ -387,7 +387,15 @@ class Hunter(private val svc: TapService) {
                 }
                 Phase.HUNT -> { hunt(); huntEndAt = now(); Phase.BACK }
                 Phase.BACK -> {
-                    goBack()
+                    // 무게 50% 이상이면 날빠 팔고 여관으로
+                    var sold = false
+                    if (p.sellNalppa) {
+                        if (read().ats) { setStatus("ATS 끄기"); press(Spot.ATS, 300); waitFor(3000) { !it.ats } }
+                        val w = withContext(Dispatchers.Default) { Vision.readWeight() }
+                        DLog.i("  무게 ${w ?: "?"}% (${Vision.last["WEIGHT"]})")
+                        if (w != null && w >= 50) { sellNalppa(); sold = true }
+                    }
+                    goBack(fromTown = sold)
                     // 여관 도착 즉시 마나 세트 + 메디 (경험치 기록·서버 확인은 그 다음)
                     startRecover()
                     turn++
@@ -456,7 +464,6 @@ class Hunter(private val svc: TapService) {
             // 가득 참 → 지능 세트로 되돌리고 출발
             if (manaSet) { setStatus("턴 ${turn + 1} · 지능 세트"); switchSet(1) }
         }
-        if (pr.sellNalppa) sellNalppa()
         for (b in Spot.BUFFS) if (press(b, 0)) { setStatus(b.label); pause(pr.buffGap.toLong()) }
     }
 
@@ -986,16 +993,29 @@ class Hunter(private val svc: TapService) {
     }
 
     // ---------- 귀환 ----------
-    private suspend fun goBack() {
+    private suspend fun goBack(fromTown: Boolean = false) {
         if (p.atsOffBeforeReturn && read().ats) {
             setStatus("ATS 끄기")
             press(Spot.ATS, 300)
             waitFor(3000) { !it.ats }
         }
         setStatus("여관열쇠 사용")
+        val before = if (fromTown) withContext(Dispatchers.Default) { Vision.thumb() } else null
         press(Spot.INN_KEY, 300)
+        if (before != null) {
+            // 마을(안전존)에서 쓰면 존 글자로는 모름 → 화면이 바뀌었는지로 판단
+            var moved = false
+            val end = now() + 3500
+            while (now() < end) {
+                val t = withContext(Dispatchers.Default) { Vision.thumb() }
+                if (t != null) { val d = Vision.sceneDiff(before, t); t.release(); if (d > 25) { moved = true; break } }
+                pause(250)
+            }
+            before.release()
+            if (moved && waitFor(4000) { it.zone == Zone.SAFE }) { DLog.i("  오렌에서 여관열쇠로 이동"); return }
+        }
         // 열쇠가 있으면 바로 이동함 → 3초 안에 안전존이 아니면 '여관 열쇠가 없습니다'로 보고 바로 사러 감
-        if (waitFor(3000) { it.zone == Zone.SAFE }) { DLog.i("  여관열쇠로 안전존"); return }
+        else if (waitFor(3000) { it.zone == Zone.SAFE }) { DLog.i("  여관열쇠로 안전존"); return }
         DLog.i("  여관열쇠 안 됨 (열쇠 없음?): ${CaptureService.reading?.text()}"); DLog.shot("innkey_fail")
 
         // 말하는 두루마리 → 말하는 섬 여관 → 열쇠 구매 → 여관열쇠로 방에 들어감
