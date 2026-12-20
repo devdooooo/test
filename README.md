@@ -12,3 +12,4 @@
 - 인증: 턴사냥과 같은 구글 시트 서버·차단 명단·서명 키 (기기코드는 앱마다 다름, 서버 요청에 `app=elfats`)
 - 빌드: `elfats` 브랜치 push → GitHub Actions. 커밋 메시지에 `[release]`가 있을 때만 `elfats-latest` 릴리즈 (ElfATS.apk)
 - 다운로드: https://github.com/devdooooo/test/releases/download/elfats-latest/ElfATS.apk
+- 마을: 오렌 비우스(날빠 판매·뚱빨 유지 구매) → 하이네 시반(화살) → 켄트(어스 파티)
