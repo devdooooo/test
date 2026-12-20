@@ -171,7 +171,8 @@ class Hunter(private val svc: TapService) {
         } else deadSince = 0L
         // 연결 끊김: 화면이 30초 넘게 안 바뀜(게임은 계속 움직임) 또는 25초 넘게 게임 화면이 아님
         val frozen = CaptureService.frameAt > 0 && t - CaptureService.frameAt > 30_000
-        val notGame = r == null || r.zone == Zone.UNKNOWN
+        // 존 글자를 못 읽어도 HP 바가 읽히거나 ATS 남은시간이 보이면 게임 화면임 (밤·눈밭에선 존 글자가 잘 안 읽힘)
+        val notGame = r == null || (r.zone == Zone.UNKNOWN && !r.atsTime && r.hp == 0)
         if (frozen || notGame) {
             if (lostSince == 0L) lostSince = t
             else if (frozen || t - lostSince > 25_000) {
@@ -619,7 +620,7 @@ class Hunter(private val svc: TapService) {
     // ---------- 입장 ----------
     private suspend fun enter() {
         repeat(3) {
-            if (read().zone == Zone.COMBAT) return
+            read().let { if (it.zone == Zone.COMBAT || it.atsTime) return }
             if (!openPortal()) return@repeat
             val abyss = p.huntAbyss
             setStatus("턴 ${turn + 1} · ${if (abyss) "버림받은 자들의 땅:심연" else "버림받은 자들의 땅"} 선택")
@@ -629,7 +630,7 @@ class Hunter(private val svc: TapService) {
                 // ATS 시작 버튼을 눌러서 'ATS 남은시간' 글자가 뜨면 ATS 사냥터에 들어온 것
                 pause(1500)
                 if (enteredByAts()) return
-                if (waitFor(8000) { it.zone == Zone.COMBAT || it.atsTime }) { pause(300); return }
+                if (waitFor(8000) { it.zone == Zone.COMBAT || it.atsTime || (it.ats && it.zone != Zone.NORMAL) }) { pause(300); return }
             }
         }
         throw Stop("입장이 안 돼요 — 공간의 일그러짐 대화가 안 열리거나, 오늘 이용 시간이 끝났을 수 있어요")
@@ -637,7 +638,7 @@ class Hunter(private val svc: TapService) {
 
     /** 발을 내딛은 뒤 ATS 켜기 → 5초 안에 'ATS 남은시간' 글자가 보이면 입장 확인 */
     private suspend fun enteredByAts(): Boolean {
-        if (read().ats) return read().zone == Zone.COMBAT
+        if (read().ats) return read().zone == Zone.COMBAT || read().atsTime
         setStatus("턴 ${turn + 1} · ATS 켜기 → 남은시간 확인")
         press(Spot.ATS, 200)
         val ok = waitFor(5000) { it.atsTime }
@@ -800,7 +801,7 @@ class Hunter(private val svc: TapService) {
             pause(500)
             val r0 = CaptureService.reading
             // 게임 화면을 계속 못 읽음 (세로 화면·다른 앱·퍼플 끊김) → 60초면 멈춤
-            if (r0 == null || r0.zone == Zone.UNKNOWN) {
+            if (r0 == null || (r0.zone == Zone.UNKNOWN && !r0.atsTime && r0.hp == 0)) {
                 if (unknownSince == 0L) unknownSince = now()
                 else if (now() - unknownSince > 60_000) throw Stop("1분 동안 게임 화면을 못 읽었어요 — 퍼플 연결·화면을 확인하세요")
             } else unknownSince = 0L
@@ -814,7 +815,9 @@ class Hunter(private val svc: TapService) {
             if (lastMp >= 0 && r.mp < lastMp) lastDrop = now()
             lastMp = r.mp
 
-            if (r.zone == Zone.COMBAT || r.zone == Zone.UNKNOWN) outSince = 0
+            // ATS 사냥터 안 = 전투존 글자 또는 ATS 남은시간 글자 (존 글자를 못 읽으면 일단 안으로 봄)
+            val inAts = r.zone == Zone.COMBAT || r.atsTime || r.zone == Zone.UNKNOWN
+            if (inAts) outSince = 0
             else if (outSince == 0L) outSince = now()
             else if (now() - outSince > 5000) throw Stop("사냥터 밖으로 나왔어요 (${r.zone.label}) — 이용 시간 종료·사망 여부를 확인하세요")
 
@@ -825,7 +828,7 @@ class Hunter(private val svc: TapService) {
             // ATS 켜져 있는데 N초 동안 MP 그대로 → 텔레포트로 적 찾기
             val idle = now() - lastDrop >= idleMs && now() - lastTele >= idleMs
             val tooLong = maxMs > 0 && now() - lastTele >= maxMs
-            if (teleOn && r.ats && r.zone == Zone.COMBAT && (idle || tooLong)) {
+            if (teleOn && r.ats && inAts && (idle || tooLong)) {
                 DLog.i(if (idle) "  텔레포트: ${idleMs / 1000}초 동안 MP 그대로 (${r.mp}%)" else "  텔레포트: 마지막 텔포 후 ${maxMs / 1000}초 지남 (무조건)")
                 press(Spot.TELE, 300)
                 lastTele = now(); lastDrop = now(); lastMp = -1; teles++
