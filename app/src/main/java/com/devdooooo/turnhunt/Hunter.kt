@@ -478,6 +478,8 @@ class Hunter(private val svc: TapService) {
                 //  잘 차고 있는데도 90초 뒤 메디를 다시 눌러 메디가 끊겼음 — fb 3/5)
                 if (r.mp > best) bestAt = now()
                 best = r.mp
+                // MP 바가 96%에서 멈춰 보일 때가 많음(바 끝 판독) → 기준 -4% 이상에서 12초 동안 안 오르면 가득으로 봄 (fb 5/5)
+                if (r.mp >= pr.mpFull - 4 && now() - bestAt > 12_000) { DLog.i("  MP ${r.mp}%에서 멈춤 → 가득으로 보고 출발"); break }
                 // 90초 동안 MP가 안 오르면 메디테이션 다시
                 if (medi && now() - bestAt > 90_000) {
                     if (++recast > 3) throw Stop("MP가 오르지 않아요 — 메디테이션 버튼을 확인하세요")
