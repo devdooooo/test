@@ -32,20 +32,30 @@ class Hunter(private val svc: TapService) {
 
     private enum class Phase { REST, GO, ENTER, HUNT, BACK }
 
-    /** 화면의 '장비 1/2' 아이콘으로 지금 세트 읽기 (1 = 지능, 2 = 엠틱). 못 읽으면 null */
-    private suspend fun readSet(): Int? {
-        CaptureService.wantAt = now(); pause(250)
-        val a = find("EQUIP1"); val b = find("EQUIP2")
-        // 두 점수가 비슷하면(아이콘이 가려졌거나 바뀌는 중) 모른다고 함 → 세트를 또 누르지 않음
-        val sa = a?.score ?: 0.0; val sb = b?.score ?: 0.0
-        val r = when {
-            a == null && b == null -> null
-            kotlin.math.abs(sa - sb) < 0.06 -> null
-            sa > sb -> 1
-            else -> 2
+    /**
+     * 화면의 '장비 1/2' 아이콘(장비 전환 단축 칸)으로 지금 세트 읽기 — 1 = 지능, 2 = 엠틱.
+     * 세트를 바꾸는 순간엔 아이콘이 깜빡여서 두 점수가 비슷하게 나옴 → 확실해질 때까지 최대 [waitMs] 동안 다시 읽음.
+     * 끝까지 애매하면 null (세트를 함부로 다시 누르지 않음)
+     */
+    private suspend fun readSet(waitMs: Long = 2000): Int? {
+        val end = now() + waitMs
+        var tries = 0
+        while (true) {
+            CaptureService.wantAt = now(); pause(250)
+            val a = find("EQUIP1"); val b = find("EQUIP2")
+            val sa = a?.score ?: 0.0; val sb = b?.score ?: 0.0
+            tries++
+            val r = when {
+                a == null && b == null -> null
+                kotlin.math.abs(sa - sb) < 0.06 -> null
+                sa > sb -> 1
+                else -> 2
+            }
+            if (r != null || now() >= end) {
+                DLog.i("  장비 세트 읽기: ${r ?: "?"} (${tries}번 · 1=%.2f 2=%.2f)".format(sa, sb))
+                return r
+            }
         }
-        DLog.i("  장비 세트 읽기: ${r ?: "?"} (1=${Vision.last["EQUIP1"]} 2=${Vision.last["EQUIP2"]})")
-        return r
     }
 
     /** 세트 바꾸기 + 아이콘으로 확인 (안 바뀌었으면 한 번 더) */
@@ -53,8 +63,8 @@ class Hunter(private val svc: TapService) {
         val spot = if (want == 2) Spot.MANA_SET else Spot.INT_SET
         val name = if (want == 2) "마나회복(엠틱) 세트" else "지능 세트"
         repeat(2) { n ->
-            if (!press(spot, 500)) return
-            val cur = readSet()
+            if (!press(spot, 600)) return
+            val cur = readSet(2500)
             if (cur == want || cur == null) { manaSet = want == 2; DLog.i("  → $name ${if (cur == null) "(아이콘 확인 못 함)" else "✓"}"); return }
             DLog.i("  $name 로 안 바뀜 (지금 $cur) → 다시 ${n + 1}")
         }
