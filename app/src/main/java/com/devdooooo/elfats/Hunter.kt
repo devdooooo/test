@@ -1094,9 +1094,8 @@ class Hunter(private val svc: TapService) {
         val gap = pr.shopGap.coerceIn(300, 10_000).toLong()
         // 판매: 날빠는 이미지로 찾아서 (오렌 잡화상 비우스 › Sell › 목록 맨 밑 › '날이 빠진 무기' 줄마다 ▲ › Sell)
         // 오렌 비우스 한 번에: 날빠 팔기 + 뚱빨(체력 회복제) 사기
-        if (pr.isOn(Spot.SELL_NALPPA)) sellNalppa()
+        if (pr.isOn(Spot.SELL_NALPPA) || pr.isOn(Spot.SELL_MAMUL)) sellNalppa()
         if (pr.isOn(Spot.BUY_RED)) buyRed()
-        if (pr.isOn(Spot.SELL_MAMUL)) EventLog.add(svc, EventLog.Kind.INFO, "마물 판매는 준비 중 — 판매 목록 화면을 보내 주시면 넣을게요")
         // 화살: 하이네 무기 방어구 상인(시반)에서 이미지로
         if (pr.isOn(Spot.BUY_ARROW)) buyArrows()
         for (b in buys.filter { it != Spot.BUY_ARROW && it != Spot.BUY_RED }) {
@@ -1119,7 +1118,8 @@ class Hunter(private val svc: TapService) {
         if (find("SHOP_TITLE") != null) return true
         repeat(3) { n ->
             setStatus("잡화상 대화 (${n + 1}/3)")
-            click(Spot.SHOP_NPC_E, 2500, 300)
+            // 오렌 텔레포터 도착 자리가 늘 같아서 비우스는 좌표로 누름 (턴사냥과 같음, [위치] › 상점 › '비우스'로 조정)
+            svc.tapSpot(Spot.SHOP_NPC_E); pause(300)
             if (waitTpl("SHOP_TITLE", 3000)) return true
             DLog.i("  잡화상 대화창 안 열림 — 제목 ${Vision.last["SHOP_TITLE"]}"); DLog.shot("shop_noopen")
             closeWindows()
@@ -1240,24 +1240,36 @@ class Hunter(private val svc: TapService) {
             svc.swipe(x1, y1, x2, y2, 350); pause(450)
         }
         pause(500)
-        val rows = withContext(Dispatchers.Default) { Vision.findAll(svc, "SELL_ROW") }.sortedBy { it.top }
-        DLog.i("  날빠 줄 ${rows.size}개: " + rows.joinToString(" ") { "%.2f@(%.0f,%.0f)".format(it.score, it.left, it.top) })
-        if (rows.isEmpty()) {
-            EventLog.add(svc, EventLog.Kind.INFO, "날빠 없음 — 판매 안 함")
+        // 맨 밑 화면에 보이는 것만 판매 (날빠·마물은 늘 아래에 쌓임)
+        val pr = p
+        val rows = if (pr.isOn(Spot.SELL_NALPPA)) withContext(Dispatchers.Default) { Vision.findAll(svc, "SELL_ROW") }.sortedBy { it.top } else emptyList()
+        val mamul = if (pr.isOn(Spot.SELL_MAMUL) && Vision.hasUser(svc, "SELL_ROW2"))
+            withContext(Dispatchers.Default) { Vision.findAll(svc, "SELL_ROW2") }.sortedBy { it.top } else emptyList()
+        if (pr.isOn(Spot.SELL_MAMUL) && !Vision.hasUser(svc, "SELL_ROW2"))
+            EventLog.add(svc, EventLog.Kind.INFO, "마물 판매 건너뜀 — 판매 목록의 '마물의 기운' 줄을 [위치] › 상점 › '마물판매' 📷로 등록해 주세요")
+        DLog.i("  날빠 줄 ${rows.size}개 · 마물 줄 ${mamul.size}개")
+        if (rows.isEmpty() && mamul.isEmpty()) {
+            EventLog.add(svc, EventLog.Kind.INFO, "팔 날빠·마물 없음 — 판매 안 함")
             closeWindows(); return
         }
-        // 줄마다 개수 ▲ 한 번 (0 → 1). ▲ 자리 = 이름 템플릿(162×26) 왼쪽 위에서 (287, 50)
+        // 줄마다 개수 ▲ 한 번 (0 → 1). 날빠 ▲ = 이름 템플릿(162×26) 왼쪽 위에서 (287, 50)
         for (r in rows) {
             val k = r.w / 162f
             svc.tap(r.left + 287 * k, r.top + 50 * k)
             pause(350)
         }
-        setStatus("판매 · 날빠 ${rows.size}개 Sell")
+        // 마물(내가 등록한 이미지): ▲ 칸은 모든 줄이 같은 세로줄(기준 x 837), 이름 가운데보다 37 아래
+        val s = Vision.toDev(1f, 0f).first - Vision.toDev(0f, 0f).first
+        for (r in mamul) {
+            svc.tap(Vision.toDev(837f, 0f).first, r.y + 37 * s)
+            pause(350)
+        }
+        setStatus("판매 · 날빠 ${rows.size} · 마물 ${mamul.size} Sell")
         if (!tapTpl("SELL_OK", 2000, 1200)) { EventLog.add(svc, EventLog.Kind.FAIL, "날빠 판매 실패 — 목록 아래 'Sell'을 못 찾음"); closeWindows(); return }
         // 목록이 닫히면 판매 완료
         val end = now() + 3000
         while (now() < end && find("SELL_OK") != null) pause(250)
-        if (find("SELL_OK") == null) EventLog.add(svc, EventLog.Kind.SELL, "날빠(날이 빠진 무기) ${rows.size}개 판매")
+        if (find("SELL_OK") == null) EventLog.add(svc, EventLog.Kind.SELL, "날빠 ${rows.size}개" + (if (mamul.isNotEmpty()) " · 마물의 기운 ${mamul.size}줄" else "") + " 판매")
         else { EventLog.add(svc, EventLog.Kind.FAIL, "날빠 판매 확인 안 됨 (목록이 안 닫힘)"); DLog.shot("sell_noclose"); closeWindows() }
     }
 

@@ -63,6 +63,7 @@ object Vision {
         put("SHOP_NPC", Spec(intArrayOf(800, 150, 1500, 800), 0.75))           // 오렌 텔레포터 옆 잡화상
         put("SHOP_TITLE", Spec(intArrayOf(430, 0, 760, 120), 0.85))            // 대화창 제목 '비우스:'
         put("SELL_BTN", Spec(DIALOG, 0.85))                                    // 대화창 'Sell' 버튼
+        put("SELL_ROW2", Spec(DIALOG, 0.85))                                   // 판매 목록 '마물의 기운' 줄 (사용자가 📷 등록)
         put("SELL_ROW", Spec(DIALOG, 0.88))                                    // 판매 목록 '날이 빠진 무기' 줄 (이름)
         put("SELL_OK", Spec(intArrayOf(700, 560, 1030, 700), 0.80))            // 판매 목록 아래 'Sell'
         // 요정: 하이네 무기 방어구 상인(시반) 화살 구매

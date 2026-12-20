@@ -87,10 +87,10 @@ enum class Spot(
     SHOP_NPC("축순 구매: 트리아 시장에서 상점 검색 여는 곳", "상점검색", Group.INN, 566, 147),
 
     // 상점 (마을 정리) — 위치는 [위치] › 상점에서 맞춤. 켠 것만 실행
-    SHOP_NPC_E("오렌 잡화상 (비우스)", "상점NPC", Group.SHOP, 1124, 450, tpl = "SHOP_NPC"),
+    SHOP_NPC_E("오렌 잡화상 비우스 (좌표로 누름 — 오렌 텔레포터 도착 자리가 늘 같음)", "비우스", Group.SHOP, 1753, 468),
     SHOP_SELL_TAB("상점 대화: Sell", "판매탭", Group.SHOP, 745, 464, tpl = "SELL_BTN"),
     SELL_NALPPA("판매: 날빠", "날빠판매", Group.SHOP, 620, 360, optional = true),
-    SELL_MAMUL("판매: 마물", "마물판매", Group.SHOP, 620, 420, optional = true),
+    SELL_MAMUL("판매: 마물의 기운 (판매 목록에서 그 줄을 📷 등록)", "마물판매", Group.SHOP, 620, 420, tpl = "SELL_ROW2", optional = true),
     SHOP_BUY_TAB("상점 대화: Buy", "구매탭", Group.SHOP, 595, 464),
     BUY_ARROW("구매: 화살 (하이네 시반, 이미지로 자동)", "화살구매", Group.SHOP, 620, 360, optional = true),
     BUY_TELE("구매: 축순", "축순구매", Group.SHOP, 620, 420, optional = true),
