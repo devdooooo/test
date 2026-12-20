@@ -132,6 +132,8 @@ class Hunter(private val svc: TapService) {
     private var lowHits = 0
     /** 감시 시작 후 가장 높았던 HP (이보다 줄면 맞는 중) */
     private var guardHp = -1
+    /** 개선용 녹화 중인 턴 번호 (0 = 아님) */
+    private var fbTurn = 0
 
     /** delay 대신: 기다리는 동안 오렌 설벽에서 HP가 떨어지면 Danger */
     private suspend fun pause(ms: Long) {
@@ -370,6 +372,15 @@ class Hunter(private val svc: TapService) {
                     rest()
                     licJob?.join(); licJob = null
                     if (!License.canRun(svc)) throw Stop("🔑 ${License.statusText(svc)}")
+                    // 개선용 자동 보내기: 켜면 매 턴 녹화해서 보냄 (최대 10판, 다 보내면 저절로 꺼짐)
+                    val pp = p
+                    if (pp.admin && pp.fbOn && pp.fbToken.isNotBlank() && pp.fbLeft > 0 && !Recorder.on) {
+                        pp.fbLeft = pp.fbLeft - 1
+                        if (pp.fbLeft == 0) pp.fbOn = false
+                        fbTurn = turn + 1
+                        Recorder.armed = true; Recorder.start(svc)
+                        DLog.i("  🎥 개선용 녹화 시작 (${fbTurn}번째 턴)")
+                    }
                     Phase.GO
                 }
                 Phase.GO, Phase.ENTER -> {
@@ -400,6 +411,14 @@ class Hunter(private val svc: TapService) {
                     startRecover()
                     turn++
                     if (Recorder.on && Recorder.armed) { Recorder.armed = false; Recorder.stop(); DLog.i("  🎥 한 사이클 완료 → 녹화 끝") }
+                    if (fbTurn > 0) {
+                        val t = fbTurn; fbTurn = 0
+                        scope.launch(Dispatchers.IO) {
+                            var w = 0
+                            while (Recorder.on && w++ < 60) delay(500)
+                            Feedback.upload(svc, Recorder.lastFile, t)
+                        }
+                    }
                     licJob = scope.launch(Dispatchers.IO) { runCatching { License.addTrialTurn(svc) } }   // 기다리지 않음
                     if (!License.isLicensed(svc)) DLog.i("  체험 ${License.trialUsed(svc)}/${License.TRIAL_TURNS}턴")
                     // 리포트: 여관 도착 후 경험치 읽어서 이번 턴 획득량 기록

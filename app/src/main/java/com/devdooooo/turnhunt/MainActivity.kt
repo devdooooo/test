@@ -272,6 +272,15 @@ class MainActivity : Activity() {
                 ui.post { Toast.makeText(this, if (ok) "다운로드/TurnHunt 폴더에 저장했어요" else "저장하지 못했어요", Toast.LENGTH_LONG).show() }
             }.start()
         }
+        // ---- 개선용 자동 보내기 ----
+        dbg.addView(sub("📤 개선용 자동 보내기: 켜면 매 판 녹화해서 녹화+기록을 GitHub 릴리즈(turnhunt-latest, fb_ 파일)에 올려요 (최대 10판, 끝나면 저절로 꺼짐) → Claude가 보고 개선. 남은 판 ${p.fbLeft} · 보낸 횟수 ${p.fbSent} · 마지막 ${Feedback.lastResult.ifEmpty { "-" }}"))
+        toggle(dbg, "개선용 자동 보내기 켜기 (10판)", p.fbOn) { p.fbOn = it; p.fbLeft = if (it) 10 else 0 }
+        val tok = EditText(this).apply {
+            hint = "GitHub 토큰 (github_pat_…)"; setText(p.fbToken); textSize = 13f; setTextColor(Color.WHITE); setHintTextColor(0x88FFFFFF.toInt())
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        dbg.addView(tok)
+        button(dbg, "토큰 저장") { p.fbToken = tok.text.toString().trim(); Toast.makeText(this, if (p.fbToken.isEmpty()) "토큰을 지웠어요" else "토큰을 저장했어요", Toast.LENGTH_SHORT).show() }
         button(dbg, "관리자 모드 끄기") { p.admin = false; DLog.init(this); recreate() }
         }
 

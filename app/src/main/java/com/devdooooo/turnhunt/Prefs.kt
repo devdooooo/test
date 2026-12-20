@@ -186,6 +186,12 @@ class Prefs(ctx: Context) {
     var debugLog: Boolean get() = b("debugLog", true); set(v) = pb("debugLog", v)
     /** 관리자 모드 (제목 7번 탭) — 디버그 기록은 관리자만 */
     var admin: Boolean get() = b("admin", false); set(v) = pb("admin", v)
+    /** 개선용 자동 보내기 (관리자): 10턴마다 한 턴 녹화 → GitHub에 올림 */
+    var fbOn: Boolean get() = b("fbOn", false); set(v) = pb("fbOn", v)
+    var fbToken: String get() = sp.getString("fbToken", "") ?: ""; set(v) = sp.edit().putString("fbToken", v).apply()
+    var fbSent: Int get() = i("fbSent", 0); set(v) = pi("fbSent", v)
+    /** 남은 녹화 판 수 (켤 때 10으로) */
+    var fbLeft: Int get() = i("fbLeft", 0); set(v) = pi("fbLeft", v)
     var vibrate: Boolean get() = b("vibrate", true); set(v) = pb("vibrate", v)
     var sound: Boolean get() = b("sound", true); set(v) = pb("sound", v)
     /** 축순이 없으면 자동 구매 */
