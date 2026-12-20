@@ -632,10 +632,23 @@ class Hunter(private val svc: TapService) {
             if (pickOption(abyss)) {
                 setStatus("턴 ${turn + 1} · 발을 내딛는다")
                 click(Spot.OPT_STEP, 4000, 200)
-                if (waitFor(10_000) { it.zone == Zone.COMBAT }) { pause(300); return }
+                // ATS 시작 버튼을 눌러서 'ATS 남은시간' 글자가 뜨면 ATS 사냥터에 들어온 것
+                pause(1500)
+                if (enteredByAts()) return
+                if (waitFor(8000) { it.zone == Zone.COMBAT || it.atsTime }) { pause(300); return }
             }
         }
         throw Stop("입장이 안 돼요 — 공간의 일그러짐 대화가 안 열리거나, 오늘 이용 시간이 끝났을 수 있어요")
+    }
+
+    /** 발을 내딛은 뒤 ATS 켜기 → 5초 안에 'ATS 남은시간' 글자가 보이면 입장 확인 */
+    private suspend fun enteredByAts(): Boolean {
+        if (read().ats) return read().zone == Zone.COMBAT
+        setStatus("턴 ${turn + 1} · ATS 켜기 → 남은시간 확인")
+        press(Spot.ATS, 200)
+        val ok = waitFor(5000) { it.atsTime }
+        DLog.i(if (ok) "  ATS 남은시간 보임 → ATS 사냥터 입장 ✓" else "  ATS 남은시간 안 보임 (존 ${CaptureService.reading?.zone?.label})")
+        return ok
     }
 
     private suspend fun seen(name: String) = find(name) != null

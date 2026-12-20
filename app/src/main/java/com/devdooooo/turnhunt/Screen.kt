@@ -12,6 +12,7 @@ data class Reading(
     val mp: Int,          // 0..100 (%)
     val hp: Int,          // 0..100 (%)
     val ats: Boolean,     // 하단 가운데 빨간 ATS 아이콘
+    val atsTime: Boolean = false,   // ATS 아이콘 아래 '남은시간: n시간 n분' (ATS 사냥터에서 ATS를 켜면 잠깐 뜸)
     val at: Long = SystemClock.uptimeMillis()
 ) {
     fun text() = "${zone.label} · MP ${mp}% · HP ${hp}% · ATS ${if (ats) "ON" else "OFF"}"
@@ -109,7 +110,24 @@ object Screen {
         }
         val ats = ared >= (an * 0.03f).toInt().coerceAtLeast(6)
 
-        return Reading(zone, mp, hp, ats)
+        // ---- ATS 남은시간 글자 (아이콘 아래 연한 주황빛 글자: 가로 ±110, 아래 28~52) ----
+        val tx0 = ax - (110 * ls).toInt(); val tx1 = ax + (110 * ls).toInt()
+        val ty0 = ay + (28 * ls).toInt(); val ty1 = ay + (52 * ls).toInt()
+        var sal = 0; var tn = 0
+        y = ty0
+        while (y <= ty1) {
+            var x = tx0
+            while (x <= tx1) {
+                val c = px(x, y); tn++
+                val r = c shr 16 and 0xff; val g = c shr 8 and 0xff; val b = c and 0xff
+                if (r >= 190 && r - g >= 40 && r - b >= 50) sal++
+                x += 2
+            }
+            y += 2
+        }
+        val atsTime = sal >= (tn * 0.015f).toInt().coerceAtLeast(6)
+
+        return Reading(zone, mp, hp, ats, atsTime)
     }
 
     /** MP바 찬 칸: 파란기(B-R ≥ 4) 이거나 어두움 */
