@@ -157,6 +157,11 @@ class ReportActivity : Activity() {
             if (!armed) { armed = true; clr.text = "한 번 더 누르면 지움" }
             else { Report.clear(this); body.text = Report.summary(this); armed = false; clr.text = "기록 지우기" }
         }
+        btn("🎥 최근 녹화 보내기", 0xFF2563EB.toInt()) {
+            val f = Recorder.files(this).firstOrNull()
+            if (f == null) android.widget.Toast.makeText(this, "저장된 녹화가 없어요 — 플로팅 바 [녹화]를 켜고 ▶ 실행하면 한 사이클을 녹화해요", android.widget.Toast.LENGTH_LONG).show()
+            else Recorder.share(this, f)
+        }
         btn("닫기", 0xFF1E8A4C.toInt()) { finish() }
         root.addView(row)
         setContentView(root)

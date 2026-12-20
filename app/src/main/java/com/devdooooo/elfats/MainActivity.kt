@@ -261,6 +261,23 @@ class MainActivity : Activity() {
         rep.addView(sub("턴마다 화면 왼쪽 아래 경험치 %를 읽어서 1회당 · 시간당 · 일간 · 주간으로 보여줘요. 플로팅 바 [리포트]로도 열 수 있어요."))
         button(rep, "📊 리포트 보기", primary = true) { startActivity(Intent(this, ReportActivity::class.java)) }
 
+        // ---- 녹화 (리포트용) ----
+        val recCard = card("🎥 녹화 (리포트용)")
+        val recs = Recorder.files(this)
+        recCard.addView(sub("🎥 녹화: 플로팅 바 [녹화]를 켜 두면(녹화대기) ▶ 실행부터 한 사이클(귀환)까지 자동 녹화 — 한 번에 최대 20분, 최근 5개 보관. 리포트 팝업에서도 보낼 수 있어요\n" +
+            if (recs.isEmpty()) "저장된 녹화 없음" else recs.joinToString("\n") { "· ${it.name} (${it.length() / 1024 / 1024}MB)" }))
+        button(recCard, "최근 녹화 Claude에게 보내기 (공유)") {
+            val f = Recorder.files(this).firstOrNull()
+            if (f == null) Toast.makeText(this, "저장된 녹화가 없어요", Toast.LENGTH_SHORT).show() else Recorder.share(this, f)
+        }
+        button(recCard, "최근 녹화 다운로드 (다운로드/ElfATS 폴더)") {
+            val f = Recorder.files(this).firstOrNull()
+            if (f == null) Toast.makeText(this, "저장된 녹화가 없어요", Toast.LENGTH_SHORT).show()
+            else Thread {
+                val ok = Recorder.download(this, f)
+                ui.post { Toast.makeText(this, if (ok) "다운로드/ElfATS 폴더에 저장했어요" else "저장하지 못했어요", Toast.LENGTH_LONG).show() }
+            }.start()
+        }
         // ---- 활동 기록 ----
         val evc = card("활동 기록")
         evc.addView(sub("누가 공격해서 텔레포트로 도망쳤는지, 화살을 샀는지, 다시 들어갔는지, 실패했는지 등을 시간순으로 남겨요. 플로팅 바 [기록]으로도 열 수 있어요."))
@@ -301,22 +318,6 @@ class MainActivity : Activity() {
         button(dbg, "기록 지우기") {
             DLog.clear()
             ui.postDelayed({ logText.text = DLog.sizeText() }, 300)
-        }
-        // ---- 녹화 ----
-        val recs = Recorder.files(this)
-        dbg.addView(sub("🎥 녹화: 플로팅 바 [녹화]를 켜 두면(녹화대기) ▶ 실행부터 한 사이클 끝날 때까지 자동 녹화 (최근 5개 보관)\n" +
-            if (recs.isEmpty()) "저장된 녹화 없음" else recs.joinToString("\n") { "· ${it.name} (${it.length() / 1024 / 1024}MB)" }))
-        button(dbg, "최근 녹화 Claude에게 보내기 (공유)") {
-            val f = Recorder.files(this).firstOrNull()
-            if (f == null) Toast.makeText(this, "저장된 녹화가 없어요", Toast.LENGTH_SHORT).show() else Recorder.share(this, f)
-        }
-        button(dbg, "최근 녹화 다운로드 (다운로드/ElfATS 폴더)") {
-            val f = Recorder.files(this).firstOrNull()
-            if (f == null) Toast.makeText(this, "저장된 녹화가 없어요", Toast.LENGTH_SHORT).show()
-            else Thread {
-                val ok = Recorder.download(this, f)
-                ui.post { Toast.makeText(this, if (ok) "다운로드/ElfATS 폴더에 저장했어요" else "저장하지 못했어요", Toast.LENGTH_LONG).show() }
-            }.start()
         }
         button(dbg, "관리자 모드 끄기") { p.admin = false; DLog.init(this); recreate() }
         }

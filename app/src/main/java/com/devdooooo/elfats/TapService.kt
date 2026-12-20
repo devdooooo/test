@@ -354,9 +354,9 @@ class TapService : AccessibilityService() {
             editor.close()
             learn.toggle()
         }
-        // 녹화 (관리자만) — 실행 중에도 보임
+        // 녹화 (리포트용, 모든 사용자) — 실행 중에도 보임
         recBtn = btn(BarIcon.REC, "녹화", 0xFFFF5252.toInt()) { toggleRec() }.apply {
-            visibility = if (p.admin) View.VISIBLE else View.GONE
+            visibility = View.VISIBLE
         }
         Recorder.onChange = { h.post { refreshRec() } }
         editBtn = btn(BarIcon.TARGET, "위치", Color.WHITE) {
@@ -494,7 +494,6 @@ class TapService : AccessibilityService() {
     /** 실행 중이면 ▶ 초록, 위치 편집 중이면 노란 배경 */
     fun refreshPlay() {
         val run = hunter.running
-        recBtn?.visibility = if (Prefs(this).admin || Recorder.on) View.VISIBLE else View.GONE
         val v = bar; val lp = barLp
         if (v != null && lp != null && run != compact) {
             compact = run
