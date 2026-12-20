@@ -246,6 +246,12 @@ class MainActivity : Activity() {
         toggle(elf, "디버프 걸리면 해결 키 누르기", p.debuffOn) { p.debuffOn = it }
         num(elf, "사냥 몇 분마다 귀환 (화살·물약 보충, 0 = 끔)", p.huntMaxMin) { p.huntMaxMin = it.coerceIn(0, 600) }
 
+        // ---- 어스 파티 ----
+        val ec = card("요정 · 어스 받기 (출발 전)")
+        ec.addView(sub("출발 전에 말하는 두루마리 › [켄트] 잡화 상인으로 가서 파티 초대 키(퍼플 버튼 탭 '파티초대', 기본 F5)를 눌러요. 3초 안에 안 받으면 다시 초대, 3번 안 되면 건너뛰어요. 들어오면 어스 받고 강퇴될 때까지 기다렸다가 출발해요."))
+        toggle(ec, "어스 받기 켜기", p.partyOn) { p.partyOn = it }
+        num(ec, "어스·강퇴 최대 대기 (초)", p.partyWaitSec) { p.partyWaitSec = it.coerceIn(5, 300) }
+
         // ---- 요정: 마을 정리 ----
         val shop = card("요정 · 마을 정리 (판매·구매)")
         shop.addView(sub("마을에 오면: ① 오렌 잡화상(비우스)에서 날빠 판매 → ② 말하는 두루마리 › [하이네] 무기 방어구 상인(시반)에서 화살 구매 → 사냥터로.\n말하는 두루마리 즐겨찾기에 '[오렌] 텔레포터'와 '[하이네] 무기 방어구 상인'이 있어야 해요. 켜고 끄기는 [위치] › 상점에서 '날빠판매'·'화살구매' 마커를 탭."))

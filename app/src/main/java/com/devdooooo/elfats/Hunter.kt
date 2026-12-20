@@ -429,6 +429,63 @@ class Hunter(private val svc: TapService) {
         val pr = p
         town()
         for (b in Spot.BUFFS) if (press(b, 0)) { setStatus(b.label); pause(pr.buffGap.toLong()) }
+        earthParty()
+    }
+
+    /** 채팅 줄에서 글자(템플릿)를 찾은 위치(위쪽 y)들 */
+    private suspend fun chatHits(name: String): List<Float> = withContext(Dispatchers.Default) { Vision.findAll(svc, name) }.map { it.top }
+
+    /** 처음 본 줄(기존 줄보다 아래 = 새 채팅)이 있는지. 채팅은 새 줄이 아래에 생기고 위로 밀림 */
+    private fun isNew(now: List<Float>, base: List<Float>): Boolean {
+        if (now.isEmpty()) return false
+        if (base.isEmpty()) return true
+        return now.size > base.size || now.max() > base.max() + 6
+    }
+
+    /**
+     * 어스 파티: 말하는 두루마리 › [켄트] 잡화 상인 → 파티 초대 키(F5)
+     *  → 3초 안에 '파티에 들어왔습니다' 없으면 다시 초대 (3번까지, 안 되면 건너뜀)
+     *  → 들어오면 '블레스 오브 어스' + '파티를 떠났습니다/해산했습니다'(강퇴)까지 기다림 → 출발
+     */
+    private suspend fun earthParty() {
+        val pr = p
+        if (!pr.partyOn || !pr.isOn(Spot.PARTY)) return
+        setStatus("어스 · 말하는 두루마리 → 켄트")
+        if (!press(Spot.TALK_SCROLL, 1200)) return
+        if (!tapTpl("TALK_KENT", 4000, 300)) {
+            EventLog.add(svc, EventLog.Kind.FAIL, "어스 건너뜀 — 두루마리 즐겨찾기에서 '[켄트] 잡화 상인'을 못 찾음")
+            closeWindows(); return
+        }
+        waitFor(8000) { it.zone == Zone.SAFE }
+        pause(1500)
+        // 이미 채팅에 있던 줄 (예전 파티 기록)
+        val baseJoin = chatHits("PARTY_JOIN")
+        val baseLeft = chatHits("PARTY_LEFT"); val baseEnd = chatHits("PARTY_END"); val baseEarth = chatHits("PARTY_EARTH")
+        var joined = false
+        for (n in 1..3) {
+            setStatus("어스 · 파티 초대 ($n/3)")
+            press(Spot.PARTY, 200)
+            val end = now() + 3000
+            while (now() < end) {
+                if (isNew(chatHits("PARTY_JOIN"), baseJoin)) { joined = true; break }
+                pause(250)
+            }
+            if (joined) break
+            DLog.i("  파티 수락 안 함 ($n/3) — ${Vision.last["PARTY_JOIN"]}")
+        }
+        if (!joined) { EventLog.add(svc, EventLog.Kind.INFO, "어스 요정이 파티를 3번 안 받음 → 건너뜀"); return }
+        EventLog.add(svc, EventLog.Kind.INFO, "어스 요정 파티 참가")
+        // 어스 받고 강퇴될 때까지
+        var earth = false; var kicked = false
+        val end = now() + pr.partyWaitSec.coerceIn(5, 300) * 1000L
+        while (now() < end && !kicked) {
+            setStatus("어스 · ${if (earth) "어스 받음 → 강퇴 기다림" else "어스 기다림"}")
+            if (!earth && isNew(chatHits("PARTY_EARTH"), baseEarth)) earth = true
+            if (isNew(chatHits("PARTY_LEFT"), baseLeft) || isNew(chatHits("PARTY_END"), baseEnd)) kicked = true
+            pause(400)
+        }
+        EventLog.add(svc, if (earth) EventLog.Kind.INFO else EventLog.Kind.FAIL,
+            (if (earth) "어스 받음" else "어스 못 봄") + (if (kicked) " · 강퇴됨 → 출발" else " · ${pr.partyWaitSec}초 동안 강퇴 안 됨 → 그냥 출발"))
     }
 
     /** 사냥터 → 말하는 두루마리 → 화살 사는 마을 (안전존 확인) */

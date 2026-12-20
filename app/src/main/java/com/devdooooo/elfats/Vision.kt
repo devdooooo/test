@@ -72,6 +72,12 @@ object Vision {
         put("ARROW_BUY_BTN", Spec(DIALOG, 0.85))                               // 대화창 'Buy'
         put("ROW_ARROW", Spec(DIALOG, 0.90))                                   // 구매 목록 '+0 화살 [10]'
         put("ROW_SILVER", Spec(DIALOG, 0.90))                                  // 구매 목록 '+0 은 화살 [5]'
+        // 요정: 어스 파티 (켄트) — 아래 채팅 줄 글자
+        put("TALK_KENT", Spec(DIALOG, 0.88))                                   // 말하는 두루마리 즐겨찾기 '[켄트] 잡화 상인'
+        put("PARTY_JOIN", Spec(intArrayOf(560, 920, 1600, 1070), 0.85))        // '파티에 들어왔습니다'
+        put("PARTY_EARTH", Spec(intArrayOf(560, 920, 1600, 1070), 0.85))       // '블레스 오브 어스:'
+        put("PARTY_LEFT", Spec(intArrayOf(560, 920, 1600, 1070), 0.85))        // '파티를 떠났습니다.'
+        put("PARTY_END", Spec(intArrayOf(560, 920, 1600, 1070), 0.88))         // '파티를 해산했습니다.'
         put("ARROW_BUY_OK", Spec(intArrayOf(700, 560, 1030, 700), 0.80))       // 구매 목록 아래 'Buy'
         put("INNKEEPER", Spec(GAME, 0.78))
         // PC방 던전 안내인 '오라클' (말하는 섬 여관 앞)

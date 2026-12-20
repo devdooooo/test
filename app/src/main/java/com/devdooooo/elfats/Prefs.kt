@@ -71,6 +71,8 @@ enum class Spot(
     RETURN("귀환 주문서", "귀환", Group.INN, 1620, 978, key = Key.NONE),
     TALK_SCROLL("말하는 두루마리 (마을로 화살 사러)", "말두", Group.INN, 1961, 641, key = Key.F8, required = true),
     TALK_TOWN("두루마리 목록: [오렌] 텔레포터 (보충 마을)", "보충마을", Group.INN, 570, 133, tpl = "TALK_TOWN"),
+    TALK_KENT("두루마리 목록: [켄트] 잡화 상인 (어스 받는 곳)", "켄트", Group.INN, 590, 161, tpl = "TALK_KENT"),
+    PARTY("어스 요정 파티 초대 (게임에 등록한 초대 키)", "파티초대", Group.TOWN, 1700, 902, key = Key.F5),
     TALK_INN("두루마리 목록: 말하는 섬 여관", "말섬여관", Group.INN, 507, 316, tpl = "TALK_INN"),
     INNKEEPER("여관 주인 셀레나", "셀레나", Group.INN, 721, 476, tpl = "INNKEEPER"),
     RENT("대화: 방을 대여한다", "방대여", Group.INN, 569, 259, tpl = "RENT"),
@@ -207,6 +209,10 @@ class Prefs(ctx: Context) {
     var debuffOn: Boolean get() = b("debuffOn", true); set(v) = pb("debuffOn", v)
     /** 사냥 N분마다 귀환 (화살·물약 보충용, 0 = 끔) */
     var huntMaxMin: Int get() = i("huntMaxMin", 0); set(v) = pi("huntMaxMin", v)
+    /** 출발 전 켄트에서 어스 요정 파티 → 어스 받고 강퇴되면 출발 */
+    var partyOn: Boolean get() = b("partyOn", true); set(v) = pb("partyOn", v)
+    /** 파티 들어온 뒤 어스·강퇴를 기다리는 최대 초 */
+    var partyWaitSec: Int get() = i("partyWaitSec", 30); set(v) = pi("partyWaitSec", v)
     // ---- 마을 정리 (판매·구매) — 기능만, 좌표는 추후 고도화 ----
     var townOn: Boolean get() = b("townOn", true); set(v) = pb("townOn", v)
     var buyArrowCnt: Int get() = i("buyArrowCnt", 999); set(v) = pi("buyArrowCnt", v)
