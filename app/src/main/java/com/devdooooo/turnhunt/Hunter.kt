@@ -145,8 +145,9 @@ class Hunter(private val svc: TapService) {
         while (true) {
             watchdog()
             val r = CaptureService.reading
-            // 이동·입장 중(여관 밖)에 HP가 조금이라도 줄면 → 여관으로 피신 (판독 흔들림 막으려 2%↑ 두 번 연속)
-            if (r != null && r.zone != Zone.SAFE && r.hp > 0) {
+            // 이동·입장 중 HP가 조금이라도 줄면 → 여관으로 피신 (판독 흔들림 막으려 2%↑ 두 번 연속)
+            // 노멀존(오렌 설벽 등)에서만. PC방은 사냥터 안에 바로 내려서 ATS 켜기 전에 맞는 게 당연함 → 피신하면 무한 반복 (fb 1/5)
+            if (r != null && r.zone == Zone.NORMAL && r.hp > 0) {
                 if (guardHp < 0 || r.hp > guardHp) guardHp = r.hp
                 if (r.hp <= guardHp - 2) {
                     if (++lowHits >= 2) { lowHits = 0; val top = guardHp; guardHp = -1; DLog.i("  HP 감소 $top% → ${r.hp}%"); throw Danger(r.hp) }
