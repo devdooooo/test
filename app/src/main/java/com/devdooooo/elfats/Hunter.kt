@@ -662,7 +662,8 @@ class Hunter(private val svc: TapService) {
     /**
      * 개수 칸 '0'을 가운데로 누르면 커서가 0 앞에 가서 100 → 1000 → 999 가 됨 (Doo 확인).
      * 너무 오른쪽(기준 화면 +10px)을 누르면 ▲ 버튼이 눌려서 1이 되고 키보드가 안 뜸 (v0.30.3 녹화).
-     * 그래서 '0' 글자의 오른쪽 끝(+4px)을 누르고, 키보드가 안 뜨면 칸을 다시 누름.
+     * 그래서 먼저 물건 그림을 누름 (줄이 골라지고 '0' 뒤 커서로 키보드가 뜸 → 숫자만 + 엔터면 됨, Doo 확인).
+     * 키보드가 안 뜨면 '0' 글자의 오른쪽 끝(+4px)을 눌러 봄.
      * 퍼플 입력창에 넣는 방식은 아래를 차례로 시도 (칸 숫자를 읽어서 맞을 때만 Buy):
      *  0: 백스페이스 + 숫자 + 엔터   1: 숫자만 + 엔터 (0100 = 100)
      *  2: 커서가 0 앞일 때 — 끝의 0 하나 빼고 입력 (10 + 칸의 0 = 100, 개수는 10 단위로 맞춤)
@@ -684,13 +685,16 @@ class Hunter(private val svc: TapService) {
      * ▲가 눌려 칸이 1 이 되면 false (부른 쪽에서 취소하고 다시)
      */
     private suspend fun openQty(cx: Float, cy: Float, rowH: Float, tplH: Float): Boolean {
-        for (off in listOf(4f, 1f, -2f)) {
-            svc.tap(qtyTapX(cx, rowH, tplH, off), cy)
+        val k = rowH / tplH
+        // 1순위: 그 줄의 물건 그림을 누름 → 줄이 골라지고 커서가 '0' 뒤로 가면서 키보드가 뜸 (Doo 녹화 152921)
+        //        그림 가운데 = 개수 칸에서 왼쪽 302px, 위로 21px (기준 화면)
+        for (off in listOf(Float.NaN, 4f, 1f, -2f)) {
+            if (off.isNaN()) svc.tap(cx - 302f * k, cy - 21f * k) else svc.tap(qtyTapX(cx, rowH, tplH, off), cy)
             val end = now() + 1800
             while (now() < end) { if (svc.editField() != null) { pause(200); return true }; pause(150) }
             CaptureService.wantAt = now(); pause(400)
             val got = withContext(Dispatchers.Default) { Vision.readShopQty(svc, cx, cy) }
-            DLog.i("  개수 칸 눌렀는데 키보드 안 뜸 (+${off}px, 칸 ${got ?: "못 읽음"})")
+            DLog.i("  ${if (off.isNaN()) "물건 그림" else "개수 칸 +${off}px"} 눌렀는데 키보드 안 뜸 (칸 ${got ?: "못 읽음"})")
             if (got != null && got != 0) { DLog.shot("qty_up", force = true); return false }   // ▲ 눌림
         }
         return false
