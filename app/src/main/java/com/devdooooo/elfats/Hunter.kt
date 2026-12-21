@@ -1480,11 +1480,14 @@ class Hunter(private val svc: TapService) {
         while (cur > 0 && tries < want + 5) {
             tries++
             setStatus("숫돌로 무기 수리 · 손상도 $cur (${tries}번째)")
-            press(Spot.WHET, 350)                                            // F2 → F12 (숫돌)
-            invScroll(top = true)
+            // 사용자 녹화(032839): F12(숫돌) → 약 1초 뒤 맨 위 무기 한 번 → 손상도 1 줄어듦.
+            // 숫돌을 누른 뒤엔 '대상 고르기' 상태라 다른 곳(스크롤바 등)을 누르면 취소됨 → 바로 무기만 누름
+            press(Spot.WHET, 700)                                            // (F2 탭) → F12 (숫돌)
             val (wx, wy) = Vision.toDev(1582f, 72f)
-            svc.tap(wx, wy); pause(600)                                      // 대상: 맨 위 무기
-            val d = readWeaponDamage()
+            svc.tap(wx, wy); pause(800)                                      // 대상: 맨 위 무기
+            // 수리되면 무기 설명이 바로 뜸 → 먼저 그대로 읽고, 안 보이면 맨 위로 가서 무기를 다시 눌러 읽음
+            CaptureService.wantAt = now(); pause(150)
+            val d = withContext(Dispatchers.Default) { Vision.readDamage(svc) } ?: readWeaponDamage()
             DLog.i("  숫돌 ${tries}번째 → 손상도 ${d ?: "글자 없음"}")
             if (d == null) { if (++noLabel >= 1) { cur = 0; break } else continue }   // '손상도' 글자가 없으면 손상 없음
             noLabel = 0
