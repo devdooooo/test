@@ -119,10 +119,11 @@ class Hunter(private val svc: TapService) {
     private suspend fun readExpStable(): Double? {
         val v = ArrayList<Double>()
         // 화면 복사를 자주 하도록 알리고 새 화면이 들어올 때까지 잠깐
-        CaptureService.wantAt = now(); pause(600)
+        CaptureService.wantAt = now(); pause(250)
         repeat(3) {
             withContext(Dispatchers.Default) { Vision.readExp(svc) }?.let { v += it }
-            pause(250)
+            if (v.size >= 2 && v[v.size - 1] == v[v.size - 2]) return v.last()   // 두 번 같으면 바로
+            pause(150)
         }
         if (v.isEmpty()) { DLog.i("  경험치 못 읽음 (${Vision.last["EXP"]})"); return null }
         return v.groupingBy { it }.eachCount().maxByOrNull { it.value }!!.key
@@ -279,17 +280,17 @@ class Hunter(private val svc: TapService) {
     }
 
     /** cond 가 2번 연속 맞을 때까지 기다림. 시간 안에 안 되면 false */
-    private suspend fun waitFor(ms: Long, cond: (Reading) -> Boolean): Boolean {
-        // 화면이 멈춰 있으면 새 판독이 안 오므로 '같은 판독 객체'가 아니라 '조건이 0.4초 이상 계속 맞는지'로 판단
+    private suspend fun waitFor(ms: Long, hold: Long = 400, cond: (Reading) -> Boolean): Boolean {
+        // 화면이 멈춰 있으면 새 판독이 안 오므로 '같은 판독 객체'가 아니라 '조건이 [hold]ms 이상 계속 맞는지'로 판단
         val end = now() + ms
         var since = 0L
         while (now() < end) {
             val r = CaptureService.reading
             if (r != null && cond(r)) {
                 if (since == 0L) since = now()
-                if (now() - since >= 400) return true
+                if (now() - since >= hold) return true
             } else since = 0L
-            pause(150)
+            pause(if (hold < 400) 80 else 150)
         }
         DLog.i("  기다림 ${ms}ms 시간 초과 — 판독 ${CaptureService.reading?.text()}")
         return false
@@ -856,6 +857,7 @@ class Hunter(private val svc: TapService) {
                 click(Spot.OPT_STEP, 4000, 200)
                 stepAt = now()
                 // 채팅에 '던전 이용시간이 초과되었습니다'가 새로 뜨면 바로 F12 → 종료
+                // (빠르게) 전투존이 보이면 바로 다음 단계로 — 예전엔 1.5초를 무조건 기다렸음
                 run {
                     val end = now() + 1500
                     while (now() < end) {
@@ -863,18 +865,20 @@ class Hunter(private val svc: TapService) {
                         if (hits.size > baseTO.size || hits.any { h -> baseTO.none { kotlin.math.abs(it - h.y) < 8 } }) {
                             DLog.i("  채팅: 던전 이용시간 초과 (${Vision.last["TIME_OVER"]})"); timeOver()
                         }
-                        pause(150)
+                        val r = CaptureService.reading
+                        if (r != null && (r.zone == Zone.COMBAT || (r.ats && r.atsTime))) break
+                        pause(100)
                     }
                 }
                 // ATS 시작 버튼을 눌러서 'ATS 남은시간' 글자가 뜨면 ATS 사냥터에 들어온 것
                 // 정상 입장은 1.5초 안에 존이 바뀜. 3.3초가 지나도 그대로 오렌 설벽(노멀존)이면
                 // '사용 계정의 시간제한 던전 이용시간이 초과되었습니다' → 바로 귀환하고 종료 (12/21 녹화: 계속 다시 들어가려다 맞음)
-                if (!waitFor(1800) { it.zone != Zone.NORMAL || (it.ats && it.atsTime) }) timeOver()
-                // 들어온 게 확인되면(전투존) 바로 텔레포트 1번 → 그다음 ATS 켜기
-                if (p.isOn(Spot.TELE) && waitFor(2000) { it.zone == Zone.COMBAT || (it.ats && it.atsTime) }) {
+                if (!waitFor(1800, 150) { it.zone != Zone.NORMAL || (it.ats && it.atsTime) }) timeOver()
+                // 들어온 게 확인되면(전투존) 바로 텔레포트 1번 → 바로 ATS 켜기
+                if (p.isOn(Spot.TELE) && waitFor(2000, 150) { it.zone == Zone.COMBAT || (it.ats && it.atsTime) }) {
                     setStatus("턴 ${turn + 1} · 입장 확인 → 텔레포트 1번")
                     DLog.i("  입장 확인 → 바로 텔레포트")
-                    press(Spot.TELE, 400); entryTeleAt = now()
+                    press(Spot.TELE, 150); entryTeleAt = now()
                 }
                 if (enteredByAts()) return
                 if (waitFor(8000) { it.zone == Zone.COMBAT || (it.ats && (it.atsTime || it.zone == Zone.UNKNOWN)) }) { pause(300); return }
@@ -915,8 +919,8 @@ class Hunter(private val svc: TapService) {
     private suspend fun enteredByAts(): Boolean {
         read().let { if (it.ats) return it.zone == Zone.COMBAT || it.atsTime }
         setStatus("턴 ${turn + 1} · ATS 켜기 → 남은시간 확인")
-        press(Spot.ATS, 200)
-        val ok = waitFor(5000) { it.ats && it.atsTime }
+        press(Spot.ATS, 100)
+        val ok = waitFor(5000, 150) { it.ats && it.atsTime }
         DLog.i(if (ok) "  ATS 남은시간 보임 → ATS 사냥터 입장 ✓" else "  ATS 남은시간 안 보임 (존 ${CaptureService.reading?.zone?.label})")
         return ok
     }
