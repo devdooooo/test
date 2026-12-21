@@ -159,6 +159,23 @@ object Vision {
         return out
     }
 
+    /** 최근 화면을 기준 좌표 컬러(RGB)로 (디버프 아이콘처럼 색이 중요한 것). 다 쓰면 release */
+    fun colorCanon(ctx: Context): Mat? {
+        if (!init(ctx)) return null
+        val rgba = Mat(); val w: Int
+        CaptureService.wantAt = android.os.SystemClock.uptimeMillis()
+        synchronized(CaptureService.lock) {
+            val b = CaptureService.bmp ?: return null
+            w = CaptureService.bmpW
+            Utils.bitmapToMat(b, rgba)
+        }
+        val crop = Mat(rgba, Rect(0, 0, minOf(w, rgba.cols()), rgba.rows()))
+        val img = canon(crop, Layout.of(crop.cols(), crop.rows()))
+        rgba.release()
+        val rgb = Mat(); Imgproc.cvtColor(img, rgb, Imgproc.COLOR_RGBA2RGB); img.release()
+        return rgb
+    }
+
     /** 기준 좌표 → 실제 화면 좌표 (끌기 등) */
     fun toDev(cx: Float, cy: Float): Pair<Float, Float> = frameMap.let { it.x(cx) to it.y(cy) }
 

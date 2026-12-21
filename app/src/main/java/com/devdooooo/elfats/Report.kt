@@ -77,7 +77,7 @@ object Report {
         val base = if (today.isNotEmpty()) today else week
         sb.append("  평균 ${pct(base.sumOf { it.gain } / base.size)}  (${if (today.isNotEmpty()) "오늘" else "7일"} ${base.size}회)\n")
         sb.append("  최근 ${pct(last.gain)} · 사냥 ${dur(last.huntMs)} + 회복 ${dur((last.turnMs - last.huntMs).coerceAtLeast(0))}\n")
-        sb.append("  평균 사냥 ${dur(base.sumOf { it.huntMs } / base.size)} · 턴 전체 ${dur(base.sumOf { it.turnMs } / base.size)}\n\n")
+        sb.append("  평균 사냥 ${dur(base.sumOf { it.huntMs } / base.size)} · 사이클 전체 ${dur(base.sumOf { it.turnMs } / base.size)}\n\n")
 
         sb.append("■ 시간당 (회복 시간 포함)\n")
         if (today.isNotEmpty()) sb.append("  오늘 ${pct(perHour(today))}\n")

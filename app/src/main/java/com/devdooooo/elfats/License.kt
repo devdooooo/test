@@ -199,8 +199,8 @@ object License {
         isLicensed(ctx) -> "✓ 정식 인증 · ${fmt(bestExpiry(ctx) ?: "")}까지 (${daysLeft(ctx)}일 남음)"
         hasServer(ctx) && !serverFresh(ctx) -> "📡 인증 서버 확인이 필요해요 — 인터넷 연결 후 [다시 확인]"
         savedInfo(ctx) != null -> "⌛ 인증 만료 (${fmt(savedInfo(ctx)!!.expiry)}) — 새 인증키가 필요해요"
-        trialLeft(ctx) > 0 -> "체험 중 · ${trialLeft(ctx)}턴 남음 (전체 ${TRIAL_TURNS}턴)"
-        else -> "체험 ${TRIAL_TURNS}턴이 끝났어요 — 정식 인증이 필요해요"
+        trialLeft(ctx) > 0 -> "체험 중 · ${trialLeft(ctx)}사이클 남음 (전체 ${TRIAL_TURNS}사이클)"
+        else -> "체험 ${TRIAL_TURNS}사이클이 끝났어요 — 정식 인증이 필요해요"
     }
 
     /** 하루 한 번 차단 명단·서버 시각 확인 (백그라운드에서 호출) */

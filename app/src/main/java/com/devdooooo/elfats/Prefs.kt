@@ -54,19 +54,14 @@ enum class Spot(
     ATS("ATS 켜기/끄기", "ATS", Group.ENTER, 2266, 626, key = Key.ALTG, required = true),
     TELE("텔레포트 (적 회피·적 찾기)", "텔포", Group.ENTER, 2042, 874, key = Key.F11),
     // 요정: MP 관리 · 디버프
-    SOUL("소울 (HP → MP)", "소울", Group.ENTER, 1620, 826, key = Key.F6),
-    HEAL("힐 (일반)", "힐", Group.ENTER, 1690, 826, key = Key.NONE),
+    SOUL("소울 (HP → MP)", "소울", Group.ENTER, 1620, 826, key = Key.NONE),
+    HEAL("힐 (F1 탭의 F6 — F1 → F6 → 0.1초 → F6 로 2번)", "힐", Group.ENTER, 1690, 826, key = Key.F6),
     GHEAL("익힐", "익힐", Group.ENTER, 1690, 902, key = Key.NONE),
-    DEBUFF_FIX("디버프 해결 (해독제·정화 등)", "디버프해결", Group.ENTER, 1760, 826, key = Key.NONE),
+    DEBUFF_FIX("디버프 해결 (리무브 커스 등)", "디버프해결", Group.ENTER, 1760, 826, key = Key.NONE),
+    RESTART("죽었을 때 리스타트 버튼 (📷 등록하면 이미지로 찾음)", "리스타트", Group.ENTER, 1170, 600, tpl = "RESTART"),
 
     // 여관·정비
     INN_KEY("여관열쇠 (안 써도 됨)", "여관열쇠", Group.TOWN, 2229, 637, key = Key.NONE),
-    MANA_SET("장비 → 마나회복 세트 (여관 도착 즉시)", "마나세트", Group.TOWN, 2089, 638, key = Key.NONE),
-    MEDITATE("메디테이션", "메디", Group.TOWN, 1760, 902, key = Key.NONE),
-    INT_SET("장비 → 사냥 세트 (ATS 켤 때)", "사냥세트", Group.TOWN, 2089, 638, key = Key.NONE),
-    BUFF1("버프 1", "버프1", Group.TOWN, 1620, 902, key = Key.NONE),
-    BUFF2("버프 2", "버프2", Group.TOWN, 1690, 902, key = Key.NONE),
-    BUFF3("버프 3", "버프3", Group.TOWN, 1690, 978, key = Key.NONE),
 
     // 여관 가기 (여관열쇠가 안 될 때: 귀환 → 말하는 두루마리 → 말섬 여관 → 셀레나)
     RETURN("귀환 주문서", "귀환", Group.INN, 1620, 978, key = Key.NONE),
@@ -116,7 +111,6 @@ enum class Spot(
 
     companion object {
         val EXTRAS = listOf(BUY1, BUY2, BUY3)
-        val BUFFS = listOf(BUFF1, BUFF2, BUFF3)
         val SELLS = listOf(SELL_NALPPA, SELL_MAMUL)
         val BUYS = listOf(BUY_ARROW, BUY_TELE, BUY_WAFER, BUY_RED)
     }
@@ -132,7 +126,7 @@ enum class Spot(
 enum class Stock(val label: String, val defTab: Int, val defSlot: Int, val defKeep: Int, val defMin: Int) {
     ARROW("화살", 1, 7, 10000, 5000),
     RED("뚱빨 (체력 회복제)", 1, 5, 100, 99),
-    TELE("축순", 2, 11, 100, 30)
+    TELE("축순", 2, 11, 100, 10)
 }
 
 class Prefs(ctx: Context) {
@@ -211,8 +205,8 @@ class Prefs(ctx: Context) {
     }
 
     // ---- 턴 설정 ----
-    var mpReturn: Int get() = i("mpReturn", 5); set(v) = pi("mpReturn", v)
-    var hpReturn: Int get() = i("hpReturn", 35); set(v) = pi("hpReturn", v)
+    /** HP가 이 % 이하면 바로 귀환 */
+    var hpReturn: Int get() = i("hpReturn2", 30); set(v) = pi("hpReturn2", v)
     /** 오렌 설벽(사냥터 밖)에서 포탈 찾는 중 HP가 이 % 이하면 여관열쇠로 피신 */
     var escapeHp: Int get() = i("escapeHp", 50); set(v) = pi("escapeHp", v)
     var mpFull: Int get() = i("mpFull", 97); set(v) = pi("mpFull", v)
@@ -221,11 +215,6 @@ class Prefs(ctx: Context) {
     var buyGap: Int get() = i("buyGap", 1500); set(v) = pi("buyGap", v)
     /** 말하는 두루마리로 여관 도착까지 대기(ms) */
     var talkWait: Int get() = i("talkWait", 3000); set(v) = pi("talkWait", v)
-    var buffGap: Int get() = i("buffGap", 1500); set(v) = pi("buffGap", v)
-    /** ATS 중 이 초 동안 MP가 안 줄면(= 싸우는 중 아님) 텔레포트 */
-    var teleIdleSec: Int get() = i("teleIdleSec", 0); set(v) = pi("teleIdleSec", v)
-    /** 마지막 텔레포트 후 이 초가 지나면 싸우는 중이어도 무조건 텔레포트 (0 = 끔) */
-    var teleMaxSec: Int get() = i("teleMaxSec", 0); set(v) = pi("teleMaxSec", v)
 
     // ---- 요정: MP 관리 (소울 + 힐) — 기능만, 수치는 추후 고도화 ----
     /** MP가 이 % 이하이고 HP가 soulMinHp % 이상이면 소울 (HP → MP) */
@@ -233,23 +222,33 @@ class Prefs(ctx: Context) {
     /** 소울 조합: 0 = 소울 1번 + 힐 2번, 1 = 소울 1번 + 익힐 1번 */
     var mpCombo: Int get() = i("mpCombo", 0); set(v) = pi("mpCombo", v)
     /** 소울 조합 간격(초), MP가 soulLowMp % 미만이면 soulLowSec 초 */
-    var soulSec: Int get() = i("soulSec", 60); set(v) = pi("soulSec", v)
-    var soulLowMp: Int get() = i("soulLowMp", 25); set(v) = pi("soulLowMp", v)
-    var soulLowSec: Int get() = i("soulLowSec", 25); set(v) = pi("soulLowSec", v)
+    /** 소울 조합 간격(초): MP ≤ soulLowMp → soulLowSec, MP ≥ soulHighMp → soulHighSec, 그 사이 → soulSec */
+    var soulSec: Int get() = i("soulSec2", 40); set(v) = pi("soulSec2", v)
+    var soulLowMp: Int get() = i("soulLowMp2", 50); set(v) = pi("soulLowMp2", v)
+    var soulLowSec: Int get() = i("soulLowSec2", 30); set(v) = pi("soulLowSec2", v)
+    var soulHighMp: Int get() = i("soulHighMp", 80); set(v) = pi("soulHighMp", v)
+    var soulHighSec: Int get() = i("soulHighSec", 50); set(v) = pi("soulHighSec", v)
     var soulMinHp: Int get() = i("soulMinHp", 60); set(v) = pi("soulMinHp", v)
     /** HP가 이 % 이하면 힐 */
     var healHp: Int get() = i("healHp", 60); set(v) = pi("healHp", v)
-    /** MP가 healTimerMp % 이상이면 healTimerSec 초에 한 번 힐 */
-    var healTimerOn: Boolean get() = b("healTimerOn", false); set(v) = pb("healTimerOn", v)
-    var healTimerMp: Int get() = i("healTimerMp", 70); set(v) = pi("healTimerMp", v)
+    /** MP가 healTimerMp % 이상이면 healTimerSec 초에 한 번 힐 (F1 → F6 → 0.1초 → F6) */
+    var healTimerOn: Boolean get() = b("healTimerOn2", true); set(v) = pb("healTimerOn2", v)
+    var healTimerMp: Int get() = i("healTimerMp2", 80); set(v) = pi("healTimerMp2", v)
     var healTimerSec: Int get() = i("healTimerSec", 10); set(v) = pi("healTimerSec", v)
     /** 몬스터(구울·에틴·다이어울프 등) 보이면 텔레포트 — 학습 모델이 들어가야 동작 */
     var avoidOn: Boolean get() = b("avoidOn", true); set(v) = pb("avoidOn", v)
-    /** 맞으면(HP 감소) 텔레포트 */
-    var hitTele: Boolean get() = b("hitTele", true); set(v) = pb("hitTele", v)
-    /** 디버프 아이콘 보이면 해결 키 */
+    /** 디버프 아이콘(사일런스·커스 패럴라이즈·디케이 포션) 감시 */
     var debuffOn: Boolean get() = b("debuffOn", true); set(v) = pb("debuffOn", v)
-    /** 사냥 N분마다 귀환 (화살·물약 보충용, 0 = 끔) */
+    /** 디버프 걸리면: 0 = 바로 귀환 → 풀릴 때까지 기다렸다가 마을 준비부터, 1 = 텔레포트 → 해결 키 → 안 풀리면 귀환 */
+    var debuffMode: Int get() = i("debuffMode", 0); set(v) = pi("debuffMode", v)
+    /** 귀환 후 디버프가 풀리기를 기다리는 최대 분 */
+    var debuffWaitMin: Int get() = i("debuffWaitMin", 5); set(v) = pi("debuffWaitMin", v)
+    /** 죽으면 리스타트 후 기다리는 분 */
+    var deathWaitMin: Int get() = i("deathWaitMin", 15); set(v) = pi("deathWaitMin", v)
+    /** 화살 구매: 개수 1 = 화살 몇 발, 한 번에 살 수 있는 최대 개수 */
+    var arrowPerUnit: Int get() = i("arrowPerUnit", 5); set(v) = pi("arrowPerUnit", v)
+    var arrowMaxUnits: Int get() = i("arrowMaxUnits", 999); set(v) = pi("arrowMaxUnits", v)
+    /** 사냥 N분이 지나면 말하는 섬 여관으로 가서 멈추고 'ATS 시간 확인' 알림 (0 = 끔) */
     var huntMaxMin: Int get() = i("huntMaxMin", 0); set(v) = pi("huntMaxMin", v)
     /** 출발 전 켄트에서 어스 요정 파티 → 어스 받고 강퇴되면 출발 */
     var partyOn: Boolean get() = b("partyOn", true); set(v) = pb("partyOn", v)

@@ -11,75 +11,36 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
-/** 턴을 멈춰야 하는 상황 (msg = 사용자에게 보여줄 이유) */
+/** 사이클을 멈춰야 하는 상황 (msg = 사용자에게 보여줄 이유) */
 /** fatal = 다시 시도해도 소용없음 (사망·연결 끊김) → 바로 멈추고 알림 */
 class Stop(val msg: String, val done: Boolean = false, val fatal: Boolean = false) : Exception(msg)
 
 /** 오렌 설벽에서 맞아서 피신해야 함 */
 class Danger(val hp: Int) : Exception("HP $hp%")
 
+/** 일반 모드 입장 실패 → 헤매지 않고 바로 귀환 */
+class EntryFail(val msg: String) : Exception(msg)
+
+/** 캐릭터 사망 → 리스타트 후 기다렸다가 처음부터 */
+class Died(val msg: String) : Exception(msg)
+
 /**
- * 요정 ATS 관리 순서 (턴사냥 아님 — 화살을 챙겨 ATS를 계속 돌림)
- *   [마을]  판매(날빠·마물) → 구매(화살·축순·와퍼·뚱빨) → 버프
- *   [이동]  ATS 던전: 축순 → 기억 목록 첫 줄 → 공간의 일그러짐 → 입장
+ * 요정 ATS 사이클 (턴사냥 아님 — 화살을 챙겨 ATS를 계속 돌림)
+ *   [마을]  판매(날빠·마물) → 구매(뚱빨·화살·축순) → 어스   (장비 세트·버프 없음 — 버프는 ATS 안에서)
+ *   [이동]  ATS 던전: 축순 → 기억 목록 첫 줄 → 공간의 일그러짐 → 입장 (최대한 빠르게, 실패하면 바로 귀환)
  *           필드: 축순 → 기억 목록 첫 줄 → 바로 ATS
  *           PC방: 말섬 여관 앞 오라클 → 입장
- *   [사냥]  ATS 켜기 → 화살 개수·MP·HP 감시, 소울·힐, 맞거나 적 몬스터 보이면 텔레포트, 디버프 해결
- *   [보충]  화살 부족·HP 위험·사냥 시간 → (ATS 끄기) → 말하는 두루마리 → 화살 사는 마을 → [마을]
+ *   [사냥]  ATS 켜기 → 화살·HP 감시, 디버프, 소울·힐
+ *   [귀환]  HP 위험·화살 부족·디버프 → 말하는 두루마리 → 오렌 → [마을]
+ *   [멈춤]  ATS 꺼짐·사냥 시간 → 말하는 섬 여관 → 'ATS 시간 확인' 알림
+ *   [사망]  리스타트 → 15분 대기 → 처음부터
  */
 class Hunter(private val svc: TapService) {
 
     private enum class Phase { REST, GO, ENTER, HUNT, BACK }
 
-    /**
-     * 화면의 '장비 1/2' 아이콘(장비 전환 단축 칸)으로 지금 세트 읽기 — 1 = 지능, 2 = 엠틱.
-     * 세트를 바꾸는 순간엔 아이콘이 깜빡여서 두 점수가 비슷하게 나옴 → 확실해질 때까지 최대 [waitMs] 동안 다시 읽음.
-     * 끝까지 애매하면 null (세트를 함부로 다시 누르지 않음)
-     */
-    private suspend fun readSet(waitMs: Long = 2000): Int? {
-        val end = now() + waitMs
-        var tries = 0
-        while (true) {
-            CaptureService.wantAt = now(); pause(250)
-            val e = withContext(Dispatchers.Default) { Vision.readEquip(svc) }
-            val r = e?.first; val sa = e?.second ?: 0.0; val sb = e?.third ?: 0.0
-            tries++
-            if (r != null || now() >= end) {
-                DLog.i("  장비 세트 읽기: ${r ?: "?"} (${tries}번 · 숫자 1=%.2f 2=%.2f)".format(sa, sb))
-                return r
-            }
-        }
-    }
-
-    /** 세트 바꾸기 + 아이콘으로 확인 (안 바뀌었으면 한 번 더) */
-    private suspend fun switchSet(want: Int) {
-        val spot = if (want == 2) Spot.MANA_SET else Spot.INT_SET
-        val name = if (want == 2) "마나회복(엠틱) 세트" else "지능 세트"
-        repeat(2) { n ->
-            if (!press(spot, 600)) return
-            val cur = readSet(2500)
-            if (cur == want || cur == null) { manaSet = want == 2; DLog.i("  → $name ${if (cur == null) "(아이콘 확인 못 함)" else "✓"}"); return }
-            DLog.i("  $name 로 안 바뀜 (지금 $cur) → 다시 ${n + 1}")
-        }
-        manaSet = want == 2
-    }
-
-    /** 체험 턴 서버 기록 (백그라운드) */
+    /** 체험 사이클 서버 기록 (백그라운드) */
     private var licJob: Job? = null
-    /** 여관 도착 후 마나 세트·메디를 이미 시작했는지 */
-    private var recovering = false
-    private var mediOn = false
-
-    /** 여관 도착 즉시: MP가 모자라면 마나회복 세트 → 메디테이션 (기다림 최소) */
-    private suspend fun startRecover() {
-        val pr = p
-        val mp = read().mp
-        if (mp >= pr.mpFull) return
-        if (!manaSet) { DLog.i("  MP ${mp}% → 마나회복 세트로"); switchSet(2) }
-        mediOn = press(Spot.MEDITATE, 500)
-        recovering = true
-        setStatus("턴 ${turn + 1} · MP 회복 시작")
-    }
 
     /** 오류가 이어진 시작 시각 (단계를 하나 끝내면 0으로) */
     private var errSince = 0L
@@ -105,9 +66,7 @@ class Hunter(private val svc: TapService) {
     var turn = 0; private set
     var status = "대기"; private set
     private var keys: Map<Key, Vision.Hit> = emptyMap()
-    /** 이번 턴에 마나회복 세트로 바꿨는지 (F9 처럼 한 키로 번갈아 바뀌는 경우 짝 맞추기) */
-    private var manaSet = false
-    // 리포트용: 턴 시작(직전 턴 끝) 시각, 사냥 시작·끝 시각, 사냥 시작 때 경험치 %
+    // 리포트용: 사이클 시작(직전 사이클 끝) 시각, 사냥 시작·끝 시각, 사냥 시작 때 경험치 %
     private var turnStartAt = 0L
     private var huntStartAt = 0L
     private var huntEndAt = 0L
@@ -171,7 +130,8 @@ class Hunter(private val svc: TapService) {
             if (deadSince == 0L) deadSince = t
             else if (t - deadSince > 3000) {
                 DLog.shot("dead", force = true)
-                throw Stop("💀 캐릭터가 죽은 것 같아요 (HP 0) — 매크로를 멈췄어요", fatal = true)
+                deadSince = 0L
+                throw Died("💀 캐릭터가 죽은 것 같아요 (HP 0)")
             }
         } else deadSince = 0L
         // 연결 끊김: 화면이 30초 넘게 안 바뀜(게임은 계속 움직임) 또는 25초 넘게 게임 화면이 아님
@@ -194,9 +154,8 @@ class Hunter(private val svc: TapService) {
     fun start() {
         if (running) return
         turn = 0
-        manaSet = false; recovering = false; mediOn = false
         deadSince = 0L; lostSince = 0L; hpSeen = false
-        errSince = 0L
+        errSince = 0L; deaths = 0; entryFails = 0
         // 녹화 켜 둔 상태면 처음부터 한 사이클 끝날 때까지 녹화
         if (Recorder.armed && !Recorder.on) Recorder.start(svc)
         EventLog.add(svc, EventLog.Kind.START, "요정사냥 시작")
@@ -208,6 +167,12 @@ class Hunter(private val svc: TapService) {
                     return@launch
                 } catch (e: CancellationException) {
                     throw e
+                } catch (e: Died) {
+                    // 사망: 리스타트 → N분 대기 → 처음(0번)부터 다시. 3번 죽으면 멈춤
+                    guardOn = false
+                    if (!afterDeath(e.msg)) return@launch
+                    errSince = 0L
+                    continue
                 } catch (e: Stop) {
                     // 목표 달성·인증·화면 녹화 꺼짐은 다시 시도하지 않고 바로 멈춤
                     if (e.done || e.fatal || e.msg.startsWith("🔑") || !CaptureService.active) { svc.onHuntEnded(e.msg, e.done); return@launch }
@@ -228,6 +193,37 @@ class Hunter(private val svc: TapService) {
                 delay(3000)
             }
         }
+    }
+
+    /** 이번 실행에서 죽은 횟수 */
+    private var deaths = 0
+    /** 일반 모드 입장 연속 실패 횟수 */
+    private var entryFails = 0
+
+    /** 사망 처리: 리스타트 누르기 → N분 기다림. 계속해도 되면 true */
+    private suspend fun afterDeath(msg: String): Boolean {
+        deaths++
+        DLog.i("💀 $msg (${deaths}번째)"); DLog.shot("dead", force = true)
+        EventLog.add(svc, EventLog.Kind.FAIL, "$msg → 리스타트 후 ${p.deathWaitMin}분 대기 (${deaths}번째)")
+        if (deaths >= 3) { svc.onHuntEnded("💀 이번 실행에서 3번 죽어서 멈췄어요 — 사냥터·설정을 확인해 주세요", false); return false }
+        hpSeen = false; deadSince = 0L; lostSince = 0L
+        setStatus("💀 사망 → 리스타트")
+        runCatching {
+            repeat(3) {
+                click(Spot.RESTART, 3000, 800)
+                if (waitFor(5000) { it.hp >= 10 }) return@runCatching
+            }
+            DLog.i("  리스타트 후에도 HP가 안 보임 — ${CaptureService.reading?.text()}")
+        }
+        val end = now() + p.deathWaitMin.coerceIn(0, 120) * 60_000L
+        while (now() < end) {
+            val left = (end - now()) / 1000
+            setStatus("💀 리스타트 후 대기 ${left / 60}분 ${left % 60}초 남음")
+            delay(1000)
+        }
+        hpSeen = false; deadSince = 0L; lostSince = 0L
+        EventLog.add(svc, EventLog.Kind.START, "사망 대기 끝 → 처음부터 다시")
+        return true
     }
 
     fun stop() {
@@ -391,7 +387,7 @@ class Hunter(private val svc: TapService) {
         val scr = Util.screenSize(svc)
         DLog.i("===== 시작 v0.${Updater.currentCode(svc)} 화면 ${scr.x}x${scr.y} · 키 " +
             Spot.values().filter { it.isAction }.joinToString(" ") { "${it.short}=${pr0.key(it).label}" } +
-            " · MP귀환${pr0.mpReturn} HP귀환${pr0.hpReturn} 가득${pr0.mpFull} 심연${pr0.huntAbyss} 텔포${pr0.teleIdleSec}s")
+            " · HP귀환${pr0.hpReturn} 화살귀환${pr0.arrowMin} 심연${pr0.huntAbyss} 디버프${pr0.debuffMode}")
         val first = read()
         DLog.i("  첫 판독: ${first.text()}")
         DLog.shot("start", force = true)
@@ -401,12 +397,6 @@ class Hunter(private val svc: TapService) {
         val lost = needKeys.filter { it !in keys }
         if (lost.isNotEmpty()) {
             throw Stop("퍼플 버튼을 못 찾았어요: ${lost.joinToString(", ") { it.label }} — 퍼플 버튼 배치를 확인하거나 설정에서 다른 키를 고르세요")
-        }
-        // 출발점 세트: '장비 1/2' 아이콘을 찾아서 (1 = 지능, 2 = 엠틱)
-        when (readSet()) {
-            2 -> { manaSet = true; DLog.i("  시작 세트: 2 (엠틱)") }
-            1 -> { manaSet = false; DLog.i("  시작 세트: 1 (지능)") }
-            else -> DLog.i("  시작 세트 아이콘을 못 찾음 → ${if (manaSet) "엠틱" else "지능"}으로 봄")
         }
         var phase = when (first.zone) {
             Zone.COMBAT -> Phase.HUNT
@@ -429,35 +419,46 @@ class Hunter(private val svc: TapService) {
                         val inside = phase == Phase.GO && p.pcRoom && pcGo()
                         if (phase == Phase.GO && !p.pcRoom) teleport()
                         if (!inside && !p.field) enter()
-                        EventLog.add(svc, EventLog.Kind.ENTER, "사냥터 입장 (${turn + 1}번째${if (p.pcRoom) " · PC방" else ""})")
+                        entryFails = 0
+                        EventLog.add(svc, EventLog.Kind.ENTER, "사냥터 입장 (${turn + 1}번째 사이클${if (p.pcRoom) " · PC방" else ""})")
                         Phase.HUNT
                     } catch (d: Danger) {
                         guardOn = false
                         escape(d.hp)
                         Phase.REST
+                    } catch (f: EntryFail) {
+                        // 대기 PK가 포탈 앞을 지킬 수 있음 → 헤매지 않고 바로 귀환
+                        guardOn = false
+                        entryFails++
+                        EventLog.add(svc, EventLog.Kind.FAIL, "입장 실패 → 바로 귀환 (${f.msg}, 연속 ${entryFails}번)")
+                        if (entryFails >= 3) throw Stop("입장이 3번 연속 안 돼요 — ${f.msg}")
+                        goTown()
+                        Phase.REST
                     } finally { guardOn = false }
                 }
                 Phase.HUNT -> {
+                    debuffBack = false
                     hunt(); huntEndAt = now()
                     EventLog.add(svc, EventLog.Kind.RETURN, "귀환 — $backReason (사냥 ${(huntEndAt - huntStartAt) / 60_000}분)")
                     Phase.BACK
                 }
                 Phase.BACK -> {
                     goTown()
+                    if (debuffBack) waitDebuffGone()
                     turn++
                     if (Recorder.on && Recorder.armed) { Recorder.armed = false; Recorder.stop(); DLog.i("  🎥 한 사이클 완료 → 녹화 끝") }
                     licJob = scope.launch(Dispatchers.IO) { runCatching { License.addTrialTurn(svc) } }   // 기다리지 않음
-                    if (!License.isLicensed(svc)) DLog.i("  체험 ${License.trialUsed(svc)}/${License.TRIAL_TURNS}턴")
-                    // 리포트: 여관 도착 후 경험치 읽어서 이번 턴 획득량 기록
+                    if (!License.isLicensed(svc)) DLog.i("  체험 ${License.trialUsed(svc)}/${License.TRIAL_TURNS}사이클")
+                    // 리포트: 여관 도착 후 경험치 읽어서 이번 사이클 획득량 기록
                     val e0 = expStart
                     val e1 = if (e0 != null) readExpStable() else null
                     if (e0 != null && e1 != null) {
                         val g = Report.gain(e0, e1)
                         Report.add(svc, Report.Turn(System.currentTimeMillis(), now() - turnStartAt, (huntEndAt - huntStartAt).coerceAtLeast(0), g))
-                        DLog.i("  리포트: 경험치 $e0 → $e1 (%+.4f%%) 턴 %d초 사냥 %d초".format(g, (now() - turnStartAt) / 1000, (huntEndAt - huntStartAt) / 1000))
+                        DLog.i("  리포트: 경험치 $e0 → $e1 (%+.4f%%) 사이클 %d초 사냥 %d초".format(g, (now() - turnStartAt) / 1000, (huntEndAt - huntStartAt) / 1000))
                     }
                     turnStartAt = now(); expStart = null
-                    if (p.maxTurns in 1..turn) throw Stop("목표 ${turn}턴 완료", done = true)
+                    if (p.maxTurns in 1..turn) throw Stop("목표 ${turn}사이클 완료", done = true)
                     Phase.REST
                 }
             }
@@ -467,18 +468,49 @@ class Hunter(private val svc: TapService) {
 
     /** 이동·입장 중 맞음 → 여관으로 피신 (여관열쇠 → 없으면 말하는 두루마리로 말섬 여관 가서 열쇠 사서 방으로) */
     private suspend fun escape(hp: Int) {
-        setStatus("턴 ${turn + 1} · HP 감소(${hp}%) → 여관으로 피신")
+        setStatus("${turn + 1}사이클 · HP 감소(${hp}%) → 여관으로 피신")
         DLog.i("  이동 중 HP ${hp}% → 여관으로 피신"); DLog.shot("escape", force = true)
         EventLog.add(svc, EventLog.Kind.HIT, "이동 중 공격받음 (HP ${hp}%) → 마을로 피신")
         goTown()
     }
 
-    // ---------- 마을: 정리(판매·구매) + 버프 → 바로 출발 (요정은 MP 회복 대기 없음) ----------
+    // ---------- 마을: 정리(판매·구매) + 어스 → 바로 출발 (버프는 ATS 안에서 하니까 안 씀) ----------
     private suspend fun restTown() {
-        val pr = p
         town()
-        for (b in Spot.BUFFS) if (press(b, 0)) { setStatus(b.label); pause(pr.buffGap.toLong()) }
         earthParty()
+    }
+
+    /** 디버프로 귀환함 → 디버프가 풀릴 때까지 마을에서 기다림 (풀리면 마을 준비부터) */
+    private var debuffBack = false
+    private suspend fun waitDebuffGone() {
+        debuffBack = false
+        val end = now() + p.debuffWaitMin.coerceIn(1, 60) * 60_000L
+        var clear = 0
+        while (true) {
+            val d = withContext(Dispatchers.Default) { Debuff.detect(svc) }
+            if (d == null) { if (++clear >= 3) { EventLog.add(svc, EventLog.Kind.DEBUFF, "디버프 풀림 → 마을 준비부터 다시"); return } } else clear = 0
+            if (now() > end) throw Stop("귀환 후 ${p.debuffWaitMin}분이 지나도 디버프($d)가 안 풀려요")
+            setStatus("마을 · 디버프${d?.let { "($it)" } ?: ""} 풀리기 기다림")
+            pause(1000)
+        }
+    }
+
+    /** ATS 꺼짐·사냥 시간: ATS 끄기 → 말하는 두루마리 › 말하는 섬 여관 → 멈추고 알림 */
+    private suspend fun innAndStop(why: String): Nothing {
+        val msg = "$why — ATS 시간을 확인해주세요"
+        DLog.i("⛔ $msg → 말하는 섬 여관"); DLog.shot("inn_stop", force = true)
+        EventLog.add(svc, EventLog.Kind.FAIL, "$msg (말하는 섬 여관으로 이동 후 멈춤)")
+        var moved = false
+        runCatching {
+            if (read().ats) { setStatus("ATS 끄기"); press(Spot.ATS, 300); waitFor(3000) { !it.ats } }
+            repeat(2) {
+                if (moved) return@repeat
+                setStatus("말하는 두루마리 → 말하는 섬 여관")
+                if (press(Spot.TALK_SCROLL, 1200) && click(Spot.TALK_INN, 5000, 300, fallback = false)) moved = waitFor(8000) { it.zone == Zone.SAFE }
+                else closeWindows()
+            }
+        }.onFailure { if (it is CancellationException) throw it; DLog.i("  여관 이동 중 오류: $it") }
+        throw Stop(if (moved) "⏰ $msg (말하는 섬 여관으로 이동했어요)" else "⏰ $msg (여관 이동 실패 — 캐릭터 위치를 확인하세요)", fatal = true)
     }
 
     /** 채팅 줄에서 글자(템플릿)를 찾은 위치(위쪽 y)들 */
@@ -561,52 +593,12 @@ class Hunter(private val svc: TapService) {
         throw Stop("말하는 두루마리로 마을에 못 갔어요 — [위치] › 여관 가기 › '보충마을' 마커를 두루마리 목록의 마을 줄에 맞춰 주세요")
     }
 
-    // ---------- 정비 (턴사냥용, 요정은 안 씀) ----------
-    private suspend fun rest() {
-        val pr = p
-        // 시작은 지능 세트로 가정. MP가 가득이면 세트 안 바꾸고 바로 출발,
-        // 모자라면 마나회복 세트로 한 번 바꾸고 → 가득 차면 지능 세트로 바꾼 뒤 축순
-        if (read().mp >= pr.mpFull) {
-            recovering = false
-            if (manaSet) { DLog.i("  MP 가득 → 지능 세트로"); switchSet(1) }
-            else DLog.i("  MP 가득 ${read().mp}% → 세트 그대로(지능) 바로 출발")
-        } else {
-            if (!recovering) startRecover()
-            recovering = false
-            val medi = mediOn
-            val end = now() + pr.restMaxMin * 60_000L
-            var full = 0
-            var best = 0
-            var bestAt = now()
-            var recast = 0
-            var lastLog = 0L
-            while (true) {
-                pause(1000)
-                val r = CaptureService.reading ?: continue
-                setStatus("턴 ${turn + 1} · MP 회복 ${r.mp}% / ${pr.mpFull}%")
-                if (now() - lastLog > 10_000) { lastLog = now(); DLog.i("  회복 판독 ${r.text()}") }
-                if (r.mp >= pr.mpFull) { if (++full >= 2) break } else full = 0
-                if (r.mp > best) { best = r.mp; bestAt = now() }
-                // 90초 동안 MP가 안 오르면 메디테이션 다시
-                if (medi && now() - bestAt > 90_000) {
-                    if (++recast > 3) throw Stop("MP가 오르지 않아요 — 메디테이션 버튼을 확인하세요")
-                    press(Spot.MEDITATE, 1500)
-                    bestAt = now()
-                }
-                if (now() > end) throw Stop("MP가 ${pr.restMaxMin}분 안에 다 차지 않았어요")
-            }
-            // 가득 참 → 지능 세트로 되돌리고 출발
-            if (manaSet) { setStatus("턴 ${turn + 1} · 지능 세트"); switchSet(1) }
-        }
-        for (b in Spot.BUFFS) if (press(b, 0)) { setStatus(b.label); pause(pr.buffGap.toLong()) }
-    }
-
     // ---------- 이동 ----------
     private suspend fun teleport() {
         var noList = 0
         var bought = false
         repeat(4) {
-            setStatus("턴 ${turn + 1} · 축순 → ##버땅12시")
+            setStatus("${turn + 1}사이클 · 축순 → ##버땅12시")
             press(Spot.TELEPORT, 400)
             // 기억 목록 줄은 더블 터치해야 이동함 (목록이 뜨는 즉시 찾음)
             val listed = click(Spot.BOOKMARK, 3000, 300, fallback = false, double = true)
@@ -778,14 +770,14 @@ class Hunter(private val svc: TapService) {
         repeat(3) { tries ->
             // 오라클이 안 보이면(여관 방 안 등) 말하는 두루마리로 여관 앞으로
             if (find("ORA_NPC") == null) {
-                setStatus("턴 ${turn + 1} · PC방 · 말하는 두루마리 → 말하는 섬 여관")
+                setStatus("${turn + 1}사이클 · PC방 · 말하는 두루마리 → 말하는 섬 여관")
                 if (!press(Spot.TALK_SCROLL, 1200)) throw Stop("말하는 두루마리 버튼을 정해 주세요")
                 if (!click(Spot.TALK_INN, 5000, 300, fallback = false)) { closeWindows(); return@repeat }
                 waitFor(8000) { it.zone == Zone.SAFE }
                 pause(800)
             }
             // 오라클 누르기 → '오라클:' 대화창
-            setStatus("턴 ${turn + 1} · PC방 · 오라클 대화")
+            setStatus("${turn + 1}사이클 · PC방 · 오라클 대화")
             var opened = false
             for (i in 0 until 3) {
                 val npc = waitHit("ORA_NPC", 3000)
@@ -796,7 +788,7 @@ class Hunter(private val svc: TapService) {
             if (!opened) { closeWindows(); return@repeat }
             // ATS 가능 사냥터 (노란 글씨): 버림받은 자들의 땅 / 심연 / 그림자 신전 / 심연
             val name = dTpl
-            setStatus("턴 ${turn + 1} · PC방 · $dName")
+            setStatus("${turn + 1}사이클 · PC방 · $dName")
             var opt: Vision.Hit? = null
             val oEnd = now() + 2500
             while (opt == null && now() < oEnd) {
@@ -834,28 +826,29 @@ class Hunter(private val svc: TapService) {
 
     // ---------- 입장 ----------
     private suspend fun enter() {
-        repeat(3) {
+        // 대기 PK가 포탈 앞을 지킬 수 있어서 최대한 빠르게: 한 번 해 보고 안 되면 바로 귀환 (EntryFail)
+        repeat(1) {
             // 남은시간 글자는 ATS 아이콘이 켜져 있을 때만 믿음 (축순 이동 중 화면에서 잘못 잡힌 적 있음)
             read().let { if (it.zone == Zone.COMBAT || (it.ats && it.atsTime)) { DLog.i("  이미 사냥터 안 (${it.text()}) → 입장 건너뜀"); return } }
             if (!openPortal()) return@repeat
             val abyss = p.huntAbyss
-            setStatus("턴 ${turn + 1} · ${if (abyss) "버림받은 자들의 땅:심연" else "버림받은 자들의 땅"} 선택")
+            setStatus("${turn + 1}사이클 · ${if (abyss) "버림받은 자들의 땅:심연" else "버림받은 자들의 땅"} 선택")
             if (pickOption(abyss)) {
-                setStatus("턴 ${turn + 1} · 발을 내딛는다")
+                setStatus("${turn + 1}사이클 · 발을 내딛는다")
                 click(Spot.OPT_STEP, 4000, 200)
                 // ATS 시작 버튼을 눌러서 'ATS 남은시간' 글자가 뜨면 ATS 사냥터에 들어온 것
-                pause(1500)
+                pause(800)
                 if (enteredByAts()) return
-                if (waitFor(8000) { it.zone == Zone.COMBAT || (it.ats && (it.atsTime || it.zone == Zone.UNKNOWN)) }) { pause(300); return }
+                if (waitFor(5000) { it.zone == Zone.COMBAT || (it.ats && (it.atsTime || it.zone == Zone.UNKNOWN)) }) { pause(300); return }
             }
         }
-        throw Stop("입장이 안 돼요 — 공간의 일그러짐 대화가 안 열리거나, 오늘 이용 시간이 끝났을 수 있어요")
+        throw EntryFail("공간의 일그러짐 대화가 안 열리거나, 오늘 이용 시간이 끝났을 수 있어요")
     }
 
     /** 발을 내딛은 뒤 ATS 켜기 → 5초 안에 'ATS 남은시간' 글자가 보이면 입장 확인 */
     private suspend fun enteredByAts(): Boolean {
         read().let { if (it.ats) return it.zone == Zone.COMBAT || it.atsTime }
-        setStatus("턴 ${turn + 1} · ATS 켜기 → 남은시간 확인")
+        setStatus("${turn + 1}사이클 · ATS 켜기 → 남은시간 확인")
         press(Spot.ATS, 200)
         val ok = waitFor(5000) { it.ats && it.atsTime }
         DLog.i(if (ok) "  ATS 남은시간 보임 → ATS 사냥터 입장 ✓" else "  ATS 남은시간 안 보임 (존 ${CaptureService.reading?.zone?.label})")
@@ -878,22 +871,22 @@ class Hunter(private val svc: TapService) {
      */
     private suspend fun openPortal(): Boolean {
         if (seen("PORTAL_TITLE")) return true
-        repeat(4) { attempt ->
-            setStatus("턴 ${turn + 1} · 공간의 일그러짐 찾는 중 (${attempt + 1}/4)")
+        repeat(2) { attempt ->
+            setStatus("${turn + 1}사이클 · 공간의 일그러짐 찾는 중 (${attempt + 1}/2)")
             val cands = scanPortal()
             DLog.i("  일그러짐 후보: " + cands.take(5).joinToString(" ") { "%.2f@(%.0f,%.0f)".format(it.score, it.x, it.y) })
             val c = cands.firstOrNull()
             if (c != null) {
                 svc.tap(c.x, c.y)
                 // 걸어가서 대화창이 열릴 때까지
-                if (waitImage("PORTAL_TITLE", 6000)) { DLog.i("  일그러짐 대화창 열림"); pause(150); return true }
+                if (waitImage("PORTAL_TITLE", 6000)) { DLog.i("  일그러짐 대화창 열림"); return true }
                 DLog.i("  대화창 안 열림 (제목 ${Vision.last["PORTAL_TITLE"]})"); DLog.shot("portal_miss")
             } else {
                 DLog.i("  일그러짐 후보 없음"); DLog.shot("portal_none")
             }
-            if (attempt < 3) {
+            if (attempt < 1) {
                 // 헤매지 말고 축순으로 다시 처음 자리로
-                setStatus("턴 ${turn + 1} · 일그러짐 실패 → 축순 다시")
+                setStatus("${turn + 1}사이클 · 일그러짐 실패 → 축순 다시")
                 retele()
             }
         }
@@ -980,7 +973,7 @@ class Hunter(private val svc: TapService) {
     private suspend fun ensureAts() {
         repeat(3) {
             if (read().ats) return
-            setStatus("턴 ${turn + 1} · ATS 켜기")
+            setStatus("${turn + 1}사이클 · ATS 켜기")
             press(Spot.ATS, 300)
             if (waitFor(5000) { it.ats }) return
         }
@@ -989,38 +982,28 @@ class Hunter(private val svc: TapService) {
 
     private suspend fun hunt() {
         ensureAts()
-        // ATS 켜면서 바로 지능 세트 (마나 세트로 바꿨던 턴만 — 같은 키 번갈아 바뀜 대비)
-        if (manaSet) { setStatus("턴 ${turn + 1} · 지능 세트"); switchSet(1) }
-        // 리포트: 사냥 시작 경험치 (텔포보다 먼저, 빠르게 한 번)
+        // 리포트: 사냥 시작 경험치
         huntStartAt = now()
         expStart = readExpStable()
         DLog.i("  사냥 시작 경험치 $expStart%")
         val pr = p
-        var lowMp = 0; var lowHp = 0; var dead = 0
-        var outSince = 0L; var atsOffSince = 0L; var atsRetry = 0
+        var dead = 0
+        var outSince = 0L; var atsOffSince = 0L
         var last: Reading? = null
-        // 적 찾기 텔레포트: ATS가 켜지면 바로 한 번, 그 뒤 N초 동안 MP가 안 줄면(안 싸우면) 또
         val teleOn = pr.isOn(Spot.TELE)
-        val idleMs = pr.teleIdleSec.coerceIn(0, 60) * 1000L   // 0 = 끔 (요정은 기본 끔)
-        val maxMs = pr.teleMaxSec.coerceIn(0, 600) * 1000L   // 0 = 끔
         var lastMp = -1
-        var lastHp = -1
         var lastLog = 0L
         var lastDrop = now()
         var lastTele = 0L
         var teles = 0
         var unknownSince = 0L
-        // 요정: MP 관리 · 회피 · 디버프
+        // 요정: MP 관리 · 디버프
         val soulOn = pr.isOn(Spot.SOUL); val healOn = pr.isOn(Spot.HEAL); val fixOn = pr.isOn(Spot.DEBUFF_FIX)
         var lastSoul = now(); var lastHeal = 0L; var lastTimerHeal = now(); var souls = 0; var heals = 0
         var lastEye = 0L; var lastDebuff = 0L
         var lastArrowRead = 0L; var lowArrow = 0; var arrows = -1
         val huntMaxMs = pr.huntMaxMin.coerceIn(0, 600) * 60_000L
         backReason = "?"
-        if (teleOn && read().ats && idleMs > 0) {
-            setStatus("턴 ${turn + 1} · 텔레포트 (적 찾기)")
-            press(Spot.TELE, 300); lastTele = now(); lastDrop = now(); teles++
-        }
         while (true) {
             pause(500)
             val r0 = CaptureService.reading
@@ -1032,8 +1015,8 @@ class Hunter(private val svc: TapService) {
             val r = r0 ?: continue
             if (r === last) continue
             last = r
-            if (now() - lastLog > 3000) { lastLog = now(); DLog.i("  사냥 판독 ${r.text()} 텔포$teles") }
-            setStatus("${turn + 1}회차 · 사냥 · MP ${r.mp}% HP ${r.hp}%${if (arrows >= 0) " · 화살 $arrows" else ""}${if (r.ats) "" else " · ATS 꺼짐"}${if (teleOn) " · 텔포 $teles" else ""}")
+            if (now() - lastLog > 3000) { lastLog = now(); DLog.i("  사냥 판독 ${r.text()}") }
+            setStatus("${turn + 1}사이클 · 사냥 · MP ${r.mp}% HP ${r.hp}%${if (arrows >= 0) " · 화살 $arrows" else ""}${if (r.ats) "" else " · ATS 꺼짐"}")
 
             // MP가 줄었으면 싸우는 중
             if (lastMp >= 0 && r.mp < lastMp) lastDrop = now()
@@ -1045,93 +1028,97 @@ class Hunter(private val svc: TapService) {
             else if (outSince == 0L) outSince = now()
             else if (now() - outSince > 5000) throw Stop("사냥터 밖으로 나왔어요 (${r.zone.label}) — 이용 시간 종료·사망 여부를 확인하세요")
 
-            if (r.hp <= 3) { if (++dead >= 6) throw Stop("HP가 0이에요 — 사망한 것 같아요") } else dead = 0
-            if (r.hp in 4..pr.hpReturn) { if (++lowHp >= 2) { backReason = "HP 위험 ${r.hp}%"; setStatus("HP 위험 → 귀환"); return } } else lowHp = 0
-            // 소울로 MP를 채우는 중이면 MP 귀환을 조금 미룸 (HP가 남아 있으면 소울 먼저)
-            val soulCan = soulOn && r.hp >= pr.soulMinHp
-            if (r.mp <= pr.mpReturn && !soulCan) { if (++lowMp >= 3) { backReason = "MP 부족 ${r.mp}%"; setStatus("MP 부족 → 귀환"); return } } else lowMp = 0
+            // ---- 귀환 조건 (귀환 후 마을 준비부터 다시) ----
+            if (r.hp <= 3) { if (++dead >= 6) throw Died("💀 사냥 중 HP 0 — 사망한 것 같아요") } else dead = 0
+            // HP 위험: 바로 귀환 (판독 한 번 흔들림만 거름)
+            if (r.hp in 4..pr.hpReturn) { backReason = "HP 위험 ${r.hp}%"; setStatus("HP 위험 → 바로 귀환"); return }
             // 화살 개수: 3초마다 읽어서 2번 연속 기준 이하면 보충하러
             if (pr.arrowMin > 0 && now() - lastArrowRead >= (if (pr.stTab(Stock.ARROW) == 1) 3000L else 30_000L)) {
                 lastArrowRead = now()
-                // 퀵슬롯 F7 칸의 화살 개수 (퀵슬롯 F1 탭)
                 val n = if (pr.stTab(Stock.ARROW) == 1) withContext(Dispatchers.Default) { Vision.readSlotCount(svc, Vision.slotBox(pr.stSlot(Stock.ARROW))) } else readStock(Stock.ARROW)
                 if (n != null) {
                     arrows = n
                     if (n <= pr.arrowMin) { if (++lowArrow >= 2) { backReason = "화살 ${n}개 (기준 ${pr.arrowMin})"; setStatus("화살 부족 → 보충"); return } } else lowArrow = 0
                 }
             }
-            if (huntMaxMs > 0 && now() - huntStartAt >= huntMaxMs) { backReason = "사냥 ${pr.huntMaxMin}분 (화살·물약 보충)"; setStatus("사냥 시간 → 귀환"); return }
+            // 사냥 시간 제한 → 말하는 섬 여관 + 'ATS 시간 확인' 알림
+            if (huntMaxMs > 0 && now() - huntStartAt >= huntMaxMs) innAndStop("사냥 ${pr.huntMaxMin}분이 지났어요")
 
-            // 몬스터 회피: 학습한 적 몬스터(구울·에틴·다이어울프·해골 돌격병)가 보이면 텔레포트 (1초에 한 번 확인)
+            // 몬스터 회피: 다음 버전 (학습 모델이 들어가야 동작, 지금은 늘 꺼짐)
             if (pr.avoidOn && teleOn && inAts && now() - lastEye >= 1000) {
                 lastEye = now()
                 val mon = withContext(Dispatchers.Default) { MonsterEye.detect(svc) }
                 if (mon != null && now() - lastTele >= 1200) {
                     EventLog.add(svc, EventLog.Kind.AVOID, "$mon 발견 → 텔레포트")
                     press(Spot.TELE, 300)
-                    lastTele = now(); lastDrop = now(); lastMp = -1; lastHp = -1; teles++
+                    lastTele = now(); lastDrop = now(); lastMp = -1; teles++
                     continue
                 }
             }
 
-            // 디버프: 아이콘이 보이면 해결 키 (2초에 한 번 확인)
-            if (pr.debuffOn && fixOn && now() - lastDebuff >= 2000) {
+            // 디버프 (2초에 한 번 확인)
+            //  옵션 1: 바로 귀환 → 마을에서 풀릴 때까지 기다림 → 마을 준비부터
+            //  옵션 2: 텔레포트 → 해결 키(리무브) → 다시 확인 → 안 풀렸으면 귀환
+            if (pr.debuffOn && now() - lastDebuff >= 2000) {
                 lastDebuff = now()
                 val d = withContext(Dispatchers.Default) { Debuff.detect(svc) }
-                if (d != null) { EventLog.add(svc, EventLog.Kind.DEBUFF, "$d 걸림 → 해결 키"); press(Spot.DEBUFF_FIX, 400); continue }
+                if (d != null) {
+                    if (pr.debuffMode == 1 && fixOn) {
+                        EventLog.add(svc, EventLog.Kind.DEBUFF, "$d 걸림 → 텔레포트 → 해결 키")
+                        if (teleOn) { press(Spot.TELE, 700); lastTele = now(); teles++ }
+                        press(Spot.DEBUFF_FIX, 1200)
+                        CaptureService.wantAt = now(); pause(400)
+                        val still = withContext(Dispatchers.Default) { Debuff.detect(svc) }
+                        if (still == null) { EventLog.add(svc, EventLog.Kind.DEBUFF, "$d 해결됨 → 사냥 계속"); lastMp = -1; continue }
+                        EventLog.add(svc, EventLog.Kind.DEBUFF, "$still 안 풀림 → 귀환")
+                    } else EventLog.add(svc, EventLog.Kind.DEBUFF, "$d 걸림 → 바로 귀환")
+                    debuffBack = true
+                    backReason = "디버프 $d"
+                    setStatus("디버프($d) → 귀환")
+                    return
+                }
             }
 
-            // MP 관리 (기능만 — 순서·수치는 추후 고도화)
-            //  · 소울: MP 낮고 HP 넉넉 → HP를 MP로
-            //  · 힐: HP 낮으면
-            //  · 주기 힐: MP가 넉넉하면 N초마다 힐
-            //  · 소울 조합: 기본 60초에 한 번, MP 25% 미만이면 25초에 한 번 → 소울 1번 + 힐 2번 (또는 익힐 1번)
-            val comboSec = if (r.mp < pr.soulLowMp) pr.soulLowSec else pr.soulSec
+            // ---- MP 관리 ----
+            //  · 소울 조합: MP ≤ 50% → 30초, MP ≥ 80% → 50초, 그 사이 → 40초마다 (HP가 넉넉할 때만)
+            //      소울 1번 + 힐 2번(F1 → F6 → 0.1초 → F6) 또는 소울 1번 + 익힐 1번
+            //  · MP ≥ 80% → N초마다 힐 2번
+            //  · HP 낮으면 힐 2번
+            val comboSec = when {
+                r.mp <= pr.soulLowMp -> pr.soulLowSec
+                r.mp >= pr.soulHighMp -> pr.soulHighSec
+                else -> pr.soulSec
+            }
             if (soulOn && r.hp >= pr.soulMinHp && now() - lastSoul >= comboSec.coerceIn(5, 600) * 1000L) {
                 press(Spot.SOUL, 700)
                 val ghOn = pr.isOn(Spot.GHEAL)
                 val how = if (pr.mpCombo == 1 && ghOn) { press(Spot.GHEAL, 700); "익힐" }
-                    else if (healOn) { press(Spot.HEAL, 800); press(Spot.HEAL, 700); "힐 2번" } else "힐 없음"
-                lastSoul = now(); lastHeal = now(); souls++
+                    else if (healOn) { healTwice(); "힐 2번" } else "힐 없음"
+                lastSoul = now(); lastHeal = now(); lastTimerHeal = now(); souls++
                 if (souls == 1 || souls % 10 == 0) EventLog.add(svc, EventLog.Kind.MP, "소울 + $how (MP ${r.mp}% · HP ${r.hp}% · ${comboSec}초 간격) · 이번 사냥 ${souls}번")
                 continue
-            } else if (healOn && r.hp <= pr.healHp && r.mp > pr.mpReturn && now() - lastHeal >= 1500) {
-                press(Spot.HEAL, 300); lastHeal = now(); heals++
-                if (heals == 1 || heals % 20 == 0) EventLog.add(svc, EventLog.Kind.MP, "힐 (HP ${r.hp}% · MP ${r.mp}%) · 이번 사냥 ${heals}번")
             } else if (healOn && pr.healTimerOn && r.mp >= pr.healTimerMp && now() - lastTimerHeal >= pr.healTimerSec.coerceIn(1, 600) * 1000L) {
-                press(Spot.HEAL, 300); lastTimerHeal = now(); lastHeal = now(); heals++
+                healTwice(); lastTimerHeal = now(); lastHeal = now(); heals++
+                if (heals == 1 || heals % 20 == 0) EventLog.add(svc, EventLog.Kind.MP, "힐 2번 (MP ${r.mp}% ≥ ${pr.healTimerMp}%) · 이번 사냥 ${heals}번")
+            } else if (healOn && r.hp <= pr.healHp && r.mp >= 10 && now() - lastHeal >= 1500) {
+                healTwice(); lastHeal = now(); heals++
+                if (heals == 1 || heals % 20 == 0) EventLog.add(svc, EventLog.Kind.MP, "힐 2번 (HP ${r.hp}% · MP ${r.mp}%) · 이번 사냥 ${heals}번")
             }
 
-            // ATS 켜져 있는데 HP가 줄었으면(맞는 중) → 바로 텔레포트 (연달아 누르지 않게 1.5초 간격)
-            val hpDown = lastHp >= 0 && r.hp in 1 until lastHp
-            lastHp = r.hp
-            if (pr.hitTele && teleOn && r.ats && inAts && hpDown && now() - lastTele >= 1500) {
-                DLog.i("  텔레포트: HP 감소 (${r.hp}%) → 바로 텔포")
-                EventLog.add(svc, EventLog.Kind.HIT, "공격받음 (HP ${r.hp}%) → 텔레포트")
-                press(Spot.TELE, 300)
-                lastTele = now(); lastDrop = now(); lastMp = -1; lastHp = -1; teles++
-                continue
-            }
-
-            // ATS 켜져 있는데 N초 동안 MP 그대로 → 텔레포트로 적 찾기
-            val idle = idleMs > 0 && now() - lastDrop >= idleMs && now() - lastTele >= idleMs
-            val tooLong = maxMs > 0 && now() - lastTele >= maxMs
-            if (teleOn && r.ats && inAts && (idle || tooLong)) {
-                DLog.i(if (idle) "  텔레포트: ${idleMs / 1000}초 동안 MP 그대로 (${r.mp}%)" else "  텔레포트: 마지막 텔포 후 ${maxMs / 1000}초 지남 (무조건)")
-                press(Spot.TELE, 300)
-                lastTele = now(); lastDrop = now(); lastMp = -1; teles++
-            }
-
-            // ATS 아이콘이 안 보여도 MP가 줄고 있으면(싸우는 중) ATS는 켜져 있는 것 — 같은 키라 잘못 누르면 꺼지므로 건드리지 않음
+            // ATS 꺼짐: 싸우는 중도 아닌데 6초 넘게 꺼져 있으면 → 말하는 섬 여관 + 'ATS 시간 확인' 알림
+            // (ATS 아이콘이 안 보여도 MP가 줄고 있으면 싸우는 중 — 같은 키라 함부로 누르지 않음)
             if (!r.ats && now() - lastDrop > 6000) {
                 if (atsOffSince == 0L) atsOffSince = now()
-                else if (now() - atsOffSince > 6000) {
-                    if (++atsRetry > 3) throw Stop("ATS가 자꾸 꺼져요 — 남은 ATS 시간을 확인하세요")
-                    press(Spot.ATS, 1500)
-                    atsOffSince = 0
-                }
-            } else { atsOffSince = 0; atsRetry = 0 }
+                else if (now() - atsOffSince > 6000) innAndStop("ATS가 꺼졌어요")
+            } else atsOffSince = 0
         }
+    }
+
+    /** 힐 2번: F1(퀵슬롯 탭) → F6 → 0.1초 → F6 */
+    private suspend fun healTwice() {
+        press(Spot.TAB_RESET, 100)
+        press(Spot.HEAL, 100)
+        press(Spot.HEAL, 500)
     }
 
     /** 이번 사냥을 끝낸 이유 (활동 기록용) */
@@ -1200,55 +1187,80 @@ class Hunter(private val svc: TapService) {
 
     /**
      * 화살 구매: 말하는 두루마리 › [하이네] 무기 방어구 상인 → 시반 → Buy → (은)화살 줄 개수칸 → 개수 입력 → Buy
-     * 2번까지 시도. 성공하면 true
+     * 개수 1 = 화살 5발, 한 번에 최대 999개(4,995발).
+     * 지금 개수를 읽고 → 유지 개수까지 모자란 만큼 사고 → 다시 읽어서 남은 만큼 또 삼 (±5%는 괜찮음)
+     * 예) 0발 · 유지 10,000발 → 999개 → 999개 → 2개
      */
     private suspend fun buyArrows(): Boolean {
         val pr = p
-        val have = readStock(Stock.ARROW)
-        val cnt = needOf(Stock.ARROW, have)
-        if (cnt <= 0) { DLog.i("  화살 ${have}개 > 기준 ${pr.stMin(Stock.ARROW)}개 → 안 삼"); return true }
+        val keep = pr.stKeep(Stock.ARROW)
+        val per = pr.arrowPerUnit.coerceIn(1, 1000)
+        val maxUnits = pr.arrowMaxUnits.coerceIn(1, 9999)
+        val slack = keep / 20   // ±5%
+        val start = readStock(Stock.ARROW)
+        var need = keep - (start ?: 0)
+        if (need <= slack) { DLog.i("  화살 ${start}발 (유지 ${keep}발의 5% 안) → 안 삼"); return true }
         val rowName = if (pr.silverArrow) "ROW_SILVER" else "ROW_ARROW"
         val label = if (pr.silverArrow) "은 화살" else "화살"
-        repeat(2) { n ->
-            setStatus("화살 구매 · 말하는 두루마리 → 하이네 무기 방어구 상인 (${n + 1}/2)")
-            if (find("ARROW_TITLE") == null) {
+        EventLog.add(svc, EventLog.Kind.INFO, "$label ${start ?: "?"}발 → ${keep}발 유지: ${need}발 사러 (개수 1 = ${per}발)")
+        var fails = 0; var buys = 0; var boughtUnits = 0
+        while (need > slack && fails < 2 && buys < 10) {
+            val units = ((need + per - 1) / per).coerceIn(1, maxUnits)
+            if (!buyArrowOnce(rowName, label, units, fails)) { fails++; continue }
+            buys++; boughtUnits += units
+            pause(800)
+            // 산 뒤 지금 개수를 다시 읽어서 남은 만큼 계산 (못 읽으면 산 만큼 뺌)
+            val cur = readStock(Stock.ARROW)
+            need = if (cur != null) keep - cur else need - units * per
+            DLog.i("  $label ${units}개(${units * per}발) 샀음 → 지금 ${cur ?: "못 읽음"}발, 남은 ${need.coerceAtLeast(0)}발")
+        }
+        closeWindows()
+        if (buys > 0) EventLog.add(svc, EventLog.Kind.BUY, "$label ${boughtUnits}개(${boughtUnits * per}발) 구매 · ${buys}번 (${start ?: "?"}발 → ${keep}발 유지, 하이네 시반)")
+        if (need > slack) { EventLog.add(svc, EventLog.Kind.FAIL, "$label 구매 덜 됨 — 아직 ${need}발 모자람"); return false }
+        return true
+    }
+
+    /** 시반 구매 목록에서 화살 [units]개 한 번 사기. 시반 대화창이 없으면 두루마리로 하이네에 감 */
+    private suspend fun buyArrowOnce(rowName: String, label: String, units: Int, tries: Int): Boolean {
+        setStatus("화살 구매 · 하이네 시반 (${tries + 1}/2)")
+        if (find("ARROW_TITLE") == null) {
+            // 이미 하이네면 시반만 다시 누름, 아니면 말하는 두루마리로
+            var opened = false
+            val near = waitHit("ARROW_NPC", 800)
+            if (near != null) { svc.tap(near.x, near.y); opened = waitTpl("ARROW_TITLE", 3000) }
+            if (!opened) {
+                closeWindows()
                 if (!press(Spot.TALK_SCROLL, 1200)) throw Stop("말하는 두루마리 버튼을 정해 주세요")
-                if (!tapTpl("TALK_ARROW", 4000, 300)) { DLog.i("  두루마리에서 '[하이네] 무기 방어구 상인'을 못 찾음"); closeWindows(); return@repeat }
+                if (!tapTpl("TALK_ARROW", 4000, 300)) { DLog.i("  두루마리에서 '[하이네] 무기 방어구 상인'을 못 찾음"); closeWindows(); return false }
                 waitFor(8000) { it.zone == Zone.SAFE }
                 pause(1500)
-                // 시반 누르기 → 대화창 '시반:'
-                var opened = false
                 for (i in 0 until 3) {
                     val npc = waitHit("ARROW_NPC", 3000) ?: break
                     svc.tap(npc.x, npc.y)
                     if (waitTpl("ARROW_TITLE", 3000)) { opened = true; break }
                 }
-                if (!opened) { DLog.i("  시반 대화창 안 열림 — NPC ${Vision.last["ARROW_NPC"]}"); DLog.shot("arrow_nonpc"); closeWindows(); return@repeat }
             }
-            setStatus("화살 구매 · Buy")
-            if (!tapTpl("ARROW_BUY_BTN", 3000, 800)) { closeWindows(); return@repeat }
-            if (!waitTpl("ARROW_BUY_OK", 4000)) { DLog.i("  구매 목록 안 열림"); DLog.shot("arrow_nolist"); closeWindows(); return@repeat }
-            pause(300)
-            val row = withContext(Dispatchers.Default) { Vision.findAll(svc, rowName) }.firstOrNull()
-            if (row == null) { DLog.i("  구매 목록에 $label 줄 없음 — ${Vision.last[rowName]}"); DLog.shot("arrow_norow"); closeWindows(); return@repeat }
-            // 개수칸 = 이름 템플릿 왼쪽 위에서 (262, 49) (기준 화면, 템플릿 높이 25)
-            val k = row.h / 25f
-            setStatus("화살 구매 · $label ${cnt}개 입력")
-            svc.tap(row.left + 262 * k, row.top + 49 * k)
-            pause(700)
-            if (!typeText(cnt.toString())) { DLog.i("  개수 입력 실패"); if (svc.editField() != null) { svc.hideKeyboard(); pause(500) }; closeWindows(); return@repeat }
-            pause(500)
-            setStatus("화살 구매 · Buy")
-            if (!tapTpl("ARROW_BUY_OK", 2000, 1200)) { closeWindows(); return@repeat }
-            val end = now() + 3000
-            while (now() < end && find("ARROW_BUY_OK") != null) pause(250)
-            if (find("ARROW_BUY_OK") == null) {
-                EventLog.add(svc, EventLog.Kind.BUY, "$label ${cnt}개 구매 (${have ?: "?"}개 → ${pr.stKeep(Stock.ARROW)}개 유지, 하이네 시반)")
-                return true
-            }
-            DLog.i("  구매 목록이 안 닫힘 (아데나 부족?)"); DLog.shot("arrow_noclose"); closeWindows()
+            if (!opened) { DLog.i("  시반 대화창 안 열림 — NPC ${Vision.last["ARROW_NPC"]}"); DLog.shot("arrow_nonpc"); closeWindows(); return false }
         }
-        EventLog.add(svc, EventLog.Kind.FAIL, "$label 구매 실패 (2번 시도)")
+        setStatus("화살 구매 · Buy")
+        if (!tapTpl("ARROW_BUY_BTN", 3000, 800)) { closeWindows(); return false }
+        if (!waitTpl("ARROW_BUY_OK", 4000)) { DLog.i("  구매 목록 안 열림"); DLog.shot("arrow_nolist"); closeWindows(); return false }
+        pause(300)
+        val row = withContext(Dispatchers.Default) { Vision.findAll(svc, rowName) }.firstOrNull()
+        if (row == null) { DLog.i("  구매 목록에 $label 줄 없음 — ${Vision.last[rowName]}"); DLog.shot("arrow_norow"); closeWindows(); return false }
+        // 개수칸 = 이름 템플릿 왼쪽 위에서 (262, 49) (기준 화면, 템플릿 높이 25)
+        val k = row.h / 25f
+        setStatus("화살 구매 · $label ${units}개 입력")
+        svc.tap(row.left + 262 * k, row.top + 49 * k)
+        pause(700)
+        if (!typeText(units.toString())) { DLog.i("  개수 입력 실패"); if (svc.editField() != null) { svc.hideKeyboard(); pause(500) }; closeWindows(); return false }
+        pause(500)
+        setStatus("화살 구매 · Buy")
+        if (!tapTpl("ARROW_BUY_OK", 2000, 1200)) { closeWindows(); return false }
+        val end = now() + 3000
+        while (now() < end && find("ARROW_BUY_OK") != null) pause(250)
+        if (find("ARROW_BUY_OK") == null) return true
+        DLog.i("  구매 목록이 안 닫힘 (아데나 부족?)"); DLog.shot("arrow_noclose"); closeWindows()
         return false
     }
 
