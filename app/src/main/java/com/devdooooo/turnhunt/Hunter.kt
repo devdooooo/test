@@ -181,6 +181,7 @@ class Hunter(private val svc: TapService) {
     // ---------- 감시: 사망 · 퍼플 연결 끊김 ----------
     private var deadSince = 0L
     private var lostSince = 0L
+    private var offSince = 0L
     /** 이번 실행에서 HP 바를 제대로 읽은 적 있음 (위치가 틀려 늘 0 으로 읽히는 경우 사망으로 오인 방지) */
     private var hpSeen = false
 
@@ -192,7 +193,16 @@ class Hunter(private val svc: TapService) {
         val r = CaptureService.reading
         // 사망: 게임 화면(존 글자 보임)인데 HP 바가 3초 넘게 비어 있음
         if (r != null && r.hp >= 10) hpSeen = true
-        if (hpSeen && r != null && r.zone != Zone.UNKNOWN && r.hp == 0) {
+        // 폰 화면이 꺼졌거나 캡처가 검게 멈춘 경우는 사망이 아님 → 따로 알림 (12/22 03:18·03:20: 화면 꺼짐을 사망으로 오인)
+        val pm = svc.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
+        if (!pm.isInteractive) {
+            if (offSince == 0L) offSince = t
+            else if (t - offSince > 10_000) throw Stop("📴 폰 화면이 꺼졌어요 — 화면을 켜고 ▶ 를 다시 눌러 주세요", fatal = true)
+            deadSince = 0L; return
+        } else offSince = 0L
+        val stale = CaptureService.frameAt > 0 && t - CaptureService.frameAt > 3000
+        if (stale && r != null && r.hp == 0 && r.mp == 0) { deadSince = 0L }
+        else if (hpSeen && r != null && r.zone != Zone.UNKNOWN && r.hp == 0) {
             // HP·MP가 둘 다 0이면 바가 안 읽히는 화면(던전 시간 끝나 튕김·로딩·창 가림)일 때가 많음 → 15초 더 지켜봄 (fb 4/5)
             val limit = if (r.mp > 0) 3000L else 15_000L
             if (deadSince == 0L) deadSince = t
@@ -856,31 +866,45 @@ class Hunter(private val svc: TapService) {
                 val baseTO = withContext(Dispatchers.Default) { Vision.findAll(svc, "TIME_OVER") }.map { it.y }
                 click(Spot.OPT_STEP, 4000, 200)
                 stepAt = now()
-                // 채팅에 '던전 이용시간이 초과되었습니다'가 새로 뜨면 바로 F12 → 종료
-                // (빠르게) 전투존이 보이면 바로 다음 단계로 — 예전엔 1.5초를 무조건 기다렸음
+                // 요정사냥 방식 (12/22): 존 글자를 기다리지 않음 — 입장 직후엔 존이 몇 초 동안 '존?'이라 예전엔 5초 넘게 허비함
+                //  0.35초 뒤 바로 ATS 켜기 → 'ATS 남은시간' 글자가 보이면 ATS 사냥터 입장 확인 → 곧바로 텔레포트
+                pause(350)
+                setStatus("턴 ${turn + 1} · ATS 켜기 → 남은시간 확인")
+                press(Spot.ATS, 100)
+                var atsOk = false
                 run {
-                    val end = now() + 1500
+                    val end = now() + 5000
+                    var lastTO = 0L; var pressedAgain = false
                     while (now() < end) {
-                        val hits = withContext(Dispatchers.Default) { Vision.findAll(svc, "TIME_OVER") }
-                        if (hits.size > baseTO.size || hits.any { h -> baseTO.none { kotlin.math.abs(it - h.y) < 8 } }) {
-                            DLog.i("  채팅: 던전 이용시간 초과 (${Vision.last["TIME_OVER"]})"); timeOver()
-                        }
                         val r = CaptureService.reading
-                        if (r != null && (r.zone == Zone.COMBAT || (r.ats && r.atsTime))) break
+                        if (r != null && r.ats && r.atsTime) { atsOk = true; break }
+                        if (now() - lastTO > 400) {
+                            lastTO = now()
+                            // 채팅에 '던전 이용시간이 초과되었습니다'가 새로 뜨면 바로 F12 → 종료
+                            val hits = withContext(Dispatchers.Default) { Vision.findAll(svc, "TIME_OVER") }
+                            if (hits.size > baseTO.size || hits.any { h -> baseTO.none { kotlin.math.abs(it - h.y) < 8 } }) {
+                                DLog.i("  채팅: 던전 이용시간 초과 (${Vision.last["TIME_OVER"]})"); timeOver()
+                            }
+                        }
+                        // 2.5초가 지나도 ATS가 안 켜졌으면(이동 중에 눌러서 씹힘) 한 번 더
+                        if (!pressedAgain && now() - stepAt > 2500 && r != null && !r.ats && r.zone != Zone.NORMAL) {
+                            pressedAgain = true; DLog.i("  ATS 안 켜짐 → 한 번 더"); press(Spot.ATS, 100)
+                        }
                         pause(100)
                     }
                 }
-                // ATS 시작 버튼을 눌러서 'ATS 남은시간' 글자가 뜨면 ATS 사냥터에 들어온 것
-                // 정상 입장은 1.5초 안에 존이 바뀜. 3.3초가 지나도 그대로 오렌 설벽(노멀존)이면
-                // '사용 계정의 시간제한 던전 이용시간이 초과되었습니다' → 바로 귀환하고 종료 (12/21 녹화: 계속 다시 들어가려다 맞음)
-                if (!waitFor(1800, 150) { it.zone != Zone.NORMAL || (it.ats && it.atsTime) }) timeOver()
-                // 들어온 게 확인되면(전투존) 바로 텔레포트 1번 → 바로 ATS 켜기
-                if (p.isOn(Spot.TELE) && waitFor(2000, 150) { it.zone == Zone.COMBAT || (it.ats && it.atsTime) }) {
-                    setStatus("턴 ${turn + 1} · 입장 확인 → 텔레포트 1번")
-                    DLog.i("  입장 확인 → 바로 텔레포트")
-                    press(Spot.TELE, 150); entryTeleAt = now()
+                if (atsOk) {
+                    DLog.i("  ATS 남은시간 보임 → ATS 사냥터 입장 ✓ (내딛고 %.1f초)".format((now() - stepAt) / 1000f))
+                    if (p.isOn(Spot.TELE)) {
+                        setStatus("턴 ${turn + 1} · 입장 확인 → 바로 텔레포트")
+                        press(Spot.TELE, 150); entryTeleAt = now()
+                        DLog.i("  입장 확인 → 바로 텔레포트")
+                    }
+                    return
                 }
-                if (enteredByAts()) return
+                DLog.i("  ATS 남은시간 안 보임 (존 ${CaptureService.reading?.zone?.label})")
+                // 5초가 지나도 그대로 오렌 설벽(노멀존)이면 '시간제한 던전 이용시간 초과' → 바로 귀환하고 종료 (12/21 녹화)
+                if (read().zone == Zone.NORMAL) timeOver()
                 if (waitFor(8000) { it.zone == Zone.COMBAT || (it.ats && (it.atsTime || it.zone == Zone.UNKNOWN)) }) { pause(300); return }
             }
         }

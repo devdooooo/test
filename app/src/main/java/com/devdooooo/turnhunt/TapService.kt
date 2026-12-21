@@ -522,6 +522,9 @@ class TapService : AccessibilityService() {
             compact = run
             runHide.forEach { it.visibility = if (run) View.GONE else View.VISIBLE }
             val p = Prefs(this)
+            // 실행 중엔 폰 화면이 꺼지지 않게 (자동 터치는 '사용자 조작'으로 안 쳐서 화면 꺼짐 시간이 지나면 꺼짐 → 캡처가 검게 멈춤, 12/22)
+            lp.flags = if (run) lp.flags or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                else lp.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON.inv()
             if (run) { lp.gravity = Gravity.BOTTOM or Gravity.LEFT; lp.x = 0; lp.y = 0 }
             else { lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; lp.x = p.overlayX; lp.y = p.overlayY }
             // 실행 중 작은 바는 왼쪽 검은 여백 안에만 (경험치 숫자·HP바를 가리지 않게)
