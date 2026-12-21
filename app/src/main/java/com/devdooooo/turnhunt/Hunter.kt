@@ -186,6 +186,8 @@ class Hunter(private val svc: TapService) {
     /** 기다리는 동안 계속 확인. 사망이나 연결 끊김이면 다시 시도하지 않고 바로 멈춤(fatal) */
     private fun watchdog() {
         val t = now()
+        // 리포트 창이 게임을 가리고 있으면 HP·존을 못 읽음 → 사망·연결 끊김으로 보지 않음
+        if (ReportActivity.covering()) { deadSince = 0L; lostSince = 0L; return }
         val r = CaptureService.reading
         // 사망: 게임 화면(존 글자 보임)인데 HP 바가 3초 넘게 비어 있음
         if (r != null && r.hp >= 10) hpSeen = true
