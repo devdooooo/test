@@ -299,6 +299,8 @@ class Prefs(ctx: Context) {
     val field: Boolean get() = huntMode == 1
     /** 화살이 이 개수 이하면 보충하러 감 (0 = 개수 안 봄) */
     var arrowMin: Int get() = i("arrowMin", 300); set(v) = pi("arrowMin", v)
+    /** 사냥 중 화살이 이 초 동안 안 줄면 텔레포트 (0 = 안 함) */
+    var arrowIdleSec: Int get() = i("arrowIdleSec", 5); set(v) = pi("arrowIdleSec", v)
     var atsOffBeforeReturn: Boolean get() = b("atsOff", true); set(v) = pb("atsOff", v)
     /** 디버그 기록 (로그 + 실패 화면) */
     var debugLog: Boolean get() = b("debugLog", true); set(v) = pb("debugLog", v)

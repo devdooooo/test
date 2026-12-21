@@ -1222,6 +1222,10 @@ class Hunter(private val svc: TapService) {
         var lastSoul = now(); var lastHeal = 0L; var lastTimerHeal = now(); var souls = 0; var heals = 0
         var lastEye = 0L; var lastDebuff = 0L
         var lastArrowRead = 0L; var lowArrow = 0; var arrows = -1
+        // 화살이 N초 동안 안 줄면(때릴 게 없음) 텔레포트 — 화살이 F1 탭에 있을 때만 (탭을 안 바꾸고 1초마다 읽음)
+        val idleMs = pr.arrowIdleSec.coerceIn(0, 120) * 1000L
+        val arrowFast = pr.stTab(Stock.ARROW) == 1 && (pr.arrowMin > 0 || idleMs > 0)
+        var arrowMoveAt = now(); var idleTeles = 0
         val huntMaxMs = pr.huntMaxMin.coerceIn(0, 600) * 60_000L
         backReason = "?"
         while (true) {
@@ -1253,13 +1257,21 @@ class Hunter(private val svc: TapService) {
             // HP 위험: 바로 귀환 (판독 한 번 흔들림만 거름)
             if (r.hp in 4..pr.hpReturn) { backReason = "HP 위험 ${r.hp}%"; setStatus("HP 위험 → 바로 귀환"); return }
             // 화살 개수: 3초마다 읽어서 2번 연속 기준 이하면 보충하러
-            if (pr.arrowMin > 0 && now() - lastArrowRead >= (if (pr.stTab(Stock.ARROW) == 1) 3000L else 30_000L)) {
+            if ((pr.arrowMin > 0 || arrowFast) && now() - lastArrowRead >= (if (arrowFast) 1000L else 30_000L)) {
                 lastArrowRead = now()
                 val n = if (pr.stTab(Stock.ARROW) == 1) withContext(Dispatchers.Default) { Vision.readSlotCount(svc, Vision.slotBox(pr.stSlot(Stock.ARROW))) } else readStock(Stock.ARROW)
                 if (n != null) {
+                    if (arrows < 0 || n < arrows) arrowMoveAt = now()
                     arrows = n
-                    if (n <= pr.arrowMin) { if (++lowArrow >= 2) { backReason = "화살 ${n}개 (기준 ${pr.arrowMin})"; setStatus("화살 부족 → 보충"); return } } else lowArrow = 0
+                    if (pr.arrowMin > 0 && n <= pr.arrowMin) { if (++lowArrow >= 2) { backReason = "화살 ${n}개 (기준 ${pr.arrowMin})"; setStatus("화살 부족 → 보충"); return } } else lowArrow = 0
                 }
+            }
+            // 화살이 N초 동안 그대로 = 쏠 몬스터가 없음 → 텔레포트
+            if (arrowFast && idleMs > 0 && teleOn && inAts && r.ats && now() - arrowMoveAt >= idleMs && now() - lastTele >= idleMs) {
+                press(Spot.TELE, 700)
+                lastTele = now(); arrowMoveAt = now(); teles++; idleTeles++
+                if (idleTeles == 1 || idleTeles % 20 == 0) EventLog.add(svc, EventLog.Kind.INFO, "화살이 ${idleMs / 1000}초 동안 안 줄어서 텔레포트 · 이번 사냥 ${idleTeles}번")
+                continue
             }
             // 사냥 시간 제한 → 말하는 섬 여관 + 'ATS 시간 확인' 알림
             if (huntMaxMs > 0 && now() - huntStartAt >= huntMaxMs) innAndStop("사냥 ${pr.huntMaxMin}분이 지났어요")

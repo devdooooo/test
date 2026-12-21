@@ -233,6 +233,7 @@ class MainActivity : Activity() {
             android.app.AlertDialog.Builder(this).setTitle("PC방 오라클 › ATS 가능 사냥터").setItems(pcNames) { _, i -> p.pcDungeon = i; pcBtn.text = "PC방 던전: " + pcNames[i] }.show()
         }
         num(cfg, "사냥 중 화살이 몇 발 이하면 귀환 (0 = 개수 안 봄)", p.arrowMin) { p.arrowMin = it.coerceIn(0, 99999) }
+        num(cfg, "화살이 몇 초 동안 안 줄면 텔레포트 (0 = 안 함)", p.arrowIdleSec) { p.arrowIdleSec = it.coerceIn(0, 120) }
         num(cfg, "죽으면 리스타트 후 몇 분 기다렸다가 처음부터 (기본 15)", p.deathWaitMin) { p.deathWaitMin = it.coerceIn(0, 120) }
         toggle(cfg, "여관열쇠 쓰기 전에 ATS 끄기", p.atsOffBeforeReturn) { p.atsOffBeforeReturn = it }
         toggle(cfg, "멈추면 진동", p.vibrate) { p.vibrate = it }
