@@ -419,6 +419,8 @@ class Hunter(private val svc: TapService) {
                         Phase.HUNT
                     } catch (d: Danger) {
                         guardOn = false
+                        // '발을 내딛는다'를 누른 지 10초 안인데 아직 오렌 설벽(노멀존)에서 맞는 중 = 들어가지 못함 → ATS 이용 시간 끝
+                        if (now() - stepAt < 10_000 && read().zone == Zone.NORMAL) timeOver()
                         escape(d.hp)
                         Phase.REST
                     } finally { guardOn = false }
@@ -815,13 +817,37 @@ class Hunter(private val svc: TapService) {
             if (pickOption(abyss)) {
                 setStatus("턴 ${turn + 1} · 발을 내딛는다")
                 click(Spot.OPT_STEP, 4000, 200)
+                stepAt = now()
                 // ATS 시작 버튼을 눌러서 'ATS 남은시간' 글자가 뜨면 ATS 사냥터에 들어온 것
                 pause(1500)
+                // 정상 입장은 1.5초 안에 존이 바뀜. 3.3초가 지나도 그대로 오렌 설벽(노멀존)이면
+                // '사용 계정의 시간제한 던전 이용시간이 초과되었습니다' → 바로 귀환하고 종료 (12/21 녹화: 계속 다시 들어가려다 맞음)
+                if (!waitFor(1800) { it.zone != Zone.NORMAL || (it.ats && it.atsTime) }) timeOver()
                 if (enteredByAts()) return
                 if (waitFor(8000) { it.zone == Zone.COMBAT || (it.ats && (it.atsTime || it.zone == Zone.UNKNOWN)) }) { pause(300); return }
             }
         }
         throw Stop("입장이 안 돼요 — 공간의 일그러짐 대화가 안 열리거나, 오늘 이용 시간이 끝났을 수 있어요")
+    }
+
+    /** '발을 내딛는다'를 누른 시각 */
+    private var stepAt = 0L
+
+    /** ATS 이용 시간을 다 씀 → 빨리 귀환(베르/귀환 주문서/여관열쇠)하고 프로그램 종료 */
+    private suspend fun timeOver(): Nothing {
+        guardOn = false
+        setStatus("ATS 이용 시간 끝 → 귀환하고 종료")
+        DLog.i("  발을 내딛었는데 그대로 오렌 설벽 → ATS 이용 시간 초과로 봄"); DLog.shot("time_over", force = true)
+        if (read().ats) { press(Spot.ATS, 300) }
+        // 1) 베르(설정돼 있으면 바로)  2) 귀환 주문서  3) 여관열쇠
+        if (p.key(Spot.BER) != Key.NONE) berNow()
+        else if (!press(Spot.RETURN, 300)) press(Spot.INN_KEY, 300)
+        if (!waitFor(6000) { it.zone == Zone.SAFE }) {
+            DLog.i("  첫 귀환이 안 됨 → 귀환 주문서·여관열쇠 다시")
+            if (!press(Spot.RETURN, 300)) press(Spot.INN_KEY, 300)
+            waitFor(6000) { it.zone == Zone.SAFE }
+        }
+        throw Stop("오늘 ATS 이용 시간을 다 썼어요 (매일 오전 6시 초기화) — 귀환하고 멈췄어요", done = true)
     }
 
     /** 발을 내딛은 뒤 ATS 켜기 → 5초 안에 'ATS 남은시간' 글자가 보이면 입장 확인 */
