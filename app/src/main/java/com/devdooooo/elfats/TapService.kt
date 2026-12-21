@@ -163,6 +163,12 @@ class TapService : AccessibilityService() {
             n.performAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)) {
             DLog.i("  입력 보내기 (엔터)"); return true
         }
+        return submitByButton()
+    }
+
+    /** 입력줄 오른쪽 보내기 버튼(▷)을 눌러서 보내기 */
+    fun submitByButton(): Boolean {
+        val n = editField() ?: return false
         // 같은 줄에서 입력칸 오른쪽에 있는 누를 수 있는 것 (보내기 ▷)
         val eb = android.graphics.Rect(); n.getBoundsInScreen(eb)
         var best: android.view.accessibility.AccessibilityNodeInfo? = null; var bestX = Int.MAX_VALUE
