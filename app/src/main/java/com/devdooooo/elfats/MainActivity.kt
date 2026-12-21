@@ -249,6 +249,9 @@ class MainActivity : Activity() {
         comboBtn = button(elf, "소울 조합: " + combos[p.mpCombo.coerceIn(0, 1)]) {
             android.app.AlertDialog.Builder(this).setTitle("소울 엠회복 조합").setItems(combos) { _, i -> p.mpCombo = i; comboBtn.text = "소울 조합: " + combos[i] }.show()
         }
+        toggle(elf, "무기 손상도 확인 (사냥 중 Tab → 인벤토리 첫 칸 무기 → 손상되면 비우스에서 숫돌 사서 수리)", p.dmgOn) { p.dmgOn = it }
+        num(elf, "  몇 초에 한 번 확인 (기본 15)", p.dmgSec) { p.dmgSec = it.coerceIn(5, 600) }
+        num(elf, "  손상도가 몇 이상이면 수리하러 (기본 1)", p.dmgMin) { p.dmgMin = it.coerceIn(1, 99) }
         num(elf, "소울: MP가 몇 % 이하면 (기본 50)", p.soulLowMp) { p.soulLowMp = it.coerceIn(0, 100) }
         num(elf, "  그때 몇 초에 한 번 (기본 30)", p.soulLowSec) { p.soulLowSec = it.coerceIn(5, 600) }
         num(elf, "소울: MP가 몇 % 이상이면 (기본 80)", p.soulHighMp) { p.soulHighMp = it.coerceIn(0, 100) }

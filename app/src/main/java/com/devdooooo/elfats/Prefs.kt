@@ -22,6 +22,7 @@ enum class Key(val label: String, val tpl: String?) {
     ALTG("Alt+G", "KEY_ALTG"),
     ATS("ATS", "KEY_ATS"),
     ESC("ESC", "KEY_ESC"),
+    TAB("Tab", "KEY_TAB"),
     F1("F1", "KEY_F1"), F2("F2", "KEY_F2"), F3("F3", "KEY_F3"),
     F5("F5", "KEY_F5"), F6("F6", "KEY_F6"), F7("F7", "KEY_F7"), F8("F8", "KEY_F8"),
     F9("F9", "KEY_F9"), F10("F10", "KEY_F10"), F11("F11", "KEY_F11"), F12("F12", "KEY_F12");
@@ -58,6 +59,7 @@ enum class Spot(
     HEAL("힐 (F1 탭의 F6 — F1 → F6 → 0.1초 → F6 로 2번)", "힐", Group.ENTER, 1690, 826, key = Key.F6),
     GHEAL("익힐", "익힐", Group.ENTER, 1690, 902, key = Key.NONE),
     DEBUFF_FIX("디버프 해결 (리무브 커스 등)", "디버프해결", Group.ENTER, 1760, 826, key = Key.NONE),
+    INVEN("인벤토리 열기 (Tab — 무기 손상도 확인·숫돌 수리)", "인벤", Group.ENTER, 2120, 72, key = Key.TAB),
     RESTART("죽었을 때 리스타트 버튼 (📷 등록하면 이미지로 찾음)", "리스타트", Group.ENTER, 1170, 600, tpl = "RESTART"),
 
     // 여관·정비
@@ -251,6 +253,11 @@ class Prefs(ctx: Context) {
     var avoidOn: Boolean get() = b("avoidOn", true); set(v) = pb("avoidOn", v)
     /** 디버프 아이콘(사일런스·커스 패럴라이즈·디케이 포션) 감시 */
     var debuffOn: Boolean get() = b("debuffOn", true); set(v) = pb("debuffOn", v)
+    /** 사냥 중 무기(인벤토리 첫 칸) 손상도 확인 → 손상되면 귀환 → 비우스 숫돌 구매 → 수리 */
+    var dmgOn: Boolean get() = b("dmgOn", true); set(v) = pb("dmgOn", v)
+    var dmgSec: Int get() = i("dmgSec", 15); set(v) = pi("dmgSec", v)
+    /** 손상도가 이 값 이상이면 수리하러 감 */
+    var dmgMin: Int get() = i("dmgMin", 1); set(v) = pi("dmgMin", v)
     /** 디버프 걸리면: 0 = 바로 귀환 → 풀릴 때까지 기다렸다가 마을 준비부터, 1 = 텔레포트 → 해결 키 → 안 풀리면 귀환 */
     var debuffMode: Int get() = i("debuffMode", 0); set(v) = pi("debuffMode", v)
     /** 귀환 후 디버프가 풀리기를 기다리는 최대 분 */

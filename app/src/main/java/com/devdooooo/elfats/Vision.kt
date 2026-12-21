@@ -95,6 +95,10 @@ object Vision {
         put("ORA_SHADOW", Spec(DIALOG, 0.90))                 // '그림자 신전 [Lv40~59]'
         put("ORA_SHADOW_ABYSS", Spec(DIALOG, 0.90))           // '그림자 신전:심연'
         put("SHADOW_HDR", Spec(DIALOG, 0.72))                 // 일그러짐 대화의 흰 제목 '그림자 신전' (오라클 글자에서 잘라냄)
+        put("ROW_WHET", Spec(DIALOG, 0.88))                   // 비우스 구매 목록 '숫돌' 줄
+        put("INV_CLOSE", Spec(intArrayOf(1430, 0, 1570, 60), 0.80))   // 인벤토리 창 왼쪽 위 'Close'
+        put("INV_WHET", Spec(intArrayOf(1530, 30, 1900, 720), 0.80))  // 인벤토리 안 숫돌 그림
+        put("DMG_LBL", Spec(intArrayOf(1530, 60, 1900, 720), 0.75))   // 무기 설명 '손상도:'
         Key.BUTTONS.forEach { put(it.tpl!!, Spec(null, 0.90)) }
     }
 
@@ -442,6 +446,17 @@ object Vision {
      * (devX, devY) = 개수 칸을 누른 자리(실제 화면 px). 그 둘레에서 숫자 덩어리를 찾아
      * 누른 자리에 가장 가까운 덩어리(가격·▼▲ 제외)를 읽음. 못 읽으면 null
      */
+    /**
+     * 인벤토리 무기 설명에서 '손상도: N' 읽기. '손상도:' 글자를 찾고 그 오른쪽 64px(기준 화면) 숫자를 상점 숫자 템플릿으로 읽음.
+     * 글자가 안 보이면 null. 녹화 020707: 손상도 14 → 1·4 일치율 0.95 이상
+     */
+    fun readDamage(ctx: Context): Int? {
+        val h = find(ctx, "DMG_LBL") ?: run { last["DMG"] = "글자 없음 ${last["DMG_LBL"]}"; return null }
+        val n = readShopQty(ctx, h.x + 64f * frameMap.s, h.y)
+        last["DMG"] = "${n ?: "?"} (${last["QTY"]})"
+        return n
+    }
+
     fun readShopQty(ctx: Context, devX: Float, devY: Float): Int? {
         if (!init(ctx)) return null
         val W = 120; val H = 30

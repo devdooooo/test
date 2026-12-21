@@ -408,7 +408,7 @@ class Hunter(private val svc: TapService) {
         DLog.shot("start", force = true)
         turnStartAt = now(); expStart = null
         locateKeys()
-        val needKeys = Spot.values().filter { it.isAction }.map { p.key(it) }.filter { it.tpl != null }.toSet()
+        val needKeys = Spot.values().filter { it.isAction && it != Spot.INVEN }.map { p.key(it) }.filter { it.tpl != null }.toSet()
         val lost = needKeys.filter { it !in keys }
         if (lost.isNotEmpty()) {
             throw Stop("퍼플 버튼을 못 찾았어요: ${lost.joinToString(", ") { it.label }} — 퍼플 버튼 배치를 확인하거나 설정에서 다른 키를 고르세요")
@@ -513,6 +513,7 @@ class Hunter(private val svc: TapService) {
     // ---------- 마을: 정리(판매·구매) + 어스 → 바로 출발 (버프는 ATS 안에서 하니까 안 씀) ----------
     private suspend fun restTown() {
         town()
+        if (dmgNeed > 0) repairTrip()
         earthParty()
     }
 
@@ -1247,6 +1248,10 @@ class Hunter(private val svc: TapService) {
         val arrowFast = pr.stTab(Stock.ARROW) == 1 && (pr.arrowMin > 0 || idleMs > 0)
         var arrowMoveAt = now(); var idleTeles = 0
         val huntMaxMs = pr.huntMaxMin.coerceIn(0, 600) * 60_000L
+        // 무기 손상도: N초마다 Tab → 인벤토리 첫 칸 → 손상도 (Tab 키가 있을 때만)
+        val dmgOn = pr.dmgOn && invReady()
+        if (pr.dmgOn && !dmgOn) DLog.i("  무기 손상도 확인 꺼짐 — 퍼플 'Tab' 버튼을 못 찾음 (설정의 인벤토리 키 확인)")
+        var lastDmg = now()
         backReason = "?"
         while (true) {
             pause(500)
@@ -1291,6 +1296,18 @@ class Hunter(private val svc: TapService) {
                 press(Spot.TELE, 700)
                 lastTele = now(); arrowMoveAt = now(); teles++; idleTeles++
                 if (idleTeles == 1 || idleTeles % 20 == 0) EventLog.add(svc, EventLog.Kind.INFO, "화살이 ${idleMs / 1000}초 동안 안 줄어서 텔레포트 · 이번 사냥 ${idleTeles}번")
+                continue
+            }
+            // 무기 손상도 → 손상되면 귀환 → 마을에서 숫돌 사서 수리
+            if (dmgOn && inAts && now() - lastDmg >= pr.dmgSec.coerceIn(5, 600) * 1000L) {
+                lastDmg = now()
+                val d = checkDamage()
+                lastDmg = now()
+                if (d != null && d >= pr.dmgMin.coerceIn(1, 99)) {
+                    dmgNeed = d; whetBought = false
+                    EventLog.add(svc, EventLog.Kind.INFO, "무기 손상도 $d → 귀환해서 숫돌 ${d}개 사서 수리")
+                    backReason = "무기 손상도 $d"; setStatus("무기 손상 → 귀환"); return
+                }
                 continue
             }
             // 사냥 시간 제한 → 말하는 섬 여관 + 'ATS 시간 확인' 알림
@@ -1366,6 +1383,110 @@ class Hunter(private val svc: TapService) {
         }
     }
 
+    // ---------- 무기 손상도 · 숫돌 수리 (요정사냥만) ----------
+    // 녹화 020707: Tab → 인벤토리(열면 맨 아래가 보임) → 오른쪽 스크롤바를 위로 끌어 맨 위 → 첫 칸(무기) 한 번 누름
+    //   → 설명 '손상도: 14'. 인벤토리 자리(기준 화면): 첫 칸 (1582,72), 스크롤바 x 1862, 'Close' 왼쪽 위
+
+    /** 수리할 손상도 (사냥 중 확인한 값, 0 = 없음) · 이번 마을에서 숫돌을 샀는지 */
+    private var dmgNeed = 0
+    private var whetBought = false
+
+    private fun whetItem(): BiusItem? =
+        if (dmgNeed > 0 && !whetBought) BiusItem(null, "ROW_WHET", 278f / 100f, 51f / 29f, "숫돌", null, dmgNeed.coerceIn(1, 99)) else null
+
+    /** Tab 키를 정해 두었고 퍼플 화면에서 찾았는지 */
+    private fun invReady(): Boolean { val k = p.key(Spot.INVEN); return k == Key.POS || (k != Key.NONE && keys.containsKey(k)) }
+
+    private suspend fun openInv(): Boolean {
+        if (find("INV_CLOSE") != null) return true
+        repeat(2) {
+            press(Spot.INVEN, 400)
+            val end = now() + 1500
+            while (now() < end) { if (find("INV_CLOSE") != null) return true; pause(150) }
+        }
+        DLog.i("  인벤토리가 안 열림 — ${Vision.last["INV_CLOSE"]}"); DLog.shot("inv_noopen")
+        return false
+    }
+
+    private suspend fun closeInv() {
+        repeat(2) { val c = find("INV_CLOSE") ?: return; svc.tap(c.x, c.y); pause(400) }
+    }
+
+    /** 인벤토리 오른쪽 스크롤바를 끌어서 맨 위([top]) / 맨 아래로 (Doo 녹화: 스크롤바를 손가락으로 끌어 올림) */
+    private suspend fun invScroll(top: Boolean) {
+        for ((a, b) in if (top) listOf(560f to 30f, 300f to 30f) else listOf(40f to 580f, 300f to 580f)) {
+            val (x1, y1) = Vision.toDev(1862f, a); val (x2, y2) = Vision.toDev(1862f, b)
+            svc.swipe(x1, y1, x2, y2, 400); pause(350)
+        }
+    }
+
+    /** 첫 칸(무기)을 한 번 눌러서 설명의 손상도 읽기. 인벤토리는 열린 상태 */
+    private suspend fun readWeaponDamage(): Int? {
+        repeat(2) { n ->
+            invScroll(top = true)
+            val (wx, wy) = Vision.toDev(1582f, 72f)
+            svc.tap(wx, wy); pause(500)
+            CaptureService.wantAt = now(); pause(200)
+            var d = withContext(Dispatchers.Default) { Vision.readDamage(svc) }
+            if (d == null) { pause(400); d = withContext(Dispatchers.Default) { Vision.readDamage(svc) } }
+            DLog.i("  무기 손상도 ${d ?: "못 읽음"} — ${Vision.last["DMG"]} (${n + 1}/2)")
+            if (d != null) return d
+        }
+        DLog.shot("dmg_noread")
+        return null
+    }
+
+    /** 사냥 중 확인: Tab → 맨 위 → 무기 → 손상도 → 닫기 */
+    private suspend fun checkDamage(): Int? {
+        if (!openInv()) return null
+        val d = readWeaponDamage()
+        closeInv()
+        return d
+    }
+
+    /** 마을에서 아직 숫돌을 못 샀으면 오렌 비우스에서 사고 → 수리 */
+    private suspend fun repairTrip() {
+        if (!whetBought) {
+            if (!atOren) goTown()
+            buyAllAtBius(listOfNotNull(whetItem()))
+            atOren = false
+        }
+        repairWeapon(dmgNeed)
+        dmgNeed = 0; whetBought = false
+    }
+
+    /**
+     * 숫돌로 수리: 인벤토리 맨 아래(새로 산 숫돌) → 숫돌 두 번 눌러 사용 → 맨 위로 → 무기 누름 → 손상도 다시 읽음.
+     * 첫 번에 손상도가 안 줄면 방법이 다른 것 → 멈추지 않고 기록만 남기고 사냥 계속
+     */
+    private suspend fun repairWeapon(want: Int) {
+        setStatus("숫돌로 무기 수리 (손상도 $want)")
+        if (!openInv()) { EventLog.add(svc, EventLog.Kind.FAIL, "숫돌 수리 실패 — 인벤토리가 안 열림"); return }
+        var cur = readWeaponDamage() ?: want
+        val start = cur
+        var tries = 0
+        while (cur > 0 && tries < want + 5) {
+            tries++
+            setStatus("숫돌로 무기 수리 · 손상도 $cur")
+            invScroll(top = false)
+            var w = find("INV_WHET")
+            if (w == null) { invScroll(top = false); w = find("INV_WHET") }
+            if (w == null) { DLog.i("  인벤토리에서 숫돌을 못 찾음 — ${Vision.last["INV_WHET"]}"); DLog.shot("whet_none"); break }
+            svc.tap(w.x, w.y); pause(120); svc.tap(w.x, w.y); pause(500)   // 두 번 눌러 사용
+            invScroll(top = true)
+            val (wx, wy) = Vision.toDev(1582f, 72f)
+            svc.tap(wx, wy); pause(700)                                     // 대상: 무기
+            val d = readWeaponDamage()
+            DLog.i("  숫돌 사용 $tries번째 → 손상도 ${d ?: "못 읽음"}")
+            if (d == null) continue
+            if (d >= cur && tries == 1) { DLog.shot("whet_nochange"); break }
+            cur = d
+        }
+        closeInv()
+        if (cur < start) EventLog.add(svc, EventLog.Kind.INFO, "숫돌 수리: 손상도 $start → $cur")
+        else EventLog.add(svc, EventLog.Kind.FAIL, "숫돌 수리가 안 됨 (손상도 $start 그대로) — 숫돌 쓰는 순서를 녹화해 주세요")
+    }
+
     /** 힐 2번: F1(퀵슬롯 탭) → F6 → 0.1초 → F6 */
     private suspend fun healTwice() {
         press(Spot.TAB_RESET, 100)
@@ -1416,7 +1537,8 @@ class Hunter(private val svc: TapService) {
         // 오렌 비우스 한 번에: 날빠·마물 팔기 + 뚱빨·순간이동·귀환 사기 — 팔 것(켜짐)이나 살 게 있을 때만
         // 비우스는 오렌 텔레포터 도착 자리 기준 좌표라, 먼저 두루마리 › [오렌] 텔레포터로 날아가야 함
         val sell = pr.isOn(Spot.SELL_NALPPA) || pr.isOn(Spot.SELL_MAMUL)
-        val biusBuy = listOf(Stock.RED, Stock.TP, Stock.RET).any { (needs[it] ?: 0) > 0 }
+        val whet = whetItem()
+        val biusBuy = listOf(Stock.RED, Stock.TP, Stock.RET).any { (needs[it] ?: 0) > 0 } || whet != null
         if (sell || biusBuy) {
             if (!atOren) goTown()
             if (sell) sellNalppa()
@@ -1424,7 +1546,9 @@ class Hunter(private val svc: TapService) {
             buyAllAtBius(listOfNotNull(
                 biusItem(Stock.RED, have[Stock.RED], needs[Stock.RED] ?: 0),
                 biusItem(Stock.TP, have[Stock.TP], needs[Stock.TP] ?: 0),
-                biusItem(Stock.RET, have[Stock.RET], needs[Stock.RET] ?: 0)))
+                biusItem(Stock.RET, have[Stock.RET], needs[Stock.RET] ?: 0),
+                whet))
+            if (whet != null) whetBought = true
             atOren = false
         }
         // 화살: 하이네 무기 방어구 상인(시반)에서 이미지로 — 기준 이하일 때만 유지 개수까지
@@ -1556,7 +1680,7 @@ class Hunter(private val svc: TapService) {
      * 비우스 → Buy → 목록을 넘겨 '체력 회복제' 줄 → 개수칸 → 입력 → Buy
      */
     /** 비우스에서 살 물건 한 줄: 줄 이미지 · 개수 칸 위치 비율 · 이름 · 지금 개수 · 살 개수 */
-    private class BiusItem(val st: Stock, val tpl: String, val qx: Float, val qy: Float, val label: String, val have: Int?, val need: Int) {
+    private class BiusItem(val st: Stock?, val tpl: String, val qx: Float, val qy: Float, val label: String, val have: Int?, val need: Int) {
         var modeIdx = 0
         var skips = 0
     }
@@ -1690,7 +1814,7 @@ class Hunter(private val svc: TapService) {
             while (now() < end && find("ARROW_BUY_OK") != null) pause(200)
             if (find("ARROW_BUY_OK") != null) { DLog.i("  비우스 구매 목록이 안 닫힘"); DLog.shot("bius_noclose"); closeWindows(); continue }
             for ((it, q) in entered) {
-                EventLog.add(svc, EventLog.Kind.BUY, "${it.label} ${q}개 구매 (${it.have?.let { h -> "${h}개 → " } ?: "개수 못 읽음 → "}${p.stKeep(it.st)}개 유지)")
+                EventLog.add(svc, EventLog.Kind.BUY, if (it.st == null) "${it.label} ${q}개 구매" else "${it.label} ${q}개 구매 (${it.have?.let { h -> "${h}개 → " } ?: "개수 못 읽음 → "}${p.stKeep(it.st)}개 유지)")
                 left.remove(it)
             }
         }
