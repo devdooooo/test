@@ -152,7 +152,8 @@ class CaptureService : Service() {
                     frameAt = SystemClock.uptimeMillis()
                     try {
                         // 세로 화면(다른 앱)에서는 판독하지 않음
-                        reading = if (img.width > img.height) {
+                        // 리포트 창이 게임을 가리는 동안은 판독을 바꾸지 않음 (가려진 화면을 HP 0 등으로 읽지 않게)
+                        reading = if (ReportActivity.covering()) reading else if (img.width > img.height) {
                             val pr = Prefs(this@CaptureService)
                             val r = Screen.read(img, pr)
                             // 존은 글자 모양으로 (색만 보면 눈밭·얼음에서 틀림). 애매하면 '존?'

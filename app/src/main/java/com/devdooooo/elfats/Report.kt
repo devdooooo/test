@@ -127,6 +127,15 @@ object Report {
 
 /** ATS 리포트 팝업 (게임 화면 위에 대화상자로) */
 class ReportActivity : Activity() {
+    companion object {
+        /** 리포트 창이 떠 있음 → 게임 화면이 가려져 HP를 0으로 읽음. 사망·연결 끊김 감시를 쉼 */
+        @Volatile var openAt = 0L
+        /** 리포트가 떠 있거나 닫은 지 3초 안 */
+        fun covering(): Boolean = openAt == -1L || (openAt > 0 && android.os.SystemClock.uptimeMillis() - openAt < 3000)
+    }
+    override fun onStart() { super.onStart(); openAt = -1L }
+    override fun onStop() { super.onStop(); openAt = android.os.SystemClock.uptimeMillis() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val dp = resources.displayMetrics.density
