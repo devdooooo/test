@@ -1330,9 +1330,11 @@ class Hunter(private val svc: TapService) {
         if (sell || biusBuy) {
             if (!atOren) goTown()
             if (sell) sellNalppa()
-            if ((needs[Stock.RED] ?: 0) > 0) buyRed(have[Stock.RED])
-            if ((needs[Stock.TP] ?: 0) > 0) buyTp(have[Stock.TP])
-            if ((needs[Stock.RET] ?: 0) > 0) buyRet(have[Stock.RET])
+            // 뚱빨·순간이동·귀환은 비우스 구매 창 한 번에 개수를 다 넣고 Buy 한 번으로
+            buyAllAtBius(listOfNotNull(
+                biusItem(Stock.RED, have[Stock.RED], needs[Stock.RED] ?: 0),
+                biusItem(Stock.TP, have[Stock.TP], needs[Stock.TP] ?: 0),
+                biusItem(Stock.RET, have[Stock.RET], needs[Stock.RET] ?: 0)))
             atOren = false
         }
         // 화살: 하이네 무기 방어구 상인(시반)에서 이미지로 — 기준 이하일 때만 유지 개수까지
@@ -1460,6 +1462,111 @@ class Hunter(private val svc: TapService) {
      * 뚱빨(체력 회복제) 유지: 퀵슬롯 F5 개수를 읽어서 유지 개수보다 모자란 만큼 비우스에서 삼.
      * 비우스 → Buy → 목록을 넘겨 '체력 회복제' 줄 → 개수칸 → 입력 → Buy
      */
+    /** 비우스에서 살 물건 한 줄: 줄 이미지 · 개수 칸 위치 비율 · 이름 · 지금 개수 · 살 개수 */
+    private class BiusItem(val st: Stock, val tpl: String, val qx: Float, val qy: Float, val label: String, val have: Int?, val need: Int) {
+        var modeIdx = 0
+        var skips = 0
+    }
+
+    private fun biusItem(st: Stock, have: Int?, need: Int): BiusItem? {
+        if (need <= 0) return null
+        return when (st) {
+            Stock.RED -> BiusItem(st, "ROW_RED", 334f / 162f, 52f / 32f, "뚱빨", have, need)
+            Stock.TP -> BiusItem(st, "ROW_TP", 263f / 172f, 50f / 29f, "순간이동 주문서", have, need)
+            Stock.RET -> if (p.retClan) BiusItem(st, "ROW_CRET", 278f / 197f, 51f / 29f, "혈맹 귀환 주문서", have, need)
+                         else BiusItem(st, "ROW_RET", 278f / 141f, 51f / 29f, "귀환 주문서", have, need)
+            else -> null
+        }
+    }
+
+    private enum class RowRes { OK, SKIP, BAD }
+
+    /** 구매 목록에서 그 줄을 찾아 개수 입력. OK=맞게 들어감, SKIP=칸은 그대로(줄 못 찾음·움직임), BAD=칸에 틀린 숫자가 들어갔을 수 있음 */
+    private suspend fun enterBiusRow(it: BiusItem, mode: Int): RowRes {
+        var row: Vision.Hit? = null
+        for (i in 0 until 24) {
+            pause(if (i == 0) 250 else 450)
+            // 맨 왼쪽 것 ('귀환 주문서'가 '혈맹 귀환 주문서' 안에서도 비슷하게 잡히는데, 진짜 줄은 글자가 더 왼쪽에서 시작)
+            val a1 = withContext(Dispatchers.Default) { Vision.findAll(svc, it.tpl) }.minByOrNull { h -> h.left }
+            if (a1 != null) {
+                // 목록이 멈춘 상태에서 같은 자리에 두 번 보여야 인정 (미끄러지는 중에 누르면 다른 줄이 눌림)
+                pause(400)
+                val a2 = withContext(Dispatchers.Default) { Vision.findAll(svc, it.tpl) }.minByOrNull { h -> h.left }
+                if (a2 != null && kotlin.math.abs(a2.top - a1.top) < 4 && kotlin.math.abs(a2.left - a1.left) < 4) { row = a2; break }
+                continue
+            }
+            val down = i < 8
+            setStatus("${it.label} · 목록 넘기는 중 (${i + 1})")
+            val (x1, y1) = Vision.toDev(700f, if (down) 480f else 330f); val (x2, y2) = Vision.toDev(700f, if (down) 330f else 480f)
+            svc.swipe(x1, y1, x2, y2, 700); pause(900)
+        }
+        if (row == null) { DLog.i("  구매 목록에 ${it.label} 줄 없음 — ${Vision.last[it.tpl]}"); DLog.shot("bius_norow_${it.tpl}"); return RowRes.SKIP }
+        val tx = row.left + it.qx * row.w
+        val ty = row.top + it.qy * row.h
+        val q = qtyFor(it.need, mode)
+        setStatus("${it.label} · ${q}개 입력 (지금 ${it.have ?: "?"}개)")
+        if (!openQty(tx, ty, row.h, 29f)) {
+            if (svc.editField() != null) { svc.hideKeyboard(); pause(400) }
+            // ▲가 눌려 칸이 1 이 됐을 수 있음
+            val g = withContext(Dispatchers.Default) { Vision.readShopQty(svc, tx, ty) }
+            return if (g == null || g == 0) RowRes.SKIP else RowRes.BAD
+        }
+        val chk = withContext(Dispatchers.Default) { Vision.findAll(svc, it.tpl) }.minByOrNull { h -> h.left }
+        if (chk != null && kotlin.math.abs(chk.top - row.top) > 6) {
+            DLog.i("  ${it.label} 줄이 움직임 → 이번엔 건너뜀"); if (svc.editField() != null) { svc.hideKeyboard(); pause(400) }
+            return RowRes.SKIP
+        }
+        return if (typeQty(tx, ty, q, it.label, mode)) RowRes.OK else RowRes.BAD
+    }
+
+    /**
+     * 비우스 구매 창을 한 번 열고 뚱빨·순간이동·귀환 개수를 다 넣은 뒤 Buy 한 번.
+     * 어떤 줄에 틀린 숫자가 들어갔으면(BAD) 그대로 사면 안 되니 창을 닫고, 남은 것만 다음 입력 방식으로 다시.
+     */
+    private suspend fun buyAllAtBius(items: List<BiusItem>) {
+        if (items.isEmpty()) return
+        val modes = qtyModeOrder()
+        val left = items.toMutableList()
+        var rounds = 0
+        while (left.isNotEmpty() && rounds < modes.size + 1) {
+            rounds++
+            if (!openShop()) continue
+            setStatus("비우스 구매 · Buy (${left.joinToString(" · ") { it.label }})")
+            if (!tapTpl("BIUS_BUY", 3000, 600)) { closeWindows(); continue }
+            if (!waitTpl("ARROW_BUY_OK", 4000)) { DLog.i("  비우스 구매 목록 안 열림"); DLog.shot("bius_nolist"); closeWindows(); continue }
+            val entered = ArrayList<Pair<BiusItem, Int>>()
+            var bad: BiusItem? = null
+            for (it in left) {
+                // 앞 물건에서 맞은 방식이 있으면 그걸로 (typeQty가 맞은 방식을 p.qtyMode에 기억)
+                val mode = if (it.modeIdx == 0) p.qtyMode.coerceIn(QTY_MODES.indices) else modes[it.modeIdx.coerceAtMost(modes.size - 1)]
+                when (enterBiusRow(it, mode)) {
+                    RowRes.OK -> entered += it to qtyFor(it.need, mode)
+                    RowRes.SKIP -> it.skips++
+                    RowRes.BAD -> { bad = it; break }
+                }
+            }
+            if (bad != null) {
+                bad.modeIdx++
+                if (bad.modeIdx >= modes.size) { EventLog.add(svc, EventLog.Kind.FAIL, "${bad.label} 구매 실패 (개수 입력이 안 맞음)"); left.remove(bad) }
+                DLog.i("  ${bad.label} 개수가 틀리게 들어감 → 창 닫고 남은 것 다시"); closeWindows(); continue
+            }
+            // 두 번 건너뛴 물건(줄을 못 찾음)은 포기
+            left.filter { it.skips >= 2 && entered.none { e -> e.first === it } }.forEach { EventLog.add(svc, EventLog.Kind.FAIL, "${it.label} 구매 실패 (목록에서 줄을 못 찾음)"); left.remove(it) }
+            if (entered.isEmpty()) { DLog.i("  넣은 물건 없음 → 창 닫음"); closeWindows(); continue }
+            pause(300)
+            setStatus("비우스 구매 · Buy 한 번 (${entered.joinToString(" · ") { "${it.first.label} ${it.second}" }})")
+            if (!tapTpl("ARROW_BUY_OK", 2000, 1000)) { closeWindows(); continue }
+            val end = now() + 3000
+            while (now() < end && find("ARROW_BUY_OK") != null) pause(200)
+            if (find("ARROW_BUY_OK") != null) { DLog.i("  비우스 구매 목록이 안 닫힘"); DLog.shot("bius_noclose"); closeWindows(); continue }
+            for ((it, q) in entered) {
+                EventLog.add(svc, EventLog.Kind.BUY, "${it.label} ${q}개 구매 (${it.have?.let { h -> "${h}개 → " } ?: "개수 못 읽음 → "}${p.stKeep(it.st)}개 유지)")
+                left.remove(it)
+            }
+        }
+        for (it in left) EventLog.add(svc, EventLog.Kind.FAIL, "${it.label} 구매 실패")
+    }
+
     private suspend fun buyRed(known: Int?) = buyAtBius(Stock.RED, "ROW_RED", 334f / 162f, 52f / 32f, "뚱빨", known)
     /** 순간이동 주문서 (퀵슬롯 F1 탭 F11, 100장 유지) */
     private suspend fun buyTp(known: Int?) = buyAtBius(Stock.TP, "ROW_TP", 263f / 172f, 50f / 29f, "순간이동 주문서", known)
