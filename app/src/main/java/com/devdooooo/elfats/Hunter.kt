@@ -348,6 +348,7 @@ class Hunter(private val svc: TapService) {
         // 말하는 두루마리(F2 탭 F9) · 축순(F2 탭 F11): 그 탭으로 바꾸고 누른 뒤, 목록에서 고르면 F1 탭으로 되돌림
         if (s == Spot.TALK_SCROLL && p.isOn(Spot.TALK_TAB) && p.key(s) != Key.NONE) { openTab(2); }
         if (s == Spot.TELEPORT && p.key(s) != Key.NONE) openTab(p.stTab(Stock.TELE))
+        if (s == Spot.WHET && p.key(s) != Key.NONE) openTab(2)
         when (val k = p.key(s)) {
             Key.NONE -> return false
             Key.POS -> { DLog.i("  [${s.short}] 위치 마커"); svc.tapSpot(s) }
@@ -512,8 +513,9 @@ class Hunter(private val svc: TapService) {
 
     // ---------- 마을: 정리(판매·구매) + 어스 → 바로 출발 (버프는 ATS 안에서 하니까 안 씀) ----------
     private suspend fun restTown() {
-        town()
+        // 무기 손상 → 숫돌(손상도만큼) 사서 수리부터, 손상도가 없어지면 재정비(판매·구매) 시작
         if (dmgNeed > 0) repairTrip()
+        town()
         earthParty()
     }
 
@@ -1416,7 +1418,13 @@ class Hunter(private val svc: TapService) {
 
     /** 인벤토리 오른쪽 스크롤바를 끌어서 맨 위([top]) / 맨 아래로 (Doo 녹화: 스크롤바를 손가락으로 끌어 올림) */
     private suspend fun invScroll(top: Boolean) {
-        for ((a, b) in if (top) listOf(560f to 30f, 300f to 30f) else listOf(40f to 580f, 300f to 580f)) {
+        if (top) {
+            // 스크롤바 맨 위를 한 번 누르면 바로 맨 위로 (끌기보다 빠르고 확실 — 사용자 요청)
+            val (x, y) = Vision.toDev(1862f, 50f)
+            svc.tap(x, y); pause(300)
+            return
+        }
+        for ((a, b) in listOf(40f to 580f, 300f to 580f)) {
             val (x1, y1) = Vision.toDev(1862f, a); val (x2, y2) = Vision.toDev(1862f, b)
             svc.swipe(x1, y1, x2, y2, 400); pause(350)
         }
@@ -1458,34 +1466,34 @@ class Hunter(private val svc: TapService) {
     }
 
     /**
-     * 숫돌로 수리: 인벤토리 맨 아래(새로 산 숫돌) → 숫돌 두 번 눌러 사용 → 맨 위로 → 무기 누름 → 손상도 다시 읽음.
-     * 첫 번에 손상도가 안 줄면 방법이 다른 것 → 멈추지 않고 기록만 남기고 사냥 계속
+     * 숫돌로 수리: 인벤토리 열기 → 맨 위 → 무기 손상도 → [F2 → F12(숫돌) → 무기 누름 → 손상도 확인]을 손상도가 없어질 때까지.
+     * 숫돌을 쓴 뒤 무기 설명에 '손상도' 글자가 없으면 = 손상 없음.
      */
     private suspend fun repairWeapon(want: Int) {
         setStatus("숫돌로 무기 수리 (손상도 $want)")
+        if (p.key(Spot.WHET) == Key.NONE) { EventLog.add(svc, EventLog.Kind.FAIL, "숫돌 수리: 숫돌 키가 '안 씀'이에요 (설정 › 숫돌)"); return }
         if (!openInv()) { EventLog.add(svc, EventLog.Kind.FAIL, "숫돌 수리 실패 — 인벤토리가 안 열림"); return }
         var cur = readWeaponDamage() ?: want
         val start = cur
         var tries = 0
+        var noLabel = 0
         while (cur > 0 && tries < want + 5) {
             tries++
-            setStatus("숫돌로 무기 수리 · 손상도 $cur")
-            invScroll(top = false)
-            var w = find("INV_WHET")
-            if (w == null) { invScroll(top = false); w = find("INV_WHET") }
-            if (w == null) { DLog.i("  인벤토리에서 숫돌을 못 찾음 — ${Vision.last["INV_WHET"]}"); DLog.shot("whet_none"); break }
-            svc.tap(w.x, w.y); pause(120); svc.tap(w.x, w.y); pause(500)   // 두 번 눌러 사용
+            setStatus("숫돌로 무기 수리 · 손상도 $cur (${tries}번째)")
+            press(Spot.WHET, 350)                                            // F2 → F12 (숫돌)
             invScroll(top = true)
             val (wx, wy) = Vision.toDev(1582f, 72f)
-            svc.tap(wx, wy); pause(700)                                     // 대상: 무기
+            svc.tap(wx, wy); pause(600)                                      // 대상: 맨 위 무기
             val d = readWeaponDamage()
-            DLog.i("  숫돌 사용 ${tries}번째 → 손상도 ${d ?: "못 읽음"}")
-            if (d == null) continue
-            if (d >= cur && tries == 1) { DLog.shot("whet_nochange"); break }
+            DLog.i("  숫돌 ${tries}번째 → 손상도 ${d ?: "글자 없음"}")
+            if (d == null) { if (++noLabel >= 1) { cur = 0; break } else continue }   // '손상도' 글자가 없으면 손상 없음
+            noLabel = 0
+            if (d >= cur && tries >= 3) { DLog.shot("whet_nochange"); break }
             cur = d
         }
+        tabReset()
         closeInv()
-        if (cur < start) EventLog.add(svc, EventLog.Kind.INFO, "숫돌 수리: 손상도 $start → $cur")
+        if (cur < start) EventLog.add(svc, EventLog.Kind.INFO, "숫돌 수리: 손상도 $start → $cur (숫돌 ${tries}개)")
         else EventLog.add(svc, EventLog.Kind.FAIL, "숫돌 수리가 안 됨 (손상도 $start 그대로) — 숫돌 쓰는 순서를 녹화해 주세요")
     }
 
