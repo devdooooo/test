@@ -294,7 +294,7 @@ class MainActivity : Activity() {
             else num(stc, "${st.label}: 이 개수 이하면 사기", p.stMin(st)) { p.setStMin(st, it) }
             num(stc, "${st.label}: 유지 개수", p.stKeep(st)) { p.setStKeep(st, it) }
         }
-        shop.addView(sub("개수 입력 방식: " + listOf("백스페이스 + 숫자 + 엔터", "숫자만 + 엔터", "백스페이스 + 한 글자씩 + 엔터", "백스페이스 + 숫자 + 보내기 버튼").getOrElse(p.qtyMode) { "?" } + " (개수 칸이 맞게 들어간 방식을 자동으로 기억해요)"))
+        shop.addView(sub("개수 입력 방식: " + listOf("백스페이스 + 숫자 + 엔터", "숫자만 + 엔터", "0 앞 커서: 끝 0 빼고 + 엔터", "백스페이스 + 한 글자씩 + 엔터", "백스페이스 + 숫자 + 보내기 버튼").getOrElse(p.qtyMode) { "?" } + " (개수 칸이 맞게 들어간 방식을 자동으로 기억해요)"))
         num(shop, "상점 터치 간격 (ms)", p.shopGap) { p.shopGap = it.coerceIn(300, 10000) }
 
         // ===== 탭 4: 리포트 (+ 관리자 기록) =====

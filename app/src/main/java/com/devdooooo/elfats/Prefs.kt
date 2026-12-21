@@ -268,7 +268,7 @@ class Prefs(ctx: Context) {
     var buyRedCnt: Int get() = i("buyRedCnt", 50); set(v) = pi("buyRedCnt", v)
     /** 뚱빨(체력 회복제) 유지 개수 — 퀵슬롯 F5 개수를 읽어 모자란 만큼 삼 */
     /** 상점 개수 입력 방식 (마지막으로 칸에 맞게 들어간 것, Hunter.QTY_MODES) */
-    var qtyMode: Int get() = i("qtyMode2", 0); set(v) = pi("qtyMode2", v)
+    var qtyMode: Int get() = i("qtyMode3", 0); set(v) = pi("qtyMode3", v)
     /** 귀환 칸(F12)에 둔 주문서: false = 귀환 주문서, true = 혈맹 귀환 주문서 */
     var retClan: Boolean get() = b("retClan", false); set(v) = pb("retClan", v)
     var redKeep: Int get() = i("redKeep", 100); set(v) = pi("redKeep", v)

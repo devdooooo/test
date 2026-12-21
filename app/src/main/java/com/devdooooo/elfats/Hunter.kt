@@ -661,16 +661,40 @@ class Hunter(private val svc: TapService) {
 
     /**
      * 개수 칸 '0'을 가운데로 누르면 커서가 0 앞에 가서 100 → 1000 → 999 가 됨 (Doo 확인).
-     * 그래서 칸은 늘 '0' 뒤쪽(오른쪽)을 누르고, 퍼플 입력창에 넣는 방식은 아래를 차례로 시도:
-     *  0: 백스페이스 + 숫자 + 엔터   1: 숫자만 + 엔터 (0100 = 100)   2: 백스페이스 + 한 글자씩 + 엔터   3: 백스페이스 + 숫자 + 보내기 버튼(▷)
+     * 너무 오른쪽(기준 화면 +10px)을 누르면 ▲ 버튼이 눌려서 1이 되고 키보드가 안 뜸 (v0.30.3 녹화).
+     * 그래서 '0' 글자의 오른쪽 끝(+4px)을 누르고, 키보드가 안 뜨면 칸을 다시 누름.
+     * 퍼플 입력창에 넣는 방식은 아래를 차례로 시도 (칸 숫자를 읽어서 맞을 때만 Buy):
+     *  0: 백스페이스 + 숫자 + 엔터   1: 숫자만 + 엔터 (0100 = 100)
+     *  2: 커서가 0 앞일 때 — 끝의 0 하나 빼고 입력 (10 + 칸의 0 = 100, 개수는 10 단위로 맞춤)
+     *  3: 백스페이스 + 한 글자씩 + 엔터   4: 백스페이스 + 숫자 + 보내기 버튼
      */
-    private val QTY_MODES = listOf("백스페이스 + 숫자 + 엔터", "숫자만 + 엔터", "백스페이스 + 한 글자씩 + 엔터", "백스페이스 + 숫자 + 보내기 버튼")
+    private val QTY_MODES = listOf("백스페이스 + 숫자 + 엔터", "숫자만 + 엔터", "0 앞 커서: 끝 0 빼고 + 엔터", "백스페이스 + 한 글자씩 + 엔터", "백스페이스 + 숫자 + 보내기 버튼")
 
-    /** 개수 칸에서 '0' 뒤쪽을 누를 자리: 칸 가운데에서 오른쪽으로 기준 화면 10px (▲ 버튼은 22px 오른쪽) */
-    private fun qtyTapX(cx: Float, rowH: Float, tplH: Float) = cx + 10f * (rowH / tplH)
+    /** 개수 칸에서 누를 자리: 칸 가운데('0')에서 오른쪽으로 기준 화면 [off]px (▲ 버튼은 22px 오른쪽, +10은 ▲가 눌림) */
+    private fun qtyTapX(cx: Float, rowH: Float, tplH: Float, off: Float = 4f) = cx + off * (rowH / tplH)
 
     /** 이번에 시도할 순서: 마지막으로 맞게 들어간 방식부터 */
     private fun qtyModeOrder(): List<Int> = (listOf(p.qtyMode) + QTY_MODES.indices).filter { it in QTY_MODES.indices }.distinct()
+
+    /** 방식 2(끝 0 빼고)는 10 단위만 됨 → 실제로 칸에 들어갈 개수 */
+    private fun qtyFor(want: Int, mode: Int) = if (mode == 2) ((want + 5) / 10 * 10).coerceIn(10, 990) else want
+
+    /**
+     * 개수 칸을 눌러서 퍼플 키보드(입력칸)를 엶. '0' 오른쪽 끝을 누르고, 안 열리면 조금씩 왼쪽을 다시 누름.
+     * ▲가 눌려 칸이 1 이 되면 false (부른 쪽에서 취소하고 다시)
+     */
+    private suspend fun openQty(cx: Float, cy: Float, rowH: Float, tplH: Float): Boolean {
+        for (off in listOf(4f, 1f, -2f)) {
+            svc.tap(qtyTapX(cx, rowH, tplH, off), cy)
+            val end = now() + 1800
+            while (now() < end) { if (svc.editField() != null) { pause(200); return true }; pause(150) }
+            CaptureService.wantAt = now(); pause(400)
+            val got = withContext(Dispatchers.Default) { Vision.readShopQty(svc, cx, cy) }
+            DLog.i("  개수 칸 눌렀는데 키보드 안 뜸 (+${off}px, 칸 ${got ?: "못 읽음"})")
+            if (got != null && got != 0) { DLog.shot("qty_up", force = true); return false }   // ▲ 눌림
+        }
+        return false
+    }
 
     private suspend fun typeWith(text: String, mode: Int): Boolean {
         val end = now() + 3000
@@ -678,12 +702,16 @@ class Hunter(private val svc: TapService) {
         pause(200)
         DLog.i("  개수 입력 방식 $mode (${QTY_MODES[mode]})")
         // 백스페이스 = 글자 '\b' (게임 칸의 '0'을 지움)
-        val full = if (mode == 1) text else "\b" + text
-        if (mode == 2) {
+        val full = when (mode) {
+            1 -> text
+            2 -> text.dropLast(1)
+            else -> "\b" + text
+        }
+        if (mode == 3) {
             for (k in 1..full.length) { if (!svc.inputText(full.take(k))) return false; pause(180) }
         } else if (!svc.inputText(full)) return false
         pause(300)
-        if (mode == 3) { if (!svc.submitByButton()) svc.submitText() } else svc.submitText()
+        if (mode == 4) { if (!svc.submitByButton()) svc.submitText() } else svc.submitText()
         pause(700)
         if (svc.editField() != null) { svc.hideKeyboard(); pause(500) }   // 키보드가 남아 있으면 닫기
         return true
@@ -1256,7 +1284,7 @@ class Hunter(private val svc: TapService) {
         val label = if (pr.silverArrow) "은 화살" else "화살"
         EventLog.add(svc, EventLog.Kind.INFO, "$label ${start ?: "?"}발 → ${keep}발 유지: ${need}발 사러 (개수 1 = ${per}발)")
         var fails = 0; var buys = 0; var boughtUnits = 0
-        while (need > slack && fails < 4 && buys < 10) {
+        while (need > slack && fails < 5 && buys < 10) {
             val units = ((need + per - 1) / per).coerceIn(1, maxUnits)
             if (!buyArrowOnce(rowName, label, units, fails)) { fails++; continue }
             fails = 0
@@ -1306,9 +1334,8 @@ class Hunter(private val svc: TapService) {
         setStatus("화살 구매 · $label ${units}개 입력")
         val qx = row.left + 262 * k; val qy = row.top + 49 * k
         val mode = qtyModeOrder()[tries.coerceIn(0, QTY_MODES.size - 1)]
-        svc.tap(qtyTapX(qx, row.h, 25f), qy)   // '0' 뒤쪽 (커서가 0 앞이면 100 → 1000)
-        pause(700)
-        if (!typeQty(qx, qy, units, label, mode)) { closeWindows(); return false }
+        if (!openQty(qx, qy, row.h, 25f)) { closeWindows(); return false }
+        if (!typeQty(qx, qy, qtyFor(units, mode), label, mode)) { closeWindows(); return false }
         pause(500)
         setStatus("화살 구매 · Buy")
         if (!tapTpl("ARROW_BUY_OK", 2000, 1200)) { closeWindows(); return false }
@@ -1371,21 +1398,21 @@ class Hunter(private val svc: TapService) {
             val tx = row.left + qx * row.w
             val ty = row.top + qy * row.h
             setStatus("$label 구매 · ${need}개 입력 (지금 ${have ?: "?"}개)")
-            svc.tap(qtyTapX(tx, row.h, 29f), ty)   // '0' 뒤쪽 (커서가 0 앞이면 100 → 1000)
-            pause(700)
+            if (!openQty(tx, ty, row.h, 29f)) { closeWindows(); return@repeat }
             // 누른 뒤에도 그 줄이 그 자리에 그대로 있는지 다시 확인 (아니면 취소)
             val chk = withContext(Dispatchers.Default) { Vision.findAll(svc, tpl) }.minByOrNull { it.left }
             if (chk != null && kotlin.math.abs(chk.top - row.top) > 6) {
                 DLog.i("  $label 줄이 움직임 → 취소하고 다시"); if (svc.editField() != null) { svc.hideKeyboard(); pause(500) }
                 closeWindows(); return@repeat
             }
-            if (!typeQty(tx, ty, need, label, modes[n])) { closeWindows(); return@repeat }
+            val q = qtyFor(need, modes[n])
+            if (!typeQty(tx, ty, q, label, modes[n])) { closeWindows(); return@repeat }
             pause(500)
             if (!tapTpl("ARROW_BUY_OK", 2000, 1200)) { closeWindows(); return@repeat }
             val end = now() + 3000
             while (now() < end && find("ARROW_BUY_OK") != null) pause(250)
             if (find("ARROW_BUY_OK") == null) {
-                EventLog.add(svc, EventLog.Kind.BUY, "$label ${need}개 구매 (${have?.let { "${it}개 → " } ?: "개수 못 읽음 → "}${pr.stKeep(st)}개 유지)")
+                EventLog.add(svc, EventLog.Kind.BUY, "$label ${q}개 구매 (${have?.let { "${it}개 → " } ?: "개수 못 읽음 → "}${pr.stKeep(st)}개 유지)")
                 return
             }
             DLog.i("  $label 구매 목록이 안 닫힘 (${n + 1}/${modes.size})"); DLog.shot("bius_noclose"); closeWindows()
