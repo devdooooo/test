@@ -1295,9 +1295,9 @@ class Hunter(private val svc: TapService) {
      */
     private suspend fun buyRed() = buyAtBius(Stock.RED, "ROW_RED", 334f / 162f, 52f / 32f, "뚱빨")
     /** 순간이동 주문서 (퀵슬롯 F1 탭 F11, 100장 유지) */
-    private suspend fun buyTp() = buyAtBius(Stock.TP, "ROW_TP", 261f / 172f, 50f / 29f, "순간이동 주문서")
+    private suspend fun buyTp() = buyAtBius(Stock.TP, "ROW_TP", 263f / 172f, 50f / 29f, "순간이동 주문서")
     /** 귀환 주문서 (퀵슬롯 F1 탭 F12, 20장 유지) */
-    private suspend fun buyRet() = buyAtBius(Stock.RET, "ROW_RET", 276f / 141f, 50f / 29f, "귀환 주문서")
+    private suspend fun buyRet() = buyAtBius(Stock.RET, "ROW_RET", 278f / 141f, 51f / 29f, "귀환 주문서")
 
     /**
      * 비우스에서 물건 하나 유지 구매 (뚱빨·순간이동·귀환 모두 같은 방식):
@@ -1320,10 +1320,11 @@ class Hunter(private val svc: TapService) {
             var row: Vision.Hit? = null
             for (i in 0 until 24) {
                 pause(500)
-                val a1 = withContext(Dispatchers.Default) { Vision.findAll(svc, tpl) }.firstOrNull()
+                // 맨 왼쪽 것 ('귀환 주문서'가 '혈맹 귀환 주문서' 안에서도 비슷하게 잡히는데, 진짜 줄은 글자가 더 왼쪽에서 시작)
+                val a1 = withContext(Dispatchers.Default) { Vision.findAll(svc, tpl) }.minByOrNull { it.left }
                 if (a1 != null) {
                     pause(500)
-                    val a2 = withContext(Dispatchers.Default) { Vision.findAll(svc, tpl) }.firstOrNull()
+                    val a2 = withContext(Dispatchers.Default) { Vision.findAll(svc, tpl) }.minByOrNull { it.left }
                     if (a2 != null && kotlin.math.abs(a2.top - a1.top) < 4 && kotlin.math.abs(a2.left - a1.left) < 4) { row = a2; break }
                     continue
                 }
@@ -1340,7 +1341,7 @@ class Hunter(private val svc: TapService) {
             svc.tap(tx, ty)
             pause(700)
             // 누른 뒤에도 그 줄이 그 자리에 그대로 있는지 다시 확인 (아니면 취소)
-            val chk = withContext(Dispatchers.Default) { Vision.findAll(svc, tpl) }.firstOrNull()
+            val chk = withContext(Dispatchers.Default) { Vision.findAll(svc, tpl) }.minByOrNull { it.left }
             if (chk != null && kotlin.math.abs(chk.top - row.top) > 6) {
                 DLog.i("  $label 줄이 움직임 → 취소하고 다시"); if (svc.editField() != null) { svc.hideKeyboard(); pause(500) }
                 closeWindows(); return@repeat

@@ -81,9 +81,9 @@ object Vision {
         put("PARTY_LEFT", Spec(intArrayOf(560, 920, 1600, 1070), 0.85))        // '파티를 떠났습니다.'
         put("PARTY_END", Spec(intArrayOf(560, 920, 1600, 1070), 0.88))         // '파티를 해산했습니다.'
         put("BIUS_BUY", Spec(DIALOG, 0.85))                                    // 비우스 대화창 'Buy'
-        put("ROW_RED", Spec(DIALOG, 0.90))
-        put("ROW_TP", Spec(DIALOG, 0.90))                                      // 구매 목록 '순간이동 주문서' 줄 (이름 글자, 판매 목록 녹화에서 자름)
-        put("ROW_RET", Spec(DIALOG, 0.92))                                     // 구매 목록 '귀환 주문서' 줄 (왼쪽 칸 선 + 이름 — '혈맹 귀환 주문서'와 구분)                                     // 구매 목록 '체력 회복제'(뚱빨) 줄: 빨간 물약 그림 + 이름
+        put("ROW_RED", Spec(DIALOG, 0.90))                                     // 구매 목록 '체력 회복제'(뚱빨) 줄: 빨간 물약 그림 + 이름
+        put("ROW_TP", Spec(DIALOG, 0.90))                                      // 구매 목록 '순간이동 주문서' 줄 (이름 글자, 비우스 구매 목록 녹화에서 자름)
+        put("ROW_RET", Spec(DIALOG, 0.95))                                     // 구매 목록 '귀환 주문서' 줄 (왼쪽 칸 선 + 이름, 비우스 구매 목록 녹화에서 자름 — 혈맹 귀환과 구분)
         put("ARROW_BUY_OK", Spec(intArrayOf(700, 560, 1030, 700), 0.80))       // 구매 목록 아래 'Buy'
         put("INNKEEPER", Spec(GAME, 0.78))
         // PC방 던전 안내인 '오라클' (말하는 섬 여관 앞)
