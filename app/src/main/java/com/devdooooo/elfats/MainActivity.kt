@@ -309,7 +309,7 @@ class MainActivity : Activity() {
         val recs = Recorder.files(this)
         recCard.addView(sub("🎥 녹화: 플로팅 바 [녹화]를 켜 두면(녹화대기) ▶ 실행부터 한 사이클(귀환)까지 자동 녹화 — 한 번에 최대 20분, 최근 5개 보관. 리포트 팝업에서도 보낼 수 있어요\n" +
             if (recs.isEmpty()) "저장된 녹화 없음" else recs.joinToString("\n") { "· ${it.name} (${it.length() / 1024 / 1024}MB)" }))
-        button(recCard, "최근 녹화 Claude에게 보내기 (공유)") {
+        button(recCard, "최근 녹화 + 기록 Claude에게 보내기 (공유)") {
             val f = Recorder.files(this).firstOrNull()
             if (f == null) Toast.makeText(this, "저장된 녹화가 없어요", Toast.LENGTH_SHORT).show() else Recorder.share(this, f)
         }
@@ -348,7 +348,7 @@ class MainActivity : Activity() {
         logText = sub("")
         if (p.admin) {
         val dbg = card("디버그 기록 (관리자)")
-        dbg.addView(sub("사이클마다 단계·터치 좌표·이미지 일치율·MP/HP/존/ATS 판독을 기록하고, 이미지를 못 찾거나 멈출 때 화면을 저장해요. 문제가 생기면 [Claude에게 보내기]로 공유 → Claude 앱을 골라 보내 주세요."))
+        dbg.addView(sub("사이클마다 단계·터치 좌표·이미지 일치율·MP/HP/존/ATS 판독을 기록하고(녹화를 보낼 때 그 시간 기록이 자동으로 같이 가요), 이미지를 못 찾거나 멈출 때 화면을 저장해요. 문제가 생기면 [Claude에게 보내기]로 공유 → Claude 앱을 골라 보내 주세요."))
         toggle(dbg, "기록 켜기", p.debugLog) { p.debugLog = it; DLog.init(this) }
         dbg.addView(logText)
         button(dbg, "Claude에게 보내기 (공유)") { DLog.share(this) }

@@ -218,15 +218,23 @@ object Recorder {
         true
     }.getOrDefault(false)
 
-    /** 공유 (Claude 앱 등) */
+    /** 공유 (Claude 앱 등): 녹화 + 그 녹화 시간의 기록(활동 기록·디버그 로그·화면)을 같이 */
     fun share(ctx: Context, f: File) {
-        val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
-        val i = Intent(Intent.ACTION_SEND).apply {
-            type = "video/mp4"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_TEXT, "두두 요정사냥 녹화 — 확인해줘")
+        val to = f.lastModified()
+        // 녹화 시작 = 파일 이름 rec_MMdd_HHmmss (올해로 맞춤), 못 읽으면 끝에서 20분 전
+        val from = runCatching {
+            val st = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.KOREA)
+            val y = SimpleDateFormat("yyyy", Locale.KOREA).format(Date(to))
+            st.parse(y + f.name.removePrefix("rec_").removeSuffix(".mp4"))!!.time
+        }.getOrDefault(to - MAX_MS)
+        val extra = runCatching { DLog.sliceFor(ctx, f.name, from - 30_000, to + 5_000) }.getOrDefault(emptyList())
+        val uris = ArrayList((listOf(f) + extra).map { FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", it) })
+        val i = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = "*/*"
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            putExtra(Intent.EXTRA_TEXT, "두두 요정사냥 녹화 + 기록 — 확인해줘")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        ctx.startActivity(Intent.createChooser(i, "녹화 보내기").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        ctx.startActivity(Intent.createChooser(i, "녹화 + 기록 보내기").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }

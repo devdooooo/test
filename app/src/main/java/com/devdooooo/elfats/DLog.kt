@@ -32,7 +32,8 @@ object DLog {
 
     fun init(ctx: Context) {
         if (dir == null) dir = File(ctx.applicationContext.filesDir, "log").apply { mkdirs() }
-        enabled = Prefs(ctx).let { it.admin && it.debugLog }
+        // 녹화 리포트에 같이 보내려고 모든 사용자에게 항상 쌓음 (관리자는 설정에서 끌 수 있음)
+        enabled = Prefs(ctx).let { !it.admin || it.debugLog }
     }
 
     private fun logFile() = dir?.let { File(it, "log.txt") }
@@ -79,6 +80,38 @@ object DLog {
                 d.listFiles { f -> f.name.endsWith(".jpg") }?.sortedByDescending { it.name }?.drop(MAX_SHOTS)?.forEach { it.delete() }
             }
         }
+    }
+
+    /**
+     * 녹화 한 편에 맞는 기록 조각을 파일로 만듦: [from]~[to] (System.currentTimeMillis) 사이의 디버그 로그 줄
+     * + 활동 기록 + 그 사이에 저장된 화면 jpg. 녹화 공유할 때 같이 보냄.
+     */
+    fun sliceFor(ctx: Context, name: String, from: Long, to: Long): List<File> {
+        val d = dir ?: File(ctx.applicationContext.filesDir, "log").apply { mkdirs() }
+        val a = tf.format(Date(from)); val b = tf.format(Date(to))
+        val out = StringBuilder()
+        out.append("두두 요정사냥 녹화 기록 — $name\n")
+        out.append("앱 ${runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull()} · 녹화 ${tf.format(Date(from))} ~ ${tf.format(Date(to))}\n")
+        out.append("화면 ${Util.screenSize(ctx).let { "${it.x}x${it.y}" }}\n\n")
+        // 활동 기록
+        out.append("===== 활동 기록 =====\n")
+        EventLog.all(ctx).filter { it.t in from..to }.forEach { out.append("${tf.format(Date(it.t))} ${it.k.icon} ${it.m}\n") }
+        // 디버그 로그 (시각 글자가 'MM-dd HH:mm:ss.SSS'라 글자 비교로 구간을 자름)
+        out.append("\n===== 디버그 로그 =====\n")
+        var inside = false
+        runCatching {
+            logFile()?.takeIf { it.exists() }?.forEachLine { line ->
+                val ts = if (line.length >= 18 && line[2] == '-' && line[5] == ' ') line.substring(0, 18) else null
+                if (ts != null) inside = ts >= a && ts <= b
+                if (inside) out.append(line).append('\n')
+            }
+        }
+        val txt = File(d, "${name.removeSuffix(".mp4")}_log.txt")
+        runCatching { txt.writeText(out.toString()) }
+        // 그 사이 화면 (파일 이름 MMdd_HHmmss_...)
+        val fa = ff.format(Date(from)); val fb = ff.format(Date(to))
+        val jpg = d.listFiles { f -> f.name.endsWith(".jpg") && f.name.take(11).let { it >= fa && it <= fb } }?.sortedBy { it.name }?.takeLast(8) ?: emptyList()
+        return listOf(txt) + jpg
     }
 
     fun files(): List<File> {
