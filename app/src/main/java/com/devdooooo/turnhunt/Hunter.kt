@@ -356,11 +356,40 @@ class Hunter(private val svc: TapService) {
         }
         DLog.i("  [${s.short}] 이미지 못 찾음 ${timeout}ms — 최고 ${Vision.last[name]}")
         DLog.shot("notfound_$name")
+        // 화면이 통째로 검게 나와서 못 찾은 거면(12/22 02:37 — 축순이 없는 줄 알고 구매하러 감) 돌아올 때까지 기다렸다 다시
+        if (waitIfBlack()) return click(s, timeout, after, fallback, double)
         if (!fallback) return false
         setStatus("$status (이미지 못 찾음 → 마커 위치)")
         if (double) svc.doubleTapSpot(s) else svc.tapSpot(s)
         pause(after)
         return true
+    }
+
+    /** 캡처 화면이 거의 다 검정 (퍼플 화면 꺼짐·다른 앱이 가림·잠깐 끊김) */
+    private fun screenBlack(): Boolean = synchronized(CaptureService.lock) {
+        val b = CaptureService.bmp ?: return false
+        val w = CaptureService.bmpW.coerceIn(1, b.width); val h = b.height
+        var bright = 0
+        for (i in 1..15) for (j in 1..15) {
+            val px = b.getPixel(w * i / 16, h * j / 16)
+            if ((android.graphics.Color.red(px) + android.graphics.Color.green(px) + android.graphics.Color.blue(px)) / 3 > 20) bright++
+        }
+        bright <= 4
+    }
+
+    /** 화면이 검으면 돌아올 때까지(최대 1분) 기다리고 true. 검지 않으면 false. 1분 넘으면 멈춤 */
+    private suspend fun waitIfBlack(): Boolean {
+        if (!screenBlack()) return false
+        DLog.i("  화면이 통째로 검게 나옴 → 돌아올 때까지 기다림 (최대 1분)")
+        val st = status; setStatus("화면이 검게 나와요 — 돌아오길 기다리는 중")
+        val end = now() + 60_000
+        while (now() < end) {
+            delay(500)
+            if (!CaptureService.active) throw Stop("화면 녹화가 꺼졌어요 — ▶ 를 다시 눌러 녹화를 허용해 주세요")
+            if (!screenBlack()) { DLog.i("  화면 돌아옴 → 다시 찾기"); setStatus(st); delay(1500); return true }
+        }
+        DLog.shot("black", force = true)
+        throw Stop("화면이 1분 넘게 검게 나와요 — 퍼플 화면이 꺼졌거나 다른 앱이 가렸어요")
     }
 
     // ---------- 전체 흐름 ----------
@@ -634,6 +663,7 @@ class Hunter(private val svc: TapService) {
             pause(150)
         }
         DLog.i("  [$name] 못 찾음 — 최고 ${Vision.last[name]}"); DLog.shot("buy_$name")
+        if (waitIfBlack()) return tapTpl(name, timeout, after, double)
         return false
     }
 
