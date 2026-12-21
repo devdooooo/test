@@ -219,7 +219,6 @@ class MainActivity : Activity() {
         num(cfg, "텔레포트: 마지막 텔포 후 몇 초 지나면 무조건 (0 = 끔)", p.teleMaxSec) { p.teleMaxSec = it.coerceIn(0, 600) }
         num(cfg, "최대 턴 수 (0 = 무제한)", p.maxTurns) { p.maxTurns = it.coerceIn(0, 999) }
         toggle(cfg, "축순이 없으면 자동 구매 (트리아 중앙 시장)", p.autoBuy) { p.autoBuy = it }
-        num(cfg, "축순 구매 개수", p.buyCount) { p.buyCount = it.coerceIn(1, 9999) }
         toggle(cfg, "입장: 버림받은 자들의 땅:심연 (끄면 버림받은 자들의 땅)", p.huntAbyss) { p.huntAbyss = it }
         val modes = arrayOf("ATS 던전 (축순 → 공간의 일그러짐)", "필드 (축순 기억 위치에서 바로 ATS)", "PC방 던전 (말섬 여관 앞 오라클)")
         lateinit var modeBtn: TextView
@@ -269,10 +268,19 @@ class MainActivity : Activity() {
         shop.addView(sub("마을에 오면: ① 오렌 잡화상(비우스)에서 날빠 판매 → ② 말하는 두루마리 › [하이네] 무기 방어구 상인(시반)에서 화살 구매 → 사냥터로.\n말하는 두루마리 즐겨찾기에 '[오렌] 텔레포터'와 '[하이네] 무기 방어구 상인'이 있어야 해요. 켜고 끄기는 [위치] › 상점에서 '날빠판매'·'화살구매' 마커를 탭."))
         toggle(shop, "마을 정리 켜기", p.townOn) { p.townOn = it }
         toggle(shop, "은 화살로 사기 (끄면 그냥 화살)", p.silverArrow) { p.silverArrow = it }
-        num(shop, "화살 구매 개수 (한 번에 최대 9999)", p.buyArrowCnt) { p.buyArrowCnt = it.coerceIn(1, 9999) }
         num(shop, "축순 구매 개수", p.buyTeleCnt) { p.buyTeleCnt = it.coerceIn(1, 9999) }
         num(shop, "와퍼 구매 개수", p.buyWaferCnt) { p.buyWaferCnt = it.coerceIn(1, 9999) }
-        num(shop, "뚱빨 유지 개수 (퀵슬롯 F5 개수를 읽어 모자란 만큼 구매)", p.redKeep) { p.redKeep = it.coerceIn(1, 9999) }
+
+        // ---- 물건 개수 유지 (모두 같은 방식) ----
+        val stc = card("물건 개수 유지 (화살·뚱빨·축순)")
+        stc.addView(sub("모두 같은 방식: 퀵슬롯 [탭]의 [칸] 숫자를 읽고 → F1 탭으로 돌아옴 → '이 개수 이하'면 '유지 개수'까지 모자란 만큼만 사요. 평소엔 늘 F1 탭, 확인할 때만 F2·F3 탭으로 가요. 축순은 트리아 시장 최저가."))
+        for (st in Stock.values()) {
+            stc.addView(sub("■ ${st.label} — 지금: F${p.stTab(st)} 탭 F${p.stSlot(st)} 칸"))
+            num(stc, "${st.label}: 퀵슬롯 탭 (1~3)", p.stTab(st)) { p.setStTab(st, it) }
+            num(stc, "${st.label}: 칸 (5~12 = F5~F12)", p.stSlot(st)) { p.setStSlot(st, it) }
+            num(stc, "${st.label}: 이 개수 이하면 사기", p.stMin(st)) { p.setStMin(st, it) }
+            num(stc, "${st.label}: 유지 개수", p.stKeep(st)) { p.setStKeep(st, it) }
+        }
         num(shop, "상점 터치 간격 (ms)", p.shopGap) { p.shopGap = it.coerceIn(300, 10000) }
 
         // ===== 탭 4: 리포트 (+ 관리자 기록) =====

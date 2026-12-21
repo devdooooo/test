@@ -407,6 +407,13 @@ object Vision {
     val SLOT_F5 = intArrayOf(1614, 912, 1658, 940)
     val SLOT_F7 = intArrayOf(1741, 912, 1806, 940)
 
+    /** 퀵슬롯 F5..F12 칸의 개수 숫자 자리 (위 줄 F5~F8, 아래 줄 F9~F12) */
+    fun slotBox(k: Int): IntArray {
+        val i = (k - 5).coerceIn(0, 7); val col = i % 4; val row = i / 4
+        val x0 = 1589 + 76 * col; val y0 = 912 + 74 * row
+        return intArrayOf(x0, y0, x0 + 65, y0 + 28)
+    }
+
     /**
      * 퀵슬롯 아이콘 오른쪽 아래 개수 숫자 읽기 (흰 숫자, 템플릿 QS_0..9 — 실제 녹화에서 자름).
      * box = 기준 좌표 [x0, y0, x1, y1]. 못 읽으면 null

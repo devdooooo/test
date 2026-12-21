@@ -45,7 +45,7 @@ enum class Spot(
     val optional: Boolean = false
 ) {
     // 입장·사냥
-    TELEPORT("축순 (축복받은 순간이동 주문서)", "축순", Group.ENTER, 2087, 446, key = Key.F6, required = true),
+    TELEPORT("축순 (퀵슬롯 F2 탭의 F11)", "축순", Group.ENTER, 2087, 446, key = Key.F11, required = true),
     BOOKMARK("축순 기억 목록 첫 줄 (##버땅12시)", "기억목록", Group.ENTER, 542, 56, tpl = "BOOKMARK"),
     PORTAL("공간의 일그러짐", "일그러짐", Group.ENTER, 1250, 540, tpl = "PORTAL"),
     OPT_LAND("대화: 버림받은 자들의 땅 (노란 줄)", "버땅선택", Group.ENTER, 590, 518, tpl = "OPT_LAND"),
@@ -70,9 +70,10 @@ enum class Spot(
 
     // 여관 가기 (여관열쇠가 안 될 때: 귀환 → 말하는 두루마리 → 말섬 여관 → 셀레나)
     RETURN("귀환 주문서", "귀환", Group.INN, 1620, 978, key = Key.NONE),
-    TALK_TAB("말하는 두루마리 ① 퀵슬롯 탭 바꾸기", "두루탭", Group.INN, 1700, 826, key = Key.F2),
+    TALK_TAB("퀵슬롯 F2 탭 열기 (두루마리·축순)", "F2탭", Group.INN, 1700, 826, key = Key.F2),
     TALK_SCROLL("말하는 두루마리 ② (퀵슬롯 F2 탭의 F9)", "말두", Group.INN, 1961, 641, key = Key.F9, required = true),
-    TAB_RESET("말하는 두루마리 ③ 위치 고른 뒤 퀵슬롯 탭 되돌리기", "탭초기화", Group.INN, 1620, 826, key = Key.F1),
+    TAB_RESET("퀵슬롯 F1 탭으로 되돌리기 (평소엔 늘 F1)", "탭초기화", Group.INN, 1620, 826, key = Key.F1),
+    TAB3("퀵슬롯 F3 탭 열기", "F3탭", Group.INN, 1780, 826, key = Key.F3),
     TALK_TOWN("두루마리 목록: [오렌] 텔레포터 (보충 마을)", "보충마을", Group.INN, 570, 133, tpl = "TALK_TOWN"),
     TALK_KENT("두루마리 목록: [켄트] 잡화 상인 (어스 받는 곳)", "켄트", Group.INN, 590, 161, tpl = "TALK_KENT"),
     PARTY_TAB("파티 초대 ① 퀵슬롯 탭 바꾸기", "파티탭", Group.TOWN, 1700, 826, key = Key.F2),
@@ -124,7 +125,26 @@ enum class Spot(
 /** 모든 설정값 저장소 */
 @Volatile private var cache: Triple<Int, Int, Layout.M>? = null
 
+/**
+ * 사는 물건 (모두 같은 방식): 퀵슬롯 [탭]의 [칸] 개수를 읽고 → F1 탭으로 돌아옴 →
+ * '이 개수 이하'면 '유지 개수'까지 모자란 만큼만 삼 (축순은 트리아 시장 최저가)
+ */
+enum class Stock(val label: String, val defTab: Int, val defSlot: Int, val defKeep: Int, val defMin: Int) {
+    ARROW("화살", 1, 7, 10000, 5000),
+    RED("뚱빨 (체력 회복제)", 1, 5, 100, 99),
+    TELE("축순", 2, 11, 100, 30)
+}
+
 class Prefs(ctx: Context) {
+    fun stTab(s: Stock) = i("st_tab_${s.name}", s.defTab).coerceIn(1, 3)
+    fun setStTab(s: Stock, v: Int) = pi("st_tab_${s.name}", v.coerceIn(1, 3))
+    fun stSlot(s: Stock) = i("st_slot_${s.name}", s.defSlot).coerceIn(5, 12)
+    fun setStSlot(s: Stock, v: Int) = pi("st_slot_${s.name}", v.coerceIn(5, 12))
+    fun stKeep(s: Stock) = i("st_keep_${s.name}", when (s) { Stock.RED -> i("redKeep", s.defKeep); Stock.TELE -> i("buyCount", s.defKeep); else -> s.defKeep })
+    fun setStKeep(s: Stock, v: Int) = pi("st_keep_${s.name}", v.coerceIn(1, 99999))
+    fun stMin(s: Stock) = i("st_min_${s.name}", s.defMin)
+    fun setStMin(s: Stock, v: Int) = pi("st_min_${s.name}", v.coerceIn(0, 99999))
+
     companion object {
         /** PC방 오라클 'ATS 가능 사냥터' (노란 글씨) — 이름, 이미지 */
         val PC_DUNGEONS = listOf(
@@ -173,7 +193,7 @@ class Prefs(ctx: Context) {
     /** 켜짐: 행동은 키가 '안 씀'이 아니면, 추가 터치는 스위치 */
     fun isOn(s: Spot) = when {
         s.isAction -> key(s) != Key.NONE
-        s.optional -> b("on_${s.name}", s == Spot.BUY_ARROW || s == Spot.SELL_NALPPA || s == Spot.SELL_MAMUL || s == Spot.BUY_RED)
+        s.optional -> b("on_${s.name}", s == Spot.BUY_ARROW || s == Spot.SELL_NALPPA || s == Spot.SELL_MAMUL || s == Spot.BUY_RED || s == Spot.BUY_TELE)
         else -> true
     }
     fun setOn(s: Spot, v: Boolean) = pb("on_${s.name}", v)
