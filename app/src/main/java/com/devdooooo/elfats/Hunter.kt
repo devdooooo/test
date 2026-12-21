@@ -1296,8 +1296,10 @@ class Hunter(private val svc: TapService) {
     private suspend fun buyRed() = buyAtBius(Stock.RED, "ROW_RED", 334f / 162f, 52f / 32f, "뚱빨")
     /** 순간이동 주문서 (퀵슬롯 F1 탭 F11, 100장 유지) */
     private suspend fun buyTp() = buyAtBius(Stock.TP, "ROW_TP", 263f / 172f, 50f / 29f, "순간이동 주문서")
-    /** 귀환 주문서 (퀵슬롯 F1 탭 F12, 20장 유지) */
-    private suspend fun buyRet() = buyAtBius(Stock.RET, "ROW_RET", 278f / 141f, 51f / 29f, "귀환 주문서")
+    /** 귀환 주문서 (퀵슬롯 F1 탭 F12, 20장 유지) — 설정에서 '귀환 주문서' / '혈맹 귀환 주문서' 중 고름 */
+    private suspend fun buyRet() =
+        if (p.retClan) buyAtBius(Stock.RET, "ROW_CRET", 278f / 197f, 51f / 29f, "혈맹 귀환 주문서")
+        else buyAtBius(Stock.RET, "ROW_RET", 278f / 141f, 51f / 29f, "귀환 주문서")
 
     /**
      * 비우스에서 물건 하나 유지 구매 (뚱빨·순간이동·귀환 모두 같은 방식):

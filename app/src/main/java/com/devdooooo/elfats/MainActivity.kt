@@ -281,6 +281,13 @@ class MainActivity : Activity() {
         stc.addView(sub("모두 같은 방식: 퀵슬롯 [탭]의 [칸] 숫자를 읽고 → F1 탭으로 돌아옴 → '이 개수 이하'면 '유지 개수'까지 모자란 만큼만 사요. 평소엔 늘 F1 탭, 확인할 때만 F2·F3 탭으로 가요. 축순은 트리아 시장 최저가."))
         for (st in Stock.values()) {
             stc.addView(sub("■ ${st.label} — 지금: F${p.stTab(st)} 탭 F${p.stSlot(st)} 칸"))
+            if (st == Stock.RET) {
+                val kinds = arrayOf("귀환 주문서", "혈맹 귀환 주문서")
+                lateinit var kb: TextView
+                kb = button(stc, "이 칸에 둔 주문서: " + kinds[if (p.retClan) 1 else 0]) {
+                    android.app.AlertDialog.Builder(this).setTitle("F${p.stSlot(st)} 칸에 둔 귀환 주문서").setItems(kinds) { _, i -> p.retClan = i == 1; kb.text = "이 칸에 둔 주문서: " + kinds[i] }.show()
+                }
+            }
             num(stc, "${st.label}: 퀵슬롯 탭 (1~3)", p.stTab(st)) { p.setStTab(st, it) }
             num(stc, "${st.label}: 칸 (5~12 = F5~F12)", p.stSlot(st)) { p.setStSlot(st, it) }
             if (st == Stock.ARROW) stc.addView(sub("화살은 유지 개수보다 5% 넘게 모자라면 사요. 개수 1 = ${p.arrowPerUnit}발, 한 번에 최대 ${p.arrowMaxUnits}개씩 나눠서 사고, 살 때마다 개수를 다시 읽어요."))
