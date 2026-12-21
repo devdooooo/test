@@ -369,7 +369,7 @@ class Hunter(private val svc: TapService) {
         val scr = Util.screenSize(svc)
         DLog.i("===== 시작 v0.${Updater.currentCode(svc)} 화면 ${scr.x}x${scr.y} · 키 " +
             Spot.values().filter { it.isAction }.joinToString(" ") { "${it.short}=${pr0.key(it).label}" } +
-            " · MP귀환${pr0.mpReturn} HP귀환${pr0.hpReturn} 베르HP${pr0.berHp} 가득${pr0.mpFull} 심연${pr0.huntAbyss} 텔포${pr0.teleIdleSec}s")
+            " · MP귀환${pr0.mpReturn} HP귀환${pr0.hpReturn} 베르HP${pr0.berHp} 가득${pr0.mpFull} 심연${pr0.huntAbyss} 텔포${pr0.teleIdleSec}s/${pr0.teleMaxSec}s HP텔포${pr0.teleHpDrop}%")
         val first = read()
         DLog.i("  첫 판독: ${first.text()}")
         DLog.shot("start", force = true)
@@ -840,12 +840,21 @@ class Hunter(private val svc: TapService) {
                 // 정상 입장은 1.5초 안에 존이 바뀜. 3.3초가 지나도 그대로 오렌 설벽(노멀존)이면
                 // '사용 계정의 시간제한 던전 이용시간이 초과되었습니다' → 바로 귀환하고 종료 (12/21 녹화: 계속 다시 들어가려다 맞음)
                 if (!waitFor(1800) { it.zone != Zone.NORMAL || (it.ats && it.atsTime) }) timeOver()
+                // 들어온 게 확인되면(전투존) 바로 텔레포트 1번 → 그다음 ATS 켜기
+                if (p.isOn(Spot.TELE) && waitFor(2000) { it.zone == Zone.COMBAT || (it.ats && it.atsTime) }) {
+                    setStatus("턴 ${turn + 1} · 입장 확인 → 텔레포트 1번")
+                    DLog.i("  입장 확인 → 바로 텔레포트")
+                    press(Spot.TELE, 400); entryTeleAt = now()
+                }
                 if (enteredByAts()) return
                 if (waitFor(8000) { it.zone == Zone.COMBAT || (it.ats && (it.atsTime || it.zone == Zone.UNKNOWN)) }) { pause(300); return }
             }
         }
         throw Stop("입장이 안 돼요 — 공간의 일그러짐 대화가 안 열리거나, 오늘 이용 시간이 끝났을 수 있어요")
     }
+
+    /** 입장하자마자 텔레포트한 시각 (사냥 시작 때 또 하지 않게) */
+    private var entryTeleAt = 0L
 
     /** '발을 내딛는다'를 누른 시각 */
     private var stepAt = 0L
@@ -1035,10 +1044,16 @@ class Hunter(private val svc: TapService) {
         var lastTele = 0L
         var teles = 0
         var unknownSince = 0L
-        if (teleOn && read().ats) {
+        if (teleOn && now() - entryTeleAt < 15_000) {
+            // 입장하자마자 이미 한 번 함
+            lastTele = entryTeleAt; lastDrop = now(); teles++
+        } else if (teleOn && read().ats) {
             setStatus("턴 ${turn + 1} · 텔레포트 (적 찾기)")
             press(Spot.TELE, 300); lastTele = now(); lastDrop = now(); teles++
         }
+        entryTeleAt = 0L
+        val hpDropPct = pr.teleHpDrop.coerceIn(0, 100)
+        val hpHist = ArrayDeque<Pair<Long, Int>>()   // 최근 1초 HP (시각, %)
         while (true) {
             pause(500)
             val r0 = CaptureService.reading
@@ -1067,11 +1082,16 @@ class Hunter(private val svc: TapService) {
             if (r.hp in 4..pr.hpReturn) { if (++lowHp >= 2) { setStatus("HP 위험 → 귀환"); return } } else lowHp = 0
             if (r.mp <= pr.mpReturn) { if (++lowMp >= 3) { setStatus("MP 부족 → 귀환"); return } } else lowMp = 0
 
-            // ATS 켜져 있는데 HP가 줄었으면(맞는 중) → 바로 텔레포트 (연달아 누르지 않게 1.5초 간격)
-            val hpDown = lastHp >= 0 && r.hp in 1 until lastHp
+            // ATS 켜져 있는데 1초 안에 HP가 N%(기본 10%) 이상 깎이면 → 바로 텔레포트 (연달아 누르지 않게 1.5초 간격)
+            val tNow = now()
+            if (r.hp > 0) hpHist.addLast(tNow to r.hp)
+            while (hpHist.isNotEmpty() && tNow - hpHist.first().first > 1000) hpHist.removeFirst()
+            val hpTop = hpHist.maxOfOrNull { it.second } ?: r.hp
+            val hpDown = hpDropPct > 0 && r.hp in 1..100 && hpTop - r.hp >= hpDropPct
             lastHp = r.hp
             if (teleOn && r.ats && inAts && hpDown && now() - lastTele >= 1500) {
-                DLog.i("  텔레포트: HP 감소 (${r.hp}%) → 바로 텔포")
+                DLog.i("  텔레포트: 1초 안에 HP ${hpTop}% → ${r.hp}% (−${hpTop - r.hp}%) → 바로 텔포")
+                hpHist.clear()
                 press(Spot.TELE, 300)
                 lastTele = now(); lastDrop = now(); lastMp = -1; lastHp = -1; teles++
                 continue

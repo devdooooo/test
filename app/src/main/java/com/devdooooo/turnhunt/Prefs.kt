@@ -169,7 +169,9 @@ class Prefs(ctx: Context) {
     var talkWait: Int get() = i("talkWait", 3000); set(v) = pi("talkWait", v)
     var buffGap: Int get() = i("buffGap", 1500); set(v) = pi("buffGap", v)
     /** ATS 중 이 초 동안 MP가 안 줄면(= 싸우는 중 아님) 텔레포트 */
-    var teleIdleSec: Int get() = i("teleIdleSec", 3); set(v) = pi("teleIdleSec", v)
+    var teleIdleSec: Int get() = i("teleIdleSec5", 5); set(v) = pi("teleIdleSec5", v)   // 기본 5초 (예전 3초 설정은 새 키로 초기화)
+    /** ATS 중 1초 안에 HP가 이 % 이상 깎이면 바로 텔레포트 (0 = 끔) */
+    var teleHpDrop: Int get() = i("teleHpDrop", 10); set(v) = pi("teleHpDrop", v)
     /** 마지막 텔레포트 후 이 초가 지나면 싸우는 중이어도 무조건 텔레포트 (0 = 끔) */
     var teleMaxSec: Int get() = i("teleMaxSec", 15); set(v) = pi("teleMaxSec", v)
     var maxTurns: Int get() = i("maxTurns", 0); set(v) = pi("maxTurns", v)
