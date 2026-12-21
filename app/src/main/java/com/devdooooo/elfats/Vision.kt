@@ -690,13 +690,21 @@ object Vision {
             w = (bx.toInt().coerceIn(0, b.width) - x0).coerceAtLeast(1); h = (by.toInt().coerceIn(0, b.height) - y0).coerceAtLeast(1)
             px = IntArray(w * h); b.getPixels(px, 0, w, x0, y0, w, h)
         }
-        val cnt = IntArray(h); val lx = IntArray(h) { Int.MAX_VALUE }; val rx = IntArray(h) { -1 }
+        // 대화창 오른쪽 금색 스크롤바·테두리는 빼고 글자 부분만 (영역 왼쪽 72%)
+        val xEnd = (w * 0.72f).toInt()
+        // 글자(밝은 점) 줄을 먼저 찾고, 그 줄의 밝은 점 중 노란 점 비율로 노란 줄/흰 줄을 가림
+        // (일그러짐 대화의 노란 글씨는 연한 노랑 ≈ RGB(190,190,155) — 예전 기준 R-B≥60은 너무 빡빡했음, v0.33.0 녹화)
+        val bright = IntArray(h); val yel = IntArray(h); val lx = IntArray(h) { Int.MAX_VALUE }; val rx = IntArray(h) { -1 }
         for (y in 0 until h) {
             var x = 0
-            while (x < w) {
+            while (x < xEnd) {
                 val c = px[y * w + x]
                 val r = c shr 16 and 0xff; val g = c shr 8 and 0xff; val bl = c and 0xff
-                if (r >= 150 && g >= 130 && r - bl >= 60 && g - bl >= 40) { cnt[y]++; if (x < lx[y]) lx[y] = x; if (x > rx[y]) rx[y] = x }
+                if (r >= 140 && g >= 130) {
+                    bright[y]++
+                    if (x < lx[y]) lx[y] = x; if (x > rx[y]) rx[y] = x
+                    if ((r + g) / 2 - bl >= 30 && kotlin.math.abs(r - g) <= 45) yel[y]++
+                }
                 x += 2
             }
         }
@@ -704,13 +712,16 @@ object Vision {
         val sc = h / 720f   // 기준 화면 대비 배율
         var y = 0
         while (y < h) {
-            if (cnt[y] < 4) { y++; continue }
-            var e = y; var gap = 0; var tot = 0; var l = Int.MAX_VALUE; var rr = -1
-            while (e < h && gap <= 2) { if (cnt[e] >= 4) { gap = 0; tot += cnt[e]; l = minOf(l, lx[e]); rr = maxOf(rr, rx[e]) } else gap++; e++ }
+            if (bright[y] < 3) { y++; continue }
+            var e = y; var gap = 0; var bt = 0; var yt = 0; var l = Int.MAX_VALUE; var rr = -1
+            while (e < h && gap <= 2) { if (bright[e] >= 3) { gap = 0; bt += bright[e]; yt += yel[e]; l = minOf(l, lx[e]); rr = maxOf(rr, rx[e]) } else gap++; e++ }
             val top = y; val bot = e - gap
             val hh = bot - top
-            if (hh >= 8 * sc && hh <= 34 * sc && rr - l >= 60 * sc && tot >= 30)
-                out += Hit(x0 + (l + rr) / 2f, y0 + (top + bot) / 2f, 1.0, (x0 + l).toFloat(), (y0 + top).toFloat(), (rr - l).toFloat(), hh.toFloat())
+            if (hh >= 8 * sc && hh <= 34 * sc && rr - l >= 60 * sc && bt >= 20 && yt >= bt * 0.3f) {
+                // 누를 곳: 글자 시작에서 조금 안쪽 (가운데를 누르면 글자 끝을 지나 빈 곳이 눌릴 수 있음)
+                val tx = x0 + l + minOf((rr - l) * 0.3f, 50f * sc)
+                out += Hit(tx, y0 + (top + bot) / 2f, yt.toDouble() / bt, (x0 + l).toFloat(), (y0 + top).toFloat(), (rr - l).toFloat(), hh.toFloat())
+            }
             y = e
         }
         return out

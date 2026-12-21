@@ -151,9 +151,9 @@ class Prefs(ctx: Context) {
         val PORTAL_DUNGEONS = listOf(
             "버림받은 자들의 땅",
             "버림받은 자들의 땅:심연",
-            "그림자 신전 1번째 줄",
-            "그림자 신전 2번째 줄",
-            "그림자 신전 3번째 줄"
+            "그림자 신전 1층",
+            "그림자 신전 2층",
+            "그림자 신전:심연"
         )
         val PC_DUNGEONS = listOf(
             "버림받은 자들의 땅" to "ORA_LAND",

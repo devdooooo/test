@@ -1142,17 +1142,19 @@ class Hunter(private val svc: TapService) {
             val sig = lines.joinToString(",") { "%.0f".format(it.y) }
             if (sig == lastSig) still++ else still = 0
             lastSig = sig
-            if (pick == null && (still >= 2 || scrolls >= 6) && lines.size >= 3) pick = lines.takeLast(3)[idx]
+            if (pick == null && (still >= 1 || scrolls >= 3) && lines.size >= 3) pick = lines.takeLast(3)[idx]
             if (pick != null) {
-                DLog.i("  그림자 신전 ${idx + 1}번째 줄 누름 (%.0f,%.0f)".format(pick.x, pick.y))
+                DLog.i("  ${Prefs.PORTAL_DUNGEONS[idx + 2]} 줄 누름 (%.0f,%.0f · 노란 비율 %.2f)".format(pick.x, pick.y, pick.score))
                 svc.tap(pick.x, pick.y)
                 pause(200)
                 return true
             }
-            // 대화창 글을 위로 밀어 아래 줄 보이기
-            val (x1, y1) = Vision.toDev(730f, 600f); val (x2, y2) = Vision.toDev(730f, 300f)
-            svc.swipe(x1, y1, x2, y2, 250); scrolls++
-            pause(350)
+            // 대화창 글을 위로 한 번만 밀어 아래 줄 보이기 (한 번이면 그림자 신전 줄이 다 보임) — 끌고 멈췄다 떼서 관성 없이
+            if (scrolls == 0) {
+                val (x1, y1) = Vision.toDev(730f, 600f); val (x2, y2) = Vision.toDev(730f, 300f)
+                svc.swipeHold(x1, y1, x2, y2, 350, 200); scrolls++
+                pause(350 + 200 + 300)
+            } else { scrolls++; pause(250) }
         }
         DLog.shot("shadow_fail")
         return false
