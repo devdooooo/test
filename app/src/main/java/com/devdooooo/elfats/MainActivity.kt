@@ -213,7 +213,7 @@ class MainActivity : Activity() {
         // ---- 턴 설정 ----
         val cfg = card("사냥 설정")
         num(cfg, "HP 위험: 이 % 이하면 바로 귀환 (기본 30)", p.hpReturn) { p.hpReturn = it.coerceIn(0, 95) }
-        num(cfg, "말하는 두루마리 후 대기 (ms)", p.talkWait) { p.talkWait = it.coerceIn(1000, 20000) }
+        num(cfg, "말하는 두루마리 후 대기 (ms)", p.talkWait) { p.talkWait = it.coerceIn(500, 20000) }
         num(cfg, "최대 사이클 수 (0 = 무제한)", p.maxTurns) { p.maxTurns = it.coerceIn(0, 999) }
         toggle(cfg, "축순이 없으면 자동 구매 (트리아 중앙 시장)", p.autoBuy) { p.autoBuy = it }
         val ptNames = Prefs.PORTAL_DUNGEONS.toTypedArray()

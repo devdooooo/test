@@ -308,10 +308,10 @@ class Hunter(private val svc: TapService) {
     private suspend fun readStock(st: Stock): Int? {
         val pr = p
         val tab = pr.stTab(st); val slot = pr.stSlot(st)
-        if (tab != 1) { openTab(tab); pause(500) }
-        CaptureService.wantAt = now(); pause(400)
+        if (tab != 1) { openTab(tab); pause(300) }
+        CaptureService.wantAt = now(); pause(300)
         var n = withContext(Dispatchers.Default) { Vision.readSlotCount(svc, Vision.slotBox(slot)) }
-        if (n == null) { pause(500); n = withContext(Dispatchers.Default) { Vision.readSlotCount(svc, Vision.slotBox(slot)) } }
+        if (n == null) { pause(400); n = withContext(Dispatchers.Default) { Vision.readSlotCount(svc, Vision.slotBox(slot)) } }
         DLog.i("  ${st.label} 개수 (F$tab 탭 F$slot): ${n ?: "못 읽음"} (${Vision.last["SLOT"]})")
         tabReset()
         return n
@@ -320,7 +320,7 @@ class Hunter(private val svc: TapService) {
     /** 개수 읽기 — 못 읽으면 한 번 더 (못 읽은 채로 '0개'로 보고 괜히 사러 가지 않게) */
     private suspend fun readStockSure(st: Stock): Int? {
         readStock(st)?.let { return it }
-        pause(600)
+        pause(300)
         return readStock(st)
     }
 
@@ -411,7 +411,15 @@ class Hunter(private val svc: TapService) {
         if (lost.isNotEmpty()) {
             throw Stop("퍼플 버튼을 못 찾았어요: ${lost.joinToString(", ") { it.label }} — 퍼플 버튼 배치를 확인하거나 설정에서 다른 키를 고르세요")
         }
-        var phase = when (first.zone) {
+        // 시작할 때 ATS가 이미 돌고 있고 사냥터(컴뱃존/ATS 남은시간) 안이면 → 마을 준비·입장 없이 바로 3번(사냥 관리)
+        resumeHunt = false
+        val resume = first.ats && (first.zone == Zone.COMBAT || first.zone == Zone.UNKNOWN || first.atsTime || (pr0.field && first.zone == Zone.NORMAL))
+        if (resume) {
+            if (!License.canRun(svc)) throw Stop("🔑 ${License.statusText(svc)}")
+            EventLog.add(svc, EventLog.Kind.INFO, "시작: ATS가 사냥터에서 돌고 있음 → 바로 사냥 관리")
+            resumeHunt = true
+        }
+        var phase = if (resume) Phase.HUNT else when (first.zone) {
             Zone.COMBAT -> Phase.HUNT
             Zone.NORMAL -> if (pr0.field) Phase.HUNT else Phase.ENTER
             Zone.SAFE -> Phase.REST
@@ -551,7 +559,7 @@ class Hunter(private val svc: TapService) {
             closeWindows(); return
         }
         waitFor(8000) { it.zone == Zone.SAFE }
-        pause(1500)
+        pause(700)
         // 이미 채팅에 있던 줄 (예전 파티 기록)
         val baseJoin = chatHits("PARTY_JOIN")
         val baseLeft = chatHits("PARTY_LEFT"); val baseEnd = chatHits("PARTY_END"); val baseEarth = chatHits("PARTY_EARTH")
@@ -598,7 +606,7 @@ class Hunter(private val svc: TapService) {
             if (!press(Spot.TALK_SCROLL, 1200)) throw Stop("말하는 두루마리 버튼을 정해 주세요")
             // 내가 등록한 마을 줄 이미지가 있으면 찾아 누르고, 없으면 마커 위치
             click(Spot.TALK_TOWN, 4000, 300)
-            if (waitFor(8000) { it.zone == Zone.SAFE }) { pause(p.talkWait.toLong()); DLog.i("  오렌 도착"); atOren = true; return }
+            if (waitFor(8000) { it.zone == Zone.SAFE }) { pause(minOf(p.talkWait, 900).toLong()); DLog.i("  오렌 도착"); atOren = true; return }
             DLog.i("  마을로 못 감 (${CaptureService.reading?.text()})"); DLog.shot("town_fail")
             closeWindows()
         }
@@ -1188,9 +1196,12 @@ class Hunter(private val svc: TapService) {
         }
     }
 
+    /** 시작할 때 ATS가 이미 사냥 중이었음 → 이번 사냥은 ATS 켜기·텔포 2번 건너뜀 */
+    private var resumeHunt = false
+
     private suspend fun hunt() {
-        ensureAts()
-        teleTwiceAfterAts()
+        if (resumeHunt) { resumeHunt = false; DLog.i("  이어서 사냥 (ATS 켜짐 확인 · 텔포 2번 건너뜀)") }
+        else { ensureAts(); teleTwiceAfterAts() }
         // 리포트: 사냥 시작 경험치
         huntStartAt = now()
         expStart = readExpStable()
@@ -1471,7 +1482,7 @@ class Hunter(private val svc: TapService) {
                 if (!press(Spot.TALK_SCROLL, 1200)) throw Stop("말하는 두루마리 버튼을 정해 주세요")
                 if (!tapTpl("TALK_ARROW", 4000, 300)) { DLog.i("  두루마리에서 '[하이네] 무기 방어구 상인'을 못 찾음"); closeWindows(); return false }
                 waitFor(8000) { it.zone == Zone.SAFE }
-                pause(1500)
+                pause(700)
                 for (i in 0 until 3) {
                     val npc = waitHit("ARROW_NPC", 3000) ?: break
                     svc.tap(npc.x, npc.y)

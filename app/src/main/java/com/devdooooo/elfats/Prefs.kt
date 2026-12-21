@@ -226,7 +226,7 @@ class Prefs(ctx: Context) {
     var restMaxMin: Int get() = i("restMaxMin", 15); set(v) = pi("restMaxMin", v)
     var buyGap: Int get() = i("buyGap", 1500); set(v) = pi("buyGap", v)
     /** 말하는 두루마리로 여관 도착까지 대기(ms) */
-    var talkWait: Int get() = i("talkWait", 3000); set(v) = pi("talkWait", v)
+    var talkWait: Int get() = i("talkWait", 1500); set(v) = pi("talkWait", v)
 
     // ---- 요정: MP 관리 (소울 + 힐) — 기능만, 수치는 추후 고도화 ----
     /** MP가 이 % 이하이고 HP가 soulMinHp % 이상이면 소울 (HP → MP) */
