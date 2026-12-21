@@ -659,6 +659,27 @@ class Hunter(private val svc: TapService) {
         return true
     }
 
+    /**
+     * 상점 개수 칸에 [want] 입력 → Buy 누르기 전에 칸 숫자를 읽어서 확인.
+     * 다르면(예: 100 입력했는데 999) 한 번 다시 입력, 그래도 다르거나 못 읽으면 false → 사지 않고 취소
+     */
+    private suspend fun typeQty(x: Float, y: Float, want: Int, what: String): Boolean {
+        repeat(2) { n ->
+            if (n > 0) { svc.tap(x, y); pause(700) }
+            if (!typeText(want.toString())) { DLog.i("  개수 입력 실패"); if (svc.editField() != null) { svc.hideKeyboard(); pause(500) }; return false }
+            CaptureService.wantAt = now(); pause(500)
+            var got = withContext(Dispatchers.Default) { Vision.readShopQty(svc, x, y) }
+            if (got == null) { pause(500); got = withContext(Dispatchers.Default) { Vision.readShopQty(svc, x, y) } }
+            DLog.i("  $what 개수 칸 확인: 입력 $want → 칸 ${got ?: "못 읽음"} (${Vision.last["QTY"]})")
+            if (got == want) return true
+            DLog.shot("qty_wrong", force = true)
+            val last = n == 1
+            EventLog.add(svc, EventLog.Kind.FAIL, "$what 개수 칸이 ${got?.let { "${it}개" } ?: "안 읽힘"} (입력 ${want}개) → ${if (last) "사지 않고 취소" else "다시 입력"}")
+            if (got == null) return false
+        }
+        return false
+    }
+
     private suspend fun closeWindows() {
         keys[Key.ESC]?.let { svc.tap(it.x, it.y); pause(400); svc.tap(it.x, it.y); pause(400) }
         tabReset()
@@ -1251,9 +1272,10 @@ class Hunter(private val svc: TapService) {
         // 개수칸 = 이름 템플릿 왼쪽 위에서 (262, 49) (기준 화면, 템플릿 높이 25)
         val k = row.h / 25f
         setStatus("화살 구매 · $label ${units}개 입력")
-        svc.tap(row.left + 262 * k, row.top + 49 * k)
+        val qx = row.left + 262 * k; val qy = row.top + 49 * k
+        svc.tap(qx, qy)
         pause(700)
-        if (!typeText(units.toString())) { DLog.i("  개수 입력 실패"); if (svc.editField() != null) { svc.hideKeyboard(); pause(500) }; closeWindows(); return false }
+        if (!typeQty(qx, qy, units, label)) { closeWindows(); return false }
         pause(500)
         setStatus("화살 구매 · Buy")
         if (!tapTpl("ARROW_BUY_OK", 2000, 1200)) { closeWindows(); return false }
@@ -1301,7 +1323,8 @@ class Hunter(private val svc: TapService) {
             // 개수칸 = 줄 템플릿(162×32) 왼쪽 위에서 (334, 52)
             val k = row.h / 32f
             setStatus("뚱빨 구매 · ${need}개 입력 (지금 ${have ?: "?"}개)")
-            svc.tap(row.left + 334 * k, row.top + 52 * k)
+            val qx = row.left + 334 * k; val qy = row.top + 52 * k
+            svc.tap(qx, qy)
             pause(700)
             // 누른 뒤에도 '체력 회복제' 줄이 그 자리에 그대로 있는지 다시 확인 (아니면 취소)
             val chk = withContext(Dispatchers.Default) { Vision.findAll(svc, "ROW_RED") }.firstOrNull()
@@ -1309,7 +1332,7 @@ class Hunter(private val svc: TapService) {
                 DLog.i("  체력 회복제 줄이 움직임 → 취소하고 다시"); if (svc.editField() != null) { svc.hideKeyboard(); pause(500) }
                 closeWindows(); return@repeat
             }
-            if (!typeText(need.toString())) { if (svc.editField() != null) { svc.hideKeyboard(); pause(500) }; closeWindows(); return@repeat }
+            if (!typeQty(qx, qy, need, "뚱빨")) { closeWindows(); return@repeat }
             pause(500)
             if (!tapTpl("ARROW_BUY_OK", 2000, 1200)) { closeWindows(); return@repeat }
             val end = now() + 3000
