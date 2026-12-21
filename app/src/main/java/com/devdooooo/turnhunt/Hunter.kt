@@ -943,7 +943,9 @@ class Hunter(private val svc: TapService) {
                     return@withContext labels.map { Vision.Hit(it.x, it.y, 2.0 + it.score) }
                 }
                 val blobs = Vision.portalBlobs(svc)
-                val tpl = Vision.findAll(svc, "PORTAL", 0.6) + Vision.findAll(svc, "PORTAL2", 0.6)
+                val inv = Vision.invLeftX
+                if (inv != null && frame == 0) DLog.i("    인벤토리 창 열림 → 그 안은 빼고 찾음")
+                val tpl = (Vision.findAll(svc, "PORTAL", 0.6) + Vision.findAll(svc, "PORTAL2", 0.6)).filter { inv == null || it.x < inv }
                 DLog.i("    보라=${blobs.joinToString(" ") { "%.0f@(%.0f,%.0f)".format(it.score, it.x, it.y) }} 이미지=${tpl.joinToString(" ") { "%.2f@(%.0f,%.0f)".format(it.score, it.x, it.y) }}")
                 // 보라 덩어리 점수 = 넓이/1000 (+ 근처 이미지 점수), 이미지만 0.72 이상이면 그것도 후보
                 blobs.map { b ->

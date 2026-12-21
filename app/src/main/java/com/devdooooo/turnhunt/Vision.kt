@@ -253,6 +253,9 @@ object Vision {
      * 실측: 일그러짐 = 넓이 380~800 (2340 기준), 눈밭·나무는 거의 0. 위쪽 버프 아이콘 줄·화면 밖 여백은 제외.
      * score = 넓이(px)
      */
+    /** 마지막 portalBlobs 때 인벤토리 창이 열려 있었으면 그 창 왼쪽 끝 (실제 화면 x), 아니면 null */
+    @Volatile var invLeftX: Float? = null
+
     fun portalBlobs(ctx: Context): List<Hit> {
         if (!init(ctx)) return emptyList()
         val rgba = Mat(); val w: Int
@@ -266,6 +269,16 @@ object Vision {
         val lm = Layout.of(crop.cols(), crop.rows())
         val img = canon(crop, lm)
         rgba.release()
+        // 인벤토리 창이 열려 있으면(오른쪽 위가 어두운 창) 그 안의 보라색 아이템을 일그러짐으로 잘못 봄 (12/21 녹화)
+        //  → 그 영역(기준 x 1494~)은 빼고 찾음
+        invLeftX = null
+        if (img.cols() >= 1870 && img.rows() >= 620) {
+            val gray = Mat(); Imgproc.cvtColor(Mat(img, Rect(1530, 60, 340, 560)), gray, Imgproc.COLOR_RGBA2GRAY)
+            val dark = Mat(); Core.compare(gray, org.opencv.core.Scalar(60.0), dark, Core.CMP_LT)
+            val frac = Core.countNonZero(dark).toDouble() / (dark.rows() * dark.cols())
+            gray.release(); dark.release()
+            if (frac >= 0.3) invLeftX = lm.x(1494f)
+        }
         val ch = ArrayList<Mat>(); Core.split(img, ch); img.release()
         val r = Mat(); val g = Mat(); val bl = Mat()
         ch[0].convertTo(r, CvType.CV_16S); ch[1].convertTo(g, CvType.CV_16S); ch[2].convertTo(bl, CvType.CV_16S)
@@ -277,7 +290,7 @@ object Vision {
         val m = Mat(); Core.bitwise_and(m1, m2, m); Core.bitwise_and(m, m3, m)
         // 게임 화면만: 가로 440~1900, 세로 60~850 (위쪽 버프 줄·아래 UI 제외)
         val keep = Mat.zeros(m.size(), m.type())
-        val gx0 = 470; val gx1 = minOf(1870, m.cols()); val gy0 = 60; val gy1 = minOf(850, m.rows())
+        val gx0 = 470; val gx1 = minOf(if (invLeftX != null) 1494 else 1870, m.cols()); val gy0 = 60; val gy1 = minOf(850, m.rows())
         if (gx1 > gx0 && gy1 > gy0) Mat(keep, Rect(gx0, gy0, gx1 - gx0, gy1 - gy0)).setTo(org.opencv.core.Scalar(255.0))
         Core.bitwise_and(m, keep, m)
         val k = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(15.0, 15.0))
