@@ -248,6 +248,17 @@ class TapService : AccessibilityService() {
     }
 
     // ---------- 플로팅 바 ----------
+    private var foldBtn: BarButton? = null
+    private var scrollView: View? = null
+
+    /** 접힘: 버튼 줄·상태 줄 숨김 (이동 손잡이 + 펼치기만 남음) */
+    private fun applyFold() {
+        val f = Prefs(this).barFolded
+        scrollView?.visibility = if (f) View.GONE else View.VISIBLE
+        statusView?.visibility = if (f) View.GONE else View.VISIBLE
+        foldBtn?.set(if (f) BarIcon.CHEVRON_R else BarIcon.CHEVRON_L, if (f) "펼치기" else "접기")
+    }
+
     private var bar: LinearLayout? = null
     private var barLp: WindowManager.LayoutParams? = null
     private var playBtn: BarButton? = null
@@ -318,11 +329,26 @@ class TapService : AccessibilityService() {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
 
+        // 버튼 줄: 짧게(버튼 5개 폭) + 옆으로 스크롤. 이동 손잡이·접기 버튼·상태 줄은 밖에 고정 (요정사냥과 같음)
+        val maxW = (5 * 54 * dp).toInt()
+        val strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val scroller = object : android.widget.HorizontalScrollView(this) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                super.onMeasure(View.MeasureSpec.makeMeasureSpec(maxW, View.MeasureSpec.AT_MOST), heightMeasureSpec)
+            }
+        }.apply {
+            isHorizontalScrollBarEnabled = true
+            isHorizontalFadingEdgeEnabled = true
+            setFadingEdgeLength((18 * dp).toInt())
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(strip)
+        }
         fun btn(icon: BarIcon, label: String, color: Int, onClick: () -> Unit) = BarButton(this, icon, label, color).apply {
             setOnClickListener { onClick() }
-        }.also { layout.addView(it) }
+        }.also { strip.addView(it) }
 
-        val handle = btn(BarIcon.GRIP, "이동", Color.GRAY) {}
+        val handle = BarButton(this, BarIcon.GRIP, "이동", Color.GRAY).also { layout.addView(it) }
+        layout.addView(scroller)
         var downX = 0f; var downY = 0f; var startX = 0; var startY = 0
         handle.setOnTouchListener { _, e ->
             when (e.action) {
@@ -362,10 +388,17 @@ class TapService : AccessibilityService() {
         // 리포트는 실행 중에도 보이게 (왼쪽 아래 작은 바에 정지와 같이)
         reportBtn.visibility = View.VISIBLE
 
+        // 접기/펼치기 (접으면 이동 손잡이 + 펼치기만)
+        foldBtn = BarButton(this, BarIcon.CHEVRON_L, "접기", 0xFFB0B0B0.toInt()).apply {
+            setOnClickListener { p.barFolded = !p.barFolded; applyFold() }
+        }.also { layout.addView(it) }
+        scrollView = scroller
+
         statusView = TextView(this).apply {
             textSize = 10f; setTextColor(Color.WHITE); maxLines = 2
             setPadding((6 * dp).toInt(), 0, 0, 0)
-            minWidth = (120 * dp).toInt()
+            minWidth = (90 * dp).toInt(); maxWidth = (150 * dp).toInt()
+            ellipsize = android.text.TextUtils.TruncateAt.END
         }
         layout.addView(statusView)
 
@@ -373,6 +406,7 @@ class TapService : AccessibilityService() {
         bar = layout
         barLp = lp
         compact = false
+        applyFold()
         refreshPlay()
         updateStatusText()
     }
@@ -469,7 +503,7 @@ class TapService : AccessibilityService() {
     fun hideOverlay() {
         editor.close()
         bar?.let { runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(it) } }
-        bar = null; barLp = null; playBtn = null; editBtn = null; statusView = null
+        bar = null; barLp = null; playBtn = null; editBtn = null; statusView = null; foldBtn = null; scrollView = null
     }
 
     fun resetOverlay() {

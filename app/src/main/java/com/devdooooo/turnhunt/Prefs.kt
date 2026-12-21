@@ -187,6 +187,8 @@ class Prefs(ctx: Context) {
     /** 관리자 모드 (제목 7번 탭) — 디버그 기록은 관리자만 */
     var admin: Boolean get() = b("admin", false); set(v) = pb("admin", v)
     /** 개선용 자동 보내기 (관리자): 10턴마다 한 턴 녹화 → GitHub에 올림 */
+    /** 플로팅 바 접힘 (이동 손잡이 + 펼치기만) */
+    var barFolded: Boolean get() = b("barFolded", false); set(v) = pb("barFolded", v)
     var fbOn: Boolean get() = b("fbOn", false); set(v) = pb("fbOn", v)
     var fbToken: String get() = sp.getString("fbToken", "") ?: ""; set(v) = sp.edit().putString("fbToken", v).apply()
     var fbSent: Int get() = i("fbSent", 0); set(v) = pi("fbSent", v)
