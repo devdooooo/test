@@ -1477,7 +1477,7 @@ class Hunter(private val svc: TapService) {
             val (wx, wy) = Vision.toDev(1582f, 72f)
             svc.tap(wx, wy); pause(700)                                     // 대상: 무기
             val d = readWeaponDamage()
-            DLog.i("  숫돌 사용 $tries번째 → 손상도 ${d ?: "못 읽음"}")
+            DLog.i("  숫돌 사용 ${tries}번째 → 손상도 ${d ?: "못 읽음"}")
             if (d == null) continue
             if (d >= cur && tries == 1) { DLog.shot("whet_nochange"); break }
             cur = d
