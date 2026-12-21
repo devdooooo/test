@@ -452,12 +452,13 @@ object Vision {
      */
     fun readDamage(ctx: Context): Int? {
         val h = find(ctx, "DMG_LBL") ?: run { last["DMG"] = "글자 없음 ${last["DMG_LBL"]}"; return null }
-        val n = readShopQty(ctx, h.x + 64f * frameMap.s, h.y)
+        // 무기 설명 글씨는 상점 숫자와 모양이 조금 달라 '5'가 0.74로 나옴 (03:45 녹화) → 기준 0.6 (0~9 중 가장 닮은 것)
+        val n = readShopQty(ctx, h.x + 64f * frameMap.s, h.y, 0.6)
         last["DMG"] = "${n ?: "?"} (${last["QTY"]})"
         return n
     }
 
-    fun readShopQty(ctx: Context, devX: Float, devY: Float): Int? {
+    fun readShopQty(ctx: Context, devX: Float, devY: Float, thr: Double = 0.75): Int? {
         if (!init(ctx)) return null
         val W = 120; val H = 30
         val part: android.graphics.Bitmap
@@ -528,7 +529,7 @@ object Vision {
                 if (m > bs) { bs = m; bc = c }
             }
             if (bs < worst) worst = bs
-            sb.append(if (bs >= 0.75) bc else '?')
+            sb.append(if (bs >= thr) bc else '?')
         }
         res.release(); wf.release()
         val txt = sb.toString()
