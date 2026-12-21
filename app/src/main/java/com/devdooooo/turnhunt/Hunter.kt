@@ -43,10 +43,12 @@ class Hunter(private val svc: TapService) {
         while (true) {
             CaptureService.wantAt = now(); pause(250)
             val e = withContext(Dispatchers.Default) { Vision.readEquip(svc) }
-            val r = e?.first; val sa = e?.second ?: 0.0; val sb = e?.third ?: 0.0
+            val icon = e?.first; val sa = e?.second ?: 0.0; val sb = e?.third ?: 0.0
+            // 아이콘 숫자 → 1 = 지능, 2 = 엠틱 (설정에서 지능이 2번이면 뒤집음)
+            val r = if (icon != null && p.intSetIs2) 3 - icon else icon
             tries++
             if (r != null || now() >= end) {
-                DLog.i("  장비 세트 읽기: ${r ?: "?"} (${tries}번 · 숫자 1=%.2f 2=%.2f)".format(sa, sb))
+                DLog.i("  장비 세트 읽기: 아이콘 ${icon ?: "?"} → ${when (r) { 1 -> "지능"; 2 -> "엠틱"; else -> "?" }} (${tries}번 · 숫자 1=%.2f 2=%.2f)".format(sa, sb))
                 return r
             }
         }
@@ -145,19 +147,35 @@ class Hunter(private val svc: TapService) {
         while (true) {
             watchdog()
             val r = CaptureService.reading
-            // 이동·입장 중 HP가 조금이라도 줄면 → 여관으로 피신 (판독 흔들림 막으려 2%↑ 두 번 연속)
+            // 오렌 대기(이동·입장 중) HP가 조금이라도 줄면 → 바로 베르(F12) 누르고 여관으로 피신
             // 노멀존(오렌 설벽 등)에서만. PC방은 사냥터 안에 바로 내려서 ATS 켜기 전에 맞는 게 당연함 → 피신하면 무한 반복 (fb 1/5)
             if (r != null && r.zone == Zone.NORMAL && r.hp > 0) {
                 if (guardHp < 0 || r.hp > guardHp) guardHp = r.hp
-                if (r.hp <= guardHp - 2) {
-                    if (++lowHits >= 2) { lowHits = 0; val top = guardHp; guardHp = -1; DLog.i("  HP 감소 $top% → ${r.hp}%"); throw Danger(r.hp) }
-                } else lowHits = 0
-            } else lowHits = 0
+                if (r.hp < guardHp) {
+                    val top = guardHp; guardHp = -1
+                    berNow()
+                    DLog.i("  HP 감소 $top% → ${r.hp}% → 베르"); throw Danger(r.hp)
+                }
+            }
             val left = end - now()
             if (left <= 0) return
-            delay(minOf(left, 250))
+            delay(minOf(left, 80))
         }
     }
+    /** 베르 키를 기다림 없이 바로 누름 (위치 모드면 마커, 키를 못 찾았으면 저장된 위치) */
+    private fun berNow() {
+        when (val k = p.key(Spot.BER)) {
+            Key.NONE -> return
+            Key.POS -> svc.tapSpot(Spot.BER)
+            else -> {
+                val h = keys[k] ?: Prefs(svc).keyPos(k)?.let { (fx, fy) -> val scr = Util.screenSize(svc); Vision.Hit(fx * scr.x, fy * scr.y, 0.0) } ?: return
+                svc.tap(h.x, h.y)
+            }
+        }
+        berAt = now()
+    }
+    private var berAt = 0L
+
     // ---------- 감시: 사망 · 퍼플 연결 끊김 ----------
     private var deadSince = 0L
     private var lostSince = 0L
@@ -354,15 +372,18 @@ class Hunter(private val svc: TapService) {
         DLog.shot("start", force = true)
         turnStartAt = now(); expStart = null
         locateKeys()
-        val needKeys = Spot.values().filter { it.isAction }.map { p.key(it) }.filter { it.tpl != null }.toSet()
+        // 시작하면 먼저 ESC로 열린 창 모두 닫기
+        setStatus("ESC로 창 모두 닫기")
+        closeWindows()
+        val needKeys = Spot.values().filter { it.isAction && it != Spot.BER }.map { p.key(it) }.filter { it.tpl != null }.toSet()
         val lost = needKeys.filter { it !in keys }
         if (lost.isNotEmpty()) {
             throw Stop("퍼플 버튼을 못 찾았어요: ${lost.joinToString(", ") { it.label }} — 퍼플 버튼 배치를 확인하거나 설정에서 다른 키를 고르세요")
         }
         // 출발점 세트: '장비 1/2' 아이콘을 찾아서 (1 = 지능, 2 = 엠틱)
         when (readSet()) {
-            2 -> { manaSet = true; DLog.i("  시작 세트: 2 (엠틱)") }
-            1 -> { manaSet = false; DLog.i("  시작 세트: 1 (지능)") }
+            2 -> { manaSet = true; DLog.i("  시작 세트: 엠틱") }
+            1 -> { manaSet = false; DLog.i("  시작 세트: 지능") }
             else -> DLog.i("  시작 세트 아이콘을 못 찾음 → ${if (manaSet) "엠틱" else "지능"}으로 봄")
         }
         var phase = when (first.zone) {
@@ -448,7 +469,9 @@ class Hunter(private val svc: TapService) {
     private suspend fun escape(hp: Int) {
         setStatus("턴 ${turn + 1} · HP 감소(${hp}%) → 여관으로 피신")
         DLog.i("  이동 중 HP ${hp}% → 여관으로 피신"); DLog.shot("escape", force = true)
-        goBack()
+        // 베르를 눌렀으면 마을(안전존)에 도착 → 마을에서 여관열쇠 쓰는 흐름으로
+        val bered = now() - berAt < 5000 && waitFor(4000) { it.zone == Zone.SAFE }
+        goBack(fromTown = bered)
         startRecover()
     }
 

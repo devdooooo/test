@@ -53,6 +53,7 @@ enum class Spot(
     ATS("ATS 켜기/끄기", "ATS", Group.ENTER, 2266, 626, key = Key.ALTG, required = true),
     TELE("텔레포트 (적 찾기)", "텔포", Group.ENTER, 2042, 874, key = Key.F11),
     TURN_UNDEAD("턴 언데드 (선택받지 못한 자)", "턴언데드", Group.ENTER, 1985, 446, key = Key.F5),
+    BER("오렌 대기 중 맞으면 바로 누를 키 (베르)", "베르", Group.ENTER, 2160, 874, key = Key.F12),
 
     // 여관·정비
     INN_KEY("여관열쇠", "여관열쇠", Group.TOWN, 2229, 637, key = Key.F10, required = true),
@@ -171,6 +172,8 @@ class Prefs(ctx: Context) {
     var teleMaxSec: Int get() = i("teleMaxSec", 15); set(v) = pi("teleMaxSec", v)
     var maxTurns: Int get() = i("maxTurns", 0); set(v) = pi("maxTurns", v)
     /** 입장할 사냥터: false = 버림받은 자들의 땅, true = 버림받은 자들의 땅:심연 */
+    /** 장비 세트 번호: false = 지능 1번·엠틱 2번 (기본), true = 지능 2번·엠틱 1번 */
+    var intSetIs2: Boolean get() = b("intSetIs2", false); set(v) = pb("intSetIs2", v)
     var huntAbyss: Boolean get() = b("huntAbyss", false); set(v) = pb("huntAbyss", v)
     /** PC방: 축순 대신 말하는 섬 여관 앞 '오라클(PC방 던전 안내인)'으로 바로 이동 */
     var pcRoom: Boolean get() = b("pcRoom", false); set(v) = pb("pcRoom", v)
