@@ -216,7 +216,12 @@ class MainActivity : Activity() {
         num(cfg, "말하는 두루마리 후 대기 (ms)", p.talkWait) { p.talkWait = it.coerceIn(1000, 20000) }
         num(cfg, "최대 사이클 수 (0 = 무제한)", p.maxTurns) { p.maxTurns = it.coerceIn(0, 999) }
         toggle(cfg, "축순이 없으면 자동 구매 (트리아 중앙 시장)", p.autoBuy) { p.autoBuy = it }
-        toggle(cfg, "입장: 버림받은 자들의 땅:심연 (끄면 버림받은 자들의 땅)", p.huntAbyss) { p.huntAbyss = it }
+        val ptNames = Prefs.PORTAL_DUNGEONS.toTypedArray()
+        lateinit var ptBtn: TextView
+        ptBtn = button(cfg, "일그러짐 사냥터: " + ptNames[p.portalDungeon.coerceIn(0, ptNames.size - 1)]) {
+            android.app.AlertDialog.Builder(this).setTitle("공간의 일그러짐 › 사냥터").setItems(ptNames) { _, i ->
+                p.portalDungeon = i; p.huntAbyss = i == 1; ptBtn.text = "일그러짐 사냥터: " + ptNames[i] }.show()
+        }
         val modes = arrayOf("ATS 던전 (축순 → 공간의 일그러짐)", "필드 (축순 기억 위치에서 바로 ATS)", "PC방 던전 (말섬 여관 앞 오라클)")
         lateinit var modeBtn: TextView
         modeBtn = button(cfg, "사냥 장소: " + modes[p.huntMode.coerceIn(0, 2)]) {

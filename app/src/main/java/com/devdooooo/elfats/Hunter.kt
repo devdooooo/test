@@ -935,9 +935,9 @@ class Hunter(private val svc: TapService) {
             read().let { a -> if (a.zone == Zone.COMBAT || (a.ats && a.atsTime)) { pause(300); read().let { b ->
                 if (b.zone == Zone.COMBAT || (b.ats && b.atsTime)) { DLog.i("  이미 사냥터 안 (${b.text()}) → 입장 건너뜀"); return } } } }
             if (!openPortal()) return@repeat
-            val abyss = p.huntAbyss
-            setStatus("${turn + 1}사이클 · ${if (abyss) "버림받은 자들의 땅:심연" else "버림받은 자들의 땅"} 선택")
-            if (pickOption(abyss)) {
+            val dg = p.portalDungeon.coerceIn(0, Prefs.PORTAL_DUNGEONS.size - 1)
+            setStatus("${turn + 1}사이클 · ${Prefs.PORTAL_DUNGEONS[dg]} 선택")
+            if (if (dg <= 1) pickOption(dg == 1) else pickShadow(dg - 2)) {
                 setStatus("${turn + 1}사이클 · 발을 내딛는다")
                 click(Spot.OPT_STEP, 4000, 100)
                 // ATS 시작 버튼을 눌러서 'ATS 남은시간' 글자가 뜨면 ATS 사냥터에 들어온 것 (대기 PK 때문에 최대한 빨리)
@@ -1084,6 +1084,51 @@ class Hunter(private val svc: TapService) {
      *  - 땅: '…땅' 줄 중 노란 줄(고를 수 있는 줄) — 흰 줄과 심연 줄은 제외
      * 4초 안에 못 찾으면 false
      */
+    /**
+     * 그림자 신전 줄 고르기: 대화창의 흰 제목 '그림자 신전' 아래 노란 줄 중 [idx]번째(0부터).
+     * 줄이 다 안 보이면 대화창을 위로 밀어 내림. 노란 줄은 색으로 찾아서 빠름.
+     * 제목을 못 찾으면 '버림받은 자들의 땅:심연' 줄 아래 노란 줄 → 그래도 없으면 맨 밑까지 내린 뒤 마지막 노란 줄 3개.
+     */
+    private suspend fun pickShadow(idx: Int): Boolean {
+        val end = now() + 6000
+        var scrolls = 0
+        var lastSig = ""
+        var still = 0
+        while (now() < end) {
+            CaptureService.wantAt = now(); pause(60)
+            val (lines, hdr, ab) = withContext(Dispatchers.Default) {
+                val ls = Vision.yellowLines()
+                val hd = Vision.findAll(svc, "SHADOW_HDR").filter { !Vision.isYellow(it) }.maxByOrNull { it.y }
+                val a = Vision.findAll(svc, "OPT_ABYSS").maxByOrNull { it.y }
+                Triple(ls, hd, a)
+            }
+            val below = when {
+                hdr != null -> lines.filter { it.y > hdr.y + hdr.h * 0.4f }
+                ab != null -> lines.filter { it.y > ab.y + ab.h * 0.6f }
+                else -> null
+            }
+            DLog.i("  그신 고르기: 노란 줄 ${lines.size}개 · 제목 ${hdr?.let { "%.0f".format(it.y) } ?: "없음(${Vision.last["SHADOW_HDR"]})"} · 아래 ${below?.size ?: "?"}개 · 내림 $scrolls")
+            var pick = if (below != null && below.size > idx) below[idx] else null
+            // 더 안 내려가면(화면 그대로) 맨 밑 → 마지막 노란 줄 3개 중에서
+            val sig = lines.joinToString(",") { "%.0f".format(it.y) }
+            if (sig == lastSig) still++ else still = 0
+            lastSig = sig
+            if (pick == null && (still >= 2 || scrolls >= 6) && lines.size >= 3) pick = lines.takeLast(3)[idx]
+            if (pick != null) {
+                DLog.i("  그림자 신전 ${idx + 1}번째 줄 누름 (%.0f,%.0f)".format(pick.x, pick.y))
+                svc.tap(pick.x, pick.y)
+                pause(200)
+                return true
+            }
+            // 대화창 글을 위로 밀어 아래 줄 보이기
+            val (x1, y1) = Vision.toDev(730f, 600f); val (x2, y2) = Vision.toDev(730f, 300f)
+            svc.swipe(x1, y1, x2, y2, 250); scrolls++
+            pause(350)
+        }
+        DLog.shot("shadow_fail")
+        return false
+    }
+
     private suspend fun pickOption(abyss: Boolean): Boolean {
         val end = now() + 4000
         while (now() < end) {
@@ -1485,20 +1530,21 @@ class Hunter(private val svc: TapService) {
     private suspend fun enterBiusRow(it: BiusItem, mode: Int): RowRes {
         var row: Vision.Hit? = null
         for (i in 0 until 24) {
-            pause(if (i == 0) 250 else 450)
+            pause(if (i == 0) 200 else 250)
             // 맨 왼쪽 것 ('귀환 주문서'가 '혈맹 귀환 주문서' 안에서도 비슷하게 잡히는데, 진짜 줄은 글자가 더 왼쪽에서 시작)
             val a1 = withContext(Dispatchers.Default) { Vision.findAll(svc, it.tpl) }.minByOrNull { h -> h.left }
             if (a1 != null) {
                 // 목록이 멈춘 상태에서 같은 자리에 두 번 보여야 인정 (미끄러지는 중에 누르면 다른 줄이 눌림)
-                pause(400)
+                CaptureService.wantAt = now(); pause(220)
                 val a2 = withContext(Dispatchers.Default) { Vision.findAll(svc, it.tpl) }.minByOrNull { h -> h.left }
                 if (a2 != null && kotlin.math.abs(a2.top - a1.top) < 4 && kotlin.math.abs(a2.left - a1.left) < 4) { row = a2; break }
                 continue
             }
             val down = i < 8
             setStatus("${it.label} · 목록 넘기는 중 (${i + 1})")
-            val (x1, y1) = Vision.toDev(700f, if (down) 480f else 330f); val (x2, y2) = Vision.toDev(700f, if (down) 330f else 480f)
-            svc.swipe(x1, y1, x2, y2, 700); pause(900)
+            // 빠르게: 한 번에 조금 더 길게(줄 6개쯤) 밀고 짧게 기다림 — 매 번 바로 찾아보니 지나쳐도 다음에 반대로 찾음
+            val (x1, y1) = Vision.toDev(700f, if (down) 520f else 300f); val (x2, y2) = Vision.toDev(700f, if (down) 300f else 520f)
+            svc.swipe(x1, y1, x2, y2, 380); pause(450)
         }
         if (row == null) { DLog.i("  구매 목록에 ${it.label} 줄 없음 — ${Vision.last[it.tpl]}"); DLog.shot("bius_norow_${it.tpl}"); return RowRes.SKIP }
         val tx = row.left + it.qx * row.w

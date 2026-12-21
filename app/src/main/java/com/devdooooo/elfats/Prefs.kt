@@ -145,6 +145,14 @@ class Prefs(ctx: Context) {
 
     companion object {
         /** PC방 오라클 'ATS 가능 사냥터' (노란 글씨) — 이름, 이미지 */
+        /** 공간의 일그러짐 대화 › 고를 줄. 그림자 신전은 '그림자 신전' 흰 제목 아래 노란 줄 순서(1·2·3번째)로 고름 */
+        val PORTAL_DUNGEONS = listOf(
+            "버림받은 자들의 땅",
+            "버림받은 자들의 땅:심연",
+            "그림자 신전 1번째 줄",
+            "그림자 신전 2번째 줄",
+            "그림자 신전 3번째 줄"
+        )
         val PC_DUNGEONS = listOf(
             "버림받은 자들의 땅" to "ORA_LAND",
             "버림받은 자들의 땅:심연" to "ORA_ABYSS",
@@ -280,6 +288,8 @@ class Prefs(ctx: Context) {
     var maxTurns: Int get() = i("maxTurns", 0); set(v) = pi("maxTurns", v)
     /** 입장할 사냥터: false = 버림받은 자들의 땅, true = 버림받은 자들의 땅:심연 */
     var huntAbyss: Boolean get() = b("huntAbyss", false); set(v) = pb("huntAbyss", v)
+    /** 일그러짐에서 고를 사냥터 (0..4, PORTAL_DUNGEONS). 예전 '심연' 켜기를 이어받음 */
+    var portalDungeon: Int get() = i("portalDungeon", if (huntAbyss) 1 else 0); set(v) = pi("portalDungeon", v)
     /** PC방 오라클에서 갈 ATS 던전 (0..3, PC_DUNGEONS) */
     var pcDungeon: Int get() = i("pcDungeon", if (huntAbyss) 1 else 0); set(v) = pi("pcDungeon", v)
     /** PC방: 축순 대신 말하는 섬 여관 앞 '오라클(PC방 던전 안내인)'으로 바로 이동 */

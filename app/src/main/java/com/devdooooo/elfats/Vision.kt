@@ -94,6 +94,7 @@ object Vision {
         put("ORA_ABYSS", Spec(DIALOG, 0.90))                  // '버림받은 자들의 땅:심연' (땅 줄과 0.80 정도라 구분됨)
         put("ORA_SHADOW", Spec(DIALOG, 0.90))                 // '그림자 신전 [Lv40~59]'
         put("ORA_SHADOW_ABYSS", Spec(DIALOG, 0.90))           // '그림자 신전:심연'
+        put("SHADOW_HDR", Spec(DIALOG, 0.72))                 // 일그러짐 대화의 흰 제목 '그림자 신전' (오라클 글자에서 잘라냄)
         Key.BUTTONS.forEach { put(it.tpl!!, Spec(null, 0.90)) }
     }
 
@@ -660,6 +661,46 @@ object Vision {
      * 글자가 노란색인지 (선택할 수 있는 대화 선택지 = 노랑, 못 고르는 줄 = 흰색).
      * 밝은 글자 픽셀의 R-B 평균이 18 이상이면 노랑 (실측: 흰 글자 ≈0, 노란 글자 ≈38)
      */
+    /**
+     * 왼쪽 대화창 안 노란 글씨 줄들 (위→아래). 일그러짐 대화에서 고를 수 있는 사냥터 줄 = 노란 줄.
+     * 색만 보니 글자 모양·화질과 상관없이 빠름.
+     */
+    fun yellowLines(): List<Hit> {
+        val (ax, ay) = toDev(DIALOG[0].toFloat(), DIALOG[1].toFloat())
+        val (bx, by) = toDev(DIALOG[2].toFloat(), DIALOG[3].toFloat())
+        val px: IntArray; val x0: Int; val y0: Int; val w: Int; val h: Int
+        synchronized(CaptureService.lock) {
+            val b = CaptureService.bmp ?: return emptyList()
+            x0 = ax.toInt().coerceIn(0, b.width - 1); y0 = ay.toInt().coerceIn(0, b.height - 1)
+            w = (bx.toInt().coerceIn(0, b.width) - x0).coerceAtLeast(1); h = (by.toInt().coerceIn(0, b.height) - y0).coerceAtLeast(1)
+            px = IntArray(w * h); b.getPixels(px, 0, w, x0, y0, w, h)
+        }
+        val cnt = IntArray(h); val lx = IntArray(h) { Int.MAX_VALUE }; val rx = IntArray(h) { -1 }
+        for (y in 0 until h) {
+            var x = 0
+            while (x < w) {
+                val c = px[y * w + x]
+                val r = c shr 16 and 0xff; val g = c shr 8 and 0xff; val bl = c and 0xff
+                if (r >= 150 && g >= 130 && r - bl >= 60 && g - bl >= 40) { cnt[y]++; if (x < lx[y]) lx[y] = x; if (x > rx[y]) rx[y] = x }
+                x += 2
+            }
+        }
+        val out = ArrayList<Hit>()
+        val sc = h / 720f   // 기준 화면 대비 배율
+        var y = 0
+        while (y < h) {
+            if (cnt[y] < 4) { y++; continue }
+            var e = y; var gap = 0; var tot = 0; var l = Int.MAX_VALUE; var rr = -1
+            while (e < h && gap <= 2) { if (cnt[e] >= 4) { gap = 0; tot += cnt[e]; l = minOf(l, lx[e]); rr = maxOf(rr, rx[e]) } else gap++; e++ }
+            val top = y; val bot = e - gap
+            val hh = bot - top
+            if (hh >= 8 * sc && hh <= 34 * sc && rr - l >= 60 * sc && tot >= 30)
+                out += Hit(x0 + (l + rr) / 2f, y0 + (top + bot) / 2f, 1.0, (x0 + l).toFloat(), (y0 + top).toFloat(), (rr - l).toFloat(), hh.toFloat())
+            y = e
+        }
+        return out
+    }
+
     fun isYellow(h: Hit): Boolean {
         synchronized(CaptureService.lock) {
             val b = CaptureService.bmp ?: return false
