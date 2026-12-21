@@ -449,6 +449,15 @@ object Vision {
         val ch = ArrayList<Mat>(); Core.split(small, ch); small.release()
         val mn = Mat(); Core.min(ch[0], ch[1], mn); Core.min(mn, ch[2], mn); ch.forEach { it.release() }
         val px = ByteArray(W * H); mn.get(0, 0, px)
+        // 입력 커서 '|' 열 지우기: 숫자(높이 16)보다 세로로 길게(19 이상) 밝은 열은 커서.
+        // 커서가 숫자에 붙으면("16|") 덩어리 높이가 18을 넘어서 그 숫자가 통째로 빠지던 문제 (v0.30.5 녹화)
+        for (cx0 in 0 until W) {
+            // 끊김 없이 이어진 밝은 길이 (커서는 한 줄로 이어짐, 숫자 위아래 다른 글자는 끊겨 있음)
+            var run = 0; var best = 0
+            for (yy in 0 until H) { if ((px[yy * W + cx0].toInt() and 0xff) > 140) { run++; if (run > best) best = run } else run = 0 }
+            if (best >= 19) for (yy in 0 until H) px[yy * W + cx0] = 0
+        }
+        mn.put(0, 0, px)
         fun v(x: Int, y: Int) = px[y * W + x].toInt() and 0xff
         // 세로로 밝은 점이 있는 열 → 덩어리(글자). 높이 9 이상만 숫자 (▼▲ 는 4~5)
         data class Seg(val x0: Int, val x1: Int, val y0: Int, val y1: Int)

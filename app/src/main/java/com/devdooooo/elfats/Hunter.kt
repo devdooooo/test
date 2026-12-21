@@ -314,11 +314,21 @@ class Hunter(private val svc: TapService) {
         return n
     }
 
+    /** 개수 읽기 — 못 읽으면 한 번 더 (못 읽은 채로 '0개'로 보고 괜히 사러 가지 않게) */
+    private suspend fun readStockSure(st: Stock): Int? {
+        readStock(st)?.let { return it }
+        pause(600)
+        return readStock(st)
+    }
+
+    /** '이 개수 이하'면 삼 — 화살은 사냥 중 귀환 기준(arrowMin)보다 낮지 않게 (귀환해 놓고 안 사는 일 없게) */
+    private fun buyMin(st: Stock): Int = if (st == Stock.ARROW) maxOf(p.stMin(st), p.arrowMin) else p.stMin(st)
+
     /** 살 개수: '이 개수 이하'면 유지 개수까지 모자란 만큼 (아니면 0) */
     private fun needOf(st: Stock, have: Int?): Int {
         val pr = p
         val cur = have ?: 0
-        if (cur > pr.stMin(st)) return 0
+        if (cur > buyMin(st)) return 0
         return (pr.stKeep(st) - cur).coerceIn(0, 9999)
     }
 
@@ -727,10 +737,18 @@ class Hunter(private val svc: TapService) {
      */
     private suspend fun typeQty(x: Float, y: Float, want: Int, what: String, mode: Int): Boolean {
         if (!typeWith(want.toString(), mode)) { DLog.i("  개수 입력 실패"); if (svc.editField() != null) { svc.hideKeyboard(); pause(500) }; return false }
-        CaptureService.wantAt = now(); pause(500)
-        var got = withContext(Dispatchers.Default) { Vision.readShopQty(svc, x, y) }
-        if (got == null) { pause(500); got = withContext(Dispatchers.Default) { Vision.readShopQty(svc, x, y) } }
-        DLog.i("  $what 개수 칸 확인: 입력 $want → 칸 ${got ?: "못 읽음"} (${Vision.last["QTY"]}) · 방식 $mode")
+        // 입력 뒤 칸에 게임 커서 '|'가 깜빡이며 숫자 바로 옆에 붙음 ("16|") → 커서가 보일 때 읽으면 틀림 (v0.30.5 녹화).
+        // 그래서 깜빡임 한 주기 넘게 여러 번 읽고, 한 번이라도 입력한 개수로 읽히면 맞음.
+        var got: Int? = null
+        val seen = ArrayList<String>()
+        for (i in 0 until 6) {
+            CaptureService.wantAt = now(); pause(if (i == 0) 500 else 260)
+            val g = withContext(Dispatchers.Default) { Vision.readShopQty(svc, x, y) }
+            seen += (g?.toString() ?: "?")
+            if (g != null) got = g
+            if (g == want) break
+        }
+        DLog.i("  $what 개수 칸 확인: 입력 $want → 칸 ${got ?: "못 읽음"} (읽은 값 ${seen.joinToString(",")} · ${Vision.last["QTY"]}) · 방식 $mode")
         if (got == want) {
             if (p.qtyMode != mode) { p.qtyMode = mode; EventLog.add(svc, EventLog.Kind.INFO, "개수 입력은 '${QTY_MODES[mode]}' 방식이 맞음 → 앞으로 이 방식") }
             return true
@@ -1218,27 +1236,48 @@ class Hunter(private val svc: TapService) {
         val buys = Spot.BUYS.filter { pr.isOn(it) }
         if (sells.isEmpty() && buys.isEmpty()) return
         val gap = pr.shopGap.coerceIn(300, 10_000).toLong()
+
+        // ---- 먼저 모든 물건 개수를 한 번에 확인 → 살 게 있는 곳만 감 ----
+        // (예: 화살이 이미 기준보다 많으면 하이네에 안 감, 뚱빨·순간이동·귀환이 다 넉넉하고 판매도 꺼져 있으면 오렌 비우스에 안 감)
+        setStatus("마을 정리 · 물건 개수 확인")
+        val have = HashMap<Stock, Int?>()
+        val needs = HashMap<Stock, Int>()
+        suspend fun check(on: Boolean, st: Stock) {
+            if (!on) return
+            val h = readStockSure(st)
+            have[st] = h; needs[st] = needOf(st, h)
+        }
+        check(pr.isOn(Spot.BUY_RED), Stock.RED)
+        check(pr.isOn(Spot.BUY_TP), Stock.TP)
+        check(pr.isOn(Spot.BUY_RET), Stock.RET)
+        check(pr.isOn(Spot.BUY_ARROW), Stock.ARROW)
+        check(pr.isOn(Spot.BUY_TELE) && pr.autoBuy, Stock.TELE)
+        val toBuy = needs.filterValues { it > 0 }
+        EventLog.add(svc, EventLog.Kind.INFO, "물건 확인: " + have.keys.sortedBy { it.ordinal }.joinToString(" · ") { st ->
+            "${st.label.substringBefore(" (")} ${have[st] ?: "?"}/${pr.stKeep(st)}${if ((needs[st] ?: 0) > 0) " → 삼" else " ✓"}"
+        } + if (toBuy.isEmpty()) " — 살 것 없음" else "")
+
         // 판매: 날빠는 이미지로 찾아서 (오렌 잡화상 비우스 › Sell › 목록 맨 밑 › '날이 빠진 무기' 줄마다 ▲ › Sell)
-        // 오렌 비우스 한 번에: 날빠 팔기 + 뚱빨(체력 회복제) 사기
+        // 오렌 비우스 한 번에: 날빠·마물 팔기 + 뚱빨·순간이동·귀환 사기 — 팔 것(켜짐)이나 살 게 있을 때만
         // 비우스는 오렌 텔레포터 도착 자리 기준 좌표라, 먼저 두루마리 › [오렌] 텔레포터로 날아가야 함
-        val bius = pr.isOn(Spot.SELL_NALPPA) || pr.isOn(Spot.SELL_MAMUL) || pr.isOn(Spot.BUY_RED) || pr.isOn(Spot.BUY_TP) || pr.isOn(Spot.BUY_RET)
-        if (bius) {
+        val sell = pr.isOn(Spot.SELL_NALPPA) || pr.isOn(Spot.SELL_MAMUL)
+        val biusBuy = listOf(Stock.RED, Stock.TP, Stock.RET).any { (needs[it] ?: 0) > 0 }
+        if (sell || biusBuy) {
             if (!atOren) goTown()
-            if (pr.isOn(Spot.SELL_NALPPA) || pr.isOn(Spot.SELL_MAMUL)) sellNalppa()
-            // 뚱빨 살 때 순간이동·귀환 주문서도 같이 (모두 비우스)
-            if (pr.isOn(Spot.BUY_RED)) buyRed()
-            if (pr.isOn(Spot.BUY_TP)) buyTp()
-            if (pr.isOn(Spot.BUY_RET)) buyRet()
+            if (sell) sellNalppa()
+            if ((needs[Stock.RED] ?: 0) > 0) buyRed(have[Stock.RED])
+            if ((needs[Stock.TP] ?: 0) > 0) buyTp(have[Stock.TP])
+            if ((needs[Stock.RET] ?: 0) > 0) buyRet(have[Stock.RET])
             atOren = false
         }
-        // 화살: 하이네 무기 방어구 상인(시반)에서 이미지로 — 개수 보고 모자란 만큼
-        if (pr.isOn(Spot.BUY_ARROW)) buyArrows()
+        // 화살: 하이네 무기 방어구 상인(시반)에서 이미지로 — 기준 이하일 때만 유지 개수까지
+        if ((needs[Stock.ARROW] ?: 0) > 0) buyArrows(have[Stock.ARROW])
+        else if (pr.isOn(Spot.BUY_ARROW)) DLog.i("  화살 ${have[Stock.ARROW]}발 > 기준 ${buyMin(Stock.ARROW)}발 → 하이네 안 감")
         // 축순: F2 탭 F11 개수 보고 '이하'면 유지 개수까지 트리아 시장 최저가로
-        if (pr.isOn(Spot.BUY_TELE) && pr.autoBuy) {
-            val have = readStock(Stock.TELE)
-            val need = needOf(Stock.TELE, have)
-            if (need > 0) { EventLog.add(svc, EventLog.Kind.INFO, "축순 ${have ?: "?"}장 → ${pr.stKeep(Stock.TELE)}장 유지: ${need}장 구매하러"); buyScrollsOrStop(need) }
-            else DLog.i("  축순 ${have}장 > 기준 ${pr.stMin(Stock.TELE)}장 → 안 삼")
+        if ((needs[Stock.TELE] ?: 0) > 0) {
+            val need = needs[Stock.TELE]!!
+            EventLog.add(svc, EventLog.Kind.INFO, "축순 ${have[Stock.TELE] ?: "?"}장 → ${pr.stKeep(Stock.TELE)}장 유지: ${need}장 구매하러")
+            buyScrollsOrStop(need)
         }
         for (b in buys.filter { it != Spot.BUY_ARROW && it != Spot.BUY_RED && it != Spot.BUY_TELE && it != Spot.BUY_TP && it != Spot.BUY_RET }) {
             val cnt = pr.buyCnt(b)
@@ -1275,13 +1314,15 @@ class Hunter(private val svc: TapService) {
      * 지금 개수를 읽고 → 유지 개수까지 모자란 만큼 사고 → 다시 읽어서 남은 만큼 또 삼 (±5%는 괜찮음)
      * 예) 0발 · 유지 10,000발 → 999개 → 999개 → 2개
      */
-    private suspend fun buyArrows(): Boolean {
+    private suspend fun buyArrows(known: Int? = null): Boolean {
         val pr = p
         val keep = pr.stKeep(Stock.ARROW)
         val per = pr.arrowPerUnit.coerceIn(1, 1000)
         val maxUnits = pr.arrowMaxUnits.coerceIn(1, 9999)
         val slack = keep / 20   // ±5%
-        val start = readStock(Stock.ARROW)
+        val start = known ?: readStockSure(Stock.ARROW)
+        // 다른 물건과 같은 규칙: '이 개수 이하'(기준)일 때만 삼 — 기준보다 많으면(예: 거의 만발) 안 감
+        if (start != null && start > buyMin(Stock.ARROW)) { DLog.i("  화살 ${start}발 > 기준 ${buyMin(Stock.ARROW)}발 → 안 삼"); return true }
         var need = keep - (start ?: 0)
         if (need <= slack) { DLog.i("  화살 ${start}발 (유지 ${keep}발의 5% 안) → 안 삼"); return true }
         val rowName = if (pr.silverArrow) "ROW_SILVER" else "ROW_ARROW"
@@ -1354,24 +1395,24 @@ class Hunter(private val svc: TapService) {
      * 뚱빨(체력 회복제) 유지: 퀵슬롯 F5 개수를 읽어서 유지 개수보다 모자란 만큼 비우스에서 삼.
      * 비우스 → Buy → 목록을 넘겨 '체력 회복제' 줄 → 개수칸 → 입력 → Buy
      */
-    private suspend fun buyRed() = buyAtBius(Stock.RED, "ROW_RED", 334f / 162f, 52f / 32f, "뚱빨")
+    private suspend fun buyRed(known: Int?) = buyAtBius(Stock.RED, "ROW_RED", 334f / 162f, 52f / 32f, "뚱빨", known)
     /** 순간이동 주문서 (퀵슬롯 F1 탭 F11, 100장 유지) */
-    private suspend fun buyTp() = buyAtBius(Stock.TP, "ROW_TP", 263f / 172f, 50f / 29f, "순간이동 주문서")
+    private suspend fun buyTp(known: Int?) = buyAtBius(Stock.TP, "ROW_TP", 263f / 172f, 50f / 29f, "순간이동 주문서", known)
     /** 귀환 주문서 (퀵슬롯 F1 탭 F12, 20장 유지) — 설정에서 '귀환 주문서' / '혈맹 귀환 주문서' 중 고름 */
-    private suspend fun buyRet() =
-        if (p.retClan) buyAtBius(Stock.RET, "ROW_CRET", 278f / 197f, 51f / 29f, "혈맹 귀환 주문서")
-        else buyAtBius(Stock.RET, "ROW_RET", 278f / 141f, 51f / 29f, "귀환 주문서")
+    private suspend fun buyRet(known: Int?) =
+        if (p.retClan) buyAtBius(Stock.RET, "ROW_CRET", 278f / 197f, 51f / 29f, "혈맹 귀환 주문서", known)
+        else buyAtBius(Stock.RET, "ROW_RET", 278f / 141f, 51f / 29f, "귀환 주문서", known)
 
     /**
      * 비우스에서 물건 하나 유지 구매 (뚱빨·순간이동·귀환 모두 같은 방식):
      * 퀵슬롯 개수 읽기 → F1 탭 → 기준 이하면 비우스 › Buy → 목록을 넘겨 그 줄 찾기 → 개수칸 → 입력·확인 → Buy
      * [qx]·[qy] = 줄 이미지 왼쪽 위에서 개수칸까지 (이미지 너비·높이 배수)
      */
-    private suspend fun buyAtBius(st: Stock, tpl: String, qx: Float, qy: Float, label: String) {
+    private suspend fun buyAtBius(st: Stock, tpl: String, qx: Float, qy: Float, label: String, known: Int? = null) {
         val pr = p
-        val have = readStock(st)
+        val have = known ?: readStockSure(st)
         val need = needOf(st, have)
-        if (need <= 0) { DLog.i("  $label ${have}개 > 기준 ${pr.stMin(st)}개 → 안 삼"); return }
+        if (need <= 0) { DLog.i("  $label ${have}개 > 기준 ${buyMin(st)}개 → 안 삼"); return }
         val modes = qtyModeOrder()
         repeat(modes.size) { n ->
             if (!openShop()) return@repeat
