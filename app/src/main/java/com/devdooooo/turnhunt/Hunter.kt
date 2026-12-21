@@ -866,7 +866,7 @@ class Hunter(private val svc: TapService) {
                 val baseTO = withContext(Dispatchers.Default) { Vision.findAll(svc, "TIME_OVER") }.map { it.y }
                 click(Spot.OPT_STEP, 4000, 200)
                 stepAt = now()
-                // 요정사냥 방식 (12/22): 존 글자를 기다리지 않음 — 입장 직후엔 존이 몇 초 동안 '존?'이라 예전엔 5초 넘게 허비함
+                // 요정사냥 방식 (12/22 릴리즈): 존 글자를 기다리지 않음 — 입장 직후엔 존이 몇 초 동안 '존?'이라 예전엔 5초 넘게 허비함
                 //  0.35초 뒤 바로 ATS 켜기 → 'ATS 남은시간' 글자가 보이면 ATS 사냥터 입장 확인 → 곧바로 텔레포트
                 pause(350)
                 setStatus("턴 ${turn + 1} · ATS 켜기 → 남은시간 확인")
