@@ -102,11 +102,14 @@ class Hunter(private val svc: TapService) {
         while (true) {
             watchdog()
             val r = CaptureService.reading
-            // 이동·입장 중(여관 밖)에 HP가 조금이라도 줄면 → 여관으로 피신 (판독 흔들림 막으려 2%↑ 두 번 연속)
+            // 이동·입장 중(여관 밖)에 진짜로 맞으면 → 여관으로 피신.
+            // HP 바 판독은 축순·화면 전환 때 1~2% 흔들림 (v0.30.8 녹화: 실제 HP 398/518 그대로인데 78→76%로 읽혀 두 번 피신)
+            //  → 기준 HP보다 6% 넘게 줄어든 판독이 3번 연속이거나, HP가 '피신 HP'(기본 50%) 이하일 때만
             if (r != null && r.zone != Zone.SAFE && r.hp > 0) {
                 if (guardHp < 0 || r.hp > guardHp) guardHp = r.hp
-                if (r.hp <= guardHp - 2) {
-                    if (++lowHits >= 2) { lowHits = 0; val top = guardHp; guardHp = -1; DLog.i("  HP 감소 $top% → ${r.hp}%"); throw Danger(r.hp) }
+                val hit = r.hp <= guardHp - 6 || (r.hp in 4..p.escapeHp.coerceIn(10, 95) && guardHp > p.escapeHp)
+                if (hit) {
+                    if (++lowHits >= 3) { lowHits = 0; val top = guardHp; guardHp = -1; DLog.i("  HP 감소 $top% → ${r.hp}%"); throw Danger(r.hp) }
                 } else lowHits = 0
             } else lowHits = 0
             val left = end - now()
