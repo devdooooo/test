@@ -111,7 +111,7 @@ class MainActivity : Activity() {
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(TextView(this@MainActivity).apply { text = "두두 요정사냥"; textSize = 20f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD })
-                addView(TextView(this@MainActivity).apply { text = "리니지 클래식 요정 ATS 완전 자동 · v0.${Updater.currentCode(this@MainActivity)}"; textSize = 12f; setTextColor(0xCCFFFFFF.toInt()) })
+                addView(TextView(this@MainActivity).apply { text = "리니지 클래식 요정 ATS 완전 자동 · v${Updater.currentName(this@MainActivity)}"; textSize = 12f; setTextColor(0xCCFFFFFF.toInt()) })
             })
         }
         val outer = LinearLayout(this).apply {
@@ -384,7 +384,7 @@ class MainActivity : Activity() {
         // 설치 화면에서 돌아왔는데 버전이 그대로면 → 설치가 안 된 것 → 권한 바로가기 안내
         if (installAt > 0 && System.currentTimeMillis() - installAt > 2500) {
             val code = installCode; installAt = 0
-            if (Updater.currentCode(this) < code) installHelp("v0.$code 설치가 끝나지 않았어요")
+            if (Updater.currentCode(this) < code) installHelp("v${Updater.nameOf(this, code)} 설치가 끝나지 않았어요")
         }
         // 화면을 열 때마다 새 버전 확인 (10분에 한 번)
         val now = android.os.SystemClock.elapsedRealtime()
@@ -502,13 +502,13 @@ class MainActivity : Activity() {
 
     private fun showNew(code: Long) {
         newCode = code
-        updateBtn.text = "⬆ 새 버전 v0.$code — 눌러서 업데이트"
+        updateBtn.text = "⬆ 새 버전 v${Updater.nameOf(this, code)} — 눌러서 업데이트"
         updateBtn.setTextColor(Color.WHITE)
         updateBtn.background = GradientDrawable().apply { setColor(DANGER); cornerRadius = 14 * dp }
     }
 
     private fun showLatest(cur: Long) {
-        updateBtn.text = "✓ 최신 버전 v0.$cur (눌러서 다시 확인)"
+        updateBtn.text = "✓ 최신 버전 v${Updater.currentName(this)} (눌러서 다시 확인)"
         updateBtn.setTextColor(ACCENT)
         updateBtn.background = GradientDrawable().apply { setColor(ACCENT_SOFT); cornerRadius = 14 * dp }
     }
@@ -545,9 +545,9 @@ class MainActivity : Activity() {
     }
 
     private fun download(code: Long) {
-        updateBtn.text = "v0.$code 받는 중… 0%"
+        updateBtn.text = "v${Updater.nameOf(this, code)} 받는 중… 0%"
         Thread {
-            val f = Updater.download(this) { pct -> ui.post { updateBtn.text = "v0.$code 받는 중… $pct%" } }
+            val f = Updater.download(this) { pct -> ui.post { updateBtn.text = "v${Updater.nameOf(this, code)} 받는 중… $pct%" } }
             ui.post {
                 updating = false
                 if (f == null) { updateBtn.text = "받기 실패 — 눌러서 다시 시도"; installHelp("새 버전을 받지 못했어요") }
