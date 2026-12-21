@@ -431,6 +431,12 @@ class Hunter(private val svc: TapService) {
             phase = when (phase) {
                 Phase.REST -> {
                     if (turn == 0 && !License.canRun(svc)) throw Stop("🔑 ${License.statusText(svc)}")
+                    // 처음 시작(마을)일 때는 늘 F1 탭 → 말하는 두루마리로 오렌 텔레포터부터 (Doo: 빠지면 안 됨)
+                    if (turn == 0 && !atOren) {
+                        setStatus("시작 · F1 → 말하는 두루마리")
+                        tabDirty = true; tabReset(); pause(250)
+                        goTown()
+                    }
                     restTown()
                     licJob?.join(); licJob = null
                     if (!License.canRun(svc)) throw Stop("🔑 ${License.statusText(svc)}")
