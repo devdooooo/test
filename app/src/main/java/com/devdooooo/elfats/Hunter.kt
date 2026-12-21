@@ -629,7 +629,7 @@ class Hunter(private val svc: TapService) {
                 }
                 if (bought || !p.autoBuy) { svc.doubleTapSpot(Spot.BOOKMARK); pause(300) } else return@repeat
             }
-            if (waitFor(10_000) { it.zone == Zone.NORMAL || it.zone == Zone.COMBAT }) { pause(400); return }
+            if (waitFor(10_000) { it.zone == Zone.NORMAL || it.zone == Zone.COMBAT }) { pause(150); return }
         }
         throw Stop("축순 이동이 안 돼요 — 축순 버튼·기억 목록 첫 줄(사냥터 이름, 다르면 [위치] › 📷 등록)을 확인하세요")
     }
@@ -939,9 +939,9 @@ class Hunter(private val svc: TapService) {
             setStatus("${turn + 1}사이클 · ${if (abyss) "버림받은 자들의 땅:심연" else "버림받은 자들의 땅"} 선택")
             if (pickOption(abyss)) {
                 setStatus("${turn + 1}사이클 · 발을 내딛는다")
-                click(Spot.OPT_STEP, 4000, 200)
-                // ATS 시작 버튼을 눌러서 'ATS 남은시간' 글자가 뜨면 ATS 사냥터에 들어온 것
-                pause(800)
+                click(Spot.OPT_STEP, 4000, 100)
+                // ATS 시작 버튼을 눌러서 'ATS 남은시간' 글자가 뜨면 ATS 사냥터에 들어온 것 (대기 PK 때문에 최대한 빨리)
+                pause(350)
                 if (enteredByAts()) return
                 if (waitFor(5000) { it.zone == Zone.COMBAT || (it.ats && (it.atsTime || it.zone == Zone.UNKNOWN)) }) { pause(300); return }
             }
@@ -984,9 +984,7 @@ class Hunter(private val svc: TapService) {
             DLog.i("  일그러짐 후보: " + cands.take(5).joinToString(" ") { "%.2f@(%.0f,%.0f)".format(it.score, it.x, it.y) })
             val c = cands.firstOrNull()
             if (c != null) {
-                svc.tap(c.x, c.y)
-                // 걸어가서 대화창이 열릴 때까지
-                if (waitImage("PORTAL_TITLE", 6000)) { DLog.i("  일그러짐 대화창 열림"); return true }
+                if (tapPortalFast(c)) return true
                 DLog.i("  대화창 안 열림 (제목 ${Vision.last["PORTAL_TITLE"]})"); DLog.shot("portal_miss")
             } else {
                 DLog.i("  일그러짐 후보 없음"); DLog.shot("portal_none")
@@ -996,6 +994,38 @@ class Hunter(private val svc: TapService) {
                 setStatus("${turn + 1}사이클 · 일그러짐 실패 → 축순 다시")
                 retele()
             }
+        }
+        return false
+    }
+
+    /**
+     * 일그러짐을 누르고 대화창이 뜰 때까지 빠르게 다시 누름.
+     * 누르기 직전 몬스터가 일그러짐 위로 오면 몬스터가 찍혀서 캐릭터가 공격하러 감 (v0.30.9 녹화) →
+     * 0.9초 안에 대화창이 안 뜨면 이름표로 일그러짐 위치를 다시 찾고(캐릭터가 움직이면 화면이 따라 움직임)
+     * 타원 안의 다른 자리(가운데 → 왼쪽 아래 → 오른쪽 아래 → 아래 → 왼쪽 → 오른쪽)를 바로 다시 누름. 최대 약 6초.
+     */
+    private suspend fun tapPortalFast(first: Vision.Hit): Boolean {
+        val scr = Util.screenSize(svc)
+        // 타원 크기 기준: 이름표 너비(없으면 화면 너비의 7%)
+        var lw = if (first.w > 0f) first.w else scr.x * 0.07f
+        var cx = first.x; var cy = first.y
+        val pts = listOf(0f to 0f, -0.28f to 0.12f, 0.28f to 0.12f, 0f to 0.3f, -0.35f to -0.08f, 0.35f to -0.08f, 0f to 0f)
+        val end = now() + 6000
+        var i = 0
+        while (now() < end) {
+            val (dx, dy) = pts[i % pts.size]
+            val tx = cx + dx * lw; val ty = cy + dy * lw
+            DLog.i("  일그러짐 누름 ${i + 1}번째 (%.0f,%.0f)".format(tx, ty))
+            svc.tap(tx, ty)
+            // 대화창이 뜨면 바로 (짧게 자주 확인)
+            val wEnd = now() + (if (i == 0) 1200 else 900)
+            while (now() < wEnd) { if (seen("PORTAL_TITLE")) { DLog.i("  일그러짐 대화창 열림 (${i + 1}번째)"); return true }; pause(80) }
+            i++
+            if (i == 1) setStatus("${turn + 1}사이클 · 일그러짐 다시 누름 (몬스터가 가렸을 수 있음)")
+            // 일그러짐 위치 다시 찾기 (이름표 → 그 아래 몸통). 못 찾으면 이전 자리 그대로
+            val again = withContext(Dispatchers.Default) { Vision.portalLabels(svc) }.firstOrNull()
+                ?: withContext(Dispatchers.Default) { Vision.portalLabels(svc, wide = true) }.firstOrNull()
+            if (again != null) { cx = again.x; cy = again.y; if (again.w > 0f) lw = again.w }
         }
         return false
     }
@@ -1067,10 +1097,10 @@ class Hunter(private val svc: TapService) {
             DLog.i("  선택지 땅=${Vision.last["OPT_LAND"]} 심연=${Vision.last["OPT_ABYSS"]} → ${pick?.let { "%.0f,%.0f".format(it.x, it.y) } ?: "못 고름"}")
             if (pick != null) {
                 svc.tap(pick.x, pick.y)
-                pause(400)
+                pause(200)
                 return true
             }
-            pause(150)
+            pause(80)
         }
         DLog.shot("option_fail")
         return false
