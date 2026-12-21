@@ -928,7 +928,9 @@ class Hunter(private val svc: TapService) {
         // 대기 PK가 포탈 앞을 지킬 수 있어서 최대한 빠르게: 한 번 해 보고 안 되면 바로 귀환 (EntryFail)
         repeat(1) {
             // 남은시간 글자는 ATS 아이콘이 켜져 있을 때만 믿음 (축순 이동 중 화면에서 잘못 잡힌 적 있음)
-            read().let { if (it.zone == Zone.COMBAT || (it.ats && it.atsTime)) { DLog.i("  이미 사냥터 안 (${it.text()}) → 입장 건너뜀"); return } }
+            // 존 글자는 화질이 나쁘면 잘못 읽힐 수 있음 → 두 번 연속 같아야 '이미 사냥터 안'으로 봄
+            read().let { a -> if (a.zone == Zone.COMBAT || (a.ats && a.atsTime)) { pause(300); read().let { b ->
+                if (b.zone == Zone.COMBAT || (b.ats && b.atsTime)) { DLog.i("  이미 사냥터 안 (${b.text()}) → 입장 건너뜀"); return } } } }
             if (!openPortal()) return@repeat
             val abyss = p.huntAbyss
             setStatus("${turn + 1}사이클 · ${if (abyss) "버림받은 자들의 땅:심연" else "버림받은 자들의 땅"} 선택")
@@ -972,7 +974,10 @@ class Hunter(private val svc: TapService) {
         if (seen("PORTAL_TITLE")) return true
         repeat(2) { attempt ->
             setStatus("${turn + 1}사이클 · 공간의 일그러짐 찾는 중 (${attempt + 1}/2)")
-            val cands = scanPortal()
+            // 대기 PK가 있으니 빨리: 화면을 바로바로 다시 보며 최대 3번 (축순 다시 하기 전에)
+            var cands = scanPortal()
+            var re = 0
+            while (cands.isEmpty() && re < 2) { re++; setStatus("${turn + 1}사이클 · 일그러짐 넓게 다시 찾기 ($re/2)"); cands = scanPortal(wide = true) }
             DLog.i("  일그러짐 후보: " + cands.take(5).joinToString(" ") { "%.2f@(%.0f,%.0f)".format(it.score, it.x, it.y) })
             val c = cands.firstOrNull()
             if (c != null) {
@@ -1006,7 +1011,7 @@ class Hunter(private val svc: TapService) {
     }
 
     /** 화면 3장에서 일그러짐 후보: 보라 소용돌이 덩어리 (+ 근처에 일그러짐 이미지가 맞으면 가산점). 확실한 것만 점수순 */
-    private suspend fun scanPortal(): List<Vision.Hit> {
+    private suspend fun scanPortal(wide: Boolean = false): List<Vision.Hit> {
         data class C(var x: Float, var y: Float, var sum: Double, var n: Int)
         val list = ArrayList<C>()
         val scr = Util.screenSize(svc)
@@ -1014,19 +1019,19 @@ class Hunter(private val svc: TapService) {
         repeat(3) { frame ->
             val hits = withContext(Dispatchers.Default) {
                 // 1순위: 이름표 '공간의 일그러짐' 글자 (밤에도 보임) → 그 아래 몸통
-                val labels = Vision.portalLabels(svc)
+                val labels = Vision.portalLabels(svc, wide)
                 if (labels.isNotEmpty()) {
                     DLog.i("    이름표=${Vision.last["LABEL"]}")
                     return@withContext labels.map { Vision.Hit(it.x, it.y, 2.0 + it.score) }
                 }
-                val blobs = Vision.portalBlobs(svc)
-                val tpl = Vision.findAll(svc, "PORTAL", 0.6) + Vision.findAll(svc, "PORTAL2", 0.6)
+                val blobs = Vision.portalBlobs(svc, wide)
+                val tpl = Vision.findAll(svc, "PORTAL", if (wide) 0.5 else 0.6) + Vision.findAll(svc, "PORTAL2", if (wide) 0.5 else 0.6)
                 DLog.i("    보라=${blobs.joinToString(" ") { "%.0f@(%.0f,%.0f)".format(it.score, it.x, it.y) }} 이미지=${tpl.joinToString(" ") { "%.2f@(%.0f,%.0f)".format(it.score, it.x, it.y) }}")
                 // 보라 덩어리 점수 = 넓이/1000 (+ 근처 이미지 점수), 이미지만 0.72 이상이면 그것도 후보
                 blobs.map { b ->
                     val t = tpl.filter { kotlin.math.abs(it.x - b.x) < near * 2 && kotlin.math.abs(it.y - b.y) < near * 2 }.maxOfOrNull { it.score } ?: 0.0
                     Vision.Hit(b.x, b.y, b.score / 1000.0 + t)
-                } + tpl.filter { it.score >= 0.72 && blobs.none { b -> kotlin.math.abs(it.x - b.x) < near * 2 && kotlin.math.abs(it.y - b.y) < near * 2 } }
+                } + tpl.filter { it.score >= (if (wide) 0.62 else 0.72) && blobs.none { b -> kotlin.math.abs(it.x - b.x) < near * 2 && kotlin.math.abs(it.y - b.y) < near * 2 } }
             }
             // 이름표를 확실하게(0.8 이상) 찾았으면 더 볼 것 없이 바로
             hits.firstOrNull { it.score >= 2.8 }?.let { return listOf(it) }
@@ -1079,8 +1084,35 @@ class Hunter(private val svc: TapService) {
         throw Stop("ATS가 켜지지 않아요 — ATS 버튼, 남은 ATS 시간을 확인하세요")
     }
 
+    /**
+     * ATS가 돌아가는 게 확인되면 바로 텔레포트 2번 (반드시).
+     * 순간이동 주문서 개수(F1 탭 F11)가 줄었는지로 확인 → 안 줄었으면 다시 누름 (한 번에 최대 4번).
+     * 개수를 못 읽으면 누르고 1.2초 기다리는 것으로 대신함.
+     */
+    private suspend fun teleTwiceAfterAts() {
+        if (p.key(Spot.TELE) == Key.NONE) { DLog.i("  텔레포트 키 '안 씀' → ATS 직후 텔포 2번 못 함"); EventLog.add(svc, EventLog.Kind.FAIL, "ATS 직후 텔포 2번: 텔레포트 키가 '안 씀'이에요"); return }
+        waitFor(3000) { it.ats && (it.atsTime || it.zone == Zone.COMBAT) }
+        var before = withContext(Dispatchers.Default) { Vision.readSlotCount(svc, Vision.slotBox(p.stSlot(Stock.TP))) }
+        for (n in 1..2) {
+            setStatus("${turn + 1}사이클 · ATS 확인 → 텔레포트 $n/2")
+            var ok = false
+            for (t in 0 until 4) {
+                press(Spot.TELE, 900)
+                if (before == null) { pause(300); ok = true; break }
+                CaptureService.wantAt = now(); pause(300)
+                val after = withContext(Dispatchers.Default) { Vision.readSlotCount(svc, Vision.slotBox(p.stSlot(Stock.TP))) }
+                if (after != null && after < before!!) { before = after; ok = true; break }
+                DLog.i("  텔포 $n/2 확인 안 됨 (주문서 $before → ${after ?: "못 읽음"}) → 다시 (${t + 1}/4)")
+                if (after == null) { ok = true; break }   // 못 읽으면 누른 걸로 봄
+            }
+            DLog.i("  ATS 직후 텔포 $n/2 ${if (ok) "✓" else "실패"}")
+            if (!ok) EventLog.add(svc, EventLog.Kind.FAIL, "ATS 직후 텔포 $n/2 안 됨 (순간이동 주문서 개수가 안 줄어듦)")
+        }
+    }
+
     private suspend fun hunt() {
         ensureAts()
+        teleTwiceAfterAts()
         // 리포트: 사냥 시작 경험치
         huntStartAt = now()
         expStart = readExpStable()

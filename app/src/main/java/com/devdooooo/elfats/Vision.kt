@@ -291,7 +291,7 @@ object Vision {
      * 실측: 일그러짐 = 넓이 380~800 (2340 기준), 눈밭·나무는 거의 0. 위쪽 버프 아이콘 줄·화면 밖 여백은 제외.
      * score = 넓이(px)
      */
-    fun portalBlobs(ctx: Context): List<Hit> {
+    fun portalBlobs(ctx: Context, wide: Boolean = false): List<Hit> {
         if (!init(ctx)) return emptyList()
         val rgba = Mat(); val w: Int
         CaptureService.wantAt = android.os.SystemClock.uptimeMillis()
@@ -309,9 +309,10 @@ object Vision {
         ch[0].convertTo(r, CvType.CV_16S); ch[1].convertTo(g, CvType.CV_16S); ch[2].convertTo(bl, CvType.CV_16S)
         val bg = Mat(); Core.subtract(bl, g, bg)
         val rg = Mat(); Core.subtract(r, g, rg)
-        val m1 = Mat(); Core.compare(bg, org.opencv.core.Scalar(25.0), m1, Core.CMP_GE)
-        val m2 = Mat(); Core.compare(rg, org.opencv.core.Scalar(5.0), m2, Core.CMP_GE)
-        val m3 = Mat(); Core.compare(bl, org.opencv.core.Scalar(120.0), m3, Core.CMP_GE)
+        // wide = 넓게 찾기: 밤·눈밭에서 연보라로 흐리게 보이는 일그러짐 타원도 잡게 기준을 낮춤
+        val m1 = Mat(); Core.compare(bg, org.opencv.core.Scalar(if (wide) 14.0 else 25.0), m1, Core.CMP_GE)
+        val m2 = Mat(); Core.compare(rg, org.opencv.core.Scalar(if (wide) 2.0 else 5.0), m2, Core.CMP_GE)
+        val m3 = Mat(); Core.compare(bl, org.opencv.core.Scalar(if (wide) 95.0 else 120.0), m3, Core.CMP_GE)
         val m = Mat(); Core.bitwise_and(m1, m2, m); Core.bitwise_and(m, m3, m)
         // 게임 화면만: 가로 440~1900, 세로 60~850 (위쪽 버프 줄·아래 UI 제외)
         val keep = Mat.zeros(m.size(), m.type())
@@ -325,7 +326,9 @@ object Vision {
         val out = ArrayList<Hit>()
         for (i in 1 until n) {
             val area = st.get(i, Imgproc.CC_STAT_AREA)[0]
-            if (area < 250) continue
+            if (area < (if (wide) 400 else 250)) continue
+            // 넓게 찾을 땐 가로로 긴 타원 모양만 (눈·빛 번짐 제외): 가로 ≥ 세로
+            if (wide && st.get(i, Imgproc.CC_STAT_WIDTH)[0] < st.get(i, Imgproc.CC_STAT_HEIGHT)[0] * 0.8) continue
             val cx = cen.get(i, 0)[0]; val cy = cen.get(i, 1)[0]
             out += Hit(lm.x(cx.toFloat()), lm.y(cy.toFloat()), area * lm.s * lm.s)
         }
@@ -340,7 +343,7 @@ object Vision {
      * 낮/밤 두 벌 템플릿. 대화창 제목(왼쪽 위)은 제외.
      * 돌려주는 좌표 = 이름표 아래 일그러짐 몸통 (이름표 왼쪽위 + (86, 163), 2340 기준) — 실측 낮·밤 모두 타원 안
      */
-    fun portalLabels(ctx: Context): List<Hit> {
+    fun portalLabels(ctx: Context, wide: Boolean = false): List<Hit> {
         if (!init(ctx)) return emptyList()
         val (f, m) = grab() ?: return emptyList()
         val out = ArrayList<Hit>()
@@ -348,12 +351,15 @@ object Vision {
             val ta = tpl(ctx, an) ?: continue
             val tb = tpl(ctx, bn) ?: continue
             val gx0 = 440; val gx1 = minOf(1900, f.cols()); val gy1 = minOf(860, f.rows())
-            val area = Mat(f, Rect(gx0, 0, gx1 - gx0, gy1))
+            val area0 = Mat(f, Rect(gx0, 0, gx1 - gx0, gy1))
+            // 화질이 나쁘면(퍼플 화면 압축·흐림) 글자 모양이 뭉개짐 → 화면과 템플릿을 같이 살짝 흐리게 해서 비교
+            val area = if (wide) Mat().also { Imgproc.GaussianBlur(area0, it, Size(5.0, 5.0), 0.0) } else area0
+            val taB = if (wide) Mat().also { Imgproc.GaussianBlur(ta, it, Size(5.0, 5.0), 0.0) } else ta
             val ra = Mat()
-            Imgproc.matchTemplate(area, ta, ra, Imgproc.TM_CCOEFF_NORMED)
-            repeat(6) {
+            Imgproc.matchTemplate(area, taB, ra, Imgproc.TM_CCOEFF_NORMED)
+            repeat(if (wide) 10 else 6) {
                 val mm = Core.minMaxLoc(ra)
-                if (mm.maxVal < 0.5) return@repeat
+                if (mm.maxVal < (if (wide) 0.42 else 0.5)) return@repeat
                 val ax = gx0 + mm.maxLoc.x.toInt(); val ay = mm.maxLoc.y.toInt()
                 // 지운 뒤 다음
                 val x0 = (mm.maxLoc.x.toInt() - 20).coerceAtLeast(0); val y0 = (ay - 10).coerceAtLeast(0)
@@ -362,12 +368,18 @@ object Vision {
                 val bx = ax + 96 - 12; val by = ay - 8
                 if (bx < 0 || by < 0 || bx + tb.cols() + 24 > f.cols() || by + tb.rows() + 16 > f.rows()) return@repeat
                 val rb = Mat()
-                Imgproc.matchTemplate(Mat(f, Rect(bx, by, tb.cols() + 24, tb.rows() + 16)), tb, rb, Imgproc.TM_CCOEFF_NORMED)
+                val bArea = Mat(f, Rect(bx, by, tb.cols() + 24, tb.rows() + 16))
+                if (wide) {
+                    val b2 = Mat(); Imgproc.GaussianBlur(bArea, b2, Size(5.0, 5.0), 0.0)
+                    val t2 = Mat(); Imgproc.GaussianBlur(tb, t2, Size(5.0, 5.0), 0.0)
+                    Imgproc.matchTemplate(b2, t2, rb, Imgproc.TM_CCOEFF_NORMED); b2.release(); t2.release()
+                } else Imgproc.matchTemplate(bArea, tb, rb, Imgproc.TM_CCOEFF_NORMED)
                 val sb = Core.minMaxLoc(rb).maxVal; rb.release()
                 val sc = (mm.maxVal + sb) / 2
-                if (sc >= 0.6) out += Hit(m.x(ax + 86f), m.y(ay + 163f), sc, m.x(ax.toFloat()), m.y(ay.toFloat()), 170 * m.s, 26 * m.s)
+                if (sc >= (if (wide) 0.5 else 0.6)) out += Hit(m.x(ax + 86f), m.y(ay + 163f), sc, m.x(ax.toFloat()), m.y(ay.toFloat()), 170 * m.s, 26 * m.s)
             }
             ra.release()
+            if (wide) { area.release(); taB.release() }
         }
         last["LABEL"] = out.joinToString(" ") { "%.2f@(%.0f,%.0f)".format(it.score, it.x, it.y) }.ifEmpty { "없음" }
         return out.sortedByDescending { it.score }
