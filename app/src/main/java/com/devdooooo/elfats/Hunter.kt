@@ -1376,7 +1376,7 @@ class Hunter(private val svc: TapService) {
         // (예: 화살이 이미 기준보다 많으면 하이네에 안 감, 뚱빨·순간이동·귀환이 다 넉넉하고 판매도 꺼져 있으면 오렌 비우스에 안 감)
         setStatus("마을 정리 · 물건 개수 확인")
         // 퀵슬롯이 F2·F3 탭에 가 있으면 F1 탭 개수를 엉뚱하게 읽음 (v0.32.0 녹화: F2 탭인 채로 시작 → 화살 122·뚱빨/귀환 못 읽음)
-        tabReset(); pause(250)
+        tabDirty = true; tabReset(); pause(250)   // 앱이 탭을 안 바꿨어도(사용자가 바꿔 둠) 무조건 F1 한 번
         val have = HashMap<Stock, Int?>()
         val needs = HashMap<Stock, Int>()
         suspend fun check(on: Boolean, st: Stock) {
