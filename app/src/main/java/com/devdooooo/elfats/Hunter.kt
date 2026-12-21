@@ -660,10 +660,14 @@ class Hunter(private val svc: TapService) {
     }
 
     /**
-     * 퍼플 입력창에 개수 넣는 방식 (게임 칸에 숫자가 이상하게 들어가는 경우가 있어서 — 100 → 999 — 여러 방식을 시도)
-     *  0: 한 번에 넣기 + 엔터   1: 한 글자씩 넣기 + 엔터   2: 한 번에 넣기 + 보내기 버튼(▷)   3: 한 글자씩 넣기 (엔터 없이)
+     * 개수 칸 '0'을 가운데로 누르면 커서가 0 앞에 가서 100 → 1000 → 999 가 됨 (Doo 확인).
+     * 그래서 칸은 늘 '0' 뒤쪽(오른쪽)을 누르고, 퍼플 입력창에 넣는 방식은 아래를 차례로 시도:
+     *  0: 백스페이스 + 숫자 + 엔터   1: 숫자만 + 엔터 (0100 = 100)   2: 백스페이스 + 한 글자씩 + 엔터   3: 백스페이스 + 숫자 + 보내기 버튼(▷)
      */
-    private val QTY_MODES = listOf("한 번에 + 엔터", "한 글자씩 + 엔터", "한 번에 + 보내기 버튼", "한 글자씩 (엔터 없이)")
+    private val QTY_MODES = listOf("백스페이스 + 숫자 + 엔터", "숫자만 + 엔터", "백스페이스 + 한 글자씩 + 엔터", "백스페이스 + 숫자 + 보내기 버튼")
+
+    /** 개수 칸에서 '0' 뒤쪽을 누를 자리: 칸 가운데에서 오른쪽으로 기준 화면 10px (▲ 버튼은 22px 오른쪽) */
+    private fun qtyTapX(cx: Float, rowH: Float, tplH: Float) = cx + 10f * (rowH / tplH)
 
     /** 이번에 시도할 순서: 마지막으로 맞게 들어간 방식부터 */
     private fun qtyModeOrder(): List<Int> = (listOf(p.qtyMode) + QTY_MODES.indices).filter { it in QTY_MODES.indices }.distinct()
@@ -673,16 +677,13 @@ class Hunter(private val svc: TapService) {
         while (svc.editField() == null) { if (now() > end) { DLog.i("  입력칸이 안 열림"); return false }; pause(150) }
         pause(200)
         DLog.i("  개수 입력 방식 $mode (${QTY_MODES[mode]})")
-        val step = mode == 1 || mode == 3
-        if (step) {
-            for (k in 1..text.length) { if (!svc.inputText(text.take(k))) return false; pause(180) }
-        } else if (!svc.inputText(text)) return false
+        // 백스페이스 = 글자 '\b' (게임 칸의 '0'을 지움)
+        val full = if (mode == 1) text else "\b" + text
+        if (mode == 2) {
+            for (k in 1..full.length) { if (!svc.inputText(full.take(k))) return false; pause(180) }
+        } else if (!svc.inputText(full)) return false
         pause(300)
-        when (mode) {
-            0, 1 -> svc.submitText()
-            2 -> if (!svc.submitByButton()) svc.submitText()
-            else -> {}
-        }
+        if (mode == 3) { if (!svc.submitByButton()) svc.submitText() } else svc.submitText()
         pause(700)
         if (svc.editField() != null) { svc.hideKeyboard(); pause(500) }   // 키보드가 남아 있으면 닫기
         return true
@@ -1304,9 +1305,10 @@ class Hunter(private val svc: TapService) {
         val k = row.h / 25f
         setStatus("화살 구매 · $label ${units}개 입력")
         val qx = row.left + 262 * k; val qy = row.top + 49 * k
-        svc.tap(qx, qy)
+        val mode = qtyModeOrder()[tries.coerceIn(0, QTY_MODES.size - 1)]
+        svc.tap(qtyTapX(qx, row.h, 25f), qy)   // '0' 뒤쪽 (커서가 0 앞이면 100 → 1000)
         pause(700)
-        if (!typeQty(qx, qy, units, label, qtyModeOrder()[tries.coerceIn(0, QTY_MODES.size - 1)])) { closeWindows(); return false }
+        if (!typeQty(qx, qy, units, label, mode)) { closeWindows(); return false }
         pause(500)
         setStatus("화살 구매 · Buy")
         if (!tapTpl("ARROW_BUY_OK", 2000, 1200)) { closeWindows(); return false }
@@ -1369,7 +1371,7 @@ class Hunter(private val svc: TapService) {
             val tx = row.left + qx * row.w
             val ty = row.top + qy * row.h
             setStatus("$label 구매 · ${need}개 입력 (지금 ${have ?: "?"}개)")
-            svc.tap(tx, ty)
+            svc.tap(qtyTapX(tx, row.h, 29f), ty)   // '0' 뒤쪽 (커서가 0 앞이면 100 → 1000)
             pause(700)
             // 누른 뒤에도 그 줄이 그 자리에 그대로 있는지 다시 확인 (아니면 취소)
             val chk = withContext(Dispatchers.Default) { Vision.findAll(svc, tpl) }.minByOrNull { it.left }
