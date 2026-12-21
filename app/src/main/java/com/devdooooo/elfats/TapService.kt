@@ -197,6 +197,24 @@ class TapService : AccessibilityService() {
         dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, ms)).build(), null, null)
     }
 
+    /**
+     * 끌고 나서 손을 떼기 전에 [holdMs] 동안 그 자리에 멈춰 있음 → 목록이 관성으로 더 미끄러지지 않음.
+     * (그냥 끌면 손을 뗄 때 속도가 남아 목록이 계속 흘러서, 찾은 줄이 화면 밖으로 지나가 버림 — v0.32.3 녹화)
+     */
+    fun swipeHold(x1: Float, y1: Float, x2: Float, y2: Float, ms: Long = 450, holdMs: Long = 200) {
+        if (!canTapNow()) return
+        DLog.i("  끌고 멈춤 (%.0f,%.0f)→(%.0f,%.0f) %dms+%dms".format(x1, y1, x2, y2, ms, holdMs))
+        val move = GestureDescription.StrokeDescription(Path().apply { moveTo(x1, y1); lineTo(x2, y2) }, 0, ms, true)
+        val ok = dispatchGesture(GestureDescription.Builder().addStroke(move).build(), object : GestureResultCallback() {
+            override fun onCompleted(g: GestureDescription?) {
+                // 같은 손가락으로 끝 자리에 머물렀다가 뗌
+                val hold = move.continueStroke(Path().apply { moveTo(x2, y2); lineTo(x2, y2 + 0.5f) }, 0, holdMs, false)
+                dispatchGesture(GestureDescription.Builder().addStroke(hold).build(), null, null)
+            }
+        }, null)
+        if (!ok) swipe(x1, y1, x2, y2, ms)
+    }
+
     /** 더블 터치: 한 동작 안에 두 번 (50ms 누름, 140ms 뒤 다시) */
     fun doubleTap(x: Float, y: Float) {
         if (!canTapNow()) { DLog.i("  더블터치 안 함 (%.0f,%.0f)".format(x, y)); return }

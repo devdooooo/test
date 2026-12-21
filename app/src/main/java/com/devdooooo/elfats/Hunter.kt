@@ -754,7 +754,11 @@ class Hunter(private val svc: TapService) {
      * 상점 개수 칸에 [want] 입력 ([mode] 방식) → Buy 누르기 전에 칸 숫자를 읽어서 확인.
      * 맞으면 그 방식을 기억하고 true. 다르거나(예: 100 → 999) 못 읽으면 false → 부른 쪽에서 취소하고 다음 방식으로
      */
+    /** 마지막 개수 입력 실패 이유: true = 칸에 틀린 숫자가 들어감(입력 방식 문제), false = 입력칸이 안 열리는 등 (방식과 상관없음) */
+    private var qtyWrongValue = false
+
     private suspend fun typeQty(x: Float, y: Float, want: Int, what: String, mode: Int): Boolean {
+        qtyWrongValue = false
         if (!typeWith(want.toString(), mode)) { DLog.i("  개수 입력 실패"); if (svc.editField() != null) { svc.hideKeyboard(); pause(500) }; return false }
         // 입력 뒤 칸에 게임 커서 '|'가 깜빡이며 숫자 바로 옆에 붙음 ("16|") → 커서가 보일 때 읽으면 틀림 (v0.30.5 녹화).
         // 그래서 깜빡임 한 주기 넘게 여러 번 읽고, 한 번이라도 입력한 개수로 읽히면 맞음.
@@ -772,6 +776,7 @@ class Hunter(private val svc: TapService) {
             if (p.qtyMode != mode) { p.qtyMode = mode; EventLog.add(svc, EventLog.Kind.INFO, "개수 입력은 '${QTY_MODES[mode]}' 방식이 맞음 → 앞으로 이 방식") }
             return true
         }
+        qtyWrongValue = true
         DLog.shot("qty_wrong", force = true)
         EventLog.add(svc, EventLog.Kind.FAIL, "$what 개수 칸이 ${got?.let { "${it}개" } ?: "안 읽힘"} (입력 ${want}개, '${QTY_MODES[mode]}') → 취소하고 다른 방식으로")
         return false
@@ -1580,7 +1585,8 @@ class Hunter(private val svc: TapService) {
             setStatus("${it.label} · 목록 넘기는 중 (${i + 1})")
             // 빠르게: 한 번에 조금 더 길게(줄 6개쯤) 밀고 짧게 기다림 — 매 번 바로 찾아보니 지나쳐도 다음에 반대로 찾음
             val (x1, y1) = Vision.toDev(700f, if (down) 520f else 300f); val (x2, y2) = Vision.toDev(700f, if (down) 300f else 520f)
-            svc.swipe(x1, y1, x2, y2, 475); pause(450)   // 380ms는 너무 빨라 지나침 → 속도 20% 줄임 (같은 거리 475ms)
+            // 끌고 0.2초 멈췄다 뗌 → 관성으로 안 흘러서 보이는 그대로 멈춤 (찾은 줄이 지나가 버리던 문제)
+            svc.swipeHold(x1, y1, x2, y2, 475, 200); pause(475 + 200 + 250)
         }
         if (row == null) { DLog.i("  구매 목록에 ${it.label} 줄 없음 — ${Vision.last[it.tpl]}"); DLog.shot("bius_norow_${it.tpl}"); return RowRes.SKIP }
         val tx = row.left + it.qx * row.w
@@ -1591,14 +1597,49 @@ class Hunter(private val svc: TapService) {
             if (svc.editField() != null) { svc.hideKeyboard(); pause(400) }
             // ▲가 눌려 칸이 1 이 됐을 수 있음
             val g = withContext(Dispatchers.Default) { Vision.readShopQty(svc, tx, ty) }
-            return if (g == null || g == 0) RowRes.SKIP else RowRes.BAD
+            if (g == null || g == 0) return RowRes.SKIP
+            // ▲가 눌려 들어간 작은 숫자면 그 줄에서 바로 맞춤
+            return when (nudgeQty(tx, ty, row.h, q)) { q -> RowRes.OK; 0 -> RowRes.SKIP; else -> RowRes.BAD }
         }
         val chk = withContext(Dispatchers.Default) { Vision.findAll(svc, it.tpl) }.minByOrNull { h -> h.left }
         if (chk != null && kotlin.math.abs(chk.top - row.top) > 6) {
             DLog.i("  ${it.label} 줄이 움직임 → 이번엔 건너뜀"); if (svc.editField() != null) { svc.hideKeyboard(); pause(400) }
             return RowRes.SKIP
         }
-        return if (typeQty(tx, ty, q, it.label, mode)) RowRes.OK else RowRes.BAD
+        if (typeQty(tx, ty, q, it.label, mode)) return RowRes.OK
+        // 입력 방식 탓(틀린 숫자)일 때만 다음엔 다른 방식 — 입력칸이 안 열린 건 방식 탓이 아님 (v0.32.3: 맞는 방식 1을 두고 0·2로 바뀌던 문제)
+        if (qtyWrongValue) it.modeIdx++
+        // 창을 닫지 말고 그 줄만 바로잡기: 0이면 그냥 두고(이 물건만 다음에), 조금 틀렸으면 ▲/▼로 맞춤
+        val fixed = nudgeQty(tx, ty, row.h, q)
+        return when {
+            fixed == q -> { DLog.i("  ${it.label} ▲/▼로 ${q}개 맞춤"); RowRes.OK }
+            fixed == 0 -> { DLog.i("  ${it.label} 칸 0 → 이 물건만 건너뛰고 나머지는 삼"); RowRes.SKIP }
+            else -> RowRes.BAD
+        }
+    }
+
+    /**
+     * 개수 칸을 ▲/▼로 [want]에 맞춤 (차이가 25 이하일 때만). 못 맞추면 ▼로 0까지 내림. 마지막으로 읽은 값.
+     * ▲ = 칸 가운데에서 오른쪽 22px, ▼ = 왼쪽 22px (기준 화면)
+     */
+    private suspend fun nudgeQty(tx: Float, ty: Float, rowH: Float, want: Int): Int? {
+        suspend fun rd(): Int? { CaptureService.wantAt = now(); pause(350); return withContext(Dispatchers.Default) { Vision.readShopQty(svc, tx, ty) } }
+        suspend fun step(up: Boolean, n: Int) { repeat(n) { svc.tap(qtyTapX(tx, rowH, 29f, if (up) 22f else -22f), ty); pause(140) } }
+        if (svc.editField() != null) { svc.hideKeyboard(); pause(400) }
+        var g = rd() ?: return null
+        if (g == want || g == 0) return g
+        for (target in listOf(want, 0)) {
+            repeat(3) {
+                val d = target - g
+                if (d == 0) return g
+                if (kotlin.math.abs(d) > 25) return@repeat
+                step(d > 0, kotlin.math.abs(d))
+                g = rd() ?: return null
+            }
+            if (g == target) return g
+        }
+        DLog.i("  ▲/▼로 못 맞춤 (칸 $g, 원하는 값 $want)")
+        return g
     }
 
     /**
@@ -1628,7 +1669,6 @@ class Hunter(private val svc: TapService) {
                 }
             }
             if (bad != null) {
-                bad.modeIdx++
                 if (bad.modeIdx >= modes.size) { EventLog.add(svc, EventLog.Kind.FAIL, "${bad.label} 구매 실패 (개수 입력이 안 맞음)"); left.remove(bad) }
                 DLog.i("  ${bad.label} 개수가 틀리게 들어감 → 창 닫고 남은 것 다시"); closeWindows(); continue
             }
