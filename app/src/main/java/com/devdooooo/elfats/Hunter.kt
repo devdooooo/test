@@ -421,6 +421,11 @@ class Hunter(private val svc: TapService) {
             EventLog.add(svc, EventLog.Kind.INFO, "시작: ATS가 사냥터에서 돌고 있음 → 바로 사냥 관리")
             resumeHunt = true
         }
+        // 처음에 떠 있는 창(인벤토리·상점·대화창 등)을 ESC 3번으로 닫고 시작 — 창이 가리면 개수·NPC를 못 찾음 (v0.32.3 녹화: 인벤토리 열린 채 시작)
+        if (!resume) keys[Key.ESC]?.let { e ->
+            setStatus("시작 · ESC로 떠 있는 창 닫기")
+            repeat(3) { svc.tap(e.x, e.y); pause(350) }
+        }
         var phase = if (resume) Phase.HUNT else when (first.zone) {
             Zone.COMBAT -> Phase.HUNT
             Zone.NORMAL -> if (pr0.field) Phase.HUNT else Phase.ENTER
