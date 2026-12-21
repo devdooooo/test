@@ -147,11 +147,12 @@ class Hunter(private val svc: TapService) {
         while (true) {
             watchdog()
             val r = CaptureService.reading
-            // 오렌 대기(이동·입장 중) HP가 조금이라도 줄면 → 바로 베르(F12) 누르고 여관으로 피신
+            // 오렌 대기(이동·입장 중) HP가 설정값(기본 80%) 이하로 떨어지면 → 바로 베르(F12) 누르고 여관으로 피신
+            //  (12/21: 조금만 줄어도 베르했더니 몹 한 대에 입장 직전 베르 → '시간 초과'로 잘못 끝남)
             // 노멀존(오렌 설벽 등)에서만. PC방은 사냥터 안에 바로 내려서 ATS 켜기 전에 맞는 게 당연함 → 피신하면 무한 반복 (fb 1/5)
             if (r != null && r.zone == Zone.NORMAL && r.hp > 0) {
                 if (guardHp < 0 || r.hp > guardHp) guardHp = r.hp
-                if (r.hp < guardHp) {
+                if (r.hp < guardHp && r.hp <= p.berHp) {
                     val top = guardHp; guardHp = -1
                     berNow()
                     DLog.i("  HP 감소 $top% → ${r.hp}% → 베르"); throw Danger(r.hp)
@@ -366,7 +367,7 @@ class Hunter(private val svc: TapService) {
         val scr = Util.screenSize(svc)
         DLog.i("===== 시작 v0.${Updater.currentCode(svc)} 화면 ${scr.x}x${scr.y} · 키 " +
             Spot.values().filter { it.isAction }.joinToString(" ") { "${it.short}=${pr0.key(it).label}" } +
-            " · MP귀환${pr0.mpReturn} HP귀환${pr0.hpReturn} 가득${pr0.mpFull} 심연${pr0.huntAbyss} 텔포${pr0.teleIdleSec}s")
+            " · MP귀환${pr0.mpReturn} HP귀환${pr0.hpReturn} 베르HP${pr0.berHp} 가득${pr0.mpFull} 심연${pr0.huntAbyss} 텔포${pr0.teleIdleSec}s")
         val first = read()
         DLog.i("  첫 판독: ${first.text()}")
         DLog.shot("start", force = true)
@@ -419,8 +420,10 @@ class Hunter(private val svc: TapService) {
                         Phase.HUNT
                     } catch (d: Danger) {
                         guardOn = false
-                        // '발을 내딛는다'를 누른 지 10초 안인데 아직 오렌 설벽(노멀존)에서 맞는 중 = 들어가지 못함 → ATS 이용 시간 끝
-                        if (now() - stepAt < 10_000 && read().zone == Zone.NORMAL) timeOver()
+                        // '발을 내딛는다'를 누르고 2.5초~10초가 지났는데도 아직 오렌 설벽(노멀존)에서 맞는 중 = 들어가지 못함 → ATS 이용 시간 끝
+                        // (누르자마자 맞은 건 아직 이동 전일 수 있음 — 12/21 0.3초 만에 맞고 '시간 초과'로 잘못 끝남, 채팅엔 299분 남음)
+                        val since = now() - stepAt
+                        if (since in 2_500 until 10_000 && read().zone == Zone.NORMAL) timeOver()
                         escape(d.hp)
                         Phase.REST
                     } finally { guardOn = false }

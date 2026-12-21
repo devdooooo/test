@@ -157,6 +157,8 @@ class Prefs(ctx: Context) {
     // ---- 턴 설정 ----
     var mpReturn: Int get() = i("mpReturn", 5); set(v) = pi("mpReturn", v)
     var hpReturn: Int get() = i("hpReturn", 35); set(v) = pi("hpReturn", v)
+    /** 오렌 설벽(이동·입장 중)에서 HP가 이 % 이하로 떨어지면 베르 */
+    var berHp: Int get() = i("berHp", 80); set(v) = pi("berHp", v)
     /** 오렌 설벽(사냥터 밖)에서 포탈 찾는 중 HP가 이 % 이하면 여관열쇠로 피신 */
     var escapeHp: Int get() = i("escapeHp", 50); set(v) = pi("escapeHp", v)
     var mpFull: Int get() = i("mpFull", 97); set(v) = pi("mpFull", v)
