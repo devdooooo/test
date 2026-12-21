@@ -413,6 +413,8 @@ class Hunter(private val svc: TapService) {
         }
         // 시작할 때 ATS가 이미 돌고 있고 사냥터(컴뱃존/ATS 남은시간) 안이면 → 마을 준비·입장 없이 바로 3번(사냥 관리)
         resumeHunt = false
+        // 지난 실행에서 남은 '오렌 도착' 표시는 믿지 않음 (멈춘 뒤 캐릭터를 움직였을 수 있음) — v0.32.0 녹화: 오렌 마을 다른 자리에서 비우스 좌표만 누름
+        atOren = false
         val resume = first.ats && (first.zone == Zone.COMBAT || first.zone == Zone.UNKNOWN || first.atsTime || (pr0.field && first.zone == Zone.NORMAL))
         if (resume) {
             if (!License.canRun(svc)) throw Stop("🔑 ${License.statusText(svc)}")
@@ -1439,6 +1441,9 @@ class Hunter(private val svc: TapService) {
             if (waitTpl("SHOP_TITLE", 3000)) return true
             DLog.i("  잡화상 대화창 안 열림 — 제목 ${Vision.last["SHOP_TITLE"]}"); DLog.shot("shop_noopen")
             closeWindows()
+            // 한 번 안 열리면 텔레포터 도착 자리가 아닐 가능성이 큼 (좌표로 누르면 캐릭터가 엉뚱한 데로 걸어감)
+            // → 말하는 두루마리로 오렌 텔레포터에 다시 날아가서 그 자리에서 다시 누름 (한 번만)
+            if (n == 0) { DLog.i("  비우스 자리가 아닌 것 같음 → 두루마리로 오렌 텔레포터에 다시 감"); goTown() }
         }
         return false
     }
