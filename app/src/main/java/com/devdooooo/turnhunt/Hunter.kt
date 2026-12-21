@@ -282,8 +282,11 @@ class Hunter(private val svc: TapService) {
         val found = withContext(Dispatchers.Default) { Vision.locateKeys(svc) }
         if (found.isNotEmpty()) {
             val scr = Util.screenSize(svc)
-            Prefs(svc).saveKeyPos(found.mapValues { (_, h) -> h.x / scr.x to h.y / scr.y })
-            keys = found
+            val pr = Prefs(svc)
+            pr.saveKeyPos(found.mapValues { (_, h) -> h.x / scr.x to h.y / scr.y })
+            // 이번에 못 찾은 버튼은 [키찾기]로 저장해 둔 위치를 씀
+            val saved = Key.BUTTONS.filter { it !in found }.mapNotNull { k -> pr.keyPos(k)?.let { (fx, fy) -> k to Vision.Hit(fx * scr.x, fy * scr.y, 0.0) } }
+            keys = found + saved
         } else {
             // 지금 화면에서 못 찾으면 [키찾기]로 저장해 둔 위치
             val scr = Util.screenSize(svc); val pr = Prefs(svc)

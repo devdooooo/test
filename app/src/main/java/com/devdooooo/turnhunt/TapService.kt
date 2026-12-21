@@ -432,12 +432,14 @@ class TapService : AccessibilityService() {
                     v?.visibility = View.VISIBLE
                     val scr = Util.screenSize(this)
                     if (found.isNotEmpty()) Prefs(this).saveKeyPos(found.mapValues { (_, hh) -> hh.x / scr.x to hh.y / scr.y })
+                    DLog.i("키찾기 배율 ${Vision.last["KEYSCALE"]} · 일치 " + Key.BUTTONS.joinToString(" ") { "${it.label}=${Vision.last[it.tpl]}" })
                     DLog.i("키찾기: " + found.entries.joinToString(" ") { (k, hh) -> "%s=%.2f@(%.0f,%.0f)".format(k.label, hh.score, hh.x, hh.y) })
                     val p = Prefs(this)
                     val need = Spot.values().filter { it.isAction }.map { p.key(it) }.filter { it.tpl != null }.toSet()
                     val miss = need.filter { it !in found }
                     Toast.makeText(this, "퍼플 버튼 ${found.size}개 찾음: " + found.keys.joinToString(" ") { it.label } +
-                        if (miss.isEmpty()) "\n쓰는 버튼 모두 찾음 ✓" else "\n못 찾음: " + miss.joinToString(" ") { it.label }, Toast.LENGTH_LONG).show()
+                        if (miss.isEmpty()) "\n쓰는 버튼 모두 찾음 ✓" else "\n못 찾음: " + miss.joinToString(" ") { "${it.label}(일치 ${Vision.last[it.tpl] ?: "?"})" } +
+                        "\n퍼플 버튼 배치에 있는지 확인하거나, 설정에서 그 행동을 '위치 마커'로 바꿔 직접 위치를 정해 주세요", Toast.LENGTH_LONG).show()
                     showFound(found)
                 }
             }.start()

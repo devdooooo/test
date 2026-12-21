@@ -542,9 +542,17 @@ object Vision {
         val c0 = bestSc
         for (d in doubleArrayOf(-0.05, 0.05)) tryScale(c0 + d)     // 가까이서 한 번 더
         last["KEYSCALE"] = "%.2f (%.2f)".format(bestSc, bestAvg)
+        // 글자가 긴 버튼(Alt+G 등)은 퍼플이 글씨를 줄여 버튼에 맞추기도 해서, F키로 잡은 배율에서
+        // 버튼마다 조금 작게·크게(-20%~+10%) 더 맞춰 보고 가장 잘 맞는 값을 씀
         val all = Key.BUTTONS.mapNotNull { k ->
             val t = tpl(ctx, k.tpl!!) ?: return@mapNotNull null
-            val (score, c) = at(t, bestSc) ?: return@mapNotNull null
+            var best: Pair<Double, org.opencv.core.Point>? = null
+            for (r in doubleArrayOf(1.0, 0.95, 0.9, 0.85, 0.8, 1.05, 1.1)) {
+                val hit = at(t, bestSc * r) ?: continue
+                if (best == null || hit.first > best.first) best = hit
+            }
+            val (score, c) = best ?: return@mapNotNull null
+            last[k.tpl] = "%.2f".format(score)
             Triple(k, score, Hit(m.x(c.x.toFloat()), m.y(c.y.toFloat()), score))
         }.sortedByDescending { it.second }
         val out = LinkedHashMap<Key, Hit>()

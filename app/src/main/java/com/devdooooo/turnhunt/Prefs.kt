@@ -148,7 +148,7 @@ class Prefs(ctx: Context) {
     }
     fun saveKeyPos(found: Map<Key, Pair<Float, Float>>) {
         val e = sp.edit()
-        Key.BUTTONS.forEach { e.remove("kx_${it.name}").remove("ky_${it.name}") }
+        // 이번에 못 찾은 버튼은 전에 찾은 위치를 그대로 둠 (한 번 못 찾았다고 지우지 않음)
         found.forEach { (k, p) -> e.putFloat("kx_${k.name}", p.first).putFloat("ky_${k.name}", p.second) }
         e.apply()
     }
