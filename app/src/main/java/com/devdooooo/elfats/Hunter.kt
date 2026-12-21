@@ -1375,6 +1375,8 @@ class Hunter(private val svc: TapService) {
         // ---- 먼저 모든 물건 개수를 한 번에 확인 → 살 게 있는 곳만 감 ----
         // (예: 화살이 이미 기준보다 많으면 하이네에 안 감, 뚱빨·순간이동·귀환이 다 넉넉하고 판매도 꺼져 있으면 오렌 비우스에 안 감)
         setStatus("마을 정리 · 물건 개수 확인")
+        // 퀵슬롯이 F2·F3 탭에 가 있으면 F1 탭 개수를 엉뚱하게 읽음 (v0.32.0 녹화: F2 탭인 채로 시작 → 화살 122·뚱빨/귀환 못 읽음)
+        tabReset(); pause(250)
         val have = HashMap<Stock, Int?>()
         val needs = HashMap<Stock, Int>()
         suspend fun check(on: Boolean, st: Stock) {
@@ -1572,7 +1574,7 @@ class Hunter(private val svc: TapService) {
             setStatus("${it.label} · 목록 넘기는 중 (${i + 1})")
             // 빠르게: 한 번에 조금 더 길게(줄 6개쯤) 밀고 짧게 기다림 — 매 번 바로 찾아보니 지나쳐도 다음에 반대로 찾음
             val (x1, y1) = Vision.toDev(700f, if (down) 520f else 300f); val (x2, y2) = Vision.toDev(700f, if (down) 300f else 520f)
-            svc.swipe(x1, y1, x2, y2, 380); pause(450)
+            svc.swipe(x1, y1, x2, y2, 475); pause(450)   // 380ms는 너무 빨라 지나침 → 속도 20% 줄임 (같은 거리 475ms)
         }
         if (row == null) { DLog.i("  구매 목록에 ${it.label} 줄 없음 — ${Vision.last[it.tpl]}"); DLog.shot("bius_norow_${it.tpl}"); return RowRes.SKIP }
         val tx = row.left + it.qx * row.w
