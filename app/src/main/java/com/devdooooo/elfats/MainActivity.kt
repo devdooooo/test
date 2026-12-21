@@ -277,7 +277,7 @@ class MainActivity : Activity() {
         num(shop, "와퍼 구매 개수", p.buyWaferCnt) { p.buyWaferCnt = it.coerceIn(1, 9999) }
 
         // ---- 물건 개수 유지 (모두 같은 방식) ----
-        val stc = card("물건 개수 유지 (화살·뚱빨·축순)")
+        val stc = card("물건 개수 유지 (화살·뚱빨·축순·순간이동·귀환)")
         stc.addView(sub("모두 같은 방식: 퀵슬롯 [탭]의 [칸] 숫자를 읽고 → F1 탭으로 돌아옴 → '이 개수 이하'면 '유지 개수'까지 모자란 만큼만 사요. 평소엔 늘 F1 탭, 확인할 때만 F2·F3 탭으로 가요. 축순은 트리아 시장 최저가."))
         for (st in Stock.values()) {
             stc.addView(sub("■ ${st.label} — 지금: F${p.stTab(st)} 탭 F${p.stSlot(st)} 칸"))

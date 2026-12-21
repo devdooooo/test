@@ -1161,11 +1161,14 @@ class Hunter(private val svc: TapService) {
         // 판매: 날빠는 이미지로 찾아서 (오렌 잡화상 비우스 › Sell › 목록 맨 밑 › '날이 빠진 무기' 줄마다 ▲ › Sell)
         // 오렌 비우스 한 번에: 날빠 팔기 + 뚱빨(체력 회복제) 사기
         // 비우스는 오렌 텔레포터 도착 자리 기준 좌표라, 먼저 두루마리 › [오렌] 텔레포터로 날아가야 함
-        val bius = pr.isOn(Spot.SELL_NALPPA) || pr.isOn(Spot.SELL_MAMUL) || pr.isOn(Spot.BUY_RED)
+        val bius = pr.isOn(Spot.SELL_NALPPA) || pr.isOn(Spot.SELL_MAMUL) || pr.isOn(Spot.BUY_RED) || pr.isOn(Spot.BUY_TP) || pr.isOn(Spot.BUY_RET)
         if (bius) {
             if (!atOren) goTown()
             if (pr.isOn(Spot.SELL_NALPPA) || pr.isOn(Spot.SELL_MAMUL)) sellNalppa()
+            // 뚱빨 살 때 순간이동·귀환 주문서도 같이 (모두 비우스)
             if (pr.isOn(Spot.BUY_RED)) buyRed()
+            if (pr.isOn(Spot.BUY_TP)) buyTp()
+            if (pr.isOn(Spot.BUY_RET)) buyRet()
             atOren = false
         }
         // 화살: 하이네 무기 방어구 상인(시반)에서 이미지로 — 개수 보고 모자란 만큼
@@ -1177,7 +1180,7 @@ class Hunter(private val svc: TapService) {
             if (need > 0) { EventLog.add(svc, EventLog.Kind.INFO, "축순 ${have ?: "?"}장 → ${pr.stKeep(Stock.TELE)}장 유지: ${need}장 구매하러"); buyScrollsOrStop(need) }
             else DLog.i("  축순 ${have}장 > 기준 ${pr.stMin(Stock.TELE)}장 → 안 삼")
         }
-        for (b in buys.filter { it != Spot.BUY_ARROW && it != Spot.BUY_RED && it != Spot.BUY_TELE }) {
+        for (b in buys.filter { it != Spot.BUY_ARROW && it != Spot.BUY_RED && it != Spot.BUY_TELE && it != Spot.BUY_TP && it != Spot.BUY_RET }) {
             val cnt = pr.buyCnt(b)
             val name = b.label.removePrefix("구매: ")
             setStatus("마을 정리 · $name ${cnt}개 구매")
@@ -1290,60 +1293,70 @@ class Hunter(private val svc: TapService) {
      * 뚱빨(체력 회복제) 유지: 퀵슬롯 F5 개수를 읽어서 유지 개수보다 모자란 만큼 비우스에서 삼.
      * 비우스 → Buy → 목록을 넘겨 '체력 회복제' 줄 → 개수칸 → 입력 → Buy
      */
-    private suspend fun buyRed() {
+    private suspend fun buyRed() = buyAtBius(Stock.RED, "ROW_RED", 334f / 162f, 52f / 32f, "뚱빨")
+    /** 순간이동 주문서 (퀵슬롯 F1 탭 F11, 100장 유지) */
+    private suspend fun buyTp() = buyAtBius(Stock.TP, "ROW_TP", 261f / 172f, 50f / 29f, "순간이동 주문서")
+    /** 귀환 주문서 (퀵슬롯 F1 탭 F12, 20장 유지) */
+    private suspend fun buyRet() = buyAtBius(Stock.RET, "ROW_RET", 276f / 141f, 50f / 29f, "귀환 주문서")
+
+    /**
+     * 비우스에서 물건 하나 유지 구매 (뚱빨·순간이동·귀환 모두 같은 방식):
+     * 퀵슬롯 개수 읽기 → F1 탭 → 기준 이하면 비우스 › Buy → 목록을 넘겨 그 줄 찾기 → 개수칸 → 입력·확인 → Buy
+     * [qx]·[qy] = 줄 이미지 왼쪽 위에서 개수칸까지 (이미지 너비·높이 배수)
+     */
+    private suspend fun buyAtBius(st: Stock, tpl: String, qx: Float, qy: Float, label: String) {
         val pr = p
-        val have = readStock(Stock.RED)
-        val need = needOf(Stock.RED, have)
-        if (need <= 0) { DLog.i("  뚱빨 ${have}개 > 기준 ${pr.stMin(Stock.RED)}개 → 안 삼"); return }
+        val have = readStock(st)
+        val need = needOf(st, have)
+        if (need <= 0) { DLog.i("  $label ${have}개 > 기준 ${pr.stMin(st)}개 → 안 삼"); return }
         repeat(2) { n ->
             if (!openShop()) return@repeat
-            setStatus("뚱빨 구매 · Buy")
+            setStatus("$label 구매 · Buy")
             if (!tapTpl("BIUS_BUY", 3000, 800)) { closeWindows(); return@repeat }
-            if (!waitTpl("ARROW_BUY_OK", 4000)) { DLog.i("  비우스 구매 목록 안 열림"); DLog.shot("red_nolist"); closeWindows(); return@repeat }
+            if (!waitTpl("ARROW_BUY_OK", 4000)) { DLog.i("  비우스 구매 목록 안 열림"); DLog.shot("bius_nolist"); closeWindows(); return@repeat }
             pause(300)
-            // '체력 회복제' 줄이 보일 때까지 목록 넘기기
-            // 목록이 멈춘 상태에서 같은 자리에 두 번 보여야 '체력 회복제' 줄로 인정
-            // (넘긴 뒤 목록이 아직 미끄러지는 중에 누르면 아래 줄 — 비취 물약 등 — 이 눌림)
+            // 그 줄이 보일 때까지 목록 넘기기 (아래로 8번 → 없으면 위로 16번)
+            // 목록이 멈춘 상태에서 같은 자리에 두 번 보여야 인정 (미끄러지는 중에 누르면 다른 줄이 눌림)
             var row: Vision.Hit? = null
-            for (i in 0 until 8) {
+            for (i in 0 until 24) {
                 pause(500)
-                val a1 = withContext(Dispatchers.Default) { Vision.findAll(svc, "ROW_RED") }.firstOrNull()
+                val a1 = withContext(Dispatchers.Default) { Vision.findAll(svc, tpl) }.firstOrNull()
                 if (a1 != null) {
                     pause(500)
-                    val a2 = withContext(Dispatchers.Default) { Vision.findAll(svc, "ROW_RED") }.firstOrNull()
+                    val a2 = withContext(Dispatchers.Default) { Vision.findAll(svc, tpl) }.firstOrNull()
                     if (a2 != null && kotlin.math.abs(a2.top - a1.top) < 4 && kotlin.math.abs(a2.left - a1.left) < 4) { row = a2; break }
-                    continue   // 아직 움직이는 중 → 다시 확인
+                    continue
                 }
-                setStatus("뚱빨 구매 · 목록 넘기는 중 (${i + 1})")
+                val down = i < 8
+                setStatus("$label 구매 · 목록 넘기는 중 (${i + 1})")
                 // 천천히 짧게 넘김 (튕겨서 지나치지 않게)
-                val (x1, y1) = Vision.toDev(700f, 480f); val (x2, y2) = Vision.toDev(700f, 330f)
+                val (x1, y1) = Vision.toDev(700f, if (down) 480f else 330f); val (x2, y2) = Vision.toDev(700f, if (down) 330f else 480f)
                 svc.swipe(x1, y1, x2, y2, 700); pause(900)
             }
-            if (row == null) { DLog.i("  구매 목록에 체력 회복제 없음 — ${Vision.last["ROW_RED"]}"); DLog.shot("red_norow"); closeWindows(); return@repeat }
-            // 개수칸 = 줄 템플릿(162×32) 왼쪽 위에서 (334, 52)
-            val k = row.h / 32f
-            setStatus("뚱빨 구매 · ${need}개 입력 (지금 ${have ?: "?"}개)")
-            val qx = row.left + 334 * k; val qy = row.top + 52 * k
-            svc.tap(qx, qy)
+            if (row == null) { DLog.i("  구매 목록에 $label 줄 없음 — ${Vision.last[tpl]}"); DLog.shot("bius_norow_$tpl"); closeWindows(); return@repeat }
+            val tx = row.left + qx * row.w
+            val ty = row.top + qy * row.h
+            setStatus("$label 구매 · ${need}개 입력 (지금 ${have ?: "?"}개)")
+            svc.tap(tx, ty)
             pause(700)
-            // 누른 뒤에도 '체력 회복제' 줄이 그 자리에 그대로 있는지 다시 확인 (아니면 취소)
-            val chk = withContext(Dispatchers.Default) { Vision.findAll(svc, "ROW_RED") }.firstOrNull()
+            // 누른 뒤에도 그 줄이 그 자리에 그대로 있는지 다시 확인 (아니면 취소)
+            val chk = withContext(Dispatchers.Default) { Vision.findAll(svc, tpl) }.firstOrNull()
             if (chk != null && kotlin.math.abs(chk.top - row.top) > 6) {
-                DLog.i("  체력 회복제 줄이 움직임 → 취소하고 다시"); if (svc.editField() != null) { svc.hideKeyboard(); pause(500) }
+                DLog.i("  $label 줄이 움직임 → 취소하고 다시"); if (svc.editField() != null) { svc.hideKeyboard(); pause(500) }
                 closeWindows(); return@repeat
             }
-            if (!typeQty(qx, qy, need, "뚱빨")) { closeWindows(); return@repeat }
+            if (!typeQty(tx, ty, need, label)) { closeWindows(); return@repeat }
             pause(500)
             if (!tapTpl("ARROW_BUY_OK", 2000, 1200)) { closeWindows(); return@repeat }
             val end = now() + 3000
             while (now() < end && find("ARROW_BUY_OK") != null) pause(250)
             if (find("ARROW_BUY_OK") == null) {
-                EventLog.add(svc, EventLog.Kind.BUY, "뚱빨 ${need}개 구매 (${have?.let { "${it}개 → " } ?: "개수 못 읽음 → "}${pr.stKeep(Stock.RED)}개 유지)")
+                EventLog.add(svc, EventLog.Kind.BUY, "$label ${need}개 구매 (${have?.let { "${it}개 → " } ?: "개수 못 읽음 → "}${pr.stKeep(st)}개 유지)")
                 return
             }
-            DLog.i("  뚱빨 구매 목록이 안 닫힘 (${n + 1}/2)"); DLog.shot("red_noclose"); closeWindows()
+            DLog.i("  $label 구매 목록이 안 닫힘 (${n + 1}/2)"); DLog.shot("bius_noclose"); closeWindows()
         }
-        EventLog.add(svc, EventLog.Kind.FAIL, "뚱빨 구매 실패")
+        EventLog.add(svc, EventLog.Kind.FAIL, "$label 구매 실패")
     }
 
     /** 날빠(날이 빠진 무기) 판매 */

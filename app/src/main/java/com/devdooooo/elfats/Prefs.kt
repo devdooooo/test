@@ -94,6 +94,8 @@ enum class Spot(
     BUY_TELE("구매: 축순", "축순구매", Group.SHOP, 620, 420, optional = true),
     BUY_WAFER("구매: 와퍼", "와퍼구매", Group.SHOP, 620, 480, optional = true),
     BUY_RED("구매: 뚱빨 (오렌 비우스, F5 개수 유지)", "뚱빨구매", Group.SHOP, 620, 540, optional = true),
+    BUY_TP("구매: 순간이동 주문서 (오렌 비우스, F11 개수 유지)", "순간이동구매", Group.SHOP, 620, 600, optional = true),
+    BUY_RET("구매: 귀환 주문서 (오렌 비우스, F12 개수 유지)", "귀환구매", Group.SHOP, 620, 660, optional = true),
     SHOP_OK("상점 목록: Sell·Buy 확인 버튼", "상점확인", Group.SHOP, 782, 621, tpl = "SELL_OK"),
 
     // 감지 (화면 색을 읽는 곳)
@@ -112,7 +114,7 @@ enum class Spot(
     companion object {
         val EXTRAS = listOf(BUY1, BUY2, BUY3)
         val SELLS = listOf(SELL_NALPPA, SELL_MAMUL)
-        val BUYS = listOf(BUY_ARROW, BUY_TELE, BUY_WAFER, BUY_RED)
+        val BUYS = listOf(BUY_ARROW, BUY_TELE, BUY_WAFER, BUY_RED, BUY_TP, BUY_RET)
     }
 }
 
@@ -126,7 +128,9 @@ enum class Spot(
 enum class Stock(val label: String, val defTab: Int, val defSlot: Int, val defKeep: Int, val defMin: Int) {
     ARROW("화살", 1, 7, 10000, 5000),
     RED("뚱빨 (체력 회복제)", 1, 5, 100, 99),
-    TELE("축순", 2, 11, 100, 10)
+    TELE("축순", 2, 11, 100, 10),
+    TP("순간이동 주문서", 1, 11, 100, 99),
+    RET("귀환 주문서", 1, 12, 20, 19)
 }
 
 class Prefs(ctx: Context) {
@@ -187,7 +191,7 @@ class Prefs(ctx: Context) {
     /** 켜짐: 행동은 키가 '안 씀'이 아니면, 추가 터치는 스위치 */
     fun isOn(s: Spot) = when {
         s.isAction -> key(s) != Key.NONE
-        s.optional -> b("on_${s.name}", s == Spot.BUY_ARROW || s == Spot.SELL_NALPPA || s == Spot.SELL_MAMUL || s == Spot.BUY_RED || s == Spot.BUY_TELE)
+        s.optional -> b("on_${s.name}", s == Spot.BUY_ARROW || s == Spot.SELL_NALPPA || s == Spot.SELL_MAMUL || s == Spot.BUY_RED || s == Spot.BUY_TELE || s == Spot.BUY_TP || s == Spot.BUY_RET)
         else -> true
     }
     fun setOn(s: Spot, v: Boolean) = pb("on_${s.name}", v)
