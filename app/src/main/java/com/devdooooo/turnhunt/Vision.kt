@@ -57,6 +57,7 @@ object Vision {
         put("RENTED", Spec(DIALOG, 0.85))                     // '대여 기간은 4시간이며' (대여 완료)
         put("PORTAL", Spec(GAME, 0.72))
         put("PORTAL2", Spec(GAME, 0.72))
+        put("TIME_OVER", Spec(intArrayOf(690, 870, 1600, 1078), 0.75))   // 채팅 '…던전 이용시간이 초과되었습니다' (12/21 화면에서 잘라냄)
         put("PORTAL_TITLE", Spec(DIALOG, 0.85))               // 대화창 제목 '공간의 일그러짐' (열렸는지 확인)
         put("INNKEEPER", Spec(GAME, 0.78))
         // 날빠 판매 (요정사냥과 같은 방식): 말하는 두루마리 '[오렌] 텔레포터' → 잡화상 비우스 → Sell

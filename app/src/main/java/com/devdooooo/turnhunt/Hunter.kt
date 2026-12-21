@@ -816,10 +816,22 @@ class Hunter(private val svc: TapService) {
             setStatus("턴 ${turn + 1} · ${if (abyss) "버림받은 자들의 땅:심연" else "버림받은 자들의 땅"} 선택")
             if (pickOption(abyss)) {
                 setStatus("턴 ${turn + 1} · 발을 내딛는다")
+                // 채팅에 이미 있던 '이용시간 초과' 줄 (예전 것) — 새로 뜬 것만 봄
+                val baseTO = withContext(Dispatchers.Default) { Vision.findAll(svc, "TIME_OVER") }.map { it.y }
                 click(Spot.OPT_STEP, 4000, 200)
                 stepAt = now()
+                // 채팅에 '던전 이용시간이 초과되었습니다'가 새로 뜨면 바로 F12 → 종료
+                run {
+                    val end = now() + 1500
+                    while (now() < end) {
+                        val hits = withContext(Dispatchers.Default) { Vision.findAll(svc, "TIME_OVER") }
+                        if (hits.size > baseTO.size || hits.any { h -> baseTO.none { kotlin.math.abs(it - h.y) < 8 } }) {
+                            DLog.i("  채팅: 던전 이용시간 초과 (${Vision.last["TIME_OVER"]})"); timeOver()
+                        }
+                        pause(150)
+                    }
+                }
                 // ATS 시작 버튼을 눌러서 'ATS 남은시간' 글자가 뜨면 ATS 사냥터에 들어온 것
-                pause(1500)
                 // 정상 입장은 1.5초 안에 존이 바뀜. 3.3초가 지나도 그대로 오렌 설벽(노멀존)이면
                 // '사용 계정의 시간제한 던전 이용시간이 초과되었습니다' → 바로 귀환하고 종료 (12/21 녹화: 계속 다시 들어가려다 맞음)
                 if (!waitFor(1800) { it.zone != Zone.NORMAL || (it.ats && it.atsTime) }) timeOver()
@@ -840,8 +852,13 @@ class Hunter(private val svc: TapService) {
         DLog.i("  발을 내딛었는데 그대로 오렌 설벽 → ATS 이용 시간 초과로 봄"); DLog.shot("time_over", force = true)
         if (read().ats) { press(Spot.ATS, 300) }
         // 1) 베르(설정돼 있으면 바로)  2) 귀환 주문서  3) 여관열쇠
+        // F12(베르) 바로 — 베르 키를 '안 씀'으로 해 뒀으면 퍼플 F12 버튼을 직접 누름
         if (p.key(Spot.BER) != Key.NONE) berNow()
-        else if (!press(Spot.RETURN, 300)) press(Spot.INN_KEY, 300)
+        else {
+            val f12 = keys[Key.F12]
+            if (f12 != null) svc.tap(f12.x, f12.y)
+            else if (!press(Spot.RETURN, 300)) press(Spot.INN_KEY, 300)
+        }
         if (!waitFor(6000) { it.zone == Zone.SAFE }) {
             DLog.i("  첫 귀환이 안 됨 → 귀환 주문서·여관열쇠 다시")
             if (!press(Spot.RETURN, 300)) press(Spot.INN_KEY, 300)
