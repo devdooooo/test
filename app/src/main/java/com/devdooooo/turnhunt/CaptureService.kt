@@ -89,8 +89,15 @@ class CaptureService : Service() {
         h.post(loop)
         if (startAfterReady) {
             startAfterReady = false
-            // 첫 프레임이 들어올 시간을 조금 주고 시작
-            Handler(Looper.getMainLooper()).postDelayed({ Controller.start(this) }, 800)
+            // 첫 화면이 들어오면 바로 시작 (예전: 0.8초 고정). 5초 안에 안 들어와도 시작 (실행 쪽에서 화면을 못 읽으면 멈춤)
+            val hh = Handler(Looper.getMainLooper()); val t0 = android.os.SystemClock.uptimeMillis()
+            val waitFirst = object : Runnable {
+                override fun run() {
+                    if (frameAt > t0 && bmp != null || android.os.SystemClock.uptimeMillis() - t0 > 5000) Controller.start(this@CaptureService)
+                    else hh.postDelayed(this, 100)
+                }
+            }
+            hh.postDelayed(waitFirst, 100)
         }
         return START_NOT_STICKY
     }
