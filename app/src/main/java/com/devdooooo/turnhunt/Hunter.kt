@@ -1024,12 +1024,23 @@ class Hunter(private val svc: TapService) {
             setStatus("턴 ${turn + 1} · 공간의 일그러짐 찾는 중 (${attempt + 1}/4)")
             val cands = scanPortal()
             DLog.i("  일그러짐 후보: " + cands.take(5).joinToString(" ") { "%.2f@(%.0f,%.0f)".format(it.score, it.x, it.y) })
-            val c = cands.firstOrNull()
+            var c = cands.firstOrNull()
             if (c != null) {
-                svc.tap(c.x, c.y)
-                // 걸어가서 대화창이 열릴 때까지
-                if (waitImage("PORTAL_TITLE", 7000)) { DLog.i("  일그러짐 대화창 열림"); return true }   // 다음 pickOption이 선택지를 확인
-                DLog.i("  대화창 안 열림 (제목 ${Vision.last["PORTAL_TITLE"]})"); DLog.shot("portal_miss")
+                // 누르고 1.2초 안에 대화창이 안 뜨면 포탈 위치를 다시 찾아 다시 누름 (몬스터·캐릭터를 눌렀거나 가려진 경우).
+                // 걸어가는 중에 다시 눌러도 포탈 쪽으로 계속 걸어감. 모두 7초 안에서
+                val end = now() + 7000
+                var taps = 0
+                while (true) {
+                    val t = c!!
+                    svc.tap(t.x, t.y); taps++
+                    DLog.i("  일그러짐 누름 ${taps}번째 %.2f@(%.0f,%.0f)".format(t.score, t.x, t.y))
+                    if (waitImage("PORTAL_TITLE", 1200)) { DLog.i("  일그러짐 대화창 열림 (${taps}번 누름)"); return true }   // 다음 pickOption이 선택지를 확인
+                    if (now() >= end) break
+                    // 다시 찾기: 새 후보가 있으면 그 자리, 없으면 같은 자리
+                    scanPortal().firstOrNull()?.let { c = it }
+                    if (seen("PORTAL_TITLE")) { DLog.i("  일그러짐 대화창 열림 (${taps}번 누름)"); return true }
+                }
+                DLog.i("  대화창 안 열림 (제목 ${Vision.last["PORTAL_TITLE"]}, ${taps}번 누름)"); DLog.shot("portal_miss")
             } else {
                 DLog.i("  일그러짐 후보 없음"); DLog.shot("portal_none")
             }
