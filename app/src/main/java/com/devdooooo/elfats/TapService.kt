@@ -290,22 +290,29 @@ class TapService : AccessibilityService() {
     private var foldBtn: BarButton? = null
     private var scrollView: View? = null
 
-    /** 접기 — 정지 상태: 버튼 줄·상태 숨김 (이동 + 펼치기만 남음) / 동작 중: 로그 숨기고 버튼 줄은 왼쪽 맨 아래로 */
+    /** 접기 — 정지 상태: 버튼 줄·상태 숨김 (이동 + 펼치기만 남음) / 동작 중: 로그 숨기고 종료·녹화·작은 ▲만 왼쪽 맨 아래로 */
     private fun applyFold() {
         val f = Prefs(this).let { if (compact) it.runLogHidden else it.barFolded }
         if (compact) {
             logBox?.visibility = if (f || barHidden) View.GONE else View.VISIBLE
             // 접으면 버튼 줄이 로그 자리(왼쪽 맨 아래)로 내려가고, 펼치면 로그 위로
-            val b = bar; val lp = barLp; val y = if (f) 0 else runBarY
-            if (b != null && lp != null && lp.y != y) {
-                lp.y = y
+            // 접었을 땐 종료·녹화 버튼 + 아주 작은 펼치기(▲)만
+            val b = bar; val lp = barLp
+            val y = if (f) 0 else runBarY
+            val w = if (f) WindowManager.LayoutParams.WRAP_CONTENT else runBarW
+            foldBtn?.let { fb ->
+                fb.set(if (f) BarIcon.CHEVRON_U else BarIcon.CHEVRON_D, if (f) "" else "접기")
+                fb.layoutParams = fb.layoutParams.apply { width = if (f) (20 * resources.displayMetrics.density).toInt() else runBtnW }
+            }
+            if (b != null && lp != null && (lp.y != y || lp.width != w)) {
+                lp.y = y; lp.width = w
                 runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).updateViewLayout(b, lp) }
             }
         } else {
             scrollView?.visibility = if (f) View.GONE else View.VISIBLE
             statusView?.visibility = if (f) View.GONE else View.VISIBLE
+            foldBtn?.set(if (f) BarIcon.CHEVRON_R else BarIcon.CHEVRON_L, if (f) "펼치기" else "접기")
         }
-        foldBtn?.set(if (f) BarIcon.CHEVRON_R else BarIcon.CHEVRON_L, if (f) "펼치기" else "접기")
     }
 
     private var bar: LinearLayout? = null
@@ -313,6 +320,9 @@ class TapService : AccessibilityService() {
     private var logBox: View? = null
     /** 동작 중 바가 로그 위에 있을 때 높이 (화면 아래에서 px) */
     private var runBarY = 0
+    /** 펼친 동작 중 바의 너비와 버튼 하나 너비 (px) */
+    private var runBarW = 0
+    private var runBtnW = 0
     private var playBtn: BarButton? = null
     private var editBtn: BarButton? = null
     private var recBtn: BarButton? = null
@@ -551,6 +561,7 @@ class TapService : AccessibilityService() {
 
         val lp = cornerLp(touch = true).apply {
             runBarY = if (narrow) 0 else logH + (3 * dp).toInt()
+            runBarW = rowW; runBtnW = btnW
             width = rowW; y = runBarY
             // 실행 중엔 폰 화면이 꺼지지 않게 (자동 터치는 '사용자 조작'으로 안 쳐서 화면 꺼짐 시간이 지나면 꺼짐 → 캡처가 검게 멈춤, 12/22)
             flags = flags or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
