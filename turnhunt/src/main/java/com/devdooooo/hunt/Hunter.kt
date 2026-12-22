@@ -761,7 +761,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     /**
      * 물건을 하나씩 따로 삼: 구매 목록 열기 → 개수 입력·확인 → Buy → 다음 물건.
      * (예전엔 다 넣고 Buy 한 번 → 한 물건이 틀리거나 안 읽히면 맞게 넣은 물건까지 취소됨, 요정사냥 12/22 리포트)
-     * 개수가 확인되지 않으면 절대 Buy 하지 않고 창을 닫음. 줄이 움직였거나 '뒤로 가기'에 목록이 닫힌 경우도 목록부터 다시 엶.
+     * 개수(칸 숫자)와 Total(한 개 값 × 개수)이 확인되지 않으면 절대 Buy 하지 않고 창을 닫음. 줄이 움직였거나 '뒤로 가기'에 목록이 닫힌 경우도 목록부터 다시 엶.
      */
     private suspend fun buyAllAtBius(items: List<BiusItem>) {
         val modes = qtyModeOrder()
