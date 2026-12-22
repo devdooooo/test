@@ -109,6 +109,9 @@ abstract class PrefsBase(ctx: Context) {
     /** 플로팅 바는 퍼플 화면에서만, 벗어나면 사냥 일시정지 */
     var purpleOnly: Boolean get() = b("purpleOnly", true); set(v) = pb("purpleOnly", v)
 
+    /** 이 앱을 마지막으로 쓴 시각 (두 앱 중 어느 바를 보일지) */
+    var lastUsedAt: Long get() = sp.getLong("lastUsedAt", 0L); set(v) = sp.edit().putLong("lastUsedAt", v).apply()
+
     /** 정지 상태 플로팅 바 접힘 (이동 손잡이 + 펼치기만) */
     var barFolded: Boolean get() = b("barFolded", false); set(v) = pb("barFolded", v)
 

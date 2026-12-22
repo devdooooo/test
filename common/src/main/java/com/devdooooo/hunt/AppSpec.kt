@@ -21,6 +21,8 @@ interface AppSpec {
     val hunt: String
     /** 한 바퀴를 세는 말 (턴, 사이클) */
     val unit: String
+    /** 플로팅 바 아이콘 색 — 두 앱을 색으로 구분 (녹화·종료·끄기는 빨강 그대로) */
+    val barColor: Int
     /** 함께 켜져 있으면 바가 두 개로 보이는 다른 앱 */
     val otherId: String
     val otherHunt: String

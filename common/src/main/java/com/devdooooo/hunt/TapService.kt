@@ -50,6 +50,8 @@ abstract class TapService : AccessibilityService() {
     val editor by lazy { Editor(this) }
     /** 퍼플이 앞에 있는지 (앱마다 다름) */
     val front by lazy { Front(this) }
+    /** 다른 두두 앱과 바가 겹치지 않게 */
+    val other by lazy { OtherBar(this) }
 
     // ---------- 앱마다 다른 부분 ----------
     /** 정지 상태 바의 상태 글 너비 (dp) */
@@ -72,6 +74,7 @@ abstract class TapService : AccessibilityService() {
         showOverlay()
         h.post(statusTick)
         front.start()
+        other.start()
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -86,6 +89,7 @@ abstract class TapService : AccessibilityService() {
         hunter.stop()
         hideOverlay()
         front.stop()
+        other.stop()
         instance = null
         super.onDestroy()
     }
@@ -347,8 +351,8 @@ abstract class TapService : AccessibilityService() {
     /** 지금 떠 있는 바가 동작 중 모양인지 */
     private var compact = false
     @Volatile private var barHidden = false
-    /** 화면을 읽느라 잠깐 숨김 또는 퍼플이 아님. [끄기]로 닫은 바는 아예 없으므로 여기서 다시 뜨지 않음 */
-    private val hideNow get() = barHidden || front.hidesBar
+    /** 화면을 읽느라 잠깐 숨김, 퍼플이 아님, 다른 두두 앱의 바가 보임. [끄기]로 닫은 바는 아예 없으므로 여기서 다시 뜨지 않음 */
+    private val hideNow get() = barHidden || front.hidesBar || other.hidesBar
     /** 지금 바가 맞춰진 (왼쪽 여백, 화면 짧은 쪽) — 바뀌면 다시 만듦 */
     private var builtFor = 0 to 0
 
@@ -357,6 +361,7 @@ abstract class TapService : AccessibilityService() {
     private val statusTick = object : Runnable {
         override fun run() {
             front.onTick()
+            other.onTick()
             updateStatusText()
             refreshPlay()
             h.postDelayed(this, 700)
@@ -471,7 +476,7 @@ abstract class TapService : AccessibilityService() {
             setOnClickListener { onClick() }
         }.also { strip.addView(it) }
 
-        val handle = BarButton(this, BarIcon.GRIP, "이동", Color.GRAY).also { layout.addView(it) }
+        val handle = BarButton(this, BarIcon.GRIP, "이동", App.barColor).also { layout.addView(it) }
         layout.addView(scroller)
         var downX = 0f; var downY = 0f; var startX = 0; var startY = 0
         handle.setOnTouchListener { _, e ->
@@ -486,21 +491,21 @@ abstract class TapService : AccessibilityService() {
             }
             true
         }
-        playBtn = btn(BarIcon.PLAY, "시작", Color.WHITE) { togglePlay() }
-        btn(BarIcon.EYE, "키찾기", 0xFF9BE7FF.toInt()) { scanKeys() }
-        btn(BarIcon.AREA, "사냥 기록", 0xFFFFD43B.toInt()) {
+        playBtn = btn(BarIcon.PLAY, "시작", App.barColor) { togglePlay() }
+        btn(BarIcon.EYE, "키찾기", App.barColor) { scanKeys() }
+        btn(BarIcon.AREA, "사냥 기록", App.barColor) {
             startActivity(Intent(this, ReportActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
         addAppButtons(::btn)
         // 녹화 (관리자만, refreshPlay 에서 보임·숨김) — 실행 중에도 보임
         recBtn = btn(BarIcon.REC, "녹화", 0xFFFF5252.toInt()) { toggleRec() }
         Recorder.onChange = { h.post { refreshRec() } }
-        editBtn = btn(BarIcon.TARGET, "위치", Color.WHITE) {
+        editBtn = btn(BarIcon.TARGET, "위치", App.barColor) {
             if (hunter.running) Controller.pause(this)
             editor.toggle()
             refreshPlay()
         }
-        btn(BarIcon.SETTINGS, "설정", Color.WHITE) {
+        btn(BarIcon.SETTINGS, "설정", App.barColor) {
             if (hunter.running) Controller.pause(this)
             editor.close()
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -508,7 +513,7 @@ abstract class TapService : AccessibilityService() {
         btn(BarIcon.CLOSE, "끄기", 0xFFFF6B6B.toInt()) { Controller.exit(this) }
 
         // 접기/펼치기 (접으면 이동 손잡이 + 펼치기만)
-        foldBtn = BarButton(this, BarIcon.CHEVRON_L, "접기", 0xFFB0B0B0.toInt()).apply {
+        foldBtn = BarButton(this, BarIcon.CHEVRON_L, "접기", App.barColor).apply {
             setOnClickListener { p.barFolded = !p.barFolded; applyFold() }
         }.also { layout.addView(it) }
         scrollView = scroller
@@ -566,7 +571,7 @@ abstract class TapService : AccessibilityService() {
         playBtn = btn(BarIcon.STOP, "종료", 0xFFFF6B6B.toInt()) { togglePlay() }
         recBtn = btn(BarIcon.REC, "녹화", 0xFFFF5252.toInt()) { toggleRec() }
         Recorder.onChange = { h.post { refreshRec() } }
-        foldBtn = btn(BarIcon.CHEVRON_L, "접기", 0xFFB0B0B0.toInt()) { p.runLogHidden = !p.runLogHidden; applyFold() }
+        foldBtn = btn(BarIcon.CHEVRON_L, "접기", App.barColor) { p.runLogHidden = !p.runLogHidden; applyFold() }
 
         val lp = cornerLp(touch = true).apply {
             runBarY = if (narrow) 0 else logH + (3 * dp).toInt()
@@ -686,11 +691,11 @@ abstract class TapService : AccessibilityService() {
         onBarRemoved()
     }
 
-    /** 다른 두두 앱도 접근성이 켜져 있으면 그 앱의 바(모양이 같음)가 위에 남아 바가 두 개로 보임 → 알려 줌 (다른 앱의 창은 여기서 못 닫음) */
+    /** 다른 두두 앱이 [OtherBar] 가 없는 예전 버전이면 그 앱의 바가 위에 남음 → 알려 줌 (다른 앱의 창은 여기서 못 닫음) */
     fun warnOtherBar() {
         val on = android.provider.Settings.Secure.getString(contentResolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)?.contains("com.devdooooo.${App.otherId}/") == true
         DLog.i("플로팅 바: ${App.hunt} 창 ${barViews.size}개 (동작 중 $compact) · ${App.otherHunt} 접근성 ${if (on) "켜짐" else "꺼짐"}")
-        if (on) Toast.makeText(this, "위에 바가 남아 있으면 ${App.otherHunt} 앱의 바예요 — 그 바에서 [끄기]를 눌러 주세요", Toast.LENGTH_LONG).show()
+        if (on && !other.otherSupports()) Toast.makeText(this, "위에 바가 남아 있으면 ${App.otherHunt} 앱의 바예요 — ${App.otherHunt} 앱도 업데이트하면 하나만 보여요", Toast.LENGTH_LONG).show()
     }
 
     fun resetOverlay() {
@@ -714,6 +719,7 @@ abstract class TapService : AccessibilityService() {
     /** 상태에 맞는 바로 바꾸고, 위치 편집 중이면 노란 배경 */
     open fun refreshPlay() {
         val run = hunter.running
+        other.onTick()
         // 시작 → 왼쪽 아래 작은 바, 종료·스스로 멈춤 → 예전 바가 원래 자리로
         if (bar != null && run != compact) { removeBar(); showOverlay(); return }
         recBtn?.visibility = if (Prefs(this).admin || Recorder.on) View.VISIBLE else View.GONE
@@ -776,6 +782,7 @@ object Controller {
         p.running = true
         svc.hunter.start()
         svc.refreshPlay()
+        OtherBar.use(ctx)
         svc.showOverlay()   // [끄기]로 바를 닫아 둔 채 앱에서 시작해도 왼쪽 아래 바가 열리게
         svc.warnOtherBar()
         Toast.makeText(ctx, "${App.hunt} 시작", Toast.LENGTH_SHORT).show()

@@ -14,6 +14,7 @@ object App : AppSpec {
     override val title = "두두 요정사냥"
     override val hunt = "요정사냥"
     override val unit = "사이클"
+    override val barColor = 0xFF4DABF7.toInt()   // 파랑 (Doo 12/22)
     override val otherId = "turnhunt"
     override val otherHunt = "턴사냥"
 

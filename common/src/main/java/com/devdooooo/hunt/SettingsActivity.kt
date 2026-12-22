@@ -70,6 +70,7 @@ abstract class SettingsActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        OtherBar.use(this)
         refresh()
         // 설치 화면에서 돌아왔는데 버전이 그대로면 → 설치가 안 된 것 → 권한 바로가기 안내
         if (installAt > 0 && System.currentTimeMillis() - installAt > 2500) {

@@ -9,6 +9,13 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 
+    <!-- 다른 두두 앱과 바 상태를 주고받음 (같은 서명의 앱만) -->
+    <permission android:name="com.devdooooo.hunt.permission.BAR" android:protectionLevel="signature" />
+    <uses-permission android:name="com.devdooooo.hunt.permission.BAR" />
+    <queries>
+        <package android:name="com.devdooooo.turnhunt" />
+    </queries>
+
     <application
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"

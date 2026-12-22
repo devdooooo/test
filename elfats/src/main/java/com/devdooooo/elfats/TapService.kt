@@ -17,11 +17,11 @@ class TapService : com.devdooooo.hunt.TapService() {
 
     override fun addAppButtons(add: (BarIcon, String, Int, () -> Unit) -> BarButton) {
         // 활동 기록 (회피·구매·입장·실패)
-        add(BarIcon.EYE, "활동", 0xFFB2F2BB.toInt()) {
+        add(BarIcon.EYE, "활동", App.barColor) {
             startActivity(Intent(this, EventLogActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
         // 몬스터 학습 사진 모으기 (관리자만)
-        learnBtn = add(BarIcon.TARGET, "학습", 0xFFFFA94D.toInt()) {
+        learnBtn = add(BarIcon.TARGET, "학습", App.barColor) {
             editor.close()
             learn.toggle()
         }

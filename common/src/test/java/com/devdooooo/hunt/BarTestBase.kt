@@ -75,5 +75,29 @@ abstract class BarTestBase {
     @Test fun admin() = run(true)
     @Test fun user() = run(false)
 
+    /** 턴사냥·요정사냥이 둘 다 켜져 있어도 바는 하나 (Doo 12/22) */
+    @Test fun oneBarForTwoApps() {
+        val s = service()
+        Prefs(s).purpleOnly = false
+        s.onServiceConnected0(); OtherBar.use(s); tick(50)
+        val now = System.currentTimeMillis()
+        fun news(open: Boolean, running: Boolean, usedAt: Long) { s.other.onNews(open, running, usedAt); tick(10) }
+        news(true, false, now - 60_000); check(show("둘 다 멈춤, 이 앱을 나중에 씀").size == 1)
+        news(true, false, now + 60_000); check(show("둘 다 멈춤, 다른 앱을 나중에 씀").isEmpty())
+        news(true, true, now - 60_000); check(show("다른 앱이 동작 중").isEmpty())
+        tick(3000); check(show("3초 뒤에도").isEmpty())
+        news(false, false, now + 60_000); check(show("다른 앱 바를 끔").size == 1)
+        news(true, true, now); check(show("다른 앱이 다시 동작").isEmpty())
+        tick(8000); check(show("다른 앱 소식이 끊김").size == 1)
+        news(true, false, now + 60_000); check(show("다시 숨김").isEmpty())
+        val j = kotlinx.coroutines.Job(); setJob(s.hunter, j); s.refreshPlay(); tick(10)
+        check(show("이 앱이 동작 중").size == 2)
+        news(true, false, now + 60_000); check(show("동작 중에는 계속 보임").size == 2)
+        j.cancel()
+        // 이 앱의 상태를 다른 앱에 알림 (같은 서명 권한으로만)
+        val sent = org.robolectric.Shadows.shadowOf(org.robolectric.RuntimeEnvironment.getApplication()).broadcastIntents.last { it.action == OtherBar.ACTION }
+        check(sent.`package` == "com.devdooooo.${App.otherId}" && sent.getBooleanExtra("running", false) && sent.getBooleanExtra("open", false))
+    }
+
     protected val P = "com.ncsoft.community"
 }
