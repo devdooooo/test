@@ -255,22 +255,22 @@ class MainActivity : Activity() {
         toggle(cfg, "멈추면 진동", p.vibrate) { p.vibrate = it }
         toggle(cfg, "멈추면 알림 소리", p.sound) { p.sound = it }
 
-        // ===== 탭 4: 리포트 =====
-        // 권한 (세 앱 공통): 사용자 = 나의 리포트 · 버그 리포트 보내기 / 관리자 = 모든 리포트 (위 두 개 + 디버그 기록·녹화·개선용 자동 보내기)
+        // ===== 탭 4: 기록 =====
+        // 권한 (세 앱 공통): 사용자 = 사냥 기록 · 문제 신고 / 관리자 = 전체 기록 (위 두 개 + 디버그 기록·녹화·개선용 자동 보내기)
         root = pages[3]
-        // ---- 나의 리포트 ----
-        val rep = card("나의 리포트")
-        rep.addView(sub("턴마다 화면 왼쪽 아래 레벨·경험치 %(예: Lv.56 45.2323%)를 읽어서 1회당 · 시간당 · 일간 · 주간으로 보여줘요. 플로팅 바 [리포트]로도 열 수 있어요."))
-        button(rep, "📊 나의 리포트 보기", primary = true) { startActivity(Intent(this, ReportActivity::class.java)) }
+        // ---- 사냥 기록 ----
+        val rep = card("사냥 기록")
+        rep.addView(sub("턴마다 화면 왼쪽 아래 레벨·경험치 %(예: Lv.56 45.2323%)를 읽어서 1회당 · 시간당 · 일간 · 주간으로 보여줘요. 플로팅 바 [사냥 기록]으로도 열 수 있어요."))
+        button(rep, "📊 사냥 기록 보기", primary = true) { startActivity(Intent(this, ReportActivity::class.java)) }
 
-        // ---- 버그 리포트 보내기 (모두) — 로그 관리 서버로 글자 로그만 (이미지·영상 X, 7일 보관) ----
+        // ---- 문제 신고 (모두) — 로그 관리 서버로 글자 로그만 (이미지·영상 X, 7일 보관) ----
         run {
-            val fb = card("버그 리포트 보내기")
-            fb.addView(sub("이상하게 움직였다면 [버그 리포트 보내기]를 눌러 주세요. 최근 동작 기록(글자)만 관리자에게 가요 — 화면·영상은 안 보내고, 7일 뒤 자동으로 지워져요."))
-            button(fb, "📤 버그 리포트 보내기", primary = true) {
+            val fb = card("문제 신고")
+            fb.addView(sub("이상하게 움직였다면 [문제 신고]를 눌러 주세요. 최근 동작 기록(글자)만 관리자에게 가요 — 화면·영상은 안 보내고, 7일 뒤 자동으로 지워져요."))
+            button(fb, "📤 문제 신고", primary = true) {
                 val et = android.widget.EditText(this).apply { hint = "무슨 일이 있었는지 (선택)"; val d = resources.displayMetrics.density; setPadding((16 * d).toInt(), (12 * d).toInt(), (16 * d).toInt(), (12 * d).toInt()) }
-                android.app.AlertDialog.Builder(this).setTitle("버그 리포트 보내기").setView(et)
-                    .setPositiveButton("보내기") { _, _ ->
+                android.app.AlertDialog.Builder(this).setTitle("문제 신고").setView(et)
+                    .setPositiveButton("신고하기") { _, _ ->
                         Toast.makeText(this, "보내는 중…", Toast.LENGTH_SHORT).show()
                         LogUpload.send(this, et.text.toString()) { _, msg -> ui.post { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() } }
                     }.setNegativeButton("취소", null).show()
@@ -281,7 +281,7 @@ class MainActivity : Activity() {
         logText = sub("")
         adminShown = p.admin
         if (adminShown) {
-        val dbg = card("모든 리포트 · 디버그 기록 (관리자)")
+        val dbg = card("전체 기록 (관리자)")
         dbg.addView(sub("턴마다 단계·터치 좌표·이미지 일치율·MP/HP/존/ATS 판독을 기록하고, 이미지를 못 찾거나 멈출 때 화면을 저장해요. 문제가 생기면 [Claude에게 보내기]로 공유 → Claude 앱을 골라 보내 주세요."))
         toggle(dbg, "기록 켜기", p.debugLog) { p.debugLog = it; DLog.init(this) }
         dbg.addView(logText)
@@ -335,7 +335,7 @@ class MainActivity : Activity() {
     }
 
     /** 아래 탭: 아이콘 글자, 이름 */
-    private val TABS = listOf("🏠" to "홈", "🎮" to "퍼플 버튼", "⚙️" to "턴 설정", "📊" to "리포트", "🖼️" to "이미지")
+    private val TABS = listOf("🏠" to "홈", "🎮" to "퍼플 버튼", "⚙️" to "턴 설정", "📊" to "기록", "🖼️" to "이미지")
     private var selectTab: (Int) -> Unit = {}
 
     override fun onResume() {

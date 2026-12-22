@@ -159,7 +159,7 @@ class ReportActivity : Activity() {
             setPadding(px(18), px(16), px(18), px(12))
         }
         root.addView(TextView(this).apply {
-            text = "📊 ATS 리포트"; textSize = 19f; typeface = Typeface.DEFAULT_BOLD; setTextColor(0xFF1E8A4C.toInt())
+            text = "📊 사냥 기록"; textSize = 19f; typeface = Typeface.DEFAULT_BOLD; setTextColor(0xFF1E8A4C.toInt())
         })
         val body = TextView(this).apply {
             text = Report.summary(this@ReportActivity); textSize = 14f; setTextColor(0xFF374151.toInt())
