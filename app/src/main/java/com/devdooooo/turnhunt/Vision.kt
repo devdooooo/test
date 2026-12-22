@@ -141,6 +141,23 @@ object Vision {
         return out
     }
 
+    /** 최근 화면을 기준 좌표 컬러(RGB)로 (디버프 아이콘처럼 색이 중요한 것). 다 쓰면 release */
+    fun colorCanon(ctx: Context): Mat? {
+        if (!init(ctx)) return null
+        val rgba = Mat(); val w: Int
+        CaptureService.wantAt = android.os.SystemClock.uptimeMillis()
+        synchronized(CaptureService.lock) {
+            val b = CaptureService.bmp ?: return null
+            w = CaptureService.bmpW
+            Utils.bitmapToMat(b, rgba)
+        }
+        val crop = Mat(rgba, Rect(0, 0, minOf(w, rgba.cols()), rgba.rows()))
+        val img = canon(crop, Layout.of(crop.cols(), crop.rows()))
+        rgba.release()
+        val rgb = Mat(); Imgproc.cvtColor(img, rgb, Imgproc.COLOR_RGBA2RGB); img.release()
+        return rgb
+    }
+
     /** 기준 좌표 → 실제 화면 좌표 (끌기 등) */
     fun toDev(cx: Float, cy: Float): Pair<Float, Float> = frameMap.let { it.x(cx) to it.y(cy) }
 
@@ -315,7 +332,7 @@ object Vision {
      * 낮/밤 두 벌 템플릿. 대화창 제목(왼쪽 위)은 제외.
      * 돌려주는 좌표 = 이름표 아래 일그러짐 몸통 (이름표 왼쪽위 + (86, 163), 2340 기준) — 실측 낮·밤 모두 타원 안
      */
-    fun portalLabels(ctx: Context): List<Hit> {
+    fun portalLabels(ctx: Context, wide: Boolean = false): List<Hit> {
         if (!init(ctx)) return emptyList()
         val (f, m) = grab() ?: return emptyList()
         val out = ArrayList<Hit>()
@@ -323,12 +340,15 @@ object Vision {
             val ta = tpl(ctx, an) ?: continue
             val tb = tpl(ctx, bn) ?: continue
             val gx0 = 440; val gx1 = minOf(1900, f.cols()); val gy1 = minOf(860, f.rows())
-            val area = Mat(f, Rect(gx0, 0, gx1 - gx0, gy1))
+            val area0 = Mat(f, Rect(gx0, 0, gx1 - gx0, gy1))
+            // 화질이 나쁘면(퍼플 화면 압축·흐림) 글자 모양이 뭉개짐 → 화면과 템플릿을 같이 살짝 흐리게 해서 비교
+            val area = if (wide) Mat().also { Imgproc.GaussianBlur(area0, it, Size(5.0, 5.0), 0.0) } else area0
+            val taB = if (wide) Mat().also { Imgproc.GaussianBlur(ta, it, Size(5.0, 5.0), 0.0) } else ta
             val ra = Mat()
-            Imgproc.matchTemplate(area, ta, ra, Imgproc.TM_CCOEFF_NORMED)
-            repeat(6) {
+            Imgproc.matchTemplate(area, taB, ra, Imgproc.TM_CCOEFF_NORMED)
+            repeat(if (wide) 10 else 6) {
                 val mm = Core.minMaxLoc(ra)
-                if (mm.maxVal < 0.5) return@repeat
+                if (mm.maxVal < (if (wide) 0.42 else 0.5)) return@repeat
                 val ax = gx0 + mm.maxLoc.x.toInt(); val ay = mm.maxLoc.y.toInt()
                 // 지운 뒤 다음
                 val x0 = (mm.maxLoc.x.toInt() - 20).coerceAtLeast(0); val y0 = (ay - 10).coerceAtLeast(0)
@@ -337,12 +357,18 @@ object Vision {
                 val bx = ax + 96 - 12; val by = ay - 8
                 if (bx < 0 || by < 0 || bx + tb.cols() + 24 > f.cols() || by + tb.rows() + 16 > f.rows()) return@repeat
                 val rb = Mat()
-                Imgproc.matchTemplate(Mat(f, Rect(bx, by, tb.cols() + 24, tb.rows() + 16)), tb, rb, Imgproc.TM_CCOEFF_NORMED)
+                val bArea = Mat(f, Rect(bx, by, tb.cols() + 24, tb.rows() + 16))
+                if (wide) {
+                    val b2 = Mat(); Imgproc.GaussianBlur(bArea, b2, Size(5.0, 5.0), 0.0)
+                    val t2 = Mat(); Imgproc.GaussianBlur(tb, t2, Size(5.0, 5.0), 0.0)
+                    Imgproc.matchTemplate(b2, t2, rb, Imgproc.TM_CCOEFF_NORMED); b2.release(); t2.release()
+                } else Imgproc.matchTemplate(bArea, tb, rb, Imgproc.TM_CCOEFF_NORMED)
                 val sb = Core.minMaxLoc(rb).maxVal; rb.release()
                 val sc = (mm.maxVal + sb) / 2
-                if (sc >= 0.6) out += Hit(m.x(ax + 86f), m.y(ay + 163f), sc, m.x(ax.toFloat()), m.y(ay.toFloat()), 170 * m.s, 26 * m.s)
+                if (sc >= (if (wide) 0.5 else 0.6)) out += Hit(m.x(ax + 86f), m.y(ay + 163f), sc, m.x(ax.toFloat()), m.y(ay.toFloat()), 170 * m.s, 26 * m.s)
             }
             ra.release()
+            if (wide) { area.release(); taB.release() }
         }
         last["LABEL"] = out.joinToString(" ") { "%.2f@(%.0f,%.0f)".format(it.score, it.x, it.y) }.ifEmpty { "없음" }
         return out.sortedByDescending { it.score }
@@ -420,6 +446,82 @@ object Vision {
 
     fun sceneDiff(a: Mat, b: Mat): Double {
         val d = Mat(); Core.absdiff(a, b, d); val m = Core.mean(d).`val`[0]; d.release(); return m
+    }
+
+    // ---------- 일그러짐 누를 자리 고르기 (몬스터·캐릭터에 가린 곳 빼고) ----------
+    /** 누를 자리 (실제 화면 좌표). free = 가장자리·가림에서 떨어진 거리(기준 px), vis = 타원 중 보이는 비율 */
+    data class PortalPick(val x: Float, val y: Float, val free: Float, val vis: Float, val cx: Float, val cy: Float)
+
+    /** 실제 화면 좌표 → 기준 좌표 */
+    fun toCanon(dx: Float, dy: Float): Pair<Float, Float> = frameMap.let { it.cx(dx) to it.cy(dy) }
+
+    // 기준값 (2340 기준, 녹화 실측 낮·밤 같음 — 요정사냥 d176b43과 같은 값)
+    const val PT_OFF_X = 75f        // 이름표 왼쪽 위 → 타원 가운데
+    const val PT_OFF_Y = 185f
+    const val PT_RX = 68.0          // 타원 반지름 (실측 80×105 의 85%, 가장자리 빼고)
+    const val PT_RY = 89.0
+    const val PT_DARK = 45          // 타원 안 밝기 중간값보다 이만큼 어두우면 가림
+    const val PT_SAT = 90           // 채도(HSV S)가 이보다 크면 가림 (보라 소용돌이는 제외)
+    const val PT_MOVE = 35          // 두 화면 밝기 차이가 이보다 크면 움직이는 것 (몬스터·캐릭터)
+    const val PT_GROW = 25.0        // 가린 곳을 이만큼(지름) 넓혀서 뺌
+    const val PT_MIN_FREE = 14f     // 누를 자리가 가림·가장자리에서 이만큼도 안 떨어지면 '다 가려짐'
+
+    /**
+     * 이름표 기준 일그러짐 타원 안에서 가려지지 않은 가장 안쪽 자리.
+     * a, b = 0.15초 이상 간격의 컬러(RGB) 기준 화면 (colorCanon), la, lb = 각 화면의 이름표 왼쪽 위(기준 좌표).
+     * 가림 = (밤낮 상관없이) 타원 밝기 중간값보다 많이 어두움 | 채도 높음 (보라색은 제외) | 두 화면 사이 움직임.
+     * 남은 곳에서 거리 변환이 가장 큰 점 = 몬스터·가장자리에서 가장 먼 점.
+     */
+    fun portalPick(a: Mat, la: Pair<Float, Float>, b: Mat, lb: Pair<Float, Float>): PortalPick? {
+        val pad = 22
+        val hw = (PT_RX / 0.85).toInt() + pad / 2; val hh = (PT_RY / 0.85).toInt() + pad / 2
+        fun rect(img: Mat, l: Pair<Float, Float>): Rect? {
+            val cx = Math.round(l.first + PT_OFF_X); val cy = Math.round(l.second + PT_OFF_Y)
+            val x0 = cx - hw; val y0 = cy - hh
+            if (x0 < 0 || y0 < 0 || x0 + 2 * hw > img.cols() || y0 + 2 * hh > img.rows()) return null
+            return Rect(x0, y0, 2 * hw, 2 * hh)
+        }
+        val rb = rect(b, lb) ?: return null
+        val ra = rect(a, la)
+        val w = rb.width; val h = rb.height; val n = w * h
+        val cb = Mat(); Mat(b, rb).copyTo(cb)
+        val gb = Mat(); Imgproc.cvtColor(cb, gb, Imgproc.COLOR_RGB2GRAY)
+        val hsv = Mat(); Imgproc.cvtColor(cb, hsv, Imgproc.COLOR_RGB2HSV)
+        val pix = ByteArray(n * 3); cb.get(0, 0, pix)
+        val gB = ByteArray(n); gb.get(0, 0, gB)
+        val hs = ByteArray(n * 3); hsv.get(0, 0, hs)
+        val gA = if (ra != null) { val ca = Mat(); Mat(a, ra).copyTo(ca); val g = Mat(); Imgproc.cvtColor(ca, g, Imgproc.COLOR_RGB2GRAY)
+            ByteArray(n).also { g.get(0, 0, it); ca.release(); g.release() } } else null
+        listOf(cb, gb, hsv).forEach { it.release() }
+        val ell = Mat.zeros(h, w, CvType.CV_8U)
+        Imgproc.ellipse(ell, org.opencv.core.Point(w / 2.0, h / 2.0), Size(PT_RX, PT_RY), 0.0, 0.0, 360.0, org.opencv.core.Scalar(255.0), -1)
+        val eB = ByteArray(n); ell.get(0, 0, eB)
+        // 타원 안 밝기 중간값 (밤이면 낮아짐)
+        val hist = IntArray(256); var cnt = 0
+        for (i in 0 until n) if (eB[i].toInt() != 0) { hist[gB[i].toInt() and 255]++; cnt++ }
+        if (cnt == 0) { ell.release(); return null }
+        var med = 0; var acc = 0
+        while (med < 255 && acc + hist[med] < cnt / 2) { acc += hist[med]; med++ }
+        val occ = ByteArray(n)
+        for (i in 0 until n) {
+            val g = gB[i].toInt() and 255
+            val mov = gA != null && abs((gA[i].toInt() and 255) - g) > PT_MOVE
+            val r = pix[i * 3].toInt() and 255; val gg = pix[i * 3 + 1].toInt() and 255; val bl = pix[i * 3 + 2].toInt() and 255
+            val purple = bl - gg >= 12 && r - gg >= 3
+            val bad = (g < med - PT_DARK || (hs[i * 3 + 1].toInt() and 255) > PT_SAT) && !purple
+            if (mov || bad) occ[i] = 255.toByte()
+        }
+        val om = Mat(h, w, CvType.CV_8U); om.put(0, 0, occ)
+        Imgproc.morphologyEx(om, om, Imgproc.MORPH_OPEN, Mat.ones(3, 3, CvType.CV_8U))
+        Imgproc.dilate(om, om, Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(PT_GROW, PT_GROW)))
+        val free = Mat(); Core.bitwise_not(om, om); Core.bitwise_and(ell, om, free)
+        val vis = Core.countNonZero(free).toFloat() / cnt
+        val d = Mat(); Imgproc.distanceTransform(free, d, Imgproc.DIST_L2, 5)
+        val mm = Core.minMaxLoc(d)
+        listOf(ell, om, free, d).forEach { it.release() }
+        val px = rb.x + mm.maxLoc.x.toFloat(); val py = rb.y + mm.maxLoc.y.toFloat()
+        last["PICK"] = "(%.0f,%.0f) 여유 %.0f 보임 %.0f%% 밝기 %d%s".format(px, py, mm.maxVal, vis * 100, med, if (gA == null) " 움직임X" else "")
+        return PortalPick(frameMap.x(px), frameMap.y(py), mm.maxVal.toFloat(), vis, px, py)
     }
 
     // ---------- 경험치 % 읽기 (LEV 칸 오른쪽 '73.5405%') ----------

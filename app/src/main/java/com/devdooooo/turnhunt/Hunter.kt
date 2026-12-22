@@ -1035,39 +1035,82 @@ class Hunter(private val svc: TapService) {
     }
 
     /**
-     * 공간의 일그러짐 열기 — 이상한 곳으로 걸어가지 않게:
-     *  1) 화면 3장에서 일그러짐 안의 보라색 소용돌이(색) + 일그러짐 이미지로 후보를 찾음
-     *  2) 확실한 후보가 있을 때만 누름 → 6초 안에 대화창 제목 '공간의 일그러짐'이 뜨면 성공
-     *  3) 후보가 없거나 대화창이 안 뜨면 그 자리에서 더 헤매지 않고 축순으로 다시 이동해서 처음부터 (최대 4번)
+     * 공간의 일그러짐 열기 — 포탈 앞엔 적이 늘 기다리니 오래 머물지 않음 (Doo):
+     *  1) 이름표로 타원 자리를 잡고, 화면 2장을 비교해 몬스터·캐릭터에 가린 곳(어두움·진한 색·움직임)을 뺀 뒤
+     *     가장자리·가림에서 가장 먼 점을 고름 (Vision.portalPick)
+     *  2) 바로 다음 화면으로 한 번 더 골라서 그때도 비어 있으면 누름 (누르기 직전 재확인)
+     *  3) 1.2초 안에 대화창 제목이 안 뜨면 다시 찾아 누름 (최대 3번, 약 4초)
+     *  4) 그래도 안 되면 false → 바로 귀환 → 축순으로 다시 (최대 3번, enter())
      */
     private suspend fun openPortal(): Boolean {
         if (seen("PORTAL_TITLE")) return true
-        // 한 번만 시도 (실패하면 enter()가 빠른 귀환 → 축순으로 다시)
-        repeat(1) { attempt ->
-            setStatus("턴 ${turn + 1} · 공간의 일그러짐 찾는 중")
-            val cands = scanPortal()
-            DLog.i("  일그러짐 후보: " + cands.take(5).joinToString(" ") { "%.2f@(%.0f,%.0f)".format(it.score, it.x, it.y) })
-            var c = cands.firstOrNull()
+        setStatus("턴 ${turn + 1} · 공간의 일그러짐 누를 자리 찾는 중")
+        if (tapPortal()) return true
+        if (!portalLabelSeen) {
+            // 이름표를 한 번도 못 찾음 → 예전 방식(보라 덩어리·일그러짐 이미지)으로 한 번만
+            val c = scanPortal().firstOrNull()
+            DLog.i("  이름표 없음 → 색으로 찾은 후보 ${c?.let { "%.2f@(%.0f,%.0f)".format(it.score, it.x, it.y) } ?: "없음"}")
             if (c != null) {
-                // 누르고 1.2초 안에 대화창이 안 뜨면 포탈 위치를 다시 찾아 다시 누름 (몬스터·캐릭터를 눌렀거나 가려진 경우).
-                // 걸어가는 중에 다시 눌러도 포탈 쪽으로 계속 걸어감. 모두 7초 안에서
-                val end = now() + 5000   // 포탈 앞에 오래 있지 않게 (예전 7초)
-                var taps = 0
-                while (true) {
-                    val t = c!!
-                    svc.tap(t.x, t.y); taps++
-                    DLog.i("  일그러짐 누름 ${taps}번째 %.2f@(%.0f,%.0f)".format(t.score, t.x, t.y))
-                    if (waitImage("PORTAL_TITLE", 1200)) { DLog.i("  일그러짐 대화창 열림 (${taps}번 누름)"); return true }   // 다음 pickOption이 선택지를 확인
-                    if (now() >= end) break
-                    // 다시 찾기: 새 후보가 있으면 그 자리, 없으면 같은 자리
-                    scanPortal().firstOrNull()?.let { c = it }
-                    if (seen("PORTAL_TITLE")) { DLog.i("  일그러짐 대화창 열림 (${taps}번 누름)"); return true }
-                }
-                DLog.i("  대화창 안 열림 (제목 ${Vision.last["PORTAL_TITLE"]}, ${taps}번 누름)"); DLog.shot("portal_miss")
-            } else {
-                DLog.i("  일그러짐 후보 없음"); DLog.shot("portal_none")
+                svc.tap(c.x, c.y)
+                if (waitImage("PORTAL_TITLE", 1200)) return true
             }
         }
+        DLog.i("  일그러짐 대화창 안 열림 (제목 ${Vision.last["PORTAL_TITLE"]})"); DLog.shot("portal_miss")
+        return false
+    }
+
+    private class PFrame(val img: org.opencv.core.Mat, val lbl: Pair<Float, Float>)
+    private var portalLabelSeen = false
+
+    /** 새 화면 한 장 + 그 화면의 이름표 (기준 좌표). 이름표가 없으면 null */
+    private suspend fun portalFrame(minGap: Long): PFrame? {
+        val s0 = CaptureService.seq; val t0 = now()
+        CaptureService.wantAt = t0
+        while (now() - t0 < 600 && (CaptureService.seq == s0 || now() - t0 < minGap)) pause(30)
+        return withContext(Dispatchers.Default) {
+            val l = Vision.portalLabels(svc).firstOrNull() ?: Vision.portalLabels(svc, wide = true).firstOrNull() ?: return@withContext null
+            val lc = Vision.toCanon(l.left, l.top)
+            val img = Vision.colorCanon(svc) ?: return@withContext null
+            PFrame(img, lc)
+        }
+    }
+
+    /** 가린 곳을 뺀 자리를 두 번 연속 확인하고 누름 → 대화창 확인. 최대 3번 누름, 약 4초 */
+    private suspend fun tapPortal(): Boolean {
+        portalLabelSeen = false
+        val end = now() + 4000
+        var taps = 0; var misses = 0; var okBefore = false
+        var prev: PFrame? = null
+        try {
+            while (now() < end && taps < 3) {
+                val f = portalFrame(if (prev == null) 0 else 150)
+                if (f == null) {
+                    prev?.img?.release(); prev = null; okBefore = false
+                    if (++misses >= 3) { DLog.i("  이름표 못 찾음 (${Vision.last["LABEL"]})"); break }
+                    continue
+                }
+                portalLabelSeen = true
+                val p0 = prev; prev = f
+                if (p0 == null) continue
+                val pk = withContext(Dispatchers.Default) { Vision.portalPick(p0.img, p0.lbl, f.img, f.lbl) }
+                p0.img.release()
+                DLog.i("  누를 자리 ${Vision.last["PICK"]}")
+                if (pk == null || pk.free < Vision.PT_MIN_FREE) {
+                    okBefore = false
+                    setStatus("턴 ${turn + 1} · 일그러짐이 가려짐 → 다시 봄")
+                    continue
+                }
+                // 누르기 직전 재확인: 바로 앞 화면에서도 비어 있었어야 누름 (지나가는 몬스터 피하기)
+                if (!okBefore) { okBefore = true; continue }
+                taps++
+                DLog.i("  일그러짐 누름 ${taps}번째 (%.0f,%.0f · 여유 %.0f · 보임 %.0f%%)".format(pk.x, pk.y, pk.free, pk.vis * 100))
+                svc.tap(pk.x, pk.y)
+                if (waitImage("PORTAL_TITLE", if (taps == 1) 1200 else 1000)) { DLog.i("  일그러짐 대화창 열림 (${taps}번째)"); return true }
+                if (taps == 1) setStatus("턴 ${turn + 1} · 대화창 안 뜸 → 다시 찾아 누름")
+                // 캐릭터가 움직였을 수 있음 → 처음부터 두 장 다시
+                prev?.img?.release(); prev = null; okBefore = false
+            }
+        } finally { prev?.img?.release() }
         return false
     }
 
