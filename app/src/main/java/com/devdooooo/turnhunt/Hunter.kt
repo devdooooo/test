@@ -407,7 +407,7 @@ class Hunter(private val svc: TapService) {
     private suspend fun run() {
         val pr0 = p
         val scr = Util.screenSize(svc)
-        DLog.i("===== 시작 v0.${Updater.currentCode(svc)} 화면 ${scr.x}x${scr.y} · 키 " +
+        DLog.i("===== 시작 v${Updater.currentName(svc)} (빌드 ${Updater.currentCode(svc)}) 화면 ${scr.x}x${scr.y} · 키 " +
             Spot.values().filter { it.isAction }.joinToString(" ") { "${it.short}=${pr0.key(it).label}" } +
             " · MP귀환${pr0.mpReturn} HP귀환${pr0.hpReturn} 베르HP${pr0.berHp} 가득${pr0.mpFull} 심연${pr0.huntAbyss} 텔포${pr0.teleIdleSec}s/${pr0.teleMaxSec}s HP텔포${pr0.teleHpDrop}%")
         val first = read()
