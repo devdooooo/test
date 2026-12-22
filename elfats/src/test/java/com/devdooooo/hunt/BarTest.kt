@@ -66,4 +66,33 @@ class BarTest : BarTestBase() {
         val gaps = at.zipWithNext { a, b -> b - a }
         println("[무기 연달아 4번] 간격 $gaps ms"); check(at.size == 4 && gaps.all { it >= 1500 })
     }
+
+    /** 던전에서 ATS가 안 켜질 때: 2번 누르고 시간 종료로 봄 / 이동 직전에 켜져 보이면 멈추지 않고 이어감 (Doo 12/23) */
+    @Test fun atsTimeOver() {
+        for (comesBack in listOf(false, true)) {
+            val s = service()
+            s.front.packages = { listOf(P) }
+            Prefs(s).setKey(Spot.ATS, Key.POS)
+            CaptureService.active = true
+            fun screen(ats: Boolean) { CaptureService.reading = Reading(Zone.COMBAT, 50, 80, ats, false) }
+            screen(false); tick(1000)
+            val from = DLog.recentSteps().firstOrNull()
+            var end: String? = null
+            val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                end = try { s.hunter.ensureAts(); "이어서" } catch (e: Stop) { e.msg }
+            }
+            fun steps() = DLog.recentSteps().let { l -> l.take(l.indexOf(from).let { if (it < 0) l.size else it }) }
+            repeat(4000) {
+                if (end == null) {
+                    // 두 번 누른 뒤 12.5초쯤(= 이동 직전 확인 때) 아이콘이 다시 보임
+                    if (comesBack && it == 270) screen(true)
+                    tick(50); Thread.sleep(1)
+                }
+            }
+            job.cancel(); CaptureService.active = false; CaptureService.reading = null
+            println("[ATS 안 켜짐, 다시 보임 $comesBack] $end"); steps().reversed().forEach { println("    $it") }
+            check(steps().count { it.contains("ATS 켜기") } == 2)
+            if (comesBack) check(end == "이어서") else check(end!!.contains("ATS 시간이 끝나서 멈췄어요"))
+        }
+    }
 }

@@ -20,7 +20,6 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import androidx.core.content.FileProvider
 import java.io.File
 import java.text.SimpleDateFormat
@@ -178,11 +177,11 @@ class LearnOverlay(private val svc: TapService) {
     @SuppressLint("ClickableViewAccessibility")
     fun open() {
         if (isOpen) return
-        if (!Util.isLandscape(svc)) { Toast.makeText(svc, "퍼플 게임 화면(가로)에서 눌러 주세요", Toast.LENGTH_SHORT).show(); return }
+        if (!Util.isLandscape(svc)) { Notice.show(svc, "퍼플 게임 화면(가로)에서 눌러 주세요"); return }
         if (!CaptureService.active) {
             CaptureService.startAfterReady = false
             svc.startActivity(Intent(svc, ProjectionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            Toast.makeText(svc, "화면 녹화를 허용한 뒤 [학습]을 다시 눌러 주세요", Toast.LENGTH_LONG).show()
+            Notice.show(svc, "화면 녹화를 허용한 뒤 [학습]을 다시 눌러 주세요", long = true)
             return
         }
         val dp = svc.resources.displayMetrics.density
@@ -238,7 +237,7 @@ class LearnOverlay(private val svc: TapService) {
         panel = p
         paint()
         h.post(keepFresh)
-        Toast.makeText(svc, "몬스터를 고르고 화면에서 그 몬스터를 탭하세요 (탭할 때마다 1장)", Toast.LENGTH_LONG).show()
+        Notice.show(svc, "몬스터를 고르고 화면에서 그 몬스터를 탭하세요 (탭할 때마다 1장)", long = true)
     }
 
     private fun paint() {
@@ -270,7 +269,7 @@ class LearnOverlay(private val svc: TapService) {
         }
         runCatching { wm.addView(v, lp) }
         h.postDelayed({ runCatching { wm.removeView(v) } }, 450)
-        if (!ok) Toast.makeText(svc, "저장 실패 — 화면 녹화가 켜져 있는지 확인하세요", Toast.LENGTH_SHORT).show()
+        if (!ok) Notice.show(svc, "저장 실패 — 화면 녹화가 켜져 있는지 확인하세요")
     }
 
     fun close() {

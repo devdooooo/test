@@ -23,7 +23,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
-import android.widget.Toast
 
 /**
  * 설정 화면의 두 앱 공통 부분: 헤더·탭, 카드·버튼·숫자 칸 모양, 인증·상태·업데이트·처음 설정·문제 신고.
@@ -137,7 +136,7 @@ abstract class SettingsActivity : Activity() {
                     .setTitle(sp.label)
                     .setItems(opts.map { it.label }.toTypedArray()) { _, i ->
                         p.setKey(sp, opts[i])
-                        if (opts[i] == Key.POS) Toast.makeText(this@SettingsActivity, "게임 화면의 플로팅 바 [위치]에서 마커를 옮겨 주세요", Toast.LENGTH_LONG).show()
+                        if (opts[i] == Key.POS) Notice.show(this@SettingsActivity, "게임 화면의 플로팅 바 [위치]에서 마커를 옮겨 주세요", long = true)
                         refresh()
                     }.show()
             }
@@ -162,7 +161,7 @@ abstract class SettingsActivity : Activity() {
                     openNotiSettings()
             }, 1500)
         } else {
-            Toast.makeText(this, "알림 권한이 이미 허용돼 있어요", Toast.LENGTH_SHORT).show()
+            Notice.show(this, "알림 권한이 이미 허용돼 있어요")
             openNotiSettings()
         }
     }
@@ -196,7 +195,7 @@ abstract class SettingsActivity : Activity() {
                     3 -> startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Updater.APK)))
                     else -> { newCode = 0; checkUpdate(install = true) }
                 }
-            }.onFailure { Toast.makeText(this, "그 화면을 열 수 없어요 — 설정에서 직접 찾아 주세요", Toast.LENGTH_LONG).show() } }
+            }.onFailure { Notice.show(this, "그 화면을 열 수 없어요 — 설정에서 직접 찾아 주세요", long = true) } }
             .setNegativeButton("닫기", null)
             .show()
     }
@@ -221,7 +220,7 @@ abstract class SettingsActivity : Activity() {
         if (updating) return
         if (install && newCode > 0) {
             if (!Updater.canInstall(this)) {
-                Toast.makeText(this, "'이 출처의 앱 설치'를 허용한 뒤 다시 눌러 주세요", Toast.LENGTH_LONG).show()
+                Notice.show(this, "'이 출처의 앱 설치'를 허용한 뒤 다시 눌러 주세요", long = true)
                 Updater.openInstallPermission(this); return
             }
             updating = true; download(newCode); return
@@ -238,7 +237,7 @@ abstract class SettingsActivity : Activity() {
                     !install -> { updating = false; showNew(latest) }
                     !Updater.canInstall(this) -> {
                         updating = false; showNew(latest)
-                        Toast.makeText(this, "'이 출처의 앱 설치'를 허용한 뒤 다시 눌러 주세요", Toast.LENGTH_LONG).show()
+                        Notice.show(this, "'이 출처의 앱 설치'를 허용한 뒤 다시 눌러 주세요", long = true)
                         Updater.openInstallPermission(this)
                     }
                     else -> download(latest)
@@ -465,8 +464,8 @@ abstract class SettingsActivity : Activity() {
         button(setup, "③ 알림 권한") { askNotification() }
         button(setup, "플로팅 바 다시 띄우기") {
             val svc = TapService.instance
-            if (svc == null) Toast.makeText(this, "접근성을 먼저 켜 주세요", Toast.LENGTH_SHORT).show()
-            else { svc.resetOverlay(); Toast.makeText(this, barReopenedText(), Toast.LENGTH_SHORT).show() }
+            if (svc == null) Notice.show(this, "접근성을 먼저 켜 주세요")
+            else { svc.resetOverlay(); Notice.show(this, barReopenedText()) }
         }
     }
 
@@ -480,8 +479,8 @@ abstract class SettingsActivity : Activity() {
                 val et = android.widget.EditText(this).apply { hint = "무슨 일이 있었는지 (선택)"; val d = resources.displayMetrics.density; setPadding((16 * d).toInt(), (12 * d).toInt(), (16 * d).toInt(), (12 * d).toInt()) }
                 android.app.AlertDialog.Builder(this).setTitle("문제 신고").setView(et)
                     .setPositiveButton(okLabel) { _, _ ->
-                        Toast.makeText(this, "보내는 중…", Toast.LENGTH_SHORT).show()
-                        LogUpload.send(this, et.text.toString()) { _, msg -> ui.post { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() } }
+                        Notice.show(this, "보내는 중…")
+                        LogUpload.send(this, et.text.toString()) { _, msg -> ui.post { Notice.show(this, msg, long = true) } }
                     }.setNegativeButton("취소", null).show()
             }
         }

@@ -46,9 +46,9 @@ object DLog {
         lines.joinToString("\n")
     }.getOrDefault("")
 
-    /** 플로팅 바 로그 칸에 보일 지나간 단계 (새것이 앞). 디버그 기록과 달리 사용자가 읽는 글만 */
+    /** 플로팅 바 로그 칸에 보일 줄 (새것이 앞, 한 기록 = 한 줄). 디버그 기록과 달리 사용자가 읽는 글만 */
     private val steps = ArrayDeque<String>()
-    private val hf = SimpleDateFormat("HH:mm", Locale.KOREA)
+    private val hf = SimpleDateFormat("HH:mm:ss", Locale.KOREA)
 
     fun step(msg: String) = synchronized(steps) {
         steps.addFirst("${hf.format(Date())} ${msg.replace('\n', ' ')}")

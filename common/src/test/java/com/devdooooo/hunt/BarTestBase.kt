@@ -99,5 +99,36 @@ abstract class BarTestBase {
         check(sent.`package` == "com.devdooooo.${App.otherId}" && sent.getBooleanExtra("running", false) && sent.getBooleanExtra("open", false))
     }
 
+    /** 로그창: 최대 10줄, 새것이 맨 위, 한 기록은 한 줄, 마지막 줄까지 다 보임 (Doo 12/23) */
+    @Test fun logTenRows() {
+        val s = service(); s.onServiceConnected0()
+        val j = kotlinx.coroutines.Job(); setJob(s.hunter, j); s.refreshPlay(); tick(50)
+        val v = views().first { it is TextView } as TextView
+        for (i in 1..25) s.logRow("기록 $i " + if (i % 2 == 0) "아주 긴 기록이라서 한 줄에 다 안 들어가는 경우입니다 ".repeat(3) else "🎥 짧음")
+        s.logRow("MP100 HP100 화살9999 ATS OFF")
+        val rows = v.text.toString().split("\n")
+        rows.forEach { println("[로그] $it") }
+        check(rows.size == TapService.LOG_ROWS && rows[0].endsWith("ATS OFF") && rows[1].contains("기록 25") && rows[9].contains("기록 17"))
+        check(rows[2].endsWith("…") && !rows[1].endsWith("…"))
+        val lp = v.layoutParams as WindowManager.LayoutParams
+        v.measure(View.MeasureSpec.makeMeasureSpec(lp.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(lp.height, View.MeasureSpec.EXACTLY))
+        v.layout(0, 0, lp.width, lp.height)
+        val need = v.layout.height + v.paddingTop + v.paddingBottom
+        println("[로그창] 줄 ${v.lineCount} · 글 높이 $need / 창 ${lp.height} · 글자 ${v.textSize}px · 폭 ${lp.width}")
+        check(v.lineCount == TapService.LOG_ROWS && need <= lp.height && lp.height - need < v.lineHeight)
+        j.cancel()
+    }
+
+    /** 동작 중에는 토스트 대신 로그창 한 줄, 멈춰 있으면 토스트 (토스트가 ATS 아이콘을 가림, Doo 12/23) */
+    @Test fun noToastWhileRunning() {
+        val s = service(); s.onServiceConnected0()
+        fun toasts() = org.robolectric.shadows.ShadowToast.shownToastCount()
+        Notice.show(s, "멈춤 안내"); check(toasts() == 1)
+        val j = kotlinx.coroutines.Job(); setJob(s.hunter, j); s.refreshPlay()
+        Notice.show(s, "동작 안내", long = true); tick(50)
+        check(toasts() == 1 && DLog.recentSteps().first().endsWith("동작 안내"))
+        j.cancel()
+    }
+
     protected val P = "com.ncsoft.community"
 }

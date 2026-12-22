@@ -26,7 +26,6 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 
 /**
  * 접근성 서비스
@@ -43,6 +42,10 @@ abstract class TapService : AccessibilityService() {
         val ALERT_CH = "${App.id}_alert"
         /** 화면에 띄운 바·로그 창 전부 — 바를 바꿀 때 하나도 안 남기고 지우려고 (예전 서비스가 띄운 것까지) */
         private val barViews = ArrayList<View>()
+        /** 동작 중 로그창 줄 수 (Doo 12/23) */
+        const val LOG_ROWS = 10
+        /** 이 줄이 다 보이게 로그 글자 크기를 맞춤 */
+        private const val LOG_SAMPLE = "00:00:00 MP100 HP100 화살9999 ATS OFF"
     }
 
     internal val h = Handler(Looper.getMainLooper())
@@ -116,7 +119,7 @@ abstract class TapService : AccessibilityService() {
     override fun onKeyEvent(event: KeyEvent): Boolean {
         if (hunter.running && !front.blocksVolumeKey() && event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && event.action == KeyEvent.ACTION_DOWN) {
             Controller.pause(this)
-            Toast.makeText(this, "${App.title} 정지", Toast.LENGTH_SHORT).show()
+            Notice.show(this, "${App.title} 정지")
             return true
         }
         return false
@@ -368,10 +371,24 @@ abstract class TapService : AccessibilityService() {
         }
     }
 
-    /** 상태 글. 동작 중 로그 칸은 맨 위 = 지금 단계·화면 판독값, 그 아래 = 지나간 단계 (새것부터, 넘치면 오래된 것이 아래에서 잘림) */
+    /** 로그창 줄 수 · 글이 들어가는 폭 (px) */
+    private var logRows = LOG_ROWS
+    private var logTextW = 0f
+
+    /** 로그창 맨 위에 한 줄 추가 */
+    fun logRow(msg: String) { DLog.i("  안내: ${msg.replace('\n', ' ')}"); DLog.step(msg); updateStatusText() }
+
+    /** 상태 글. 동작 중 로그창은 채팅창처럼 기록이 한 줄씩, 새것이 맨 위 (넘치면 맨 아래 줄부터 사라짐) */
     private fun updateStatusText(fixed: String? = null) {
         if (fixed != null) fixedStatus = fixed
         val v = statusView ?: return
+        if (compact) {
+            val rows = DLog.recentSteps().take(logRows).joinToString("\n") {
+                android.text.TextUtils.ellipsize(it, v.paint, logTextW, android.text.TextUtils.TruncateAt.END)
+            }
+            if (v.text.toString() != rows) v.text = rows
+            return
+        }
         val r = CaptureService.reading
         val now = when {
             hunter.running -> "${hunter.status}\n${r?.text() ?: "화면 읽는 중…"}"
@@ -379,15 +396,14 @@ abstract class TapService : AccessibilityService() {
             CaptureService.active -> r?.text() ?: "화면 읽는 중…"
             else -> "▶ 시작 (화면 녹화 허용 필요)"
         }
-        val text = if (compact) (listOf(now) + DLog.recentSteps()).joinToString("\n") else now
-        if (v.text.toString() != text) v.text = text
+        if (v.text.toString() != now) v.text = now
     }
 
     fun showOverlay() {
         if (bar != null) return
         try { buildOverlay() } catch (e: Throwable) {
             removeBar()
-            Toast.makeText(this, "플로팅 바 오류: ${e.message}", Toast.LENGTH_LONG).show()
+            Notice.show(this, "플로팅 바 오류: ${e.message}", long = true)
         }
     }
 
@@ -546,7 +562,6 @@ abstract class TapService : AccessibilityService() {
         val btnW = if (narrow) (40 * dp).toInt() else minOf((44 * dp).toInt(), (margin - pad) / 3)
         val btnH = (36 * dp).toInt()
         val rowW = if (narrow) 3 * btnW + pad else margin
-        val logH = if (narrow) (34 * dp).toInt() else (Util.screenSize(this).let { minOf(it.x, it.y) } * 0.5f).toInt()
         val logW = if (narrow) (120 * dp).toInt() else margin + (4 * dp).toInt()
 
         statusView = TextView(this).apply {
@@ -554,8 +569,22 @@ abstract class TapService : AccessibilityService() {
             gravity = Gravity.TOP or Gravity.LEFT
             includeFontPadding = false
             setLineSpacing(0f, 1.05f)
+            if (Build.VERSION.SDK_INT >= 28) isFallbackLineSpacing = false   // 한글·그림글자가 섞여도 줄 높이가 같게
+            setHorizontallyScrolling(true)   // 한 기록이 두 줄로 넘어가지 않게
             setPadding((5 * dp).toInt(), (3 * dp).toInt(), (3 * dp).toInt(), (4 * dp).toInt())
             background = GradientDrawable().apply { setColor(0xB3141414.toInt()); cornerRadius = 8 * dp }
+        }
+        // 글자 크기는 폭에, 창 높이는 줄 수에 딱 맞춤 (마지막 줄이 반쯤 잘리지 않게). 여백이 없는 기기는 게임을 덜 가리게 두 줄만
+        logRows = if (narrow) 2 else LOG_ROWS
+        val logH = statusView!!.run {
+            logTextW = (logW - paddingLeft - paddingRight - 1).toFloat()
+            val need = paint.measureText(LOG_SAMPLE)
+            if (need > logTextW) setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,
+                maxOf(textSize * logTextW / need, 7 * resources.displayMetrics.scaledDensity))
+            text = List(logRows) { LOG_SAMPLE }.joinToString("\n")
+            measure(View.MeasureSpec.makeMeasureSpec(logW, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
+            text = ""
+            measuredHeight
         }
         wm.addView(statusView, cornerLp(touch = false).apply { width = logW; height = logH; if (narrow) x = rowW })
         logBox = statusView?.also { barViews += it }
@@ -590,11 +619,11 @@ abstract class TapService : AccessibilityService() {
      * 찾은 자리에 3초간 이름표를 띄워 보여줌. 퍼플 버튼 배치를 바꾼 뒤 누르면 됨.
      */
     fun scanKeys() {
-        if (!Util.isLandscape(this)) { Toast.makeText(this, "퍼플 게임 화면(가로)에서 눌러 주세요", Toast.LENGTH_SHORT).show(); return }
+        if (!Util.isLandscape(this)) { Notice.show(this, "퍼플 게임 화면(가로)에서 눌러 주세요"); return }
         if (!CaptureService.active) {
             CaptureService.startAfterReady = false
             startActivity(Intent(this, ProjectionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            Toast.makeText(this, "화면 녹화를 허용한 뒤 [키찾기]를 다시 눌러 주세요", Toast.LENGTH_LONG).show()
+            Notice.show(this, "화면 녹화를 허용한 뒤 [키찾기]를 다시 눌러 주세요", long = true)
             return
         }
         setBarHidden(true)   // 바·로그가 버튼을 가리지 않게 잠깐 숨김
@@ -610,8 +639,8 @@ abstract class TapService : AccessibilityService() {
                     val p = Prefs(this)
                     val need = Spot.values().filter { it.isAction && needsKey(it) }.map { p.key(it) }.filter { it.tpl != null }.toSet()
                     val miss = need.filter { it !in found }
-                    Toast.makeText(this, "퍼플 버튼 ${found.size}개 찾음: " + found.keys.joinToString(" ") { it.label } +
-                        if (miss.isEmpty()) "\n쓰는 버튼 모두 찾음 ✓" else missingKeysText(miss), Toast.LENGTH_LONG).show()
+                    Notice.show(this, "퍼플 버튼 ${found.size}개 찾음: " + found.keys.joinToString(" ") { it.label } +
+                        if (miss.isEmpty()) "\n쓰는 버튼 모두 찾음 ✓" else missingKeysText(miss), long = true)
                     showFound(found)
                 }
             }.start()
@@ -631,9 +660,9 @@ abstract class TapService : AccessibilityService() {
         if (!Prefs(this).admin) return   // 관리자만
         Recorder.armed = !Recorder.armed
         if (Recorder.armed && hunter.running) Recorder.start(this)   // 이미 실행 중이면 지금부터 이번 사이클 끝까지
-        Toast.makeText(this, if (!Recorder.armed) "녹화 꺼짐"
+        Notice.show(this, if (!Recorder.armed) "녹화 꺼짐"
             else if (Recorder.on) "녹화 시작 — 이번 사이클이 끝나면 자동으로 멈춰요"
-            else "녹화 켜짐 — ▶ 실행하면 처음부터 한 사이클 끝날 때까지 녹화해요", Toast.LENGTH_LONG).show()
+            else "녹화 켜짐 — ▶ 실행하면 처음부터 한 사이클 끝날 때까지 녹화해요", long = true)
         refreshRec()
     }
 
@@ -650,8 +679,7 @@ abstract class TapService : AccessibilityService() {
             val g = Recorder.galleryOk
             if (recSaving && g != null) {
                 recSaving = false
-                Toast.makeText(this, if (g) "🎥 녹화를 갤러리에 저장했어요 (동영상 › ${App.folder})" else "갤러리에 저장하지 못했어요 — 설정 › 기록 탭에서 보내기를 써 주세요",
-                    Toast.LENGTH_LONG).show()
+                Notice.show(this, if (g) "🎥 녹화를 갤러리에 저장했어요 (동영상 › ${App.folder})" else "갤러리에 저장하지 못했어요 — 설정 › 기록 탭에서 보내기를 써 주세요", long = true)
             }
         }
     }
@@ -695,7 +723,7 @@ abstract class TapService : AccessibilityService() {
     fun warnOtherBar() {
         val on = android.provider.Settings.Secure.getString(contentResolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)?.contains("com.devdooooo.${App.otherId}/") == true
         DLog.i("플로팅 바: ${App.hunt} 창 ${barViews.size}개 (동작 중 $compact) · ${App.otherHunt} 접근성 ${if (on) "켜짐" else "꺼짐"}")
-        if (on && !other.otherSupports()) Toast.makeText(this, "위에 바가 남아 있으면 ${App.otherHunt} 앱의 바예요 — ${App.otherHunt} 앱도 업데이트하면 하나만 보여요", Toast.LENGTH_LONG).show()
+        if (on && !other.otherSupports()) Notice.show(this, "위에 바가 남아 있으면 ${App.otherHunt} 앱의 바예요 — ${App.otherHunt} 앱도 업데이트하면 하나만 보여요", long = true)
     }
 
     fun resetOverlay() {
@@ -712,6 +740,7 @@ abstract class TapService : AccessibilityService() {
 
     /** 숨길지 보일지 다시 정함 (접힘 상태 포함) */
     internal fun applyVisible() {
+        if (hunter.running && !front.hidesBar) Notice.clear()   // 퍼플로 돌아옴 → 남은 토스트가 화면을 가리지 않게
         bar?.visibility = if (hideNow) View.INVISIBLE else View.VISIBLE
         applyFold()
     }
@@ -744,7 +773,7 @@ object Controller {
     fun start(ctx: Context): Boolean {
         // 인증 서버 확인 (네트워크라 백그라운드에서 → 끝나면 다시 start). 1분 안에 확인했으면 건너뜀
         if (android.os.SystemClock.uptimeMillis() - checkedAt > 60_000) {
-            Toast.makeText(ctx, "인증 확인 중…", Toast.LENGTH_SHORT).show()
+            Notice.show(ctx, "인증 확인 중…")
             Thread {
                 License.checkOnline(ctx, force = true)
                 checkedAt = android.os.SystemClock.uptimeMillis()
@@ -754,22 +783,22 @@ object Controller {
         }
         val svc = TapService.instance
         if (svc == null) {
-            Toast.makeText(ctx, "먼저 접근성에서 ${App.title}을 켜 주세요", Toast.LENGTH_SHORT).show()
+            Notice.show(ctx, "먼저 접근성에서 ${App.title}을 켜 주세요")
             return false
         }
         val p = Prefs(ctx)
         if (!License.canRun(ctx)) {
-            Toast.makeText(ctx, License.statusText(ctx), Toast.LENGTH_LONG).show()
+            Notice.show(ctx, License.statusText(ctx), long = true)
             ctx.startActivity(Intent(ctx, LicenseActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return false
         }
         val miss = p.missing()
         if (miss.isNotEmpty()) {
-            Toast.makeText(ctx, "먼저 정해 주세요: " + miss.joinToString(", "), Toast.LENGTH_LONG).show()
+            Notice.show(ctx, "먼저 정해 주세요: " + miss.joinToString(", "), long = true)
             return false
         }
         if (!Util.isLandscape(ctx)) {
-            Toast.makeText(ctx, "퍼플 게임 화면(가로)에서 실행해 주세요", Toast.LENGTH_SHORT).show()
+            Notice.show(ctx, "퍼플 게임 화면(가로)에서 실행해 주세요")
             return false
         }
         // 화면 캡처가 없으면 녹화 허용 창 → 허용되면 자동 시작
@@ -779,13 +808,14 @@ object Controller {
             return false
         }
         svc.editor.close()
+        Notice.clear()   // 떠 있는 안내가 ATS 아이콘을 가린 채로 시작하지 않게
         p.running = true
         svc.hunter.start()
         svc.refreshPlay()
         OtherBar.use(ctx)
         svc.showOverlay()   // [끄기]로 바를 닫아 둔 채 앱에서 시작해도 왼쪽 아래 바가 열리게
         svc.warnOtherBar()
-        Toast.makeText(ctx, "${App.hunt} 시작", Toast.LENGTH_SHORT).show()
+        Notice.show(ctx, "${App.hunt} 시작")
         return true
     }
 

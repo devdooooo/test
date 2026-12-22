@@ -23,7 +23,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
-import android.widget.Toast
 
 /**
  * 설정 화면: 처음 설정(권한) · 사용 순서 · 사냥 설정 숫자 · 위치 상태 · 업데이트
@@ -47,7 +46,7 @@ class MainActivity : SettingsActivity() {
                 if (!License.isAdmin(this)) return@setOnClickListener
                 p.admin = !p.admin
                 DLog.init(this)
-                Toast.makeText(this, if (p.admin) "관리자 모드 켜짐" else "관리자 모드 꺼짐", Toast.LENGTH_SHORT).show()
+                Notice.show(this, if (p.admin) "관리자 모드 켜짐" else "관리자 모드 꺼짐")
                 recreate()
             }
         }
@@ -179,14 +178,14 @@ class MainActivity : SettingsActivity() {
             if (recs.isEmpty()) "저장된 녹화 없음" else recs.joinToString("\n") { "· ${it.name} (${it.length() / 1024 / 1024}MB)" }))
         button(recCard, "최근 녹화 + 기록 Claude에게 보내기 (공유)") {
             val f = Recorder.files(this).firstOrNull()
-            if (f == null) Toast.makeText(this, "저장된 녹화가 없어요", Toast.LENGTH_SHORT).show() else Recorder.share(this, f)
+            if (f == null) Notice.show(this, "저장된 녹화가 없어요") else Recorder.share(this, f)
         }
         button(recCard, "최근 녹화 다운로드 (다운로드/ElfATS 폴더)") {
             val f = Recorder.files(this).firstOrNull()
-            if (f == null) Toast.makeText(this, "저장된 녹화가 없어요", Toast.LENGTH_SHORT).show()
+            if (f == null) Notice.show(this, "저장된 녹화가 없어요")
             else Thread {
                 val ok = Recorder.download(this, f)
-                ui.post { Toast.makeText(this, if (ok) "다운로드/ElfATS 폴더에 저장했어요" else "저장하지 못했어요", Toast.LENGTH_LONG).show() }
+                ui.post { Notice.show(this, if (ok) "다운로드/ElfATS 폴더에 저장했어요" else "저장하지 못했어요", long = true) }
             }.start()
         }
         // ---- 몬스터 학습 ----
@@ -194,10 +193,10 @@ class MainActivity : SettingsActivity() {
         lc.addView(sub("플로팅 바 [학습] → 몬스터·동작(공격/이동/정지)을 고르고 화면의 그 몬스터를 탭하면 1장씩 모여요. '아님'(배경·다른 몹)도 꼭 모아 주세요. 다 모으면 [Claude에게 보내기]로 보내 주시면 학습해서 앱에 넣어요.\n화면 녹화 영상(mp4)을 보내 주셔도 돼요."))
         lc.addView(learnText)
         button(lc, "Claude에게 보내기 (zip 공유)") {
-            Thread { val ok = Learn.share(this); ui.post { if (!ok) Toast.makeText(this, "모은 사진이 없어요", Toast.LENGTH_SHORT).show() } }.start()
+            Thread { val ok = Learn.share(this); ui.post { if (!ok) Notice.show(this, "모은 사진이 없어요") } }.start()
         }
         button(lc, "다운로드 (다운로드/ElfATS 폴더에 zip)") {
-            Thread { val ok = Learn.download(this); ui.post { Toast.makeText(this, if (ok) "다운로드/ElfATS 폴더에 저장했어요" else "모은 사진이 없거나 저장 실패", Toast.LENGTH_LONG).show() } }.start()
+            Thread { val ok = Learn.download(this); ui.post { Notice.show(this, if (ok) "다운로드/ElfATS 폴더에 저장했어요" else "모은 사진이 없거나 저장 실패", long = true) } }.start()
         }
         var learnArmed = false
         lateinit var learnClr: TextView
@@ -219,7 +218,7 @@ class MainActivity : SettingsActivity() {
         button(dbg, "기록 다운로드 (다운로드/ElfATS 폴더)") {
             Thread {
                 val n = DLog.download(this)
-                ui.post { Toast.makeText(this, if (n > 0) "다운로드/ElfATS 폴더에 ${n}개 저장했어요" else "저장할 기록이 없어요", Toast.LENGTH_LONG).show() }
+                ui.post { Notice.show(this, if (n > 0) "다운로드/ElfATS 폴더에 ${n}개 저장했어요" else "저장할 기록이 없어요", long = true) }
             }.start()
         }
         button(dbg, "기록 지우기") {

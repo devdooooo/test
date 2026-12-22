@@ -16,7 +16,6 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import kotlin.math.abs
 
 /**
@@ -44,7 +43,7 @@ class Editor(private val ctx: Context) {
     fun toggle() { if (isOpen) close() else open() }
 
     fun open() {
-        if (!Util.isLandscape(ctx)) { Toast.makeText(ctx, "가로 화면(게임)에서 편집하세요", Toast.LENGTH_SHORT).show(); return }
+        if (!Util.isLandscape(ctx)) { Notice.show(ctx, "가로 화면(게임)에서 편집하세요"); return }
         if (isOpen) return
         showPanel()
         showMarkers()
@@ -134,9 +133,9 @@ class Editor(private val ctx: Context) {
                         val on = !p.isOn(s)
                         p.setOn(s, on)
                         mv.on = on; mv.invalidate()
-                        Toast.makeText(ctx, "${s.label} ${if (on) "켜짐" else "꺼짐"}", Toast.LENGTH_SHORT).show()
+                        Notice.show(ctx, "${s.label} ${if (on) "켜짐" else "꺼짐"}")
                     } else {
-                        Toast.makeText(ctx, s.label + if (s.tpl != null) " — 화면에서 이미지로 찾고, 못 찾으면 이 위치" else "", Toast.LENGTH_SHORT).show()
+                        Notice.show(ctx, s.label + if (s.tpl != null) " — 화면에서 이미지로 찾고, 못 찾으면 이 위치" else "")
                     }
                     updateInfo()
                 }
@@ -177,7 +176,7 @@ class Editor(private val ctx: Context) {
                 s.tpl?.let { Vision.clearUser(ctx, it) }
             }
             showMarkers(); updateInfo()
-            Toast.makeText(ctx, "위치·등록 이미지를 기본값으로 되돌렸어요", Toast.LENGTH_SHORT).show()
+            Notice.show(ctx, "위치·등록 이미지를 기본값으로 되돌렸어요")
         }
         btn("닫기", 0xFFFF6B6B.toInt()) { close() }
         info = TextView(ctx).apply {
@@ -196,7 +195,7 @@ class Editor(private val ctx: Context) {
 
     /** 마커·패널을 잠깐 숨기고 (화면 녹화에 찍히지 않게) 그 자리 화면을 잘라 저장 */
     private fun grabImage(s: Spot) {
-        if (!CaptureService.active) { Toast.makeText(ctx, "화면 녹화를 먼저 허용해 주세요", Toast.LENGTH_SHORT).show(); return }
+        if (!CaptureService.active) { Notice.show(ctx, "화면 녹화를 먼저 허용해 주세요"); return }
         markers.forEach { it.visibility = View.INVISIBLE }
         panel?.visibility = View.INVISIBLE
         h.postDelayed({
@@ -205,7 +204,7 @@ class Editor(private val ctx: Context) {
                 h.post {
                     markers.forEach { it.visibility = View.VISIBLE }
                     panel?.visibility = View.VISIBLE
-                    Toast.makeText(ctx, if (ok) "${s.label} 이미지 등록 ★" else "이미지 등록 실패", Toast.LENGTH_SHORT).show()
+                    Notice.show(ctx, if (ok) "${s.label} 이미지 등록 ★" else "이미지 등록 실패")
                     showMarkers()
                 }
             }.start()

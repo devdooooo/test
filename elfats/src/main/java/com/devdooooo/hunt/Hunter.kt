@@ -172,7 +172,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         // 다른 앱 화면을 읽은 값으로 사망·끊김·피격을 판단하지 않게
         deadSince = 0L; lostSince = 0L; lowHits = 0; guardHp = -1
         DLog.i("  퍼플로 돌아옴 (${(realNow() - t0) / 1000}초 만에) → 이어서")
-        setStatus(before)
+        setStatus(before, "퍼플로 돌아옴 → 이어서")
     }
 
     fun start() {
@@ -621,17 +621,44 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val msg = "$why — ATS 시간을 확인해주세요"
         DLog.i("⛔ $msg → 말하는 섬 여관"); DLog.shot("inn_stop", force = true)
         EventLog.add(svc, EventLog.Kind.FAIL, "$msg (말하는 섬 여관으로 이동 후 멈춤)")
-        var moved = false
-        runCatching {
-            if (read().ats) { setStatus("ATS 끄기"); press(Spot.ATS, 300); waitFor(3000) { !it.ats } }
-            repeat(2) {
-                if (moved) return@repeat
-                setStatus("말하는 두루마리 → 말하는 섬 여관")
-                if (openTalk("TALK_INN") && click(Spot.TALK_INN, 1500, 300, fallback = false)) moved = arrive()
-                else closeWindows()
-            }
-        }.onFailure { if (it is CancellationException) throw it; DLog.i("  여관 이동 중 오류: $it") }
+        runCatching { if (read().ats) { setStatus("ATS 끄기"); press(Spot.ATS, 300); waitFor(3000) { !it.ats } } }
+            .onFailure { if (it is CancellationException) throw it; DLog.i("  ATS 끄기 오류: $it") }
+        val moved = moveToInn(recheck = false) == Inn.MOVED
         throw Stop(if (moved) "⏰ $msg (말하는 섬 여관으로 이동했어요)" else "⏰ $msg (여관 이동 실패 — 캐릭터 위치를 확인하세요)", fatal = true)
+    }
+
+    private enum class Inn { MOVED, FAILED, ATS_ON }
+
+    /**
+     * 말하는 두루마리 → 말하는 섬 여관 (2번까지).
+     * [recheck] = ATS가 꺼진 줄 알고 가는 경우: 이동 직전과 목록을 누르기 직전에 ATS를 다시 보고, 켜져 있으면 창을 닫고 ATS_ON
+     */
+    private suspend fun moveToInn(recheck: Boolean): Inn {
+        try {
+            repeat(2) {
+                if (recheck && waitFor(1200) { it.ats }) return Inn.ATS_ON
+                setStatus("말하는 두루마리 → 말하는 섬 여관")
+                if (openTalk("TALK_INN")) {
+                    if (recheck && waitFor(1200) { it.ats }) { closeWindows(); return Inn.ATS_ON }
+                    if (click(Spot.TALK_INN, 1500, 300, fallback = false)) { if (arrive()) return Inn.MOVED }
+                    else closeWindows()
+                } else closeWindows()
+            }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { DLog.i("  여관 이동 중 오류: $e") }
+        return Inn.FAILED
+    }
+
+    /** ATS가 꺼진 것으로 보임 → 다시 확인하고 켜져 있으면 그냥 돌아옴(사냥 계속), 꺼져 있으면 말하는 섬 여관에서 [msg] 알림 후 멈춤 */
+    private suspend fun atsOffToInn(why: String, msg: String) {
+        DLog.i("⛔ $why → 말하는 섬 여관"); DLog.shot("inn_stop", force = true)
+        val r = moveToInn(recheck = true)
+        if (r == Inn.ATS_ON) {
+            EventLog.add(svc, EventLog.Kind.INFO, "ATS가 꺼진 줄 알았지만 다시 보니 켜져 있음 → 사냥 계속")
+            setStatus("ATS 켜져 있음 → 사냥 계속")
+            return
+        }
+        EventLog.add(svc, EventLog.Kind.FAIL, "$why (말하는 섬 여관 이동 ${if (r == Inn.MOVED) "후" else "실패,"} 멈춤)")
+        throw Stop("⏰ $msg " + if (r == Inn.MOVED) "(말하는 섬 여관으로 이동했어요)" else "(여관 이동 실패 — 캐릭터 위치를 확인하세요)", fatal = true)
     }
 
     /** 채팅 줄에서 글자(템플릿)를 찾은 위치(위쪽 y)들 */
@@ -1190,13 +1217,17 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     }
 
     // ---------- 사냥 ----------
-    private suspend fun ensureAts() {
-        repeat(3) {
+    internal suspend fun ensureAts() {
+        if (read().ats) return
+        // 던전(컴뱃존)에 들어온 게 확인됐는데 2번 눌러도 안 켜지면 ATS 시간이 끝난 것 → 말하는 섬 여관에서 멈춤 (Doo 12/23)
+        val inside = !p.field && waitFor(2000) { it.zone == Zone.COMBAT }
+        for (n in 1..(if (inside) 2 else 3)) {
             if (read().ats) return
-            setStatus("${turn + 1}사이클 · ATS 켜기")
+            setStatus("${turn + 1}사이클 · ATS 켜기 $n")
             press(Spot.ATS, 300)
             if (waitFor(5000) { it.ats }) return
         }
+        if (inside) { atsOffToInn("던전 안에서 ATS를 2번 눌러도 안 켜짐 → 시간이 끝난 것으로 봄", "ATS 시간이 끝나서 멈췄어요"); return }
         throw Stop("ATS가 켜지지 않아요 — ATS 버튼, 남은 ATS 시간을 확인하세요")
     }
 
@@ -1256,6 +1287,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val idleMs = pr.arrowIdleSec.coerceIn(0, 120) * 1000L
         val arrowFast = pr.stTab(Stock.ARROW) == 1 && (pr.arrowMin > 0 || idleMs > 0)
         var arrowMoveAt = now(); var idleTeles = 0
+        val arrowTab1 = pr.stTab(Stock.ARROW) == 1
+        var lastShot = 0L   // 화살이 실제로 줄어든 마지막 시각 (= 싸우는 중)
         val huntMaxMs = pr.huntMaxMin.coerceIn(0, 600) * 60_000L
         // 무기 손상도: N초마다 Tab → 인벤토리 첫 칸 → 손상도 (Tab 키가 있을 때만)
         val dmgOn = pr.dmgOn && invReady()
@@ -1274,7 +1307,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             if (r === last) continue
             last = r
             if (now() - lastLog > 3000) { lastLog = now(); DLog.i("  사냥 판독 ${r.text()}") }
-            setStatus("${turn + 1}사이클 · 사냥 · MP ${r.mp}% HP ${r.hp}%${if (arrows >= 0) " · 화살 $arrows" else ""}${if (r.ats) "" else " · ATS 꺼짐"}")
+            setStatus("${turn + 1}사이클 · 사냥 · MP ${r.mp}% HP ${r.hp}%${if (arrows >= 0) " · 화살 $arrows" else ""}${if (r.ats) "" else " · ATS 꺼짐"}",
+                liveRow(r, if (arrows >= 0) " 화살$arrows" else ""))
 
             // MP가 줄었으면 싸우는 중
             if (lastMp >= 0 && r.mp < lastMp) lastDrop = now()
@@ -1290,12 +1324,14 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             if (r.hp <= 3) { if (++dead >= 6) throw Died("💀 사냥 중 HP 0 — 사망한 것 같아요") } else dead = 0
             // HP 위험: 바로 귀환 (판독 한 번 흔들림만 거름)
             if (r.hp in 4..pr.hpReturn) { backReason = "HP 위험 ${r.hp}%"; setStatus("HP 위험 → 바로 귀환"); return }
-            // 화살 개수: 3초마다 읽어서 2번 연속 기준 이하면 보충하러
-            if ((pr.arrowMin > 0 || arrowFast) && now() - lastArrowRead >= (if (arrowFast) 1000L else 30_000L)) {
+            // 화살 개수: 3초마다 읽어서 2번 연속 기준 이하면 보충하러. ATS가 꺼져 보이면 화살이 주는지 보려고 늘 1초마다
+            val arrowNow = arrowFast || (arrowTab1 && !r.ats)
+            if ((pr.arrowMin > 0 || arrowNow) && now() - lastArrowRead >= (if (arrowNow) 1000L else 30_000L)) {
                 lastArrowRead = now()
                 val n = if (pr.stTab(Stock.ARROW) == 1) withContext(Dispatchers.Default) { Vision.readSlotCount(svc, Vision.slotBox(pr.stSlot(Stock.ARROW))) } else readStock(Stock.ARROW)
                 if (n != null) {
                     if (arrows < 0 || n < arrows) arrowMoveAt = now()
+                    if (arrows - n in 1..100) lastShot = now()   // 더 크게 주는 건 잘못 읽은 것
                     arrows = n
                     if (pr.arrowMin > 0 && n <= pr.arrowMin) { if (++lowArrow >= 2) { backReason = "화살 ${n}개 (기준 ${pr.arrowMin})"; setStatus("화살 부족 → 보충"); return } } else lowArrow = 0
                 }
@@ -1384,10 +1420,17 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             }
 
             // ATS 꺼짐: 싸우는 중도 아닌데 6초 넘게 꺼져 있으면 → 말하는 섬 여관 + 'ATS 시간 확인' 알림
-            // (ATS 아이콘이 안 보여도 MP가 줄고 있으면 싸우는 중 — 같은 키라 함부로 누르지 않음)
-            if (!r.ats && now() - lastDrop > 6000) {
+            // (ATS 아이콘이 안 보여도 MP나 화살이 줄고 있으면 싸우는 중 — 같은 키라 함부로 누르지 않음)
+            if (!r.ats && now() - lastDrop > 6000 && now() - lastShot > 6000) {
                 if (atsOffSince == 0L) atsOffSince = now()
-                else if (now() - atsOffSince > 6000) innAndStop("ATS가 꺼졌어요")
+                else if (now() - atsOffSince > 6000) {
+                    // 화살이 F1 탭이 아니면 여기서 3초 간격으로 두 번 읽어 비교
+                    val shooting = !arrowTab1 && readStock(Stock.ARROW)?.let { a -> pause(3000); readStock(Stock.ARROW)?.let { b -> a - b in 1..100 } } == true
+                    if (shooting) DLog.i("  ATS 꺼져 보이지만 화살이 줄고 있음 → 사냥 계속")
+                    else atsOffToInn("사냥 중 ATS가 꺼짐", "ATS가 꺼졌어요 — ATS 시간을 확인해주세요")
+                    // 여기까지 오면 사냥 중인 것 → 처음부터 다시 셈
+                    atsOffSince = 0; lastDrop = now(); lastMp = -1
+                }
             } else atsOffSince = 0
         }
     }
@@ -1430,8 +1473,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     /** 인벤토리 오른쪽 스크롤바를 끌어서 맨 위([top]) / 맨 아래로 (Doo 녹화: 스크롤바를 손가락으로 끌어 올림) */
     private suspend fun invScroll(top: Boolean) {
         if (top) {
-            // 스크롤바 맨 위를 한 번 누르면 바로 맨 위로 (끌기보다 빠르고 확실 — 사용자 요청)
-            val (x, y) = Vision.toDev(1862f, 50f)
+            // 스크롤바 위쪽을 한 번 누르면 바로 맨 위로 (3120x1440 에서 2481,107).
+            // 그보다 위(2483,67)는 한 줄만 올라가는 화살표 (12/23 Doo)
+            val (x, y) = Vision.toDev(1860.75f, 80.25f)
             svc.tap(x, y); pause(300)
             return
         }

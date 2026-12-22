@@ -41,11 +41,19 @@ abstract class HunterBase(protected val svc: TapService) {
 
     @Volatile protected var awayMs = 0L
 
-    protected fun setStatus(s: String) {
-        if (s != status && !s.contains("사냥 · MP") && !s.contains("MP 회복 ")) { DLog.i("▶ $s"); DLog.step(s) }
+    /** 상태가 바뀔 때마다 로그창 맨 위에 새 줄. [row] = 로그창에 쓸 짧은 글 (사냥 중 상태는 [liveRow]) */
+    protected fun setStatus(s: String, row: String = s) {
+        if (s != status) {
+            // 계속 바뀌는 상태(MP·HP)는 디버그 기록에는 안 남김
+            if (!s.contains("사냥 · MP") && !s.contains("MP 회복 ")) DLog.i("▶ $s")
+            DLog.step(row)
+        }
         status = s
         svc.onStatus()
     }
+
+    /** 사냥 중 상태 한 줄 — 좁은 로그창에 다 보이게 짧게 */
+    protected fun liveRow(r: Reading, extra: String = "") = "MP${r.mp} HP${r.hp}$extra ATS ${if (r.ats) "ON" else "OFF"}"
 
     // ---------- 도우미 ----------
     protected suspend fun read(): Reading {

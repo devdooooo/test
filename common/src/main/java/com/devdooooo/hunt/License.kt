@@ -15,7 +15,6 @@ import android.view.Gravity
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.KeyFactory
@@ -285,7 +284,7 @@ class LicenseActivity : Activity() {
         }
         btn(row, "코드 복사", false, true) {
             (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("기기코드", code))
-            Toast.makeText(this, "기기코드를 복사했어요", Toast.LENGTH_SHORT).show()
+            Notice.show(this, "기기코드를 복사했어요")
         }
         btn(row, "코드 보내기", false, true) {
             startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
@@ -302,8 +301,8 @@ class LicenseActivity : Activity() {
         fun refresh() { status.text = License.statusText(this) }
         btn(root, "등록", true, false) {
             val err = License.register(this, et.text.toString())
-            if (err == null) { Toast.makeText(this, "인증됐어요! ${License.daysLeft(this)}일 사용할 수 있어요", Toast.LENGTH_LONG).show(); refresh(); et.setText("") }
-            else Toast.makeText(this, err, Toast.LENGTH_LONG).show()
+            if (err == null) { Notice.show(this, "인증됐어요! ${License.daysLeft(this)}일 사용할 수 있어요", long = true); refresh(); et.setText("") }
+            else Notice.show(this, err, long = true)
         }
         btn(root, "다시 확인", false, false) {
             status.text = "확인 중…"
