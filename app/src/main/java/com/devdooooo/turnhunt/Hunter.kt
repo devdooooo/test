@@ -904,10 +904,20 @@ class Hunter(private val svc: TapService) {
 
     // ---------- 입장 ----------
     private suspend fun enter() {
+        var portalFails = 0
         repeat(3) {
             // 남은시간 글자는 ATS 아이콘이 켜져 있을 때만 믿음 (축순 이동 중 화면에서 잘못 잡힌 적 있음)
             read().let { if (it.zone == Zone.COMBAT || (it.ats && it.atsTime)) { DLog.i("  이미 사냥터 안 (${it.text()}) → 입장 건너뜀"); return } }
-            if (!openPortal()) return@repeat
+            if (!openPortal()) {
+                // 포탈 앞엔 적이 늘 기다림 → 그 자리에서 헤매지 않고 바로 빠른 귀환 → 축순으로 다시 (Doo 12/22, 최대 3번)
+                portalFails++
+                quickReturn("포탈 실패 ${portalFails}/3")
+                if (portalFails >= 3) throw Stop("🌀 공간의 일그러짐을 3번 못 열어서 마을로 귀환하고 멈췄어요 — 포탈 주변·이미지를 확인하세요", fatal = true)
+                setStatus("턴 ${turn + 1} · 귀환 → 축순으로 다시 (${portalFails + 1}/3)")
+                teleport()
+                guardOn = true; guardHp = -1   // 다시 오렌 설벽 → HP 감시 켜기
+                return@repeat
+            }
             val abyss = p.huntAbyss
             setStatus("턴 ${turn + 1} · ${if (abyss) "버림받은 자들의 땅:심연" else "버림받은 자들의 땅"} 선택")
             if (pickOption(abyss)) {
@@ -968,6 +978,18 @@ class Hunter(private val svc: TapService) {
     /** '발을 내딛는다'를 누른 시각 */
     private var stepAt = 0L
 
+    /** 빠른 귀환: 베르 → 귀환 주문서 → 여관열쇠 순으로, 안전존이 보이면 끝 (각 6초) */
+    private suspend fun quickReturn(why: String) {
+        guardOn = false
+        setStatus("턴 ${turn + 1} · $why → 빠른 귀환")
+        DLog.i("  $why → 빠른 귀환"); DLog.shot("portal_fail", force = true)
+        if (p.key(Spot.BER) != Key.NONE) { berNow(); if (waitFor(6000) { it.zone == Zone.SAFE }) return }
+        if (press(Spot.RETURN, 0) && waitFor(6000) { it.zone == Zone.SAFE }) return
+        if (press(Spot.INN_KEY, 0) && waitFor(6000) { it.zone == Zone.SAFE }) return
+        DLog.i("  빠른 귀환 실패 → 말하는 두루마리로 여관")
+        goInnByScroll()
+    }
+
     /** ATS 이용 시간을 다 씀 → 빨리 귀환(베르/귀환 주문서/여관열쇠)하고 프로그램 종료 */
     private suspend fun timeOver(): Nothing {
         guardOn = false
@@ -1020,15 +1042,16 @@ class Hunter(private val svc: TapService) {
      */
     private suspend fun openPortal(): Boolean {
         if (seen("PORTAL_TITLE")) return true
-        repeat(4) { attempt ->
-            setStatus("턴 ${turn + 1} · 공간의 일그러짐 찾는 중 (${attempt + 1}/4)")
+        // 한 번만 시도 (실패하면 enter()가 빠른 귀환 → 축순으로 다시)
+        repeat(1) { attempt ->
+            setStatus("턴 ${turn + 1} · 공간의 일그러짐 찾는 중")
             val cands = scanPortal()
             DLog.i("  일그러짐 후보: " + cands.take(5).joinToString(" ") { "%.2f@(%.0f,%.0f)".format(it.score, it.x, it.y) })
             var c = cands.firstOrNull()
             if (c != null) {
                 // 누르고 1.2초 안에 대화창이 안 뜨면 포탈 위치를 다시 찾아 다시 누름 (몬스터·캐릭터를 눌렀거나 가려진 경우).
                 // 걸어가는 중에 다시 눌러도 포탈 쪽으로 계속 걸어감. 모두 7초 안에서
-                val end = now() + 7000
+                val end = now() + 5000   // 포탈 앞에 오래 있지 않게 (예전 7초)
                 var taps = 0
                 while (true) {
                     val t = c!!
@@ -1043,11 +1066,6 @@ class Hunter(private val svc: TapService) {
                 DLog.i("  대화창 안 열림 (제목 ${Vision.last["PORTAL_TITLE"]}, ${taps}번 누름)"); DLog.shot("portal_miss")
             } else {
                 DLog.i("  일그러짐 후보 없음"); DLog.shot("portal_none")
-            }
-            if (attempt < 3) {
-                // 헤매지 말고 축순으로 다시 처음 자리로
-                setStatus("턴 ${turn + 1} · 일그러짐 실패 → 축순 다시")
-                retele()
             }
         }
         return false
