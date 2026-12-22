@@ -43,6 +43,8 @@ class TapService : AccessibilityService() {
         /** 화면에 띄운 바·로그 창 전부 — 바를 바꿀 때 하나도 안 남기고 지우려고 (예전 서비스가 띄운 것까지) */
         private val barViews = ArrayList<View>()
         private const val ELF_PKG = "com.devdooooo.elfats"
+        /** 퍼플(com.ncsoft.community)과 엔씨 앱 */
+        private const val GAME_PKG = "com.ncsoft."
     }
 
     private val h = Handler(Looper.getMainLooper())
@@ -55,6 +57,7 @@ class TapService : AccessibilityService() {
         Prefs(this).running = false
         showOverlay()
         h.post(statusTick)
+        h.post(frontTick)
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -68,6 +71,7 @@ class TapService : AccessibilityService() {
         h.removeCallbacksAndMessages(null)
         hunter.stop()
         hideOverlay()
+        frontEx.shutdownNow()
         instance = null
         super.onDestroy()
     }
@@ -88,11 +92,11 @@ class TapService : AccessibilityService() {
         }, 300)
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) { checkFront() }
     override fun onInterrupt() {}
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
-        if (hunter.running && event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && event.action == KeyEvent.ACTION_DOWN) {
+        if (hunter.running && !away && event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && event.action == KeyEvent.ACTION_DOWN) {
             Controller.pause(this)
             Toast.makeText(this, "두두 턴사냥 정지", Toast.LENGTH_SHORT).show()
             return true
@@ -100,9 +104,90 @@ class TapService : AccessibilityService() {
         return false
     }
 
+    // ---------- 퍼플이 화면에 있는지 ----------
+    // 퍼플에서만 바를 보이고, 사냥 중 다른 앱으로 가면 일시정지 (12/22 Doo). 알 수 없을 때는 지금 상태를 그대로 둠
+    private enum class Front { GAME, OTHER, KEEP, UNREADABLE }
+
+    private val frontEx = java.util.concurrent.Executors.newSingleThreadExecutor()
+    @Volatile private var frontBusy = false
+    private var otherSince = 0L
+    private var unreadSince = 0L
+    /** 다른 앱이 화면에 있음 (잠깐 스친 게 아니라 확실할 때) */
+    @Volatile var away = false; private set
+    /** 다른 앱이 보이기 시작함 (확정 전 포함) — 이때부터 터치하지 않음 */
+    @Volatile var leftGame = false; private set
+
+    private val frontTick = object : Runnable {
+        override fun run() { checkFront(); h.postDelayed(this, 400) }
+    }
+
+    /** 앱 창 정보는 그 앱이 답할 때까지 기다리므로 따로 도는 스레드에서 읽음 */
+    private fun checkFront() {
+        if (frontBusy) return
+        if (!Prefs(this).purpleOnly) { setFront(Front.GAME, ""); return }
+        frontBusy = true
+        runCatching {
+            frontEx.execute {
+                val (f, pkg) = runCatching { readFront() }.getOrDefault(Front.KEEP to "")
+                h.post { frontBusy = false; setFront(f, pkg) }
+            }
+        }.onFailure { frontBusy = false }
+    }
+
+    private fun readFront(): Pair<Front, String> {
+        val scr = Util.screenSize(this)
+        val b = android.graphics.Rect()
+        // 화면 절반을 넘는 앱 창만 봄. 알림창·키보드·플로팅 바는 앱 창이 아니고, PIP 같은 작은 창은 뺌
+        val big = windows.filter {
+            it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION &&
+                run { it.getBoundsInScreen(b); b.width().toLong() * b.height() * 2 > scr.x.toLong() * scr.y }
+        }
+        if (big.isEmpty()) return Front.KEEP to ""   // 알림창이 화면을 덮음 · 화면 꺼짐
+        val pkgs = big.map { it.root?.packageName?.toString() }
+        if (pkgs.any { it?.startsWith(GAME_PKG) == true }) return Front.GAME to ""
+        // 이름과 상관없이 캡처에 게임 화면이 읽히면 게임 (다른 이름으로 게임이 떠도 사냥이 멈추지 않게)
+        val r = CaptureService.reading
+        if (CaptureService.active && android.os.SystemClock.uptimeMillis() - CaptureService.frameAt < 1000 &&
+            r != null && r.hp > 0 && r.zone != Zone.UNKNOWN) return Front.GAME to ""
+        if (pkgs.any { it == null }) return Front.UNREADABLE to ""
+        // 퍼플 위에 뜨는 창: 화면 녹화 허용 창(시스템), 우리 앱의 팝업(사냥 기록·인증)
+        if (pkgs.any { it == "com.android.systemui" || it == "android" || (it == packageName && !MainActivity.shown) }) return Front.KEEP to ""
+        return Front.OTHER to pkgs.joinToString(" ")
+    }
+
+    private fun setFront(f: Front, pkg: String) {
+        val t = android.os.SystemClock.uptimeMillis()
+        if (f != Front.OTHER) otherSince = 0L
+        if (f != Front.UNREADABLE) unreadSince = 0L
+        val was = away
+        when (f) {
+            Front.GAME -> { away = false; leftGame = false }
+            Front.OTHER -> {
+                leftGame = true
+                if (otherSince == 0L) otherSince = t
+                else if (t - otherSince >= 350) away = true
+            }
+            Front.KEEP -> leftGame = away
+            // 어떤 앱인지 계속 못 읽는 기기에서는 바가 사라진 채로 있거나 사냥이 멈춰 있지 않게 게임으로 봄
+            Front.UNREADABLE -> {
+                if (unreadSince == 0L) unreadSince = t
+                if (t - unreadSince > 3000) away = false
+                leftGame = away
+            }
+        }
+        if (was == away) return
+        DLog.i(if (away) "퍼플을 벗어남 ($pkg) → 바 숨김" else "퍼플로 돌아옴 → 바 보임")
+        if (away) {
+            editor.close()
+            if (hunter.running) Toast.makeText(this, "⏸ 턴사냥 일시정지 — 퍼플로 돌아오면 이어서 해요", Toast.LENGTH_LONG).show()
+        }
+        applyHidden()
+    }
+
     // ---------- 터치 ----------
-    /** 터치해도 되는 상태: 가로 화면(게임 중)이고, 화면이 켜져 있고, 잠금이 풀려 있음 */
+    /** 터치해도 되는 상태: 퍼플이 떠 있고, 가로 화면이고, 화면이 켜져 있고, 잠금이 풀려 있음 */
     private fun canTapNow(): Boolean {
+        if (leftGame) return false
         if (!Util.isLandscape(this)) return false
         val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
         if (!pm.isInteractive) return false
@@ -117,7 +202,7 @@ class TapService : AccessibilityService() {
     }
 
     fun tap(x: Float, y: Float) {
-        if (!canTapNow()) { DLog.i("  터치 안 함(가로·화면켜짐·잠금해제 아님) (%.0f,%.0f)".format(x, y)); return }
+        if (!canTapNow()) { DLog.i("  터치 안 함(퍼플·가로·화면켜짐·잠금해제 아님) (%.0f,%.0f)".format(x, y)); return }
         DLog.i("  터치 (%.0f,%.0f)".format(x, y))
         val path = Path().apply { moveTo(x, y) }
         val g = GestureDescription.Builder()
@@ -300,7 +385,7 @@ class TapService : AccessibilityService() {
     private fun applyFold() {
         val f = Prefs(this).let { if (compact) it.runLogHidden else it.barFolded }
         if (compact) {
-            logBox?.visibility = if (f || barHidden) View.GONE else View.VISIBLE
+            logBox?.visibility = if (f || hideNow) View.GONE else View.VISIBLE
             // 접으면 버튼 줄이 로그 자리(왼쪽 맨 아래)로 내려가고, 펼치면 로그 위로
             val b = bar; val lp = barLp; val y = if (f) 0 else runBarY
             if (b != null && lp != null && lp.y != y) {
@@ -327,6 +412,8 @@ class TapService : AccessibilityService() {
     /** 지금 떠 있는 바가 동작 중 모양인지 */
     private var compact = false
     @Volatile private var barHidden = false
+    /** 화면을 읽느라 잠깐 숨김 또는 퍼플이 아님. [끄기]로 닫은 바는 아예 없으므로 여기서 다시 뜨지 않음 */
+    private val hideNow get() = barHidden || away
     /** 지금 바가 맞춰진 (왼쪽 여백, 화면 짧은 쪽) — 바뀌면 다시 만듦 */
     private var builtFor = 0 to 0
 
@@ -398,7 +485,7 @@ class TapService : AccessibilityService() {
         if (compact) buildRunBar() else buildIdleBar()
         refreshRec()
         applyFold()
-        bar?.visibility = if (barHidden) View.INVISIBLE else View.VISIBLE
+        bar?.visibility = if (hideNow) View.INVISIBLE else View.VISIBLE
         refreshPlay()
         updateStatusText()
     }
@@ -679,10 +766,12 @@ class TapService : AccessibilityService() {
     /** 플로팅 바·로그 잠깐 숨기기/보이기 — 왼쪽 아래 무게 게이지·경험치 숫자를 읽을 때 가리지 않게 (로그가 게임 화면에 조금 걸침) */
     fun setBarHidden(hide: Boolean) {
         barHidden = hide
-        h.post {
-            bar?.visibility = if (hide) View.INVISIBLE else View.VISIBLE
-            applyFold()
-        }
+        h.post { applyHidden() }
+    }
+
+    private fun applyHidden() {
+        bar?.visibility = if (hideNow) View.INVISIBLE else View.VISIBLE
+        applyFold()
     }
 
     /** 상태에 맞는 바로 바꾸고, 위치 편집 중이면 노란 배경 */

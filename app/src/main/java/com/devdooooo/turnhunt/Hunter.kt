@@ -41,7 +41,7 @@ class Hunter(private val svc: TapService) {
         val end = now() + waitMs
         var tries = 0
         while (true) {
-            CaptureService.wantAt = now(); pause(250)   // [시간 필요] 새 화면 캡처가 들어올 간격
+            CaptureService.wantAt = realNow(); pause(250)   // [시간 필요] 새 화면 캡처가 들어올 간격
             val e = withContext(Dispatchers.Default) { Vision.readEquip(svc) }
             val icon = e?.first; val sa = e?.second ?: 0.0; val sb = e?.third ?: 0.0
             // 아이콘 숫자 → 1 = 지능, 2 = 엠틱 (설정에서 지능이 2번이면 뒤집음)
@@ -121,7 +121,7 @@ class Hunter(private val svc: TapService) {
     private suspend fun readExpStable0(): Report.Exp? {
         val v = ArrayList<Report.Exp>()
         // 화면 복사를 자주 하도록 알리고 새 화면이 들어올 때까지 잠깐
-        CaptureService.wantAt = now(); pause(250)   // [시간 필요] 새 화면 캡처가 들어올 간격
+        CaptureService.wantAt = realNow(); pause(250)   // [시간 필요] 새 화면 캡처가 들어올 간격
         repeat(3) {
             withContext(Dispatchers.Default) { Vision.readExp(svc) }?.let { v += it }
             if (v.size >= 2 && v[v.size - 1] == v[v.size - 2]) return v.last()   // 두 번 같으면 바로
@@ -144,10 +144,12 @@ class Hunter(private val svc: TapService) {
     private suspend fun pause(ms: Long) {
         // 화면 녹화가 꺼지면(알림에서 녹화 중지 등) 아무것도 못 보므로 바로 멈춤
         if (!CaptureService.active) throw Stop("화면 녹화가 꺼졌어요 — ▶ 를 다시 눌러 녹화를 허용해 주세요")
+        waitGame()
         watchdog()
-        if (!guardOn) { delay(ms); return }
+        if (!guardOn) { delay(ms); waitGame(); return }
         val end = now() + ms
         while (true) {
+            waitGame()
             watchdog()
             val r = CaptureService.reading
             // 오렌 대기(이동·입장 중) HP가 설정값(기본 80%) 이하로 떨어지면 → 바로 베르(F12) 누르고 여관으로 피신
@@ -202,7 +204,7 @@ class Hunter(private val svc: TapService) {
             else if (t - offSince > 10_000) throw Stop("📴 폰 화면이 꺼졌어요 — 화면을 켜고 ▶ 를 다시 눌러 주세요", fatal = true)
             deadSince = 0L; return
         } else offSince = 0L
-        val stale = CaptureService.frameAt > 0 && t - CaptureService.frameAt > 3000
+        val stale = CaptureService.frameAt > 0 && realNow() - CaptureService.frameAt > 3000
         if (stale && r != null && r.hp == 0 && r.mp == 0) { deadSince = 0L }
         else if (hpSeen && r != null && r.zone != Zone.UNKNOWN && r.hp == 0) {
             // HP·MP가 둘 다 0이면 바가 안 읽히는 화면(던전 시간 끝나 튕김·로딩·창 가림)일 때가 많음 → 15초 더 지켜봄 (fb 4/5)
@@ -214,7 +216,7 @@ class Hunter(private val svc: TapService) {
             }
         } else deadSince = 0L
         // 연결 끊김: 화면이 30초 넘게 안 바뀜(게임은 계속 움직임) 또는 25초 넘게 게임 화면이 아님
-        val frozen = CaptureService.frameAt > 0 && t - CaptureService.frameAt > 30_000
+        val frozen = CaptureService.frameAt > 0 && realNow() - CaptureService.frameAt > 30_000
         // 존 글자를 못 읽어도 HP 바가 읽히거나 ATS 남은시간이 보이면 게임 화면임 (밤·눈밭에선 존 글자가 잘 안 읽힘)
         val notGame = r == null || (r.zone == Zone.UNKNOWN && !(r.ats && r.atsTime) && r.hp == 0)
         if (frozen || notGame) {
@@ -228,7 +230,29 @@ class Hunter(private val svc: TapService) {
     }
 
     private val p get() = Prefs(svc)
-    private fun now() = SystemClock.uptimeMillis()
+    private fun realNow() = SystemClock.uptimeMillis()
+    /** 퍼플을 벗어나 있던 시간은 빼고 가는 시계 → 돌아왔을 때 기다리던 단계가 시간 초과로 실패하지 않음 */
+    private fun now() = realNow() - awayMs
+    @Volatile private var awayMs = 0L
+
+    /** 다른 앱이 화면에 있으면 퍼플로 돌아올 때까지 멈춤 */
+    private suspend fun waitGame() {
+        if (!svc.leftGame) return
+        val t0 = realNow(); val st = status
+        var shown = false
+        try {
+            while (svc.leftGame) {
+                if (!CaptureService.active) throw Stop("화면 녹화가 꺼졌어요 — ▶ 를 다시 눌러 녹화를 허용해 주세요")
+                if (svc.away && !shown) { shown = true; setStatus("⏸ 일시정지 — 퍼플로 돌아오면 이어서 해요") }
+                delay(200)
+            }
+            // 다른 앱 화면의 판독이 남아 있지 않게 새 게임 화면이 두 장 들어올 때까지 (최대 1.5초)
+            val s0 = CaptureService.seq; val end = realNow() + 1500
+            CaptureService.wantAt = realNow()
+            while (CaptureService.seq < s0 + 2 && realNow() < end) delay(50)
+            if (shown) setStatus(st)
+        } finally { awayMs += realNow() - t0 }
+    }
 
     fun start() {
         if (running) return
@@ -319,7 +343,7 @@ class Hunter(private val svc: TapService) {
         try {
             // 숨긴 뒤 새 화면이 두 장 들어올 때까지 (바가 사라진 화면), 최대 1.5초
             val s0 = CaptureService.seq
-            CaptureService.wantAt = now()
+            CaptureService.wantAt = realNow()
             waitUntil(1500, 50) { CaptureService.seq >= s0 + 2 }
             return block()
         } finally { svc.setBarHidden(false) }
@@ -742,7 +766,7 @@ class Hunter(private val svc: TapService) {
             if (off.isNaN()) svc.tap(cx - 302f * k, cy - 21f * k) else svc.tap(qtyTapX(cx, rowH, tplH, off), cy)
             val end = now() + 1800
             while (now() < end) { if (svc.editField() != null) { pause(200); return true }; pause(150) }
-            CaptureService.wantAt = now(); pause(400)
+            CaptureService.wantAt = realNow(); pause(400)
             val got = withContext(Dispatchers.Default) { Vision.readShopQty(svc, cx, cy) }
             DLog.i("  ${if (off.isNaN()) "물건 그림" else "개수 칸 +${off}px"} 눌렀는데 키보드 안 뜸 (칸 ${got ?: "못 읽음"})")
             if (got != null && got != 0) { DLog.shot("qty_up", force = true); return false }   // ▲ 눌림
@@ -787,7 +811,7 @@ class Hunter(private val svc: TapService) {
         var got: Int? = null
         val seen = ArrayList<String>()
         for (i in 0 until 6) {
-            CaptureService.wantAt = now(); pause(if (i == 0) 500 else 260)
+            CaptureService.wantAt = realNow(); pause(if (i == 0) 500 else 260)
             val g = withContext(Dispatchers.Default) { Vision.readShopQty(svc, x, y) }
             seen += (g?.toString() ?: "?")
             if (g != null) got = g
@@ -822,7 +846,7 @@ class Hunter(private val svc: TapService) {
      * ▲ = 칸 가운데에서 오른쪽 22px, ▼ = 왼쪽 22px (기준 화면)
      */
     private suspend fun nudgeQty(tx: Float, ty: Float, rowH: Float, want: Int): Int? {
-        suspend fun rd(): Int? { CaptureService.wantAt = now(); pause(350); return withContext(Dispatchers.Default) { Vision.readShopQty(svc, tx, ty) } }
+        suspend fun rd(): Int? { CaptureService.wantAt = realNow(); pause(350); return withContext(Dispatchers.Default) { Vision.readShopQty(svc, tx, ty) } }
         suspend fun step(up: Boolean, n: Int) { repeat(n) { svc.tap(qtyTapX(tx, rowH, 29f, if (up) 22f else -22f), ty); pause(140) } }
         if (svc.editField() != null) { svc.hideKeyboard(); pause(400) }
         var g = rd() ?: return null
@@ -874,7 +898,7 @@ class Hunter(private val svc: TapService) {
                     continue
                 }
                 // 목록이 멈춘 상태에서 같은 자리에 두 번 보여야 인정 (미끄러지는 중에 누르면 다른 줄이 눌림)
-                CaptureService.wantAt = now(); pause(220)
+                CaptureService.wantAt = realNow(); pause(220)
                 val a2 = biusRow(it)
                 if (a2 != null && kotlin.math.abs(a2.top - a1.top) < 4 && kotlin.math.abs(a2.left - a1.left) < 4) { row = a2; break }
                 continue
@@ -901,7 +925,7 @@ class Hunter(private val svc: TapService) {
         }
         // 누르면서 목록이 저절로 넘어갔으면 새 자리에서 개수 칸을 읽음 (고른 줄은 그대로라 입력은 그 줄에 들어감).
         // 키보드를 닫으려고 '뒤로'를 누르지 않음 — 그 뒤 구매 목록이 사라졌음 (v0.40.0 리포트)
-        CaptureService.wantAt = now(); pause(220)
+        CaptureService.wantAt = realNow(); pause(220)
         val chk = biusRow(it)
         if (chk != null && kotlin.math.abs(chk.top - row.top) > 6) {
             DLog.i("  ${it.label} 줄이 움직임 (%.0f → %.0f) → 새 자리에서 확인".format(row.top, chk.top))
@@ -976,9 +1000,9 @@ class Hunter(private val svc: TapService) {
 
     /** 퀵슬롯 F[k] 칸 개수 (못 읽으면 한 번 더) */
     private suspend fun readSlot(k: Int): Int? {
-        CaptureService.wantAt = now(); pause(250)   // [시간 필요] 새 화면 캡처가 들어올 간격
+        CaptureService.wantAt = realNow(); pause(250)   // [시간 필요] 새 화면 캡처가 들어올 간격
         var n = withContext(Dispatchers.Default) { Vision.readSlotCount(svc, Vision.slotBox(k)) }
-        if (n == null) { CaptureService.wantAt = now(); pause(400); n = withContext(Dispatchers.Default) { Vision.readSlotCount(svc, Vision.slotBox(k)) } }
+        if (n == null) { CaptureService.wantAt = realNow(); pause(400); n = withContext(Dispatchers.Default) { Vision.readSlotCount(svc, Vision.slotBox(k)) } }
         DLog.i("  퀵슬롯 F$k 개수: ${n ?: "숫자 없음"} (${Vision.last["SLOT"]})")
         return n
     }

@@ -209,6 +209,8 @@ class Prefs(ctx: Context) {
     /** 개선용 자동 보내기 (관리자): 10턴마다 한 턴 녹화 → GitHub에 올림 */
     /** 동작 중 로그 숨김 (버튼은 그대로) */
     var runLogHidden: Boolean get() = b("runLogHidden", false); set(v) = pb("runLogHidden", v)
+    /** 플로팅 바는 퍼플 화면에서만, 벗어나면 사냥 일시정지 */
+    var purpleOnly: Boolean get() = b("purpleOnly", true); set(v) = pb("purpleOnly", v)
     /** 정지 상태 플로팅 바 접힘 (이동 손잡이 + 펼치기만) */
     var barFolded: Boolean get() = b("barFolded", false); set(v) = pb("barFolded", v)
     var fbOn: Boolean get() = b("fbOn", false); set(v) = pb("fbOn", v)

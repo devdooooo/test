@@ -30,6 +30,11 @@ import android.widget.Toast
  * 위치는 게임 화면에서 플로팅 바 [위치] 로 정함.
  */
 class MainActivity : Activity() {
+    companion object {
+        /** 설정 화면이 떠 있음 (팝업 창과 구분 — 설정 화면은 퍼플을 다 가림) */
+        @Volatile var shown = false; private set
+    }
+
 
     // ---- 색 (앱 아이콘과 같은 녹색 계열) ----
     private val BG = 0xFFF1F5F2.toInt()          // 바탕
@@ -193,7 +198,7 @@ class MainActivity : Activity() {
         button(setup, "플로팅 바 다시 띄우기") {
             val svc = TapService.instance
             if (svc == null) Toast.makeText(this, "접근성을 먼저 켜 주세요", Toast.LENGTH_SHORT).show()
-            else { svc.resetOverlay(); Toast.makeText(this, "화면 위쪽 가운데에 띄웠어요", Toast.LENGTH_SHORT).show() }
+            else { svc.resetOverlay(); Toast.makeText(this, if (p.purpleOnly) "퍼플을 열면 화면 위쪽 가운데에 나와요" else "화면 위쪽 가운데에 띄웠어요", Toast.LENGTH_SHORT).show() }
         }
 
         // ---- 사용 순서 ----
@@ -254,6 +259,7 @@ class MainActivity : Activity() {
         toggle(cfg, "날빠판매 ON (ATS 끝나고 무게 50% 이상이면 오렌 비우스에서 판매 후 여관 — 두루마리 즐겨찾기에 '[오렌] 텔레포터' 필요)", p.sellNalppa) { p.sellNalppa = it }
         toggle(cfg, "날빠 팔 때 마물의 기운도 같이 판매", p.sellMamul) { p.sellMamul = it }
         toggle(cfg, "여관열쇠 쓰기 전에 ATS 끄기", p.atsOffBeforeReturn) { p.atsOffBeforeReturn = it }
+        toggle(cfg, "퍼플 화면에서만 플로팅 바 보이기 (사냥 중 다른 앱으로 가면 일시정지, 돌아오면 이어서)", p.purpleOnly) { p.purpleOnly = it }
         toggle(cfg, "멈추면 진동", p.vibrate) { p.vibrate = it }
         toggle(cfg, "멈추면 알림 소리", p.sound) { p.sound = it }
 
@@ -340,6 +346,9 @@ class MainActivity : Activity() {
     private val TABS = listOf("🏠" to "홈", "🎮" to "퍼플 버튼", "⚙️" to "턴 설정", "📊" to "기록", "🖼️" to "이미지")
     private var selectTab: (Int) -> Unit = {}
 
+    override fun onStart() { super.onStart(); shown = true }
+    override fun onStop() { super.onStop(); shown = false }
+
     override fun onResume() {
         super.onResume()
         refresh()
@@ -357,7 +366,7 @@ class MainActivity : Activity() {
         val a11y = isA11yOn()
         val lines = mutableListOf<String>()
         lines += if (a11y) "✓ 접근성 켜짐" else "✗ 접근성 꺼짐 — ① 부터 해 주세요"
-        if (a11y) lines += if (TapService.instance?.overlayShown == true) "✓ 플로팅 바 표시 중" else "플로팅 바 숨김 — '플로팅 바 다시 띄우기'"
+        if (a11y) lines += if (TapService.instance?.overlayShown == true) (if (p.purpleOnly) "✓ 플로팅 바 켜짐 (퍼플 화면에서만 보여요)" else "✓ 플로팅 바 표시 중") else "플로팅 바 꺼짐 — '플로팅 바 다시 띄우기'"
         val miss = p.missing()
         lines += if (miss.isEmpty()) "✓ 필요한 버튼 모두 설정됨" else "✗ 정해 주세요: " + miss.joinToString(", ")
         if (p.lastStop.isNotEmpty()) lines += "마지막 정지: ${p.lastStop}"
