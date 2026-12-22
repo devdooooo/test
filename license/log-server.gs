@@ -3,9 +3,12 @@
  *
  * 하는 일
  *  - 앱의 [최근 기록 보내기]가 보낸 글자 로그(활동 기록 + 디버그 로그)를 받아 드라이브 '두두 로그' 폴더에 .txt로 보관
- *  - 시트 '로그' 탭에 한 줄씩 목록 (시간·앱·버전·기기코드·메모·줄수·파일)
+ *  - 시트 '로그' 탭에 한 줄씩 목록 (시간·로그 종류(요정ATS/턴ATS)·버전·기기코드·메모·줄수·파일)
  *  - 이미지·영상은 받지 않음 (글자만). 로그는 최대 7일 보관 → 매일 새벽 자동 삭제
  *  - Claude가 분석할 수 있게 관리자 키로 목록/내용을 읽는 주소 제공 (doGet)
+ *
+ * 코드를 고친 뒤 다시 배포: [배포] → [배포 관리] → 연필(수정) → 버전 '새 버전' → [배포]  (주소 그대로)
+ *  ※ 이미 '로그' 탭이 있으면 B1 칸 제목만 '로그 종류'로 바꿔 주세요
  *
  * 설치 (휴대폰도 가능 — 크롬에서 '데스크톱 사이트'로)
  *  1. https://script.google.com/home/projects/create 열기 (새 프로젝트 — 인증 서버와 따로)
@@ -17,7 +20,7 @@
  *  6. 나오는 웹 앱 URL(https://script.google.com/macros/s/…/exec)과 ADMIN_KEY 를 Claude에게 보내기
  *
  * Claude 분석용 주소 (관리자 키 필요)
- *  - 목록:  …/exec?key=관리자키&op=list&days=7
+ *  - 목록:  …/exec?key=관리자키&op=list&days=7   (&type=elfats 요정ATS만 · &type=turnhunt 턴ATS만)
  *  - 내용:  …/exec?key=관리자키&op=get&id=파일ID
  *  - 최근 N개 한꺼번에: …/exec?key=관리자키&op=recent&n=5
  *  - 분석 메모 남기기: …/exec?key=관리자키&op=note&id=파일ID&text=메모
@@ -30,7 +33,10 @@ const KEEP_DAYS = 7;
 const MAX_CHARS = 400000;           // 한 번에 받는 최대 글자 수
 const FOLDER = '두두 로그';
 const SHEET = '로그';
-const HEAD = ['받은시간', '앱', '버전', '기기코드', '메모', '줄수', '파일ID', '파일', 'Claude 분석'];
+const HEAD = ['받은시간', '로그 종류', '버전', '기기코드', '메모', '줄수', '파일ID', '파일', 'Claude 분석'];
+/** 앱이 보낸 app 값 → 로그 종류 (시트·파일 이름·목록에 그대로 보임) */
+const TYPES = { elfats: '요정ATS', turnhunt: '턴ATS' };
+function type_(app) { return TYPES[app] || app || '알 수 없음'; }
 
 function setup() {
   sheet_();
@@ -66,17 +72,18 @@ function doPost(e) {
   const code = String(o.code || '').toUpperCase().trim();
   if (!/^DUDU-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code)) return out_({ ok: false, msg: 'bad code' });
   const app = String(o.app || '').slice(0, 20);
+  const type = type_(app);
   const log = String(o.log || '').slice(-MAX_CHARS);   // 글자만 (이미지·영상은 안 받음)
   if (!log.trim()) return out_({ ok: false, msg: 'empty' });
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
     const now = new Date();
-    const name = Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss') + '_' + app + '_' + code + '.txt';
+    const name = Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss') + '_' + type + '_' + code + '.txt';
     const f = folder_().createFile(name, log, MimeType.PLAIN_TEXT);
-    sheet_().appendRow([now, app, String(o.v || ''), code, String(o.note || '').slice(0, 500),
+    sheet_().appendRow([now, type, String(o.v || ''), code, String(o.note || '').slice(0, 500),
       log.split('\n').length, f.getId(), f.getUrl(), '']);
-    return out_({ ok: true, id: f.getId() });
+    return out_({ ok: true, id: f.getId(), type: type });
   } finally {
     lock.releaseLock();
   }
@@ -92,7 +99,8 @@ function doGet(e) {
   const fmt = d => Utilities.formatDate(new Date(d), tz, 'MM-dd HH:mm');
   if (p.op === 'list') {
     const days = Number(p.days) || KEEP_DAYS, from = Date.now() - days * 86400000;
-    const list = rows.filter(r => new Date(r[0]).getTime() >= from).reverse()
+    const want = p.type ? type_(p.type) : '';   // &type=elfats 또는 turnhunt 로 한 종류만
+    const list = rows.filter(r => new Date(r[0]).getTime() >= from && (!want || r[1] === want)).reverse()
       .map(r => [fmt(r[0]), r[1], 'v' + r[2], r[3], r[5] + '줄', 'id=' + r[6], r[4] ? '메모: ' + r[4] : '', r[8] ? '분석: ' + r[8] : ''].filter(Boolean).join(' · '));
     return text_(list.length ? list.join('\n') : '받은 로그가 없어요');
   }
@@ -101,7 +109,8 @@ function doGet(e) {
   }
   if (p.op === 'recent') {
     const n = Math.min(Number(p.n) || 3, 10);
-    const pick = rows.slice(-n).reverse();
+    const want = p.type ? type_(p.type) : '';
+    const pick = rows.filter(r => !want || r[1] === want).slice(-n).reverse();
     return text_(pick.map(r => {
       let body = '';
       try { body = DriveApp.getFileById(r[6]).getBlob().getDataAsString(); } catch (x) { body = '(파일 없음)'; }
