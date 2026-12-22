@@ -1311,7 +1311,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 continue
             }
             // 무기 손상도 → 손상되면 귀환 → 마을에서 숫돌 사서 수리
-            if (dmgOn && inAts && now() - lastDmg >= pr.dmgSec.coerceIn(5, 600) * 1000L) {
+            if (dmgOn && inAts && now() - lastDmg >= pr.dmgSec * 1000L) {
                 lastDmg = now()
                 val d = checkDamage()
                 lastDmg = now()
@@ -1420,7 +1420,13 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         return false
     }
 
+    /** 인벤토리 닫기: Tab 한 번 (Doo 12/22). 열려 있을 때만 누름, 안 닫히면 'Close'를 누름 */
     private suspend fun closeInv() {
+        if (find("INV_CLOSE") == null) return
+        press(Spot.INVEN, 300)
+        val end = now() + 1200
+        while (now() < end) { if (find("INV_CLOSE") == null) return; pause(150) }
+        DLog.i("  Tab으로 인벤토리가 안 닫힘 → Close 누름")
         repeat(2) { val c = find("INV_CLOSE") ?: return; svc.tap(c.x, c.y); pause(400) }
     }
 
@@ -1463,24 +1469,28 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         weaponTapAt = realNow()
     }
 
-    /** 첫 칸(무기)을 한 번 눌러서 설명의 손상도 읽기. 인벤토리는 열린 상태 */
+    /**
+     * 맨 위로 → 무기를 딱 한 번 눌러서 설명의 손상도 읽기. 인벤토리는 열린 상태.
+     * 손상이 없으면 '손상도' 글자가 아예 없음 → 2.5초 동안 안 보이면 null (다시 누르지 않음, Doo 12/22)
+     */
     private suspend fun readWeaponDamage(): Int? {
-        repeat(3) { n ->
-            invScroll(top = true)
-            tapWeapon()
-            // 설명 '손상도:'가 뜰 때까지 (예전 0.5+0.2(+0.4)초 고정 → 최대 2.5초, 안 뜨면 다시 누름 · 최대 3번)
-            CaptureService.wantAt = realNow()
-            var d: Int? = null
-            val dEnd = now() + 2500
-            while (d == null && now() < dEnd) { pause(POLL); d = withContext(Dispatchers.Default) { Vision.readDamage(svc) } }
-            DLog.i("  무기 손상도 ${d ?: "못 읽음"} — ${Vision.last["DMG"]} (${n + 1}/3)")
-            if (d != null) return d
+        invScroll(top = true)
+        tapWeapon()
+        CaptureService.wantAt = realNow()
+        var d: Int? = null
+        var label = false
+        val dEnd = now() + 2500
+        while (d == null && now() < dEnd) {
+            pause(POLL)
+            d = withContext(Dispatchers.Default) { Vision.readDamage(svc) }
+            if (Vision.last["DMG"]?.startsWith("글자 없음") == false) label = true
         }
-        DLog.shot("dmg_noread")
-        return null
+        DLog.i("  무기 손상도 ${d ?: if (label) "숫자를 못 읽음" else "글자 없음 = 손상 없음"} — ${Vision.last["DMG"]}")
+        if (d == null && label) DLog.shot("dmg_noread")
+        return d
     }
 
-    /** 사냥 중 확인: Tab → 맨 위 → 무기 → 손상도 → 닫기 */
+    /** 사냥 중 확인: Tab → 맨 위 → 무기 한 번 → 손상도 → Tab으로 닫기 */
     private suspend fun checkDamage(): Int? {
         if (!openInv()) return null
         val d = readWeaponDamage()

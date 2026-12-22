@@ -200,7 +200,8 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
     var debuffOn: Boolean get() = b("debuffOn", true); set(v) = pb("debuffOn", v)
     /** 사냥 중 무기(인벤토리 첫 칸) 손상도 확인 → 손상되면 귀환 → 비우스 숫돌 구매 → 수리 */
     var dmgOn: Boolean get() = b("dmgOn", true); set(v) = pb("dmgOn", v)
-    var dmgSec: Int get() = i("dmgSec", 15); set(v) = pi("dmgSec", v)
+    /** 몇 초에 한 번 확인할지. 30초보다 자주는 안 함 (Doo 12/22) — 예전에 15초로 저장된 값도 30초가 됨 */
+    var dmgSec: Int get() = i("dmgSec", 30).coerceIn(30, 600); set(v) = pi("dmgSec", v)
     /** 손상도가 이 값 이상이면 수리하러 감 */
     var dmgMin: Int get() = i("dmgMin", 1); set(v) = pi("dmgMin", v)
     /** 디버프 걸리면: 0 = 바로 귀환 → 풀릴 때까지 기다렸다가 마을 준비부터, 1 = 텔레포트 → 해결 키 → 안 풀리면 귀환 */
