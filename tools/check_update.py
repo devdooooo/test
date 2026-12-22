@@ -13,12 +13,14 @@ def run(*a):
 def info(apk):
     b = run(f"{BT}/aapt2", "dump", "badging", apk)
     m = run(f"{BT}/aapt2", "dump", "xmltree", "--file", "AndroidManifest.xml", apk)
-    parts, tag = [], ""
+    parts, icons, tag = [], [], ""
     for line in m.splitlines():
         if e := re.search(r"E: ([\w-]+)", line):
             tag = e[1]
         elif (a := re.search(r'android:(name|authorities)\(\w+\)="([^"]+)"', line)) and tag in ("activity", "activity-alias", "service", "provider"):
             parts.append((tag, a[1], a[2]))
+        elif tag == "category" and "android.intent.category.LAUNCHER" in line:
+            icons.append([n for _, k, n in parts if k == "name"][-1])   # 바로 위 activity(-alias)
     return {
         "패키지": re.search(r"package: name='([^']+)'", b)[1],
         "빌드 번호": int(re.search(r"versionCode='(\d+)'", b)[1]),
@@ -26,7 +28,7 @@ def info(apk):
         "앱 이름": re.search(r"application-label:'([^']+)'", b)[1],
         "최소 안드로이드": re.search(r"(?:minSdkVersion|sdkVersion):'(\d+)'", b)[1],
         "대상 안드로이드": re.search(r"targetSdkVersion:'(\d+)'", b)[1],
-        "아이콘 이름": sorted(re.findall(r"launchable-activity: name='([^']+)'", b)),
+        "아이콘 이름": icons,
         "권한": sorted(set(re.findall(r"uses-permission: name='([^']+)'", b))),
         "지원 기기": re.findall(r"native-code: (.+)", b),
         "접근성 서비스": [n for t, k, n in parts if t == "service" and n.endswith("TapService")],
