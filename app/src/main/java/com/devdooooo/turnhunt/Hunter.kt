@@ -487,11 +487,16 @@ class Hunter(private val svc: TapService) {
             1 -> { manaSet = false; DLog.i("  시작 세트: 지능") }
             else -> DLog.i("  시작 세트 아이콘을 못 찾음 → ${if (manaSet) "엠틱" else "지능"}으로 봄")
         }
-        var phase = when (first.zone) {
+        // 창을 닫은 화면에서 존 글자 다시 읽기 (열린 창이 가렸거나 한두 장 애매했을 수 있음)
+        if (!waitFor(3000) { it.zone != Zone.UNKNOWN }) { DLog.i("  시작 존 못 읽음 — 점수 ${ZoneReader.last}"); DLog.shot("zone_unknown", force = true) }
+        val here = read()
+        DLog.i("  시작 판독: ${here.text()}")
+        var phase = when (here.zone) {
             Zone.COMBAT -> Phase.HUNT
             Zone.NORMAL -> Phase.ENTER
             Zone.SAFE -> Phase.REST
-            Zone.UNKNOWN -> throw Stop("존 글자(Safety zone 등)를 못 읽었어요 — 위치 › 감지 › '존'을 글자 위에 맞춰 주세요")
+            // 존을 못 찾으면 멈추지 않고 (Doo 12/22): ATS 중이면 이어서 사냥, 아니면 말하는 섬 여관으로 가서 바로 시작
+            Zone.UNKNOWN -> if (here.ats) Phase.HUNT else { startAtInn(); Phase.REST }
         }
         while (true) {
             phase = when (phase) {
@@ -1697,6 +1702,20 @@ class Hunter(private val svc: TapService) {
 
         // 말하는 두루마리 → 말하는 섬 여관 → 열쇠 구매 → 여관열쇠로 방에 들어감
         goInnByScroll()
+    }
+
+    /** 시작할 때 존을 못 찾음 → 말하는 두루마리 → 말하는 섬 여관. 도착하면 따로 확인하지 않고 바로 시작 (방 대여도 안 함) */
+    private suspend fun startAtInn() {
+        setStatus("존을 못 찾음 → 말하는 두루마리 → 말하는 섬 여관")
+        // 목록이 닫힐 때까지 = 눌림 (안 눌렸으면 다시, 최대 3번)
+        val gone = retryUntil("말하는 섬 여관 이동", 4000, act = {
+            val inn = openTalk("TALK_INN") ?: throw Stop("두루마리 목록에서 '말하는 섬 › 여관'을 못 찾았어요")
+            svc.tap(inn.x, inn.y)
+        }) { find("TALK_INN") == null }
+        if (!gone) throw Stop("말하는 섬 여관으로 이동하지 못했어요 — 말하는 두루마리를 확인하세요")
+        // 화면이 바뀔 때까지만 기다림: 여관 주인이나 안전존이 보이면 바로, 안 보여도 10초 뒤 시작
+        val seen = waitUntil(10_000, 300) { CaptureService.reading?.zone == Zone.SAFE || find(Spot.INNKEEPER.tpl!!) != null }
+        DLog.i("  말섬 여관 ${if (seen) "도착" else "도착 표시를 못 봤지만"} → 바로 시작 (존 점수 ${ZoneReader.last})")
     }
 
     private suspend fun goInnByScroll() {
