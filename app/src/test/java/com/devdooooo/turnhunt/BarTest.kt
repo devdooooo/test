@@ -114,7 +114,7 @@ class BarTest {
         fun hold(): BooleanArray { val d = booleanArrayOf(false); scope.launch { s.hunter.waitGame(); d[0] = true }; return d }
         tick(200); val a = hold(); tick(50); check(a[0]) { "퍼플인데 멈춤" }
         front = listOf(null); tick(200); val b = hold(); tick(50); check(b[0]) { "모르는 창인데 멈춤" }
-        front = listOf("com.kakao.talk"); tick(200)
+        front = listOf("com.kakao.talk"); s.onAccessibilityEvent(null); tick(200)   // 앱이 바뀌면 시스템이 알려 줌
         val c0 = clock(); val c = hold(); tick(60_000)
         check(!c[0]) { "다른 앱인데 안 멈춤" }; println("[다른 앱 60초] ${s.hunter.status}")
         front = listOf(P); tick(3000); check(c[0]) { "돌아왔는데 안 이어짐" }
