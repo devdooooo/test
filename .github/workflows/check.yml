@@ -8,20 +8,17 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { app: turnhunt, apk: TurnHunt, run: 51017817788 }
-          - { app: elfats, apk: ElfATS, run: 51017817760 }
     steps:
       - uses: actions/checkout@v5
       - env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           mkdir old new
-          gh release download ${{ matrix.app }}-latest -p ${{ matrix.apk }}.apk -D old
-          gh run download ${{ matrix.run }} -n ${{ matrix.apk }} -D new
-          python3 tools/check_update.py old/${{ matrix.apk }}.apk new/${{ matrix.apk }}.apk
+          gh release download turnhunt-latest -p TurnHunt.apk -D old
+          gh release download elfats-latest -p ElfATS.apk -D old
+          gh run download 51027771819 -n TurnHunt -D new
+          gh run download 51027771770 -n ElfATS -D new
+          python3 tools/check_update.py old/TurnHunt.apk new/TurnHunt.apk
+          python3 tools/check_update.py old/ElfATS.apk new/ElfATS.apk
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
@@ -31,4 +28,4 @@ jobs:
           api-level: 30
           target: google_apis
           arch: x86_64
-          script: python3 tools/upgrade_emulator.py ${{ matrix.app }} old/${{ matrix.apk }}.apk new/${{ matrix.apk }}.apk
+          script: python3 tools/two_bars.py

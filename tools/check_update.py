@@ -44,6 +44,9 @@ for k in old:
         ok = True
     elif k == "빌드 번호":
         ok = new[k] > old[k]
+    elif k == "권한":
+        # 없어지면 안 되고, 새로 생기는 것은 우리 앱끼리 쓰는 권한만
+        ok = not set(old[k]) - set(new[k]) and all(p.startswith("com.devdooooo.") for p in set(new[k]) - set(old[k]))
     else:
         ok = bool(old[k]) and new[k] == old[k]
     bad += not ok
