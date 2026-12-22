@@ -210,8 +210,45 @@ abstract class HunterBase(protected val svc: TapService) {
     /** OK = 맞게 들어감, NOROW = 목록에 그 줄이 없음, BAD = 못 넣었거나 칸이 틀림·안 읽힘 (사면 안 됨) */
     protected enum class RowRes { OK, NOROW, BAD }
 
-    /** 지금 화면에서 그 줄. 맨 왼쪽 것 ('귀환 주문서'가 '혈맹 귀환 주문서' 안에서도 비슷하게 잡히는데, 진짜 줄은 글자가 더 왼쪽에서 시작) */
-    protected suspend fun biusRow(it: BiusItem): Hit? = withContext(Dispatchers.Default) { Vision.findAll(svc, it.tpl) }.minByOrNull { h -> h.left }
+    /**
+     * 지금 화면에서 그 줄. 이름이 목록의 이름 자리에 있는 것만 (= 거기서 잰 개수 칸이 늘 기준 화면 x 812).
+     *  - 물건을 누르면 바로 아래 줄을 덮는 설명창에도 같은 이름이 나옴: 70px 왼쪽 · 77px 아래 → '줄이 움직임'으로 잘못 봄 (12/22 턴사냥 기록 652→777)
+     *  - '귀환 주문서'가 '혈맹 귀환 주문서' 안에서도 잡힘: 56px 오른쪽
+     */
+    protected suspend fun biusRow(it: BiusItem): Hit? = withContext(Dispatchers.Default) { Vision.findAll(svc, it.tpl) }
+        .filter { h -> kotlin.math.abs(Vision.toCanon(h.left + it.qx * h.w, h.top).first - BIUS_QTY_X) <= 15f }.maxByOrNull { h -> h.score }
+
+    /** 구매 목록 개수 칸 가운데 x (기준 화면) */
+    private val BIUS_QTY_X = 812f
+
+    /**
+     * Buy 전에 목록 아래 Total 이 한 개 값 × 개수인지 (목록을 새로 열어 한 물건만 넣으므로 딱 맞아야 함).
+     * true = 맞음, false = 다름(다른 줄에 들어갔거나 개수가 틀림), null = 값이나 Total 을 못 읽음
+     */
+    protected suspend fun totalOk(price: Int?, q: Int, what: String): Boolean? {
+        if (price == null || price <= 0) { DLog.i("  $what 한 개 값을 못 읽음 → Total 확인 못 함"); return null }
+        var got: Int? = null
+        for (i in 0 until 4) {
+            CaptureService.wantAt = realNow(); pause(if (i == 0) 200 else 300)
+            withContext(Dispatchers.Default) { Vision.readBuyTotal(svc) }?.let { t -> got = t }
+            if (got == price * q) break
+        }
+        DLog.i("  $what Total 확인: $price × $q = ${price * q} → 화면 ${got ?: "못 읽음"}")
+        return got?.let { it == price * q }
+    }
+
+    /** 경험치를 여러 번 읽어 같은 값이 두 번 나온 것 (최대 6번). 없으면 null */
+    protected suspend fun readExpVoted(): Report.Exp? {
+        val v = ArrayList<Report.Exp>()
+        CaptureService.wantAt = realNow(); pause(250)   // [시간 필요] 새 화면 캡처가 들어올 간격
+        for (i in 0 until 6) {
+            withContext(Dispatchers.Default) { Vision.readExp(svc) }?.let { v += it }
+            Report.vote(v)?.let { return it }
+            pause(150)
+        }
+        DLog.i("  경험치 못 읽음 (${v.joinToString(", ") { it.text() }.ifEmpty { "읽은 값 없음" }} · ${Vision.last["EXP"]})")
+        return null
+    }
 
     /**
      * 그 줄의 개수 칸까지 목록 안에 다 보이는지. 목록 맨 아래(기준 화면 602)에 걸친 줄은 이름만 보이고 개수 칸이 잘려서
@@ -246,4 +283,17 @@ abstract class HunterBase(protected val svc: TapService) {
     protected suspend fun closeDialog() {
         keys[Key.ESC]?.let { svc.tap(it.x, it.y); pause(400) }   // [시간 필요] 키 입력 간격
     }
+}
+
+/** [read] 를 [gapMs] 간격으로 읽어 두 번 이어서 같은 값(null 포함)이면 확정. [tries]번 안에 안 되면 sure = false */
+class Settled<T>(val sure: Boolean, val value: T?, val seen: List<T?>)
+
+suspend fun <T> readTwiceSame(tries: Int, gapMs: Long, wait: suspend (Long) -> Unit, read: suspend () -> T?): Settled<T> {
+    val seen = ArrayList<T?>()
+    for (i in 0 until tries) {
+        if (i > 0) wait(gapMs)
+        seen += read()
+        if (i > 0 && seen[i] == seen[i - 1]) return Settled(true, seen[i], seen)
+    }
+    return Settled(false, null, seen)
 }

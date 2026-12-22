@@ -106,21 +106,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     private var huntEndAt = 0L
     private var expStart: Report.Exp? = null
 
-    /** 경험치 % 를 3번 읽어 가장 많이 나온 값 */
-    private suspend fun readExpStable(): Report.Exp? = withBarHidden { readExpStable0() }
-
-    private suspend fun readExpStable0(): Report.Exp? {
-        val v = ArrayList<Report.Exp>()
-        // 화면 복사를 자주 하도록 알리고 새 화면이 들어올 때까지 잠깐
-        CaptureService.wantAt = realNow(); pause(250)   // [시간 필요] 새 화면 캡처가 들어올 간격
-        repeat(3) {
-            withContext(Dispatchers.Default) { Vision.readExp(svc) }?.let { v += it }
-            if (v.size >= 2 && v[v.size - 1] == v[v.size - 2]) return v.last()   // 두 번 같으면 바로
-            pause(150)
-        }
-        if (v.isEmpty()) { DLog.i("  경험치 못 읽음 (${Vision.last["EXP"]} · 레벨 ${Vision.last["LEV"]})"); return null }
-        return v.groupingBy { it }.eachCount().maxByOrNull { it.value }!!.key
-    }
+    /** 경험치 % (같은 값이 두 번 읽힌 것) */
+    private suspend fun readExpStable(): Report.Exp? = withBarHidden { readExpVoted() }
 
     val running get() = job?.isActive == true
     /** 사냥터 밖(이동·입장 중) HP 감시 켜짐 */
@@ -560,13 +547,19 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     licJob = scope.launch(Dispatchers.IO) { runCatching { License.addTrialTurn(svc) } }   // 기다리지 않음
                     if (!License.isLicensed(svc)) DLog.i("  체험 ${License.trialUsed(svc)}/${License.TRIAL_TURNS}턴")
                     // 리포트: 여관 도착 후 경험치 읽어서 이번 턴 획득량 기록
-                    val e0 = expStart
-                    val e1 = if (e0 != null) readExpStable() else null
-                    val g = if (e0 != null && e1 != null) Report.gain(e0, e1) else null   // 줄었으면 판독 실수 → null, 기록 안 함 (fb 3/5)
-                    if (e0 != null && e1 != null && g != null) {
-                        Report.add(svc, Report.Turn(System.currentTimeMillis(), now() - turnStartAt, (huntEndAt - huntStartAt).coerceAtLeast(0), g, e0, e1))
-                        DLog.i("  리포트: 경험치 ${e0.text()} → ${e1.text()} (${Report.pct(g)}) 턴 %d초 사냥 %d초".format((now() - turnStartAt) / 1000, (huntEndAt - huntStartAt) / 1000))
-                    } else if (e0 != null && e1 != null) DLog.i("  리포트: 경험치가 줄어 보임 ${e0.text()} → ${e1.text()} → 기록 안 함")
+                    // 기록은 덤 → 실패해도 사냥은 계속 (멈춤·취소만 그대로 전달)
+                    try {
+                        val e0 = expStart
+                        val e1 = if (e0 != null) readExpStable() else null
+                        val g = if (e0 != null && e1 != null) Report.gain(e0, e1) else null   // 줄었으면 판독 실수 → 기록 안 함
+                        if (e0 != null && e1 != null && g != null) {
+                            val turnMs = now() - turnStartAt; val huntMs = (huntEndAt - huntStartAt).coerceAtLeast(0)
+                            Report.add(svc, Report.Turn(System.currentTimeMillis(), turnMs, huntMs, g, e0, e1))
+                            DLog.i("  " + Report.logLine(e0, e1, g, "턴", turnMs, huntMs))
+                        } else if (e0 != null && e1 != null) DLog.i("  리포트: 경험치가 줄어 보임 ${e0.text()} → ${e1.text()} → 기록 안 함")
+                    } catch (e: CancellationException) { throw e } catch (e: Stop) { throw e } catch (e: Exception) {
+                        DLog.i("  리포트 실패 → 기록 없이 계속: $e")
+                    }
                     turnStartAt = now(); expStart = null
                     if (p.maxTurns in 1..turn) throw Stop("목표 ${turn}턴 완료", done = true)
                     Phase.REST
@@ -681,6 +674,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         else { DLog.i("  날빠 판매 확인 안 됨 (목록이 안 닫힘)"); DLog.shot("sell_noclose"); closeWindows() }
     }
 
+    /** 그 줄의 한 개 값. 두 번 같게 읽힌 것만 */
+    private suspend fun readPrice(x: Float, y: Float): Int? =
+        readTwiceSame(4, 200, { ms -> CaptureService.wantAt = realNow(); pause(ms) }) { withContext(Dispatchers.Default) { Vision.readUnitPrice(svc, x, y) } }.value
+
     /** 구매 목록에서 그 줄을 찾아 개수 입력 */
     private suspend fun enterBiusRow(it: BiusItem, mode: Int): RowRes {
         var row: Hit? = null
@@ -715,11 +712,13 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val q = qtyFor(it.need, mode)
         var moved = false
         setStatus("${it.label} · ${q}개 입력 (지금 ${it.have ?: "?"}개)")
+        // 한 개 값 (누르기 전, 이름을 확인한 줄에서) → 넣은 뒤 Total = 값 × 개수 확인에 씀
+        val price = readPrice(tx, ty)
         if (!openQty(tx, ty, row.h, 29f)) {
             if (svc.editField() != null) { svc.hideKeyboard(); pause(400) }
             // ▲가 눌려 들어간 작은 숫자면 그 줄에서 바로 맞춤
             val g = withContext(Dispatchers.Default) { Vision.readShopQty(svc, tx, ty) }
-            return if (g != null && g != 0 && nudgeQty(tx, ty, row.h, q) == q) RowRes.OK else RowRes.BAD
+            return if (g != null && g != 0 && nudgeQty(tx, ty, row.h, q) == q && totalOk(price, q, it.label) != false) RowRes.OK else RowRes.BAD
         }
         // 누르면서 목록이 저절로 넘어갔으면 새 자리에서 개수 칸을 읽음 (고른 줄은 그대로라 입력은 그 줄에 들어감).
         // 키보드를 닫으려고 '뒤로'를 누르지 않음 — 그 뒤 구매 목록이 사라졌음 (v0.40.0 리포트)
@@ -728,10 +727,25 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         if (chk != null && kotlin.math.abs(chk.top - row.top) > 6) {
             DLog.i("  ${it.label} 줄이 움직임 (%.0f → %.0f) → 새 자리에서 확인".format(row.top, chk.top))
             if (!qtyVisible(it, chk)) return RowRes.BAD
+            // 새 자리도 이름이 같은 자리에 한 번 더 보이고 값이 같아야 인정 (다음 줄을 잡지 않게)
+            CaptureService.wantAt = realNow(); pause(300)
+            val again = biusRow(it)
+            val p2 = readPrice(chk.left + it.qx * chk.w, chk.top + it.qy * chk.h)
+            if (again == null || kotlin.math.abs(again.top - chk.top) > 6 || (price != null && p2 != price)) {
+                DLog.i("  새 자리가 ${it.label} 줄인지 확인 안 됨 (값 ${price ?: "?"} → ${p2 ?: "?"}) → 취소"); return RowRes.BAD
+            }
             tx = chk.left + it.qx * chk.w; ty = chk.top + it.qy * chk.h
             moved = true
         }
-        if (typeQty(tx, ty, q, it.label, mode)) return RowRes.OK
+        val typed = typeQty(tx, ty, q, it.label, mode)
+        when (totalOk(price, q, it.label)) {
+            true -> {   // 값 × 개수가 딱 맞음 → 칸 숫자를 잘못 읽었어도 맞게 들어간 것 (12/22: 16을 15로, 20을 2로 읽음)
+                if (!typed) DLog.i("  칸 숫자는 다르게 읽혔지만 Total 이 맞음 → ${q}개로 확인")
+                return RowRes.OK
+            }
+            false -> if (typed) { DLog.i("  칸은 ${q}개인데 Total 이 다름 → 사지 않음"); DLog.shot("total_wrong", force = true); return RowRes.BAD }
+            null -> if (typed && !moved) return RowRes.OK
+        }
         // 입력 방식 탓(틀린 숫자)일 때만 다음엔 다른 방식 — 입력칸이 안 열린 건 방식 탓이 아님 (v0.32.3: 맞는 방식 1을 두고 0·2로 바뀌던 문제)
         if (qtyWrongValue && !moved) it.modeIdx++
         // 줄이 움직였는데 숫자가 안 맞으면 다른 줄에 들어갔을 수도 있음 → ▲/▼로 맞추지 말고 취소
@@ -739,7 +753,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         // 조금 틀렸으면 창을 닫지 말고 ▲/▼로 맞춤
         val fixed = nudgeQty(tx, ty, row.h, q)
         return when {
-            fixed == q -> { DLog.i("  ${it.label} ▲/▼로 ${q}개 맞춤"); RowRes.OK }
+            fixed == q && totalOk(price, q, it.label) != false -> { DLog.i("  ${it.label} ▲/▼로 ${q}개 맞춤"); RowRes.OK }
             else -> RowRes.BAD
         }
     }
@@ -796,13 +810,18 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     /** 순간이동 주문서 칸(F11) 숫자를 못 읽었는데 이미 한 번 사 봤는지 */
     private var tpUnreadBought = false
 
-    /** 퀵슬롯 F[k] 칸 개수 (못 읽으면 한 번 더) */
-    private suspend fun readSlot(k: Int): Int? {
+    /**
+     * 퀵슬롯 F[k] 칸 개수. 0.5초 간격으로 읽어 두 번 이어서 같을 때만 확정 ('숫자 없음'도 두 번 같아야 0장으로 봄).
+     * 여관열쇠로 막 옮긴 직후엔 칸이 아직 안 그려져 '숫자 없음'으로 읽힘 (12/22). 게임 화면(HP)이 안 보이는 동안은 읽지 않음
+     */
+    private suspend fun readSlot(k: Int): Settled<Int> {
+        waitUntil(5000, 250) { (CaptureService.reading?.hp ?: 0) > 0 }
         CaptureService.wantAt = realNow(); pause(250)   // [시간 필요] 새 화면 캡처가 들어올 간격
-        var n = withContext(Dispatchers.Default) { Vision.readSlotCount(svc, Vision.slotBox(k)) }
-        if (n == null) { CaptureService.wantAt = realNow(); pause(400); n = withContext(Dispatchers.Default) { Vision.readSlotCount(svc, Vision.slotBox(k)) } }
-        DLog.i("  퀵슬롯 F$k 개수: ${n ?: "숫자 없음"} (${Vision.last["SLOT"]})")
-        return n
+        val r = readTwiceSame(8, 500, { ms -> CaptureService.wantAt = realNow(); pause(ms) }) {
+            withContext(Dispatchers.Default) { Vision.readSlotCount(svc, Vision.slotBox(k)) }
+        }
+        DLog.i("  퀵슬롯 F$k 개수: ${if (!r.sure) "확정 못 함" else r.value ?: "숫자 없음"} (읽은 값 ${r.seen.joinToString(",") { it?.toString() ?: "없음" }})")
+        return r
     }
 
     /** 주문서 구매 중이고 비우스 앞에 있음 */
@@ -814,8 +833,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         if (!pr.supplyOn) return
         val items = ArrayList<BiusItem>()
         // 순간이동 (F11): 마법이면 확인도 구매도 안 함
-        val tp = readSlot(11)
-        if (pr.tpMagic) {
+        val tpRead = readSlot(11); val tp = tpRead.value
+        if (!tpRead.sure) DLog.i("  F11 개수가 읽을 때마다 달라서 이번엔 안 삼")
+        else if (pr.tpMagic) {
             if (tp != null) warnOnce("tpMagic", "설정은 '순간이동 마법'인데 F11 칸에 숫자(${tp})가 보여요 — 주문서라면 설정에서 '순간이동 주문서'로 바꿔 주세요")
         } else if (tp == null) {
             // 0장이라 칸이 비었을 수도, 마법이라 숫자가 없을 수도 있음 → 한 번만 사 보고, 그래도 숫자가 없으면 알림
@@ -828,13 +848,14 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             items += BiusItem("${tp}장 → ${pr.tpKeep}장", "ROW_TP", 263f / 172f, 50f / 29f, "순간이동 주문서", tp, (pr.tpKeep - tp).coerceIn(1, 999))
         } else DLog.i("  순간이동 주문서 ${tp}장 ≥ ${pr.tpMin}장 → 안 삼")
         // 귀환 (F12 = 베르)
-        val ret = readSlot(12)
+        val retRead = readSlot(12); val ret = retRead.value
         val retName = if (pr.retClan) "혈맹 귀환 주문서" else "귀환 주문서"
-        if (ret == null) {
+        if (retRead.sure && ret == null) {
             warnOnce("retNoNum", "F12(베르) 칸에 $retName 숫자가 안 보여요 — 다 썼으면 한 번 사 둘게요. 계속 이러면 F12 칸을 확인해 주세요")
         }
         val retHave = ret ?: 0
-        if (retHave < pr.retMin) {
+        if (!retRead.sure) DLog.i("  F12 개수가 읽을 때마다 달라서 이번엔 안 삼")
+        else if (retHave < pr.retMin) {
             val row = if (pr.retClan) Triple("ROW_CRET", 278f / 197f, 51f / 29f) else Triple("ROW_RET", 278f / 141f, 51f / 29f)
             items += BiusItem("${retHave}장 → ${pr.retKeep}장", row.first, row.second, row.third, retName, ret, (pr.retKeep - retHave).coerceIn(1, 999))
         } else DLog.i("  $retName ${retHave}장 ≥ ${pr.retMin}장 → 안 삼")

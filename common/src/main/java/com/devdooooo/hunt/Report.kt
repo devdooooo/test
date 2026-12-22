@@ -58,19 +58,26 @@ object Report {
 
     /**
      * 얻은 경험치 % (레벨업 고려). 줄었으면(판독 실수) null.
-     * 레벨을 둘 다 읽었으면 레벨로, 못 읽었으면 %가 50 넘게 떨어진 걸 레벨업 1번으로 봄.
+     * 레벨이 올랐고 %가 줄었으면 레벨로 계산. 레벨만 이상하면(한 번에 3 넘게 오름·내려감·%는 늘었는데 레벨도 오름)
+     * 레벨을 잘못 읽은 것으로 보고 %만으로: 50 넘게 떨어졌으면 레벨업 1번 (12/22: Lv.39 가 13·30 으로 읽힘)
      */
     fun gain(a: Exp, b: Exp): Double? {
-        val g = if (a.level != null && b.level != null) {
-            val up = b.level - a.level
-            when {
-                up < 0 -> return null
-                up == 0 -> b.pct - a.pct
-                else -> (100 - a.pct) + (up - 1) * 100.0 + b.pct
-            }
-        } else if (b.pct + 50 < a.pct) (100 - a.pct) + b.pct else b.pct - a.pct
+        val up = if (a.level != null && b.level != null) b.level - a.level else 0
+        val g = if (up in 1..3 && b.pct < a.pct) (100 - a.pct) + (up - 1) * 100.0 + b.pct
+            else if (b.pct + 50 < a.pct) (100 - a.pct) + b.pct else b.pct - a.pct
         return if (g < 0) null else g
     }
+
+    /** 여러 번 읽은 값 중 %가 같은 것이 두 번 있으면 그 값. 레벨도 두 번 같아야 인정, 아니면 레벨 없음 */
+    fun vote(v: List<Exp>): Exp? {
+        val same = v.groupBy { it.pct }.values.maxByOrNull { it.size }?.takeIf { it.size >= 2 } ?: return null
+        val lv = same.mapNotNull { it.level }.groupingBy { it }.eachCount().filter { it.value >= 2 }.maxByOrNull { it.value }?.key
+        return Exp(lv, same[0].pct)
+    }
+
+    /** 기록 한 줄. 값에 '%'가 들어가므로 다시 format 에 넣지 말 것 ("Conversion = '→'" 오류로 턴이 멈췄음, 12/22) */
+    fun logLine(a: Exp, b: Exp, gain: Double, unit: String, turnMs: Long, huntMs: Long) =
+        "리포트: 경험치 ${a.text()} → ${b.text()} (${pct(gain)}) $unit ${turnMs / 1000}초 사냥 ${huntMs / 1000}초"
 
     private fun dayStart(t: Long): Long = Calendar.getInstance().apply {
         timeInMillis = t; set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)

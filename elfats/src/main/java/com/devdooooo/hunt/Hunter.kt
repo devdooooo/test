@@ -65,7 +65,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     private var expStart: Report.Exp? = null
 
     /** 경험치 % 를 3번 읽어 가장 많이 나온 값 */
-    private suspend fun readExpStable(): Report.Exp? = withBarHidden { readExpStable0() }
+    private suspend fun readExpStable(): Report.Exp? = withBarHidden { readExpVoted() }
 
     /**
      * 플로팅 바를 숨기고 바가 없는 새 화면이 두 장 들어온 뒤 [block] 실행 → 다시 보임 (턴사냥 v0.91.1과 같음).
@@ -80,18 +80,6 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             while (now() < end && CaptureService.seq < s0 + 2) pause(50)
             return block()
         } finally { svc.setBarHidden(false) }
-    }
-
-    private suspend fun readExpStable0(): Report.Exp? {
-        val v = ArrayList<Report.Exp>()
-        // 화면 복사를 자주 하도록 알리고 새 화면이 들어올 때까지 잠깐
-        CaptureService.wantAt = realNow(); pause(600)
-        repeat(3) {
-            withContext(Dispatchers.Default) { Vision.readExp(svc) }?.let { v += it }
-            pause(250)
-        }
-        if (v.isEmpty()) { DLog.i("  경험치 못 읽음 (${Vision.last["EXP"]} · 레벨 ${Vision.last["LEV"]})"); return null }
-        return v.groupingBy { it }.eachCount().maxByOrNull { it.value }!!.key
     }
 
     val running get() = job?.isActive == true
@@ -572,13 +560,19 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     licJob = scope.launch(Dispatchers.IO) { runCatching { License.addTrialTurn(svc) } }   // 기다리지 않음
                     if (!License.isLicensed(svc)) DLog.i("  체험 ${License.trialUsed(svc)}/${License.TRIAL_TURNS}사이클")
                     // 리포트: 여관 도착 후 경험치 읽어서 이번 사이클 획득량 기록
-                    val e0 = expStart
-                    val e1 = if (e0 != null) readExpStable() else null
-                    val g = if (e0 != null && e1 != null) Report.gain(e0, e1) else null   // 줄었으면 판독 실수 → 기록 안 함
-                    if (e0 != null && e1 != null && g != null) {
-                        Report.add(svc, Report.Turn(System.currentTimeMillis(), now() - turnStartAt, (huntEndAt - huntStartAt).coerceAtLeast(0), g, e0, e1))
-                        DLog.i("  리포트: 경험치 ${e0.text()} → ${e1.text()} (${Report.pct(g)}) 사이클 %d초 사냥 %d초".format((now() - turnStartAt) / 1000, (huntEndAt - huntStartAt) / 1000))
-                    } else if (e0 != null && e1 != null) DLog.i("  리포트: 경험치가 줄어 보임 ${e0.text()} → ${e1.text()} → 기록 안 함")
+                    // 기록은 덤 → 실패해도 사냥은 계속 (멈춤·취소만 그대로 전달)
+                    try {
+                        val e0 = expStart
+                        val e1 = if (e0 != null) readExpStable() else null
+                        val g = if (e0 != null && e1 != null) Report.gain(e0, e1) else null   // 줄었으면 판독 실수 → 기록 안 함
+                        if (e0 != null && e1 != null && g != null) {
+                            val turnMs = now() - turnStartAt; val huntMs = (huntEndAt - huntStartAt).coerceAtLeast(0)
+                            Report.add(svc, Report.Turn(System.currentTimeMillis(), turnMs, huntMs, g, e0, e1))
+                            DLog.i("  " + Report.logLine(e0, e1, g, "사이클", turnMs, huntMs))
+                        } else if (e0 != null && e1 != null) DLog.i("  리포트: 경험치가 줄어 보임 ${e0.text()} → ${e1.text()} → 기록 안 함")
+                    } catch (e: CancellationException) { throw e } catch (e: Stop) { throw e } catch (e: Exception) {
+                        DLog.i("  리포트 실패 → 기록 없이 계속: $e")
+                    }
                     turnStartAt = now(); expStart = null
                     if (p.maxTurns in 1..turn) throw Stop("목표 ${turn}사이클 완료", done = true)
                     Phase.REST
