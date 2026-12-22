@@ -76,23 +76,25 @@ class BarTest : BarTestBase() {
             CaptureService.active = true
             fun screen(ats: Boolean) { CaptureService.reading = Reading(Zone.COMBAT, 50, 80, ats, false) }
             screen(false); tick(1000)
-            val from = DLog.recentSteps().firstOrNull()
+            DLog.step("시험 $comesBack")
+            var pressed2 = 0
             var end: String? = null
             val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
                 end = try { s.hunter.ensureAts(); "이어서" } catch (e: Stop) { e.msg }
             }
-            fun steps() = DLog.recentSteps().let { l -> l.take(l.indexOf(from).let { if (it < 0) l.size else it }) }
+            fun steps() = DLog.recentSteps().takeWhile { !it.contains("시험 $comesBack") }
             repeat(4000) {
                 if (end == null) {
-                    // 두 번 누른 뒤 12.5초쯤(= 이동 직전 확인 때) 아이콘이 다시 보임
-                    if (comesBack && it == 270) screen(true)
+                    // 두 번째 누르고 5.6초 뒤(= 이동 직전 확인 때) 아이콘이 다시 보임
+                    if (pressed2 == 0 && steps().any { l -> l.contains("ATS 켜기 2") }) pressed2 = it
+                    if (comesBack && pressed2 > 0 && it == pressed2 + 112) screen(true)
                     tick(50); Thread.sleep(1)
                 }
             }
             job.cancel(); CaptureService.active = false; CaptureService.reading = null
             println("[ATS 안 켜짐, 다시 보임 $comesBack] $end"); steps().reversed().forEach { println("    $it") }
             check(steps().count { it.contains("ATS 켜기") } == 2)
-            if (comesBack) check(end == "이어서") else check(end!!.contains("ATS 시간이 끝나서 멈췄어요"))
+            if (comesBack) check(end == "이어서" && steps().first().contains("사냥 계속")) else check(end!!.contains("ATS 시간이 끝나서 멈췄어요"))
         }
     }
 }

@@ -577,6 +577,7 @@ abstract class TapService : AccessibilityService() {
         // 글자 크기는 폭에, 창 높이는 줄 수에 딱 맞춤 (마지막 줄이 반쯤 잘리지 않게). 여백이 없는 기기는 게임을 덜 가리게 두 줄만
         logRows = if (narrow) 2 else LOG_ROWS
         val logH = statusView!!.run {
+            layoutParams = android.view.ViewGroup.LayoutParams(logW, android.view.ViewGroup.LayoutParams.WRAP_CONTENT)   // 없으면 잰 뒤 글을 바꿀 때 오류
             logTextW = (logW - paddingLeft - paddingRight - 1).toFloat()
             val need = paint.measureText(LOG_SAMPLE)
             if (need > logTextW) setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,
