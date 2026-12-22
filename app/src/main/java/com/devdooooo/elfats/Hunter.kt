@@ -1015,10 +1015,12 @@ class Hunter(private val svc: TapService) {
     }
 
     // ---------- PC방: 오라클로 이동 ----------
-    /** 말하는 두루마리 → 말하는 섬 여관(앞) → 오라클 → 버땅/심연 → ATS 남은시간으로 입장 확인. 사냥터 안이면 true */
+    /** 말하는 두루마리 → 말하는 섬 여관(앞) → 오라클 → 고른 사냥터 (→ 그림자 신전은 층 선택) → ATS 남은시간으로 입장 확인. 사냥터 안이면 true */
     private suspend fun pcGo(): Boolean {
         val d = p.pcDungeon.coerceIn(0, Prefs.PC_DUNGEONS.size - 1)
-        val (dName, dTpl) = Prefs.PC_DUNGEONS[d]
+        val place = Prefs.PC_DUNGEONS[d]
+        val dName = place.name
+        var why = ""   // 마지막으로 막힌 곳 (멈출 때 알림에 보임)
         repeat(3) { tries ->
             // 오라클이 안 보이면(여관 방 안 등) 말하는 두루마리로 여관 앞으로
             if (find("ORA_NPC") == null) {
@@ -1035,9 +1037,9 @@ class Hunter(private val svc: TapService) {
                 svc.tap(npc.x, npc.y)
                 if (waitHit("ORA_TITLE", 2500) != null) { opened = true; break }
             }
-            if (!opened) { closeWindows(); return@repeat }
-            // ATS 가능 사냥터 (노란 글씨): 버림받은 자들의 땅 / 심연 / 그림자 신전 / 심연
-            val name = dTpl
+            if (!opened) { why = "오라클 대화창이 안 열림"; closeWindows(); return@repeat }
+            // ATS 가능 사냥터 (노란 글씨) 줄
+            val name = place.tpl
             setStatus("${turn + 1}사이클 · PC방 · $dName")
             var opt: Vision.Hit? = null
             val oEnd = now() + 2500
@@ -1046,23 +1048,62 @@ class Hunter(private val svc: TapService) {
                 opt = hits.firstOrNull { Vision.isYellow(it) } ?: hits.firstOrNull()
                 if (opt == null) pause(200)
             }
-            if (opt == null) { DLog.i("  오라클 목록에서 못 찾음 — 최고 ${Vision.last[name]}"); DLog.shot("notfound_$name"); closeWindows(); return@repeat }
+            if (opt == null) { DLog.i("  오라클 목록에서 못 찾음 — 최고 ${Vision.last[name]}"); DLog.shot("notfound_$name"); why = "오라클 목록에 '$dName' 줄이 안 보임"; closeWindows(); return@repeat }
             svc.tap(opt.x, opt.y)
-            // 이동 기다림 (여관 앞을 벗어남). '발을 내딛는다'가 나오면 누름
-            val end = now() + 10_000
+            // 이동 기다림 (여관 앞을 벗어남). 층 선택 창이 나오면 고른 층을, '발을 내딛는다'가 나오면 그것을 누름
+            var end = now() + 10_000
+            var floorTaps = 0
             while (now() < end) {
                 if (read().zone != Zone.SAFE) break
+                if (floorTaps < 3 && find("ORA_FLOOR_ASK") != null) {
+                    if (place.floor == 0) {
+                        // 층이 있는 줄 몰랐던 사냥터 → 아무 층이나 누르지 않고 화면을 남기고 멈춤
+                        DLog.i("  '$dName' 다음에 층 선택 창이 나옴 — 앱이 모르는 창"); DLog.shot("pc_floor_$name")
+                        closeWindows()
+                        throw Stop("PC방 '$dName'은 층을 고르는 창이 한 번 더 나와서 멈췄어요 — 그 창을 캡처해서 보내 주세요", fatal = true)
+                    }
+                    setStatus("${turn + 1}사이클 · PC방 · $dName 선택")
+                    if (tapFloor(place.floor)) { floorTaps++; end = now() + 10_000; pause(1200) } else pause(250)
+                    continue
+                }
                 find("OPT_STEP")?.let { svc.tap(it.x, it.y); pause(1000) }
                 pause(250)
             }
             DLog.i("  PC방 이동 후 ${read().text()} (시도 ${tries + 1})")
-            if (read().zone == Zone.SAFE) { closeWindows(); return@repeat }
+            if (read().zone == Zone.SAFE) {
+                // 어느 창에서 막혔는지 남김
+                why = when {
+                    find("ORA_FLOOR_ASK") != null -> "층 선택 창에서 ${place.floor}층으로 못 넘어감"
+                    find("ORA_TITLE") != null -> "'$dName'을 누른 뒤 오라클 창이 그대로 있음"
+                    else -> "'$dName'을 눌렀지만 이동하지 않음"
+                }
+                DLog.i("  PC방 이동 실패: $why"); DLog.shot("pc_stuck_$name")
+                closeWindows(); return@repeat
+            }
             arrive(4000) { it.zone != Zone.SAFE }   // 내린 자리 화면이 자리 잡을 때까지 (예전 1.2초 고정)
             if (enteredByAts()) return true
             if (waitFor(6000) { it.zone == Zone.COMBAT || (it.ats && (it.atsTime || it.zone == Zone.UNKNOWN)) }) return true
             return false   // 노멀존 등에 내림 → 원래 입장 과정(일그러짐)으로
         }
-        throw Stop("PC방 오라클로 이동이 안 돼요 — 여관 앞 오라클이 보이는지, PC방 혜택이 켜져 있는지 확인하세요")
+        throw Stop("PC방 오라클로 이동이 안 돼요${if (why.isEmpty()) "" else " ($why)"} — 여관 앞 오라클이 보이는지, PC방 혜택이 켜져 있는지 확인하세요")
+    }
+
+    /**
+     * 층 선택 창에서 [floor]층 줄 누르기. '1층'과 '2층'은 숫자 하나만 달라서 줄 순서(위 = 1층)로 고르고,
+     * 그 줄의 숫자를 '1층'·'2층' 그림 둘과 비교해 다른 층에 더 가까우면 누르지 않음. 눌렀으면 true
+     */
+    private suspend fun tapFloor(floor: Int): Boolean {
+        val rows = withContext(Dispatchers.Default) { Vision.findAll(svc, "ORA_FLOOR_ROW") }
+        if (rows.size != 2) { DLog.i("  층 줄이 2개가 아님: ${Vision.last["ORA_FLOOR_ROW"]}"); return false }
+        val row = rows[floor - 1]
+        val (one, two) = withContext(Dispatchers.Default) {
+            fun best(n: String) = Vision.findAll(svc, n).filter { kotlin.math.abs(it.y - row.y) < row.h / 2 && it.x > row.x }.maxOfOrNull { it.score } ?: 0.0
+            best("ORA_FL1") to best("ORA_FL2")
+        }
+        val ok = if (floor == 1) one > two else two > one
+        DLog.i("  층 고르기: ${floor}층 = ${floor}번째 줄 (%.0f,%.0f) · 숫자 1층 %.2f / 2층 %.2f → %s".format(row.x, row.y, one, two, if (ok) "누름" else "안 맞아서 다시 봄"))
+        if (ok) svc.tap(row.x, row.y)
+        return ok
     }
 
     private suspend fun waitHit(name: String, ms: Long): Vision.Hit? {

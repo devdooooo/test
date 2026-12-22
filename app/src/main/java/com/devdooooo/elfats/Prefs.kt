@@ -147,7 +147,6 @@ class Prefs(ctx: Context) {
     fun setStMin(s: Stock, v: Int) = pi("st_min_${s.name}", v.coerceIn(0, 99999))
 
     companion object {
-        /** PC방 오라클 'ATS 가능 사냥터' (노란 글씨) — 이름, 이미지 */
         /** 공간의 일그러짐 대화 › 고를 줄. 그림자 신전은 '그림자 신전' 흰 제목 아래 노란 줄 순서(1·2·3번째)로 고름 */
         val PORTAL_DUNGEONS = listOf(
             "버림받은 자들의 땅",
@@ -156,11 +155,17 @@ class Prefs(ctx: Context) {
             "그림자 신전 2층",
             "그림자 신전:심연"
         )
+        /** PC방 오라클에서 갈 곳: 이름, 목록 줄 이미지, 그다음 층 선택 창에서 누를 층 (0 = 층 창이 없는 곳) */
+        class PcPlace(val name: String, val tpl: String, val floor: Int = 0)
+        /** PC방 오라클 'ATS 가능 사냥터' (노란 글씨) */
         val PC_DUNGEONS = listOf(
-            "버림받은 자들의 땅" to "ORA_LAND",
-            "버림받은 자들의 땅:심연" to "ORA_ABYSS",
-            "그림자 신전" to "ORA_SHADOW",
-            "그림자 신전:심연" to "ORA_SHADOW_ABYSS"
+            PcPlace("버림받은 자들의 땅", "ORA_LAND"),
+            PcPlace("버림받은 자들의 땅:심연", "ORA_ABYSS"),
+            PcPlace("그림자 신전 1층", "ORA_SHADOW", 1),
+            PcPlace("그림자 신전 2층", "ORA_SHADOW", 2),
+            PcPlace("그림자 신전:심연", "ORA_SHADOW_ABYSS"),
+            PcPlace("오염된 축복의 땅", "ORA_TAINT"),
+            PcPlace("타락한 축복의 땅", "ORA_FALLEN")
         )
     }
 
@@ -298,8 +303,13 @@ class Prefs(ctx: Context) {
     var huntAbyss: Boolean get() = b("huntAbyss", false); set(v) = pb("huntAbyss", v)
     /** 일그러짐에서 고를 사냥터 (0..4, PORTAL_DUNGEONS). 예전 '심연' 켜기를 이어받음 */
     var portalDungeon: Int get() = i("portalDungeon", if (huntAbyss) 1 else 0); set(v) = pi("portalDungeon", v)
-    /** PC방 오라클에서 갈 ATS 던전 (0..3, PC_DUNGEONS) */
-    var pcDungeon: Int get() = i("pcDungeon", if (huntAbyss) 1 else 0); set(v) = pi("pcDungeon", v)
+    /**
+     * PC방 오라클에서 갈 ATS 던전 (PC_DUNGEONS 순서). v0.40.0 에서 그림자 신전이 1층·2층으로 나뉘어 새 이름(pcPlace)으로 저장하고,
+     * 아직 없으면 예전 번호(0 땅, 1 심연, 2 그림자 신전, 3 그림자 신전:심연)를 옮겨 읽음 — 그림자 신전은 1층으로
+     */
+    var pcDungeon: Int
+        get() = i("pcPlace", i("pcDungeon", if (huntAbyss) 1 else 0).let { if (it == 3) 4 else it })
+        set(v) = pi("pcPlace", v)
     /** PC방: 축순 대신 말하는 섬 여관 앞 '오라클(PC방 던전 안내인)'으로 바로 이동 */
     /** 사냥 장소: 0 = ATS 던전(축순 → 일그러짐), 1 = 필드(축순 기억 위치에서 바로 ATS), 2 = PC방 던전(오라클) */
     var huntMode: Int get() = i("huntMode", if (b("pcRoom", false)) 2 else 0); set(v) = pi("huntMode", v)

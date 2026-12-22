@@ -664,7 +664,7 @@ class MainActivity : Activity() {
             toggle(areas, "PC방 (말섬 여관 앞 오라클로 입장)", p.pcRoom) { setPc(it) }
             if (p.pcRoom) {
                 val cur = p.pcDungeon.coerceIn(0, Prefs.PC_DUNGEONS.size - 1)
-                Prefs.PC_DUNGEONS.forEachIndexed { i, (name, _) -> place(name, i == cur) { p.pcDungeon = i; render() } }
+                Prefs.PC_DUNGEONS.forEachIndexed { i, d -> place(d.name, i == cur) { p.pcDungeon = i; render() } }
             } else {
                 val cur = p.portalDungeon.coerceIn(0, Prefs.PORTAL_DUNGEONS.size - 1)
                 Prefs.PORTAL_DUNGEONS.forEachIndexed { i, name ->
