@@ -132,7 +132,7 @@ enum class Stock(val label: String, val defTab: Int, val defSlot: Int, val defKe
     ARROW("화살", 1, 7, 10000, 5000),
     RED("뚱빨 (체력 회복제)", 1, 5, 100, 99),
     TELE("축순", 2, 11, 100, 10),
-    TP("순간이동 주문서", 1, 11, 100, 99),
+    TP("순간이동 주문서", 1, 11, 100, 19),
     RET("귀환 주문서 (또는 혈맹 귀환)", 1, 12, 20, 19)
 }
 
