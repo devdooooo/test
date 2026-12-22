@@ -1913,7 +1913,7 @@ class Hunter(private val svc: TapService) {
         pause(400)
         // 목록 맨 밑으로 (날빠는 아래쪽에 있음)
         setStatus("판매 · 목록 맨 밑으로")
-        repeat(4) {
+        repeat(3) {   // 밑으로 내리기 3번 (사용자 요청)
             val (x1, y1) = Vision.toDev(700f, 560f); val (x2, y2) = Vision.toDev(700f, 110f)
             svc.swipe(x1, y1, x2, y2, 350); pause(450)
         }
