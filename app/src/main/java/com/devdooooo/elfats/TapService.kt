@@ -449,11 +449,11 @@ class TapService : AccessibilityService() {
         }
         playBtn = btn(BarIcon.PLAY, "시작", Color.WHITE) { togglePlay() }
         btn(BarIcon.EYE, "키찾기", 0xFF9BE7FF.toInt()) { scanKeys() }
-        btn(BarIcon.AREA, "리포트", 0xFFFFD43B.toInt()) {
+        btn(BarIcon.AREA, "사냥 기록", 0xFFFFD43B.toInt()) {
             startActivity(Intent(this, ReportActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
         // 활동 기록 (회피·구매·입장·실패)
-        btn(BarIcon.EYE, "기록", 0xFFB2F2BB.toInt()) {
+        btn(BarIcon.EYE, "활동", 0xFFB2F2BB.toInt()) {
             startActivity(Intent(this, EventLogActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
         // 몬스터 학습 사진 모으기 (관리자만)
@@ -610,7 +610,7 @@ class TapService : AccessibilityService() {
             val g = Recorder.galleryOk
             if (recSaving && g != null) {
                 recSaving = false
-                Toast.makeText(this, if (g) "🎥 녹화를 갤러리에 저장했어요 (동영상 › ElfATS)" else "갤러리에 저장하지 못했어요 — 설정 › 리포트 탭에서 보내기를 써 주세요",
+                Toast.makeText(this, if (g) "🎥 녹화를 갤러리에 저장했어요 (동영상 › ElfATS)" else "갤러리에 저장하지 못했어요 — 설정 › 기록 탭에서 보내기를 써 주세요",
                     Toast.LENGTH_LONG).show()
             }
         }

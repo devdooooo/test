@@ -201,7 +201,7 @@ class MainActivity : Activity() {
             "5. 정지: 플로팅 바 ■ 또는 볼륨 다운 키. 문제가 생기면 스스로 멈추고 알림\n\n" +
             "요정은 턴사냥 없이 화살을 챙겨 ATS 사이클을 계속 돌려요:\n① 마을 준비(비우스 판매·뚱빨 → 화살 → 축순 → 어스) → ② 사냥터 입장(실패하면 바로 귀환) → ③ ATS 사냥(소울·힐, 디버프) → HP 30% 이하·화살 부족·디버프면 귀환 → ①부터 다시\n" +
             "ATS가 꺼지거나 사냥 시간이 다 되면 말하는 섬 여관으로 가서 멈추고 'ATS 시간을 확인해주세요' 알림. 죽으면 리스타트 → 15분 대기 → 처음부터\n" +
-            "플로팅 바 [기록] = 활동 기록, [리포트] = 오늘·주간·월간 경험치, [학습] = 몬스터 사진 모으기\n" +
+            "플로팅 바 [사냥 기록] = 오늘·주간·월간 경험치, [활동] = 활동 기록, [학습] = 몬스터 사진 모으기\n" +
             "여관열쇠로 안 들어가지면: 귀환 → 말하는 두루마리 › 말하는 섬 여관 → 셀레나 › 방을 대여한다 (이미 빌렸으면 건너뜀) → 셀레나 › 방 또는 홀로 들어간다"
         ))
 
@@ -310,22 +310,22 @@ class MainActivity : Activity() {
         shop.addView(sub("개수 입력 방식: " + listOf("백스페이스 + 숫자 + 엔터", "숫자만 + 엔터", "0 앞 커서: 끝 0 빼고 + 엔터", "백스페이스 + 한 글자씩 + 엔터", "백스페이스 + 숫자 + 보내기 버튼").getOrElse(p.qtyMode) { "?" } + " (개수 칸이 맞게 들어간 방식을 자동으로 기억해요)"))
         num(shop, "상점 터치 간격 (ms)", p.shopGap) { p.shopGap = it.coerceIn(300, 10000) }
 
-        // ===== 탭 4: 리포트 =====
-        // 권한 (세 앱 공통): 사용자 = 나의 리포트 · 버그 리포트 보내기 / 관리자 = 모든 리포트 (위 두 개 + 녹화·몬스터 학습·디버그 기록)
+        // ===== 탭 4: 기록 =====
+        // 권한 (세 앱 공통): 사용자 = 사냥 기록 · 문제 신고 / 관리자 = 전체 기록 (위 두 개 + 녹화·몬스터 학습·디버그 기록)
         root = pages[3]
-        // ---- 나의 리포트 ----
-        val rep = card("나의 리포트")
-        rep.addView(sub("사이클마다 화면 왼쪽 아래 레벨·경험치 %(예: Lv.56 45.2323%)를 읽어서 1회당 · 시간당 · 일간 · 주간 · 월간으로 보여줘요. 플로팅 바 [리포트]로도 열 수 있어요."))
-        button(rep, "📊 나의 리포트 보기", primary = true) { startActivity(Intent(this, ReportActivity::class.java)) }
+        // ---- 사냥 기록 ----
+        val rep = card("사냥 기록")
+        rep.addView(sub("사이클마다 화면 왼쪽 아래 레벨·경험치 %(예: Lv.56 45.2323%)를 읽어서 1회당 · 시간당 · 일간 · 주간 · 월간으로 보여줘요. 플로팅 바 [사냥 기록]으로도 열 수 있어요."))
+        button(rep, "📊 사냥 기록 보기", primary = true) { startActivity(Intent(this, ReportActivity::class.java)) }
         button(rep, "📝 활동 기록 보기") { startActivity(Intent(this, EventLogActivity::class.java)) }
 
-        // ---- 버그 리포트 보내기 (모두) — 로그 관리 서버로 글자 로그만 (이미지·영상 X, 7일 보관) ----
+        // ---- 문제 신고 (모두) — 로그 관리 서버로 글자 로그만 (이미지·영상 X, 7일 보관) ----
         run {
-            val fb = card("버그 리포트 보내기")
-            fb.addView(sub("이상하게 움직였다면 [버그 리포트 보내기]를 눌러 주세요. 최근 동작 기록(글자)만 관리자에게 가요 — 화면·영상은 안 보내고, 7일 뒤 자동으로 지워져요."))
-            button(fb, "📤 버그 리포트 보내기", primary = true) {
+            val fb = card("문제 신고")
+            fb.addView(sub("이상하게 움직였다면 [문제 신고]를 눌러 주세요. 최근 동작 기록(글자)만 관리자에게 가요 — 화면·영상은 안 보내고, 7일 뒤 자동으로 지워져요."))
+            button(fb, "📤 문제 신고", primary = true) {
                 val et = android.widget.EditText(this).apply { hint = "무슨 일이 있었는지 (선택)"; val d = resources.displayMetrics.density; setPadding((16 * d).toInt(), (12 * d).toInt(), (16 * d).toInt(), (12 * d).toInt()) }
-                android.app.AlertDialog.Builder(this).setTitle("버그 리포트 보내기").setView(et)
+                android.app.AlertDialog.Builder(this).setTitle("문제 신고").setView(et)
                     .setPositiveButton("보내기") { _, _ ->
                         Toast.makeText(this, "보내는 중…", Toast.LENGTH_SHORT).show()
                         LogUpload.send(this, et.text.toString()) { _, msg -> ui.post { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() } }
@@ -333,13 +333,13 @@ class MainActivity : Activity() {
             }
         }
 
-        // ---- 여기부터 관리자만 (모든 리포트) ----
+        // ---- 여기부터 관리자만 (전체 기록) ----
         learnText = sub("")
         if (builtAdmin) {
-        // ---- 녹화 (리포트용) ----
-        val recCard = card("🎥 녹화 (리포트용)")
+        // ---- 녹화 (문제 확인용) ----
+        val recCard = card("🎥 녹화 (문제 확인용)")
         val recs = Recorder.files(this)
-        recCard.addView(sub("🎥 녹화: 플로팅 바 [녹화]를 켜 두면(녹화대기) ▶ 실행부터 한 사이클(귀환)까지 자동 녹화 — 한 번에 최대 20분, 최근 5개 보관. 리포트 팝업에서도 보낼 수 있어요\n" +
+        recCard.addView(sub("🎥 녹화: 플로팅 바 [녹화]를 켜 두면(녹화대기) ▶ 실행부터 한 사이클(귀환)까지 자동 녹화 — 한 번에 최대 20분, 최근 5개 보관. 사냥 기록 창에서도 보낼 수 있어요\n" +
             if (recs.isEmpty()) "저장된 녹화 없음" else recs.joinToString("\n") { "· ${it.name} (${it.length() / 1024 / 1024}MB)" }))
         button(recCard, "최근 녹화 + 기록 Claude에게 보내기 (공유)") {
             val f = Recorder.files(this).firstOrNull()
@@ -375,7 +375,7 @@ class MainActivity : Activity() {
         // ---- 디버그 기록 (관리자만) ----
         logText = sub("")
         if (builtAdmin) {
-        val dbg = card("모든 리포트 · 디버그 기록 (관리자)")
+        val dbg = card("전체 기록 (관리자)")
         dbg.addView(sub("사이클마다 단계·터치 좌표·이미지 일치율·MP/HP/존/ATS 판독을 기록하고(녹화를 보낼 때 그 시간 기록이 자동으로 같이 가요), 이미지를 못 찾거나 멈출 때 화면을 저장해요. 문제가 생기면 [Claude에게 보내기]로 공유 → Claude 앱을 골라 보내 주세요."))
         toggle(dbg, "기록 켜기", p.debugLog) { p.debugLog = it; DLog.init(this) }
         dbg.addView(logText)
@@ -404,7 +404,7 @@ class MainActivity : Activity() {
     }
 
     /** 아래 탭: 아이콘 글자, 이름 */
-    private val TABS = listOf("🏠" to "홈", "🎮" to "퍼플 버튼", "⚙️" to "사냥 설정", "📊" to "리포트", "🖼️" to "이미지")
+    private val TABS = listOf("🏠" to "홈", "🎮" to "퍼플 버튼", "⚙️" to "사냥 설정", "📊" to "기록", "🖼️" to "이미지")
     private var selectTab: (Int) -> Unit = {}
 
     override fun onResume() {

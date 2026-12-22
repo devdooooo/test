@@ -312,7 +312,7 @@ class Prefs(ctx: Context) {
     var atsOffBeforeReturn: Boolean get() = b("atsOff", true); set(v) = pb("atsOff", v)
     /** 디버그 기록 (로그 + 실패 화면) */
     var debugLog: Boolean get() = b("debugLog", true); set(v) = pb("debugLog", v)
-    /** 관리자 모드 (제목 7번 탭). 저장된 값만으로는 안 열리고 서버가 관리자라고 한 기기여야 함 — 녹화·학습·모든 리포트·디버그가 모두 이 값을 봄 */
+    /** 관리자 모드 (제목 7번 탭). 저장된 값만으로는 안 열리고 서버가 관리자라고 한 기기여야 함 — 녹화·학습·전체 기록·디버그가 모두 이 값을 봄 */
     var admin: Boolean get() = b("admin", false) && License.isAdmin(app); set(v) = pb("admin", v)
     var vibrate: Boolean get() = b("vibrate", true); set(v) = pb("vibrate", v)
     var sound: Boolean get() = b("sound", true); set(v) = pb("sound", v)
