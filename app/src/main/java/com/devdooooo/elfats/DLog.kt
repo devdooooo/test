@@ -38,6 +38,14 @@ object DLog {
 
     private fun logFile() = dir?.let { File(it, "log.txt") }
 
+    /** 최근 디버그 로그 [maxLines]줄 (글자만 — 로그 서버로 보낼 때) */
+    fun tail(maxLines: Int = 4000): String = runCatching {
+        val f = logFile()?.takeIf { it.exists() } ?: return ""
+        val lines = ArrayDeque<String>()
+        f.forEachLine { lines.addLast(it); if (lines.size > maxLines) lines.removeFirst() }
+        lines.joinToString("\n")
+    }.getOrDefault("")
+
     fun i(msg: String) {
         if (!enabled) return
         val line = "${tf.format(Date())} $msg\n"
