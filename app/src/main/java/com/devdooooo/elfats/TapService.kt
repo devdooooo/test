@@ -555,6 +555,11 @@ class TapService : AccessibilityService() {
         hideOverlay(); showOverlay()
     }
 
+    /** 플로팅 바 잠깐 숨기기/보이기 — 왼쪽 아래 경험치 숫자를 읽을 때 바가 가리지 않게 (화면이 좁은 기기) */
+    fun setBarHidden(hide: Boolean) {
+        h.post { bar?.visibility = if (hide) View.INVISIBLE else View.VISIBLE }
+    }
+
     /** 실행 중이면 ▶ 초록, 위치 편집 중이면 노란 배경 */
     fun refreshPlay() {
         val run = hunter.running

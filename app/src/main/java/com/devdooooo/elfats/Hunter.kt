@@ -73,7 +73,24 @@ class Hunter(private val svc: TapService) {
     private var expStart: Report.Exp? = null
 
     /** 경험치 % 를 3번 읽어 가장 많이 나온 값 */
-    private suspend fun readExpStable(): Report.Exp? {
+    private suspend fun readExpStable(): Report.Exp? = withBarHidden { readExpStable0() }
+
+    /**
+     * 플로팅 바를 숨기고 바가 없는 새 화면이 두 장 들어온 뒤 [block] 실행 → 다시 보임 (턴사냥 v0.91.1과 같음).
+     * 실행 중 바가 왼쪽 아래에 있어서 화면이 좁은 기기에선 경험치 숫자를 가릴 수 있음
+     */
+    private suspend fun <T> withBarHidden(block: suspend () -> T): T {
+        svc.setBarHidden(true)
+        try {
+            val s0 = CaptureService.seq
+            CaptureService.wantAt = now()
+            val end = now() + 1500
+            while (now() < end && CaptureService.seq < s0 + 2) pause(50)
+            return block()
+        } finally { svc.setBarHidden(false) }
+    }
+
+    private suspend fun readExpStable0(): Report.Exp? {
         val v = ArrayList<Report.Exp>()
         // 화면 복사를 자주 하도록 알리고 새 화면이 들어올 때까지 잠깐
         CaptureService.wantAt = now(); pause(600)
