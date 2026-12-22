@@ -9,6 +9,7 @@ import org.opencv.core.CvType
 import org.opencv.core.Mat
 import org.opencv.core.MatOfPoint
 import org.opencv.core.Rect
+import org.opencv.core.Scalar
 import org.opencv.core.Size
 import org.opencv.imgcodecs.Imgcodecs
 import org.opencv.imgproc.Imgproc
@@ -447,6 +448,16 @@ object Vision {
         Imgproc.resize(g, t, Size(72.0, 42.0), 0.0, 0.0, Imgproc.INTER_AREA)
         g.release()   // f는 캐시된 화면이라 놓지 않음
         return t
+    }
+
+    /** 게임 화면 가운데(가로 550~1790, 세로 60~640)에서 새까만 점의 비율 0~1. 화면이 없으면 null */
+    fun blackRatio(): Double? {
+        val (f, _) = grab() ?: return null
+        val t = Mat(); Imgproc.resize(Mat(f, Rect(550, 60, 1240, 580)), t, Size(124.0, 58.0), 0.0, 0.0, Imgproc.INTER_NEAREST)
+        val m = Mat(); Core.inRange(t, Scalar(0.0), Scalar(12.0), m)
+        val r = Core.countNonZero(m) / (124.0 * 58.0)
+        t.release(); m.release()
+        return r
     }
 
     fun sceneDiff(a: Mat, b: Mat): Double {

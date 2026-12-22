@@ -492,11 +492,17 @@ class Hunter(private val svc: TapService) {
         val here = read()
         DLog.i("  시작 판독: ${here.text()}")
         var phase = when (here.zone) {
-            Zone.COMBAT -> Phase.HUNT
+            // 말하는 섬 오라클 앞도 'Combat zone' (12/22 녹화) → 오라클이 보이고 ATS가 꺼져 있으면 사냥터가 아니라 마을
+            Zone.COMBAT -> if (!here.ats && find("ORA_NPC") != null) { DLog.i("  전투존이지만 오라클 앞(마을)"); goBack(fromTown = true); Phase.REST }
+                else Phase.HUNT
             Zone.NORMAL -> Phase.ENTER
-            Zone.SAFE -> Phase.REST
-            // 존을 못 찾으면 멈추지 않고 (Doo 12/22): ATS 중이면 이어서 사냥, 아니면 말하는 섬 여관으로 가서 바로 시작
-            Zone.UNKNOWN -> if (here.ats) Phase.HUNT else { startAtInn(); Phase.REST }
+            // 안전존이면 여관방에 들어간 뒤 MP 회복부터 (Doo 12/22): 이미 방이면 그대로, 열쇠 있으면 열쇠로, 없으면 사서
+            Zone.SAFE -> {
+                if (inRoom()) DLog.i("  이미 여관방 → 바로 시작") else goBack(fromTown = true)
+                Phase.REST
+            }
+            // 존을 못 찾으면 멈추지 않고 (Doo 12/22): ATS 중이면 이어서 사냥, 아니면 말하는 섬 여관 방에서 시작
+            Zone.UNKNOWN -> if (here.ats) Phase.HUNT else { if (!inRoom()) startAtInn(); Phase.REST }
         }
         while (true) {
             phase = when (phase) {
@@ -1232,12 +1238,13 @@ class Hunter(private val svc: TapService) {
             // 이동 기다림 (여관 앞을 벗어남). '발을 내딛는다'가 나오면 누름
             val end = now() + 10_000
             while (now() < end) {
-                if (read().zone != Zone.SAFE) break
+                // 오라클 앞도 'Combat zone'이라 존만으로는 이동했는지 모름 → 오라클이 안 보여야 이동한 것
+                if (read().zone != Zone.SAFE && find("ORA_NPC") == null) break
                 find("OPT_STEP")?.let { svc.tap(it.x, it.y); waitUntil(2000) { find("OPT_STEP") == null } }   // 창이 닫히면 바로 (예전: 1초 고정)
                 pause(250)
             }
             DLog.i("  PC방 이동 후 ${read().text()} (시도 ${tries + 1})")
-            if (read().zone == Zone.SAFE) { closeWindows(); return@repeat }
+            if (read().zone == Zone.SAFE || find("ORA_NPC") != null) { closeWindows(); return@repeat }
             pause(1200)   // [시간 필요] 던전에 내린 직후 ATS를 누르면 씹힘 (enteredByAts가 남은시간 글자로 다시 확인)
             if (enteredByAts()) return true
             if (waitFor(6000) { it.zone == Zone.COMBAT || (it.ats && (it.atsTime || it.zone == Zone.UNKNOWN)) }) return true
@@ -1689,6 +1696,7 @@ class Hunter(private val svc: TapService) {
             var moved = false
             val end = now() + 5000
             while (now() < end) {
+                if (inRoom()) { before.release(); DLog.i("  여관열쇠로 방 이동"); return }
                 val t = withContext(Dispatchers.Default) { Vision.thumb() }
                 if (t != null) { val d = Vision.sceneDiff(before, t); t.release(); if (d > 25) { moved = true; break } }
                 pause(250)
@@ -1704,7 +1712,7 @@ class Hunter(private val svc: TapService) {
         goInnByScroll()
     }
 
-    /** 시작할 때 존을 못 찾음 → 말하는 두루마리 → 말하는 섬 여관. 도착하면 따로 확인하지 않고 바로 시작 (방 대여도 안 함) */
+    /** 시작할 때 존을 못 찾음 → 말하는 두루마리 → 말하는 섬 여관 → 여관열쇠로 방에 (없으면 사서) */
     private suspend fun startAtInn() {
         setStatus("존을 못 찾음 → 말하는 두루마리 → 말하는 섬 여관")
         // 목록이 닫힐 때까지 = 눌림 (안 눌렸으면 다시, 최대 3번)
@@ -1713,19 +1721,35 @@ class Hunter(private val svc: TapService) {
             svc.tap(inn.x, inn.y)
         }) { find("TALK_INN") == null }
         if (!gone) throw Stop("말하는 섬 여관으로 이동하지 못했어요 — 말하는 두루마리를 확인하세요")
-        // 화면이 바뀔 때까지만 기다림: 여관 주인이나 안전존이 보이면 바로, 안 보여도 10초 뒤 시작
+        // 화면이 바뀔 때까지만 기다림: 여관 주인이나 안전존이 보이면 바로, 안 보여도 10초 뒤 진행
         val seen = waitUntil(10_000, 300) { CaptureService.reading?.zone == Zone.SAFE || find(Spot.INNKEEPER.tpl!!) != null }
-        DLog.i("  말섬 여관 ${if (seen) "도착" else "도착 표시를 못 봤지만"} → 바로 시작 (존 점수 ${ZoneReader.last})")
+        DLog.i("  말섬 여관 ${if (seen) "도착" else "도착 표시를 못 봤지만 진행"} (존 점수 ${ZoneReader.last})")
+        setStatus("여관열쇠 사용 → 방으로")
+        press(Spot.INN_KEY, 0)
+        if (waitUntil(5000, 300) { inRoom() }) { DLog.i("  여관열쇠로 방 이동"); return }
+        DLog.i("  여관열쇠 안 됨 → 열쇠 사서 들어감")
+        rentAndEnter()
+    }
+
+    /** 지금 여관방(실내) 안인지 — 방은 바깥이 새까매서 게임 화면 절반쯤이 검음 (녹화 실측: 방 45~59%, 마을·사냥터 최대 17%) */
+    private suspend fun inRoom(): Boolean {
+        val b = withContext(Dispatchers.Default) { Vision.blackRatio() } ?: return false
+        return b in 0.32..0.90 && (CaptureService.reading?.hp ?: 0) > 0
     }
 
     private suspend fun goInnByScroll() {
-        val pr = p
         // 사냥터에서도 말하는 두루마리로 바로 (귀환 주문서 안 씀)
         if (read().ats) { press(Spot.ATS, 0); waitFor(4000) { !it.ats } }
         setStatus("여관열쇠 없음 → 말하는 두루마리 → 말하는 섬 여관")
         val inn = openTalk("TALK_INN") ?: throw Stop("두루마리 목록에서 '말하는 섬 › 여관'을 못 찾았어요")
         svc.tap(inn.x, inn.y)
         waitFor(10_000) { it.zone == Zone.SAFE }
+        rentAndEnter()
+    }
+
+    /** 말하는 섬 여관 앞에서: 셀레나에게 열쇠 대여 → 방으로 */
+    private suspend fun rentAndEnter() {
+        val pr = p
         // 셀레나가 보이면 바로 (예전: talkWait 고정 대기). 안 보여도 아래 click이 마커 위치로 누름
         if (waitHit(Spot.INNKEEPER.tpl!!, pr.talkWait.toLong() + 5000) == null) DLog.i("  여관 도착 후 셀레나가 안 보임 → 마커 위치로")
 
