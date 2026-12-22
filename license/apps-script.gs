@@ -14,15 +14,19 @@
  *  - 30일 연장: 체크하면 만료일이 30일 늘어남 (오늘 또는 남은 만료일 기준) 후 체크 해제
  *  - 체험턴: 인증 전 쓴 턴 수 (10이 되면 체험 끝) — 0으로 고치면 체험 다시
  *  - 총턴, 첫사용, 마지막사용, 버전: 자동 기록
+ *  - 관리자: 체크한 기기만 앱에서 관리자 모드를 열 수 있음 (새 기기는 꺼짐). 칸이 없으면 맨 끝에 자동으로 생김
+ *
+ * 코드를 고친 뒤 다시 배포: [배포] → [배포 관리] → 연필(수정) → 버전 '새 버전' → [배포]  (주소 그대로)
  */
 /** 연결할 구글 시트 (주소의 /d/ 와 /edit 사이) */
 const SHEET_ID = '1sBkwpwVMyM72dyYxxagRAdwE94zftEgQqnsOhmGZdX0';
 const TRIAL = 10;
 const SHEET = '사용자';
 const HEAD = ['기기코드', '상태', '만료일', '30일 연장', '체험턴', '총턴', '첫사용', '마지막사용', '버전', '메모'];
+const ADMIN = '관리자';
 
 function setup() {
-  sheet_();
+  adminCol_(sheet_());
   // '30일 연장' 체크용 트리거 (한 번만)
   if (!ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'onSheetEdit')) {
     ScriptApp.newTrigger('onSheetEdit').forSpreadsheet(SHEET_ID).onEdit().create();
@@ -46,6 +50,18 @@ function sheet_() {
   return sh;
 }
 
+/** '관리자' 칸 번호. 없으면 맨 끝에 체크칸으로 만듦 (다른 칸과 내용은 건드리지 않음) */
+function adminCol_(sh) {
+  const last = Math.max(sh.getLastColumn(), HEAD.length);
+  const i = sh.getRange(1, 1, 1, last).getValues()[0].findIndex(v => String(v).trim() === ADMIN);
+  if (i >= 0) return i + 1;
+  const col = last + 1;
+  if (sh.getMaxColumns() < col) sh.insertColumnsAfter(sh.getMaxColumns(), col - sh.getMaxColumns());
+  sh.getRange(1, col).setValue(ADMIN).setFontWeight('bold').setBackground('#e4f3ea');
+  sh.getRange(2, col, sh.getMaxRows() - 1, 1).insertCheckboxes();
+  return col;
+}
+
 function doGet(e) {
   const p = (e && e.parameter) || {};
   const code = String(p.code || '').toUpperCase().trim();
@@ -54,6 +70,7 @@ function doGet(e) {
   lock.waitLock(8000);
   try {
     const sh = sheet_();
+    const ac = adminCol_(sh);
     const now = new Date();
     const codes = sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), 1).getValues();
     let r = -1;
@@ -63,6 +80,7 @@ function doGet(e) {
       const e0 = codes.findIndex(c => !String(c[0]).trim());
       r = e0 < 0 ? codes.length + 2 : e0 + 2;
       sh.getRange(r, 1, 1, HEAD.length).setValues([[code, '허용', '', false, 0, 0, now, now, p.v || '', '']]);
+      sh.getRange(r, ac).insertCheckboxes().setValue(false);   // 새 기기는 관리자 아님
     }
     const row = sh.getRange(r, 1, 1, HEAD.length).getValues()[0];
     const blocked = String(row[1]) === '차단';
@@ -75,11 +93,13 @@ function doGet(e) {
       sh.getRange(r, 5, 1, 2).setValues([[trial, total]]);
     }
     sh.getRange(r, 8, 1, 2).setValues([[now, p.v || row[8]]]);
+    const admin = !blocked && sh.getRange(r, ac).getValue() === true;
     return out_({
       ok: !blocked && (licensed || trial < TRIAL),
       blocked: blocked,
       expiry: exp && !isNaN(exp) ? Utilities.formatDate(exp, Session.getScriptTimeZone(), 'yyyyMMdd') : '',
       trialLeft: Math.max(0, TRIAL - trial),
+      admin: admin,
       now: now.getTime()
     });
   } finally {
