@@ -46,7 +46,17 @@ object DLog {
         lines.joinToString("\n")
     }.getOrDefault("")
 
+    /** 플로팅 바 로그 칸에 보일 최근 기록 (시:분:초 + 글) */
+    private val recentBuf = ArrayDeque<String>()
+    private val hf = SimpleDateFormat("HH:mm:ss", Locale.KOREA)
+
+    fun recent(n: Int): List<String> = synchronized(recentBuf) { recentBuf.toList().takeLast(n) }
+
     fun i(msg: String) {
+        synchronized(recentBuf) {
+            msg.lines().filter { it.isNotBlank() }.forEach { recentBuf.addLast("${hf.format(Date())} ${it.trimEnd()}") }
+            while (recentBuf.size > 60) recentBuf.removeFirst()
+        }
         if (!enabled) return
         val line = "${tf.format(Date())} $msg\n"
         io.execute {
