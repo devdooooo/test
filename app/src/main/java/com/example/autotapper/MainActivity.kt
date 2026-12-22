@@ -79,7 +79,6 @@ class MainActivity : Activity() {
 
     // 리포트
     private var expLive: TextView? = null
-    private var logInfo: TextView? = null
 
     private lateinit var updateBtn: TextView
     private var updating = false
@@ -95,6 +94,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         p = Prefs(this)
+        p.dropAdmin()
         ALog.init(this)
         window.statusBarColor = BG
         if (Build.VERSION.SDK_INT >= 23) window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
@@ -120,21 +120,8 @@ class MainActivity : Activity() {
 
         // ---- 제목 + 상태 ----
         root.addView(TextView(this).apply {
-            text = if (p.admin) "두두 오토클릭커 · 관리자" else "두두 오토클릭커"
+            text = "두두 오토클릭커"
             textSize = 24f; setTextColor(TEXT); setTypeface(null, Typeface.BOLD)
-            // 제목을 7번 연속 탭하면 관리자 모드 켜기/끄기 (모든 리포트가 관리자에게만 보임)
-            var taps = 0; var lastTap = 0L
-            setOnClickListener {
-                val t = android.os.SystemClock.uptimeMillis()
-                taps = if (t - lastTap < 600) taps + 1 else 1
-                lastTap = t
-                if (taps >= 7) {
-                    taps = 0
-                    p.admin = !p.admin
-                    toast(if (p.admin) "관리자 모드 켜짐" else "관리자 모드 꺼짐")
-                    recreate()
-                }
-            }
         })
         statusText = TextView(this).apply {
             textSize = 13f; setTextColor(SUB); setPadding(0, dp(4), 0, dp(14)); setLineSpacing(dp(2).toFloat(), 1f)
@@ -247,8 +234,7 @@ class MainActivity : Activity() {
         }!!
 
         // ---- 7. 리포트 ----
-        // 권한 (세 앱 공통): 사용자 = 나의 리포트 · 버그 리포트 보내기 / 관리자 = 모든 리포트 (위 두 개 + 동작 기록 보기·공유)
-        section("7. 리포트", if (p.admin) "나의 리포트 · 버그 리포트 보내기 · 모든 리포트 (관리자)" else "나의 리포트 · 버그 리포트 보내기", null) { body ->
+        section("7. 리포트", "나의 리포트 · 버그 리포트 보내기", null) { body ->
             label(body, "나의 리포트")
             toggleRow(body, "실행 중 경험치 기록", p.expRecord).setOnCheckedChangeListener { _, on -> p.expRecord = on }
             hint(body, "▶ 실행 중 30초마다 화면 왼쪽 아래 레벨·경험치 %(예: Lv.56 45.2323%)를 읽고, 10분마다(또는 일시정지할 때) 기록해요. " +
@@ -266,23 +252,6 @@ class MainActivity : Activity() {
                         toast("보내는 중…")
                         LogUpload.send(this, et.text.toString()) { _, msg -> ui.post { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() } }
                     }.setNegativeButton("취소", null).show()
-            }
-
-            if (p.admin) {
-                label(body, "모든 리포트 (관리자)")
-                hint(body, "시작·정지, 감지해서 누른 터치(물약·알림·디버프), 경험치 판독과 리포트 기록을 남겨요. [Claude에게 보내기]로 공유할 수 있어요.")
-                logInfo = info(body)
-                pill(body, "동작 기록 보기", CARD, TEXT, stroke = true) {
-                    val tv = TextView(this).apply {
-                        text = ALog.tail(400).ifEmpty { "기록이 없어요" }; textSize = 11f; setTextIsSelectable(true)
-                        setPadding(dp(16), dp(12), dp(16), dp(12))
-                    }
-                    android.app.AlertDialog.Builder(this).setTitle("동작 기록 (최근 400줄)")
-                        .setView(ScrollView(this).apply { addView(tv) }).setPositiveButton("닫기", null).show()
-                }
-                pill(body, "Claude에게 보내기 (공유)", CARD, TEXT, stroke = true) { ALog.share(this) }
-                pill(body, "동작 기록 지우기", CARD, DANGER, stroke = true) { ALog.clear(); toast("기록을 지웠어요") }
-                pill(body, "관리자 모드 끄기", CARD, TEXT, stroke = true) { p.admin = false; recreate() }
             }
         }
         built = true
@@ -380,8 +349,7 @@ class MainActivity : Activity() {
         label(body, "리포트")
         guide(body,
             "7. 리포트 → 나의 리포트: 실행 중 경험치(Lv.56 45.2323%)를 읽어 시간당·일간·주간으로 보여줘요",
-            "이상하게 움직이면 [버그 리포트 보내기] (글자 기록만, 7일 보관)",
-            "관리자는 앱 제목을 7번 연속 탭 → 모든 리포트(동작 기록 보기·공유)")
+            "이상하게 움직이면 [버그 리포트 보내기] (글자 기록만, 7일 보관)")
 
         label(body, "팁")
         guide(body,
@@ -604,7 +572,6 @@ class MainActivity : Activity() {
         colorLive.text = "HP 판독\n${p.lastColor}"
         keyList.text = keyListText()
         expLive?.text = "마지막으로 읽은 경험치: ${p.lastExp}"
-        logInfo?.text = ALog.sizeText()
     }
 
     private fun loadFields() {

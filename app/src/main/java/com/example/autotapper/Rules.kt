@@ -128,7 +128,7 @@ object Rules {
 /** 설정 프로필: 현재 설정 전체를 이름 붙여 저장 / 불러오기 */
 object Profiles {
     /** 프로필에 넣지 않는 값 (실행 상태, 진단용 기록) */
-    private val SKIP = setOf("running", "lastColor", "lastNoti", "overlayError", "profileName")
+    private val SKIP = setOf("running", "lastColor", "lastNoti", "overlayError", "profileName", "admin")
 
     private fun store(ctx: Context) = ctx.applicationContext.getSharedPreferences("profiles", Context.MODE_PRIVATE)
     private fun cfg(ctx: Context) = ctx.applicationContext.getSharedPreferences("cfg", Context.MODE_PRIVATE)
@@ -151,6 +151,7 @@ object Profiles {
         val o = JSONObject(js)
         val e = cfg(ctx).edit()
         o.keys().forEach { k ->
+            if (k in SKIP) return@forEach
             val it = o.getJSONObject(k)
             when (it.getString("t")) {
                 "b" -> e.putBoolean(k, it.getBoolean("v"))

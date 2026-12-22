@@ -1,7 +1,6 @@
 package com.example.autotapper
 
 import android.content.Context
-import android.content.Intent
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -9,7 +8,7 @@ import java.util.Locale
 
 /**
  * 동작 기록 (글자만): 시작·정지·감지해서 누른 터치·경험치 판독 등.
- * [버그 리포트 보내기]로 로그 관리 서버에 보내고, 관리자는 [모든 리포트]에서 보거나 공유함.
+ * [버그 리포트 보내기]로 로그 관리 서버에 보냄.
  * files/log.txt — 3000줄 넘으면 앞부분을 버림.
  */
 object ALog {
@@ -36,21 +35,4 @@ object ALog {
     @Synchronized fun tail(maxLines: Int): String = runCatching {
         file?.takeIf { it.exists() }?.readLines()?.takeLast(maxLines)?.joinToString("\n") ?: ""
     }.getOrDefault("")
-
-    @Synchronized fun clear() { runCatching { file?.delete() }; count = 0 }
-
-    fun sizeText(): String {
-        val n = runCatching { file?.takeIf { it.exists() }?.readLines()?.size ?: 0 }.getOrDefault(0)
-        return "기록 ${n}줄 (최대 ${MAX_LINES}줄 보관)"
-    }
-
-    /** 관리자: 기록을 글자로 공유 (Claude 앱 등) */
-    fun share(ctx: Context) {
-        val i = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "두두 오토클릭커 기록")
-            putExtra(Intent.EXTRA_TEXT, "두두 오토클릭커 기록 — 원인 찾아줘\n\n" + tail(1500))
-        }
-        ctx.startActivity(Intent.createChooser(i, "기록 보내기").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }
 }
