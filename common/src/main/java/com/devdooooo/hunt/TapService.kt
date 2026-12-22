@@ -378,14 +378,17 @@ abstract class TapService : AccessibilityService() {
     /** 로그창 맨 위에 한 줄 추가 */
     fun logRow(msg: String) { DLog.i("  안내: ${msg.replace('\n', ' ')}"); DLog.step(msg); updateStatusText() }
 
+    /** 폭 [w]에 안 들어가면 끝을 …로 줄임 */
+    private fun oneLine(t: String, paint: android.graphics.Paint, w: Float) =
+        if (paint.measureText(t) <= w) t
+        else t.take(paint.breakText(t, true, (w - paint.measureText("…")).coerceAtLeast(0f), null)).trimEnd() + "…"
+
     /** 상태 글. 동작 중 로그창은 채팅창처럼 기록이 한 줄씩, 새것이 맨 위 (넘치면 맨 아래 줄부터 사라짐) */
     private fun updateStatusText(fixed: String? = null) {
         if (fixed != null) fixedStatus = fixed
         val v = statusView ?: return
         if (compact) {
-            val rows = DLog.recentSteps().take(logRows).joinToString("\n") {
-                android.text.TextUtils.ellipsize(it, v.paint, logTextW, android.text.TextUtils.TruncateAt.END)
-            }
+            val rows = DLog.recentSteps().take(logRows).joinToString("\n") { oneLine(it, v.paint, logTextW) }
             if (v.text.toString() != rows) v.text = rows
             return
         }
