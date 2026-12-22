@@ -1395,8 +1395,8 @@ class Hunter(private val svc: TapService) {
     private var dmgNeed = 0
     private var whetBought = false
 
-    private fun whetItem(): BiusItem? =
-        if (dmgNeed > 0 && !whetBought) BiusItem(null, "ROW_WHET", 278f / 100f, 51f / 29f, "숫돌", null, dmgNeed.coerceIn(1, 99)) else null
+    private fun whetItem(n: Int = dmgNeed.coerceIn(1, 14)): BiusItem? =
+        if (dmgNeed > 0 && !whetBought && n > 0) BiusItem(null, "ROW_WHET", 278f / 100f, 51f / 29f, "숫돌", null, n.coerceIn(1, 14)) else null
 
     /** Tab 키를 정해 두었고 퍼플 화면에서 찾았는지 */
     private fun invReady(): Boolean { val k = p.key(Spot.INVEN); return k == Key.POS || (k != Key.NONE && keys.containsKey(k)) }
@@ -1455,11 +1455,33 @@ class Hunter(private val svc: TapService) {
     }
 
     /** 마을에서 아직 숫돌을 못 샀으면 오렌 비우스에서 사고 → 수리 */
+    /** 숫돌은 한 번에 최대 14개까지만 삼 */
+    private val WHET_MAX = 14
+
+    /** 가지고 있는 숫돌 개수 (퀵슬롯 F2 탭 F12). 칸이 비어 있으면 0 */
+    private suspend fun readWhetHave(): Int {
+        if (p.key(Spot.WHET) == Key.NONE) return 0
+        openTab(2); pause(300)
+        CaptureService.wantAt = now(); pause(150)
+        var n = withContext(Dispatchers.Default) { Vision.readSlotCount(svc, Vision.slotBox(12)) }
+        if (n == null) { pause(300); n = withContext(Dispatchers.Default) { Vision.readSlotCount(svc, Vision.slotBox(12)) } }
+        tabReset()
+        DLog.i("  가지고 있는 숫돌 (F2 탭 F12): ${n ?: "못 읽음 → 0"}")
+        return n ?: 0
+    }
+
     private suspend fun repairTrip() {
         if (!whetBought) {
-            if (!atOren) goTown()
-            buyAllAtBius(listOfNotNull(whetItem()))
-            atOren = false
+            // 필요한 숫돌 = 손상도(최대 14) − 이미 가진 숫돌 → 모자란 만큼만 삼
+            val want = dmgNeed.coerceIn(1, WHET_MAX)
+            val have = readWhetHave()
+            val buy = (want - have).coerceAtLeast(0)
+            EventLog.add(svc, EventLog.Kind.INFO, "숫돌: 손상도 $dmgNeed · 필요 $want (최대 $WHET_MAX) · 가진 것 $have → ${if (buy > 0) "${buy}개 구매" else "안 삼"}")
+            if (buy > 0) {
+                if (!atOren) goTown()
+                buyAllAtBius(listOfNotNull(whetItem(buy)))
+                atOren = false
+            }
         }
         repairWeapon(dmgNeed)
         dmgNeed = 0; whetBought = false
