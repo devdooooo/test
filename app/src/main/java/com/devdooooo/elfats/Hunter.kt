@@ -473,14 +473,39 @@ class Hunter(private val svc: TapService) {
     }
 
     // ---------- 전체 흐름 ----------
+    /** 존 글자가 두 번 연속 같게 읽힐 때까지 다시 읽음 (최대 3초). 못 읽으면 null + 점수 기록 */
+    private suspend fun rereadZone(): Reading? {
+        var prev: Reading? = CaptureService.reading; var same = 0
+        val end = now() + 3000
+        while (now() < end) {
+            pause(POLL)
+            val r = CaptureService.reading ?: continue
+            if (r === prev) continue
+            same = if (r.zone != Zone.UNKNOWN && r.zone == prev?.zone) same + 1 else 0
+            prev = r
+            if (same >= 1) { DLog.i("  다시 읽음: ${r.text()} [${ZoneReader.last}]"); return r }
+        }
+        DLog.i("  존 글자를 다시 읽어도 못 읽음 [${ZoneReader.last}]"); DLog.shot("zone_unknown", force = true)
+        return null
+    }
+
+    /** 시작할 때 세이프티존을 못 찾음 → 말하는 두루마리 › 말하는 섬 여관. 도착하면(또는 잠깐 기다린 뒤) 바로 시작 */
+    private suspend fun innThenStart() {
+        setStatus("시작 · 세이프티존 못 찾음 → 말하는 섬 여관")
+        EventLog.add(svc, EventLog.Kind.INFO, "시작: 세이프티존을 못 찾음 → 말하는 섬 여관으로 가서 시작")
+        if (!openTalk("TALK_INN") || !click(Spot.TALK_INN, 1500, 300, fallback = false))
+            throw Stop("세이프티존을 못 찾았고, 두루마리 목록에서 '말하는 섬 › 여관'도 못 찾았어요")
+        waitFor(5000) { it.zone == Zone.SAFE }   // 화면이 바뀌는 동안만 — 못 읽어도 멈추지 않고 시작
+    }
+
     private suspend fun run() {
         val pr0 = p
         val scr = Util.screenSize(svc)
         DLog.i("===== 시작 v${Updater.currentName(svc)} (빌드 ${Updater.currentCode(svc)}) 화면 ${scr.x}x${scr.y} · 키 " +
             Spot.values().filter { it.isAction }.joinToString(" ") { "${it.short}=${pr0.key(it).label}" } +
             " · HP귀환${pr0.hpReturn} 화살귀환${pr0.arrowMin} 심연${pr0.huntAbyss} 디버프${pr0.debuffMode}")
-        val first = read()
-        DLog.i("  첫 판독: ${first.text()}")
+        var first = read()
+        DLog.i("  첫 판독: ${first.text()} [${ZoneReader.last}]")
         DLog.shot("start", force = true)
         turnStartAt = now(); expStart = null
         locateKeys()
@@ -493,29 +518,38 @@ class Hunter(private val svc: TapService) {
         resumeHunt = false
         // 지난 실행에서 남은 '오렌 도착' 표시는 믿지 않음 (멈춘 뒤 캐릭터를 움직였을 수 있음) — v0.32.0 녹화: 오렌 마을 다른 자리에서 비우스 좌표만 누름
         atOren = false
-        val resume = first.ats && (first.zone == Zone.COMBAT || first.zone == Zone.UNKNOWN || first.atsTime || (pr0.field && first.zone == Zone.NORMAL))
+        fun hunting(r: Reading) = r.ats && (r.zone == Zone.COMBAT || r.zone == Zone.UNKNOWN || r.atsTime || (pr0.field && r.zone == Zone.NORMAL))
+        var resume = hunting(first)
+        // 처음에 떠 있는 창(인벤토리·상점·대화창 등)을 ESC 3번으로 닫고 시작 — 창이 가리면 개수·NPC를 못 찾음 (v0.32.3 녹화: 인벤토리 열린 채 시작)
+        if (!resume) {
+            keys[Key.ESC]?.let { e ->
+                setStatus("시작 · ESC로 떠 있는 창 닫기")
+                repeat(3) { svc.tap(e.x, e.y); pause(350) }
+            }
+            // 창을 닫은 뒤 존을 다시 읽음 (첫 판독은 창에 가렸을 수 있음, v0.37.3 리포트)
+            rereadZone()?.let { first = it }
+            resume = hunting(first)
+        }
         if (resume) {
             if (!License.canRun(svc)) throw Stop("🔑 ${License.statusText(svc)}")
             EventLog.add(svc, EventLog.Kind.INFO, "시작: ATS가 사냥터에서 돌고 있음 → 바로 사냥 관리")
             resumeHunt = true
         }
-        // 처음에 떠 있는 창(인벤토리·상점·대화창 등)을 ESC 3번으로 닫고 시작 — 창이 가리면 개수·NPC를 못 찾음 (v0.32.3 녹화: 인벤토리 열린 채 시작)
-        if (!resume) keys[Key.ESC]?.let { e ->
-            setStatus("시작 · ESC로 떠 있는 창 닫기")
-            repeat(3) { svc.tap(e.x, e.y); pause(350) }
-        }
+        var fromInn = false
         var phase = if (resume) Phase.HUNT else when (first.zone) {
             Zone.COMBAT -> Phase.HUNT
             Zone.NORMAL -> if (pr0.field) Phase.HUNT else Phase.ENTER
             Zone.SAFE -> Phase.REST
-            Zone.UNKNOWN -> throw Stop("존 글자(Safety zone 등)를 못 읽었어요 — 위치 › 감지 › '존'을 글자 위에 맞춰 주세요")
+            // 세이프티존을 못 찾음 → 말하는 두루마리로 말하는 섬 여관 → 바로 평소 순서대로 시작 (Doo 12/22)
+            Zone.UNKNOWN -> { innThenStart(); fromInn = true; Phase.REST }
         }
         while (true) {
             phase = when (phase) {
                 Phase.REST -> {
                     if (turn == 0 && !License.canRun(svc)) throw Stop("🔑 ${License.statusText(svc)}")
                     // 처음 시작(마을)일 때는 늘 F1 탭 → 말하는 두루마리로 오렌 텔레포터부터 (Doo: 빠지면 안 됨)
-                    if (turn == 0 && !atOren) {
+                    if ((turn == 0 || fromInn) && !atOren) {
+                        fromInn = false
                         setStatus("시작 · F1 → 말하는 두루마리")
                         tabDirty = true; tabReset(); pause(250)
                         goTown()

@@ -6,49 +6,67 @@ import org.opencv.core.Core
 import org.opencv.core.CvType
 import org.opencv.core.Mat
 import org.opencv.core.MatOfByte
+import org.opencv.core.MatOfDouble
+import org.opencv.core.Rect
 import org.opencv.core.Size
 import org.opencv.imgcodecs.Imgcodecs
 import org.opencv.imgproc.Imgproc
 
 /**
  * 존 글자(Safety / Normal / Combat zone)를 글자 모양 + 색으로 읽음.
- * 색만 보면 눈밭·얼음 배경에서 틀려서(얼음 = 청록 → '안전존'으로 오인) 이미지 맞추기로 바꿈.
- * 존 글자 둘레(기준 좌표 가로 260 × 세로 60)를 반 크기(130×30)로 줄여서
- * 흑백 모양 일치 + (빨강−파랑) 색 일치를 더한 점수가 가장 높은 것. 애매하면 null.
+ * 존 글자 둘레(기준 좌표 가로 260 × 세로 60)를 반 크기(130×30)로 줄이고 (빨강−파랑) 값만 남긴 뒤 글자 모양을 맞춤:
+ * Safety = 파란 글자(값이 낮음), Combat = 빨간 글자(값이 높음)라 배경이 눈밭·흙길·밤이어도 서로 반대로 나옴.
+ * 12/22: 예전엔 흑백 모양 점수도 더했는데, 밝은 배경(눈밭)에선 글자가 배경보다 어두워 뒤집혀서 두 점수가 비슷해져 '존?'이 됐음.
+ * 녹화 화면 1014장: 못 읽던 게임 화면 약 250장을 맞게 읽음, 다른 존으로 바뀐 것 없음 (흐린 전투존 1장은 못 읽음으로). 애매하면 null.
  */
 object ZoneReader {
-    private class T(val gray: Mat, val rb: Mat)
-    private var tpl: Map<Zone, T>? = null
+    private var tpl: Map<Zone, Mat>? = null
 
-    @Synchronized private fun load(ctx: Context): Map<Zone, T>? {
+    /** 점수 기준: 1등이 이 이상, 2등과 차이가 GAP 이상, 글자 자리의 색 변화(표준편차)가 MIN_STD 이상 (어두운 설정 창의 줄무늬 제외) */
+    private const val MIN = 0.55
+    /** 아주 흰 점이 많으면(노멀존 흰 글자일 수 있음) 더 엄격하게 */
+    private const val MIN_WHITE = 0.65
+    private const val GAP = 0.12
+    private const val MIN_STD = 5.0
+
+    @Synchronized private fun load(ctx: Context): Map<Zone, Mat>? {
         tpl?.let { return it }
         if (!Vision.init(ctx)) return null
-        val m = HashMap<Zone, T>()
-        for ((z, n) in listOf(Zone.SAFE to "ZONE_SAFE", Zone.NORMAL to "ZONE_NORMAL", Zone.COMBAT to "ZONE_COMBAT")) {
+        val m = HashMap<Zone, Mat>()
+        for ((z, n) in listOf(Zone.SAFE to "ZONE_SAFE", Zone.COMBAT to "ZONE_COMBAT_C")) {
             val bytes = runCatching { ctx.assets.open("tpl/$n.png").use { it.readBytes() } }.getOrNull() ?: return null
             val bgr = Imgcodecs.imdecode(MatOfByte(*bytes), Imgcodecs.IMREAD_COLOR)
-            m[z] = chans(bgr, bgrOrder = true)
+            m[z] = redBlue(bgr, 2, 0)
             bgr.release()
         }
         tpl = m
         return m
     }
 
-    /** 흑백(float) + 빨강−파랑(float) */
-    private fun chans(src: Mat, bgrOrder: Boolean): T {
-        val g = Mat()
-        Imgproc.cvtColor(src, g, if (bgrOrder) Imgproc.COLOR_BGR2GRAY else Imgproc.COLOR_RGBA2GRAY)
-        val gf = Mat(); g.convertTo(gf, CvType.CV_32F); g.release()
+    /** 빨강−파랑(float). [ri], [bi] = 빨강·파랑 채널 번호 */
+    private fun redBlue(src: Mat, ri: Int, bi: Int): Mat {
         val ch = ArrayList<Mat>(); Core.split(src, ch)
         val r = Mat(); val b = Mat()
-        ch[if (bgrOrder) 2 else 0].convertTo(r, CvType.CV_32F)
-        ch[if (bgrOrder) 0 else 2].convertTo(b, CvType.CV_32F)
+        ch[ri].convertTo(r, CvType.CV_32F); ch[bi].convertTo(b, CvType.CV_32F)
         ch.forEach { it.release() }
         val rb = Mat(); Core.subtract(r, b, rb); r.release(); b.release()
-        return T(gf, rb)
+        return rb
     }
 
-    var last = ""; private set
+    /** [t] 모양이 가장 잘 맞는 자리의 점수와 그 자리의 색 변화(표준편차) */
+    private fun score(rb: Mat, t: Mat): Pair<Double, Double> {
+        val res = Mat(); Imgproc.matchTemplate(rb, t, res, Imgproc.TM_CCOEFF_NORMED)
+        val mm = Core.minMaxLoc(res); res.release()
+        val roi = rb.submat(Rect(mm.maxLoc.x.toInt(), mm.maxLoc.y.toInt(), t.cols(), t.rows()))
+        val mean = MatOfDouble(); val sd = MatOfDouble()
+        Core.meanStdDev(roi, mean, sd)
+        val s = sd.get(0, 0)[0]
+        roi.release(); mean.release(); sd.release()
+        return mm.maxVal to s
+    }
+
+    /** 마지막 판독 점수 (기록용) */
+    @Volatile var last = ""; private set
 
     /** 캡처 프레임에서 존 읽기. 애매하거나 실패하면 null */
     fun read(ctx: Context, img: Image, p: Prefs): Zone? = runCatching {
@@ -70,7 +88,7 @@ object ZoneReader {
             rgba.put(yy, 0, row)
         }
         buf.rewind()
-        // 1) 흰 글자(Normal) 먼저: 존 글자 칸(±94 × ±17)에서 아주 흰 점 비율 + 분홍 점 비율
+        // 흰 글자(Normal) 확인용: 존 글자 칸(±94 × ±17)에서 아주 흰 점 비율 + 분홍 점 비율
         val bw = (94 * lm.s).toInt(); val bh = (17 * lm.s).toInt()
         val bx0 = (zx - x0 - bw).toInt().coerceIn(0, cw - 1); val bx1 = (zx - x0 + bw).toInt().coerceIn(bx0 + 1, cw)
         val by0 = (zy - y0 - bh).toInt().coerceIn(0, chh - 1); val by1 = (zy - y0 + bh).toInt().coerceIn(by0 + 1, chh)
@@ -89,25 +107,20 @@ object ZoneReader {
             yy2 += 2
         }
         val wf = white.toFloat() / maxOf(n, 1); val pf = pink.toFloat() / maxOf(n, 1)
-        if (wf >= 0.035f && pf < 0.02f) { rgba.release(); last = "흰%.3f 분홍%.3f → 노멀".format(wf, pf); return Zone.NORMAL }
-
-        // 2) Safety / Combat 은 글자 모양 + 색 이미지 맞추기
+        // 1) Safety(파랑) / Combat(빨강): 빨강−파랑 이미지에서 글자 모양 맞추기
         val small = Mat(); Imgproc.resize(rgba, small, Size(130.0, 30.0), 0.0, 0.0, Imgproc.INTER_AREA); rgba.release()
-        val c = chans(small, bgrOrder = false); small.release()
-        val sc = HashMap<Zone, Double>()
-        val res = Mat()
-        for ((z, tt) in t) {
-            Imgproc.matchTemplate(c.gray, tt.gray, res, Imgproc.TM_CCOEFF_NORMED); val a = Core.minMaxLoc(res).maxVal
-            Imgproc.matchTemplate(c.rb, tt.rb, res, Imgproc.TM_CCOEFF_NORMED); val b = Core.minMaxLoc(res).maxVal
-            sc[z] = a + b
-        }
-        res.release(); c.gray.release(); c.rb.release()
-        val sS = sc[Zone.SAFE] ?: 0.0; val sC = sc[Zone.COMBAT] ?: 0.0
-        last = "흰%.3f 분홍%.3f 안전%.2f 전투%.2f".format(wf, pf, sS, sC)
-        when {
-            sS >= 0.9 && sS - sC >= 0.15 -> Zone.SAFE
-            sC >= 0.9 && sC - sS >= 0.15 -> Zone.COMBAT
+        val rb = redBlue(small, 0, 2); small.release()
+        val (sS, dS) = score(rb, t.getValue(Zone.SAFE)); val (sC, dC) = score(rb, t.getValue(Zone.COMBAT))
+        rb.release()
+        val min = if (wf >= 0.035f) MIN_WHITE else MIN
+        val z = when {
+            sS >= min && sS - sC >= GAP && dS >= MIN_STD -> Zone.SAFE
+            sC >= min && sC - sS >= GAP && dC >= MIN_STD -> Zone.COMBAT
+            // 2) 둘 다 아니고 아주 흰 글자가 있으면 Normal
+            wf >= 0.035f && pf < 0.02f -> Zone.NORMAL
             else -> null
         }
+        last = "안전%.2f(±%.0f) 전투%.2f(±%.0f) 흰%.3f 분홍%.3f → %s".format(sS, dS, sC, dC, wf, pf, z?.label ?: "존?")
+        z
     }.getOrNull()
 }
