@@ -40,6 +40,9 @@ class TapService : AccessibilityService() {
     companion object {
         @Volatile var instance: TapService? = null
         const val ALERT_CH = "elfats_alert"
+        /** 화면에 띄운 바·로그 창 전부 — 바를 바꿀 때 하나도 안 남기고 지우려고 (예전 서비스가 띄운 것까지) */
+        private val barViews = ArrayList<View>()
+        private const val TURN_PKG = "com.devdooooo.turnhunt"
     }
 
     private val h = Handler(Looper.getMainLooper())
@@ -287,11 +290,18 @@ class TapService : AccessibilityService() {
     private var foldBtn: BarButton? = null
     private var scrollView: View? = null
 
-    /** 접기 — 정지 상태: 버튼 줄·상태 숨김 (이동 + 펼치기만 남음) / 동작 중: 로그 숨김 */
+    /** 접기 — 정지 상태: 버튼 줄·상태 숨김 (이동 + 펼치기만 남음) / 동작 중: 로그 숨기고 버튼 줄은 왼쪽 맨 아래로 */
     private fun applyFold() {
         val f = Prefs(this).let { if (compact) it.runLogHidden else it.barFolded }
-        if (compact) logBox?.visibility = if (f || barHidden) View.GONE else View.VISIBLE
-        else {
+        if (compact) {
+            logBox?.visibility = if (f || barHidden) View.GONE else View.VISIBLE
+            // 접으면 버튼 줄이 로그 자리(왼쪽 맨 아래)로 내려가고, 펼치면 로그 위로
+            val b = bar; val lp = barLp; val y = if (f) 0 else runBarY
+            if (b != null && lp != null && lp.y != y) {
+                lp.y = y
+                runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).updateViewLayout(b, lp) }
+            }
+        } else {
             scrollView?.visibility = if (f) View.GONE else View.VISIBLE
             statusView?.visibility = if (f) View.GONE else View.VISIBLE
         }
@@ -301,6 +311,8 @@ class TapService : AccessibilityService() {
     private var bar: LinearLayout? = null
     private var barLp: WindowManager.LayoutParams? = null
     private var logBox: View? = null
+    /** 동작 중 바가 로그 위에 있을 때 높이 (화면 아래에서 px) */
+    private var runBarY = 0
     private var playBtn: BarButton? = null
     private var editBtn: BarButton? = null
     private var recBtn: BarButton? = null
@@ -490,7 +502,7 @@ class TapService : AccessibilityService() {
         }
         layout.addView(statusView)
 
-        wm.addView(layout, lp)
+        wm.addView(layout, lp); barViews += layout
         bar = layout
         barLp = lp
     }
@@ -522,7 +534,7 @@ class TapService : AccessibilityService() {
             background = GradientDrawable().apply { setColor(0xB3141414.toInt()); cornerRadius = 8 * dp }
         }
         wm.addView(statusView, cornerLp(touch = false).apply { width = logW; height = logH; if (narrow) x = rowW })
-        logBox = statusView
+        logBox = statusView?.also { barViews += it }
 
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -538,11 +550,12 @@ class TapService : AccessibilityService() {
         foldBtn = btn(BarIcon.CHEVRON_L, "접기", 0xFFB0B0B0.toInt()) { p.runLogHidden = !p.runLogHidden; applyFold() }
 
         val lp = cornerLp(touch = true).apply {
-            width = rowW; y = if (narrow) 0 else logH + (3 * dp).toInt()
+            runBarY = if (narrow) 0 else logH + (3 * dp).toInt()
+            width = rowW; y = runBarY
             // 실행 중엔 폰 화면이 꺼지지 않게 (자동 터치는 '사용자 조작'으로 안 쳐서 화면 꺼짐 시간이 지나면 꺼짐 → 캡처가 검게 멈춤, 12/22)
             flags = flags or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
         }
-        wm.addView(layout, lp)
+        wm.addView(layout, lp); barViews += layout
         bar = layout
         barLp = lp
     }
@@ -643,9 +656,19 @@ class TapService : AccessibilityService() {
 
     private fun removeBar() {
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        bar?.let { runCatching { wm.removeView(it) } }
-        logBox?.let { runCatching { wm.removeView(it) } }
+        // 바로 지움 (removeView 는 다음 차례로 미뤄져서 새 바와 잠깐 겹침). 실패하면 안 보이게라도 하고 기록
+        for (v in barViews) runCatching { wm.removeViewImmediate(v) }.onFailure { e ->
+            if (v.isAttachedToWindow) { DLog.i("플로팅 바 지우기 실패: $e"); v.visibility = View.GONE }
+        }
+        barViews.clear()
         bar = null; barLp = null; logBox = null; playBtn = null; editBtn = null; recBtn = null; learnBtn = null; statusView = null; foldBtn = null; scrollView = null
+    }
+
+    /** 턴사냥 앱도 접근성이 켜져 있으면 그 앱의 바(모양이 같음)가 위에 남아 바가 두 개로 보임 → 알려 줌 (다른 앱의 창은 여기서 못 닫음) */
+    fun warnTurnBar() {
+        val on = android.provider.Settings.Secure.getString(contentResolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)?.contains("$TURN_PKG/") == true
+        DLog.i("플로팅 바: 요정사냥 창 ${barViews.size}개 (동작 중 $compact) · 턴사냥 접근성 ${if (on) "켜짐" else "꺼짐"}")
+        if (on) Toast.makeText(this, "위에 바가 남아 있으면 턴사냥 앱의 바예요 — 그 바에서 [끄기]를 눌러 주세요", Toast.LENGTH_LONG).show()
     }
 
     fun resetOverlay() {
@@ -731,6 +754,8 @@ object Controller {
         p.running = true
         svc.hunter.start()
         svc.refreshPlay()
+        svc.showOverlay()   // [끄기]로 바를 닫아 둔 채 앱에서 시작해도 왼쪽 아래 바가 열리게
+        svc.warnTurnBar()
         Toast.makeText(ctx, "요정사냥 시작", Toast.LENGTH_SHORT).show()
         return true
     }
