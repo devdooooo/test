@@ -5,8 +5,8 @@ def bars():
     d = sh("shell", "dumpsys", "window", "windows"); r = {}
     for b in re.split(r"\n  Window #", d)[1:]:
         for a, p in P.items():
-            if re.search(r"ty=ACCESSIBILITY_OVERLAY", b) and (f"package={p} " in b or f"package={p}\n" in b):
-                r.setdefault(a, []).append("isVisible=true" in b or ("mHasSurface=true" in b and "mViewVisibility=0x0" in b))
+            if re.search(r"ty=(ACCESSIBILITY_OVERLAY|2032)", b) and (f"package={p} " in b or f"package={p}\n" in b):
+                r.setdefault(a, []).append("mViewVisibility=0x0" in b)
     return {a: sum(v) for a, v in r.items()}
 def debug():
     print("DBG prefs", sh("shell", "run-as", P["turnhunt"], "cat", "shared_prefs/cfg.xml")[:300].replace("\n", " "))
