@@ -61,6 +61,7 @@ class CaptureService : Service() {
             return START_NOT_STICKY
         }
         startFg()
+        ALog.init(this)
 
         val code = intent?.getIntExtra(EXTRA_CODE, Activity.RESULT_CANCELED) ?: Activity.RESULT_CANCELED
         @Suppress("DEPRECATION")
@@ -156,10 +157,12 @@ class CaptureService : Service() {
         val now0 = SystemClock.uptimeMillis()
         val wantDebuff = !debuffBusy && now0 - lastDebuff >= p.debuffInterval.coerceAtLeast(100) &&
             (Debuff.testActive(now0) || (p.running && p.debuffEnabled)) && Util.isLandscape(this)
-        if (rules.isEmpty() && !wantDebuff) return
+        val wantExp = !expBusy && p.running && p.expRecord && now0 - lastExpRead >= ExpTracker.READ_EVERY && Util.isLandscape(this)
+        if (rules.isEmpty() && !wantDebuff && !wantExp) return
         val img = reader?.acquireLatestImage() ?: return  // 화면 변화가 없으면 새 프레임이 없음
         try {
             if (wantDebuff) runCatching { startDebuff(img, p) }
+            if (wantExp) runCatching { startExp(img) }
             val plane = img.planes[0]
             val buf = plane.buffer
             val t = SystemClock.uptimeMillis()
@@ -175,6 +178,7 @@ class CaptureService : Service() {
                     if (pct > p.hpThreshold + 10) hpArmed = true
                     if (p.running && hpArmed && pct <= p.hpThreshold && t - lastHpTap >= p.colorCooldown) {
                         hpArmed = false; lastHpTap = t
+                        ALog.i("❤ HP $pct% ≤ ${p.hpThreshold}% → 물약 C (${rule.tx},${rule.ty}) 터치")
                         TapService.instance?.triggerTaps(listOf(rule.tx.toFloat() to rule.ty.toFloat()))
                     }
                 }
@@ -186,6 +190,39 @@ class CaptureService : Service() {
             }
         } finally {
             img.close()
+        }
+    }
+
+    // ---------- 리포트용 경험치 판독 (별도 스레드, 30초마다) ----------
+    private val expExec = java.util.concurrent.Executors.newSingleThreadExecutor()
+    @Volatile private var expBusy = false
+    private var lastExpRead = 0L
+    private var expMiss = 0
+
+    private fun startExp(img: android.media.Image) {
+        val plane = img.planes[0]
+        val rowPx = plane.rowStride / plane.pixelStride
+        val w = img.width; val hgt = img.height
+        val bmp = android.graphics.Bitmap.createBitmap(rowPx, hgt, android.graphics.Bitmap.Config.ARGB_8888)
+        plane.buffer.rewind()
+        bmp.copyPixelsFromBuffer(plane.buffer)
+        plane.buffer.rewind()
+        expBusy = true
+        lastExpRead = SystemClock.uptimeMillis()
+        expExec.execute {
+            try {
+                val e = ExpReader.read(this, bmp, w, hgt)
+                val p = Prefs(this)
+                if (e != null) {
+                    expMiss = 0
+                    p.lastExp = e.text()
+                    if (p.running) ExpTracker.onRead(this, e)
+                } else if (++expMiss == 3) {
+                    p.lastExp = "못 읽음 (화면 왼쪽 아래 레벨·경험치 숫자가 보이는지 확인)"
+                    ALog.i("📈 경험치 3번 연속 못 읽음")
+                }
+            } catch (_: Throwable) {
+            } finally { bmp.recycle(); expBusy = false }
         }
     }
 
@@ -256,6 +293,7 @@ class CaptureService : Service() {
             if (debuffHits[i] >= 2 && now - debuffFired[i] >= p.debuffCooldown) {
                 debuffFired[i] = now
                 TapService.instance?.triggerRepeat(d.x.toFloat(), d.y.toFloat(), d.times, d.delayMs)
+                ALog.i("🌀 디버프 ${d.name} ${(sc[i] * 100).toInt()}% → D (${d.x},${d.y}) ×${d.times}")
                 break   // 한 번에 하나씩
             }
         }

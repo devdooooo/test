@@ -39,6 +39,14 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <!-- 나의 리포트 팝업 -->
+        <activity
+            android:name=".ReportActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Material.Light.Dialog.NoActionBar" />
+
         <!-- 화면 녹화 허용용 투명 화면 -->
         <activity
             android:name=".ProjectionActivity"

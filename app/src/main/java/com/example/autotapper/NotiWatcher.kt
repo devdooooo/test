@@ -42,6 +42,7 @@ class NotiWatcher : NotificationListenerService() {
                 return result("❌ 앱 패키지 불일치 (설정값: $pkg)")
         }
 
+        ALog.init(this)
         val rules = Rules.noti(this)
         if (rules.isEmpty()) {
             if (isTest) toast("테스트: 알림 규칙(N)이 없어요 (🎯 +알림)")
@@ -81,6 +82,7 @@ class NotiWatcher : NotificationListenerService() {
             })
         }
         svc?.triggerRepeat(rule.x.toFloat(), rule.y.toFloat(), rule.times, rule.delayMs)
+        ALog.i("🔔 알림 감지 → N (${rule.x},${rule.y}) ×${rule.times}")
     }
 
     /** 앱 업데이트 등으로 연결이 끊기면 다시 연결 요청 */

@@ -68,6 +68,14 @@ class Prefs(ctx: Context) {
 
     // 공통: 연속 터치 사이 간격
     var tapGap: Long get() = l("tapGap", 150); set(v) = sp.edit().putLong("tapGap", v).apply()
+
+    // 리포트 (세 앱 공통 권한: 사용자 = 나의 리포트 · 버그 리포트 보내기 / 관리자 = 모든 리포트)
+    /** 관리자 모드 (앱 제목 7번 연속 탭) */
+    var admin: Boolean get() = b("admin", false); set(v) = sp.edit().putBoolean("admin", v).apply()
+    /** 실행 중 화면 왼쪽 아래 레벨·경험치 %를 읽어 리포트에 기록 (화면 녹화 필요) */
+    var expRecord: Boolean get() = b("expRecord", true); set(v) = sp.edit().putBoolean("expRecord", v).apply()
+    /** 마지막으로 읽은 경험치 (화면 표시용) */
+    var lastExp: String get() = s("lastExp", "-"); set(v) = sp.edit().putString("lastExp", v).apply()
 }
 
 /**

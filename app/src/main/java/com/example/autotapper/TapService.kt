@@ -43,6 +43,7 @@ class TapService : AccessibilityService() {
     private val nextDue = HashMap<Int, Long>()
 
     override fun onServiceConnected() {
+        ALog.init(this)
         instance = this
         showOverlay()
     }
@@ -424,9 +425,11 @@ object Controller {
         }
         val p = Prefs(ctx)
         p.running = true
+        ALog.init(ctx)
+        ALog.i("▶ 실행 (오토 ${p.autoEnabled} · 알림 ${p.notiEnabled} · 색 ${p.colorEnabled} · 디버프 ${p.debuffEnabled} · 경험치기록 ${p.expRecord})")
         if (p.autoEnabled) svc.startAuto() else svc.stopAuto()
-        // 색 감지를 쓰는데 화면 캡처가 아직 없으면 녹화 허용 창 띄우기 (종료 전까지 한 번만)
-        if ((p.colorEnabled || p.debuffEnabled) && !CaptureService.active) {
+        // 색 감지·디버프·경험치 기록을 쓰는데 화면 캡처가 아직 없으면 녹화 허용 창 띄우기 (종료 전까지 한 번만)
+        if ((p.colorEnabled || p.debuffEnabled || p.expRecord) && !CaptureService.active) {
             ctx.startActivity(Intent(ctx, ProjectionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
         svc.refreshOverlay()
@@ -438,6 +441,10 @@ object Controller {
     fun pause(ctx: Context) {
         val wasRunning = Prefs(ctx).running
         Prefs(ctx).running = false
+        if (wasRunning) {
+            ALog.init(ctx); ALog.i("■ 일시정지")
+            Thread { ExpTracker.stop(ctx.applicationContext) }.start()
+        }
         TapService.instance?.stopAuto()
         TapService.instance?.stopEvents()
         TapService.instance?.refreshOverlay()

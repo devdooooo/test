@@ -1,0 +1,178 @@
+package com.example.autotapper
+
+import android.app.Activity
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.view.Gravity
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import org.json.JSONObject
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+/**
+ * 나의 리포트: 실행(▶) 중 경험치를 구간(최대 10분)마다 기록하고 시간당 · 일간 · 주간으로 정리. 저장 형식은 턴사냥과 같음.
+ * 기록: files/report.jsonl — 한 줄에 한 구간
+ *   {end, turnMs, huntMs, gain, lv0, exp0, lv1, exp1}  (turnMs = huntMs = 구간 길이)
+ *   lv = 레벨(못 읽으면 없음), exp = 그 레벨 안의 % (소수 4자리), gain = 얻은 경험치 %
+ * 실제 경험치 값은 화면에 없어서 %로만 계산: 레벨이 오르면 (100 - 시작%) + (오른 레벨 - 1) × 100 + 끝%
+ *   예) 45레벨 90.9555% → 46레벨 10.9555% = 9.0445 + 10.9555 = +20.0000%
+ * 표시 형식: 'Lv.56 45.2323%' / 얻은 양 '+20.0000%'
+ */
+object Report {
+    /** 화면에서 읽은 경험치: 레벨(못 읽으면 null) + 그 레벨 안의 % */
+    data class Exp(val level: Int?, val pct: Double) {
+        fun text() = (if (level != null) "Lv.$level " else "") + "%.4f%%".format(pct)
+    }
+
+    data class Turn(val end: Long, val turnMs: Long, val huntMs: Long, val gain: Double, val from: Exp? = null, val to: Exp? = null)
+
+    private fun file(ctx: Context) = File(ctx.applicationContext.filesDir, "report.jsonl")
+
+    fun add(ctx: Context, t: Turn) {
+        runCatching {
+            val o = JSONObject().put("end", t.end).put("turnMs", t.turnMs).put("huntMs", t.huntMs).put("gain", t.gain)
+            t.from?.let { e -> e.level?.let { o.put("lv0", it) }; o.put("exp0", e.pct) }
+            t.to?.let { e -> e.level?.let { o.put("lv1", it) }; o.put("exp1", e.pct) }
+            file(ctx).appendText(o.toString() + "\n")
+        }
+    }
+
+    private fun exp(o: JSONObject, lv: String, ex: String): Exp? =
+        if (!o.has(ex)) null else Exp(if (o.has(lv)) o.getInt(lv) else null, o.getDouble(ex))
+
+    fun all(ctx: Context): List<Turn> = runCatching {
+        file(ctx).readLines().mapNotNull { l ->
+            runCatching { JSONObject(l).let { Turn(it.getLong("end"), it.getLong("turnMs"), it.getLong("huntMs"), it.getDouble("gain"), exp(it, "lv0", "exp0"), exp(it, "lv1", "exp1")) } }.getOrNull()
+        }
+    }.getOrDefault(emptyList())
+
+    fun clear(ctx: Context) { file(ctx).delete() }
+
+    /**
+     * 얻은 경험치 % (레벨업 고려). 줄었으면(판독 실수) null.
+     * 레벨을 둘 다 읽었으면 레벨로, 못 읽었으면 %가 50 넘게 떨어진 걸 레벨업 1번으로 봄.
+     */
+    fun gain(a: Exp, b: Exp): Double? {
+        val g = if (a.level != null && b.level != null) {
+            val up = b.level - a.level
+            when {
+                up < 0 -> return null
+                up == 0 -> b.pct - a.pct
+                else -> (100 - a.pct) + (up - 1) * 100.0 + b.pct
+            }
+        } else if (b.pct + 50 < a.pct) (100 - a.pct) + b.pct else b.pct - a.pct
+        return if (g < 0) null else g
+    }
+
+    private fun dayStart(t: Long): Long = Calendar.getInstance().apply {
+        timeInMillis = t; set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+
+    private fun dur(ms: Long): String {
+        val m = ms / 60_000
+        return if (m >= 60) "${m / 60}시간 ${m % 60}분" else if (m > 0) "${m}분 ${ms / 1000 % 60}초" else "${ms / 1000}초"
+    }
+
+    fun pct(v: Double) = "%+.4f%%".format(v)
+
+    /** ' (Lv.45 90.9555% → Lv.46 10.9555%)' — 둘 다 있을 때만 */
+    private fun span(a: Exp?, b: Exp?): String = if (a == null || b == null) "" else "${a.text()} → ${b.text()}"
+
+    /** 시간당 (실행 시간 기준) */
+    private fun perHour(list: List<Turn>): Double {
+        val ms = list.sumOf { it.turnMs }
+        return if (ms <= 0) 0.0 else list.sumOf { it.gain } * 3_600_000.0 / ms
+    }
+
+    fun summary(ctx: Context): String {
+        val list = all(ctx)
+        if (list.isEmpty()) return "아직 기록이 없어요.\n▶ 실행 중 화면 녹화가 켜져 있으면 30초마다 화면 왼쪽 아래 레벨·경험치 %를 읽고, 10분마다(또는 일시정지할 때) 기록돼요."
+        val now = System.currentTimeMillis()
+        val today0 = dayStart(now)
+        val week0 = today0 - 6 * 86_400_000L
+        val today = list.filter { it.end >= today0 }
+        val week = list.filter { it.end >= week0 }
+        val last = list.last()
+        val df = SimpleDateFormat("M/d(E)", Locale.KOREA)
+        val sb = StringBuilder()
+
+        last.to?.let { sb.append("■ 지금  ${it.text()}\n\n") }
+
+        sb.append("■ 시간당\n")
+        if (today.isNotEmpty()) sb.append("  오늘 ${pct(perHour(today))}\n")
+        if (week.isNotEmpty()) sb.append("  7일 ${pct(perHour(week))}\n")
+        sb.append("\n")
+
+        sb.append("■ 최근 구간\n")
+        sb.append("  ${pct(last.gain)} · ${dur(last.turnMs)}\n")
+        span(last.from, last.to).takeIf { it.isNotEmpty() }?.let { sb.append("  $it\n") }
+        sb.append("\n")
+
+        sb.append("■ 일간 (오늘 ${df.format(Date(now))})\n")
+        sb.append("  ${pct(today.sumOf { it.gain })} · 실행 ${dur(today.sumOf { it.turnMs })}\n")
+        if (today.isNotEmpty()) span(today.first().from, today.last().to).takeIf { it.isNotEmpty() }?.let { sb.append("  $it\n") }
+        sb.append("\n")
+
+        sb.append("■ 주간 (최근 7일)\n")
+        sb.append("  합계 ${pct(week.sumOf { it.gain })} · 실행 ${dur(week.sumOf { it.turnMs })}\n")
+        for (d in 0..6) {
+            val s = today0 - d * 86_400_000L
+            val e = s + 86_400_000L
+            val dl = list.filter { it.end in s until e }
+            if (dl.isEmpty()) continue
+            sb.append("  ${df.format(Date(s))}  ${pct(dl.sumOf { it.gain })} · ${dur(dl.sumOf { it.turnMs })}\n")
+            span(dl.first().from, dl.last().to).takeIf { it.isNotEmpty() }?.let { sb.append("      $it\n") }
+        }
+        sb.append("\n경험치는 화면 왼쪽 아래 레벨·% 숫자로 계산해요 (실제 경험치 값은 화면에 없어서 %로만).\n레벨이 오르면 (100 - 시작%) + 끝%  예) Lv.45 90.9555% → Lv.46 10.9555% = +20.0000%")
+        return sb.toString()
+    }
+}
+
+/** 나의 리포트 팝업 (게임 화면 위에 대화상자로) */
+class ReportActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val dp = resources.displayMetrics.density
+        fun px(v: Int) = (v * dp).toInt()
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(18), px(16), px(18), px(12))
+        }
+        root.addView(TextView(this).apply {
+            text = "📊 나의 리포트"; textSize = 19f; typeface = Typeface.DEFAULT_BOLD; setTextColor(0xFF1E8A4C.toInt())
+        })
+        val body = TextView(this).apply {
+            text = Report.summary(this@ReportActivity); textSize = 14f; setTextColor(0xFF374151.toInt())
+            setLineSpacing(0f, 1.15f); setPadding(0, px(10), 0, px(10))
+            setTextIsSelectable(true)
+        }
+        root.addView(ScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
+        fun btn(label: String, color: Int, onClick: () -> Unit) = TextView(this).apply {
+            text = label; textSize = 14f; setTextColor(color); gravity = Gravity.CENTER
+            background = GradientDrawable().apply { setColor(0xFFF3F4F6.toInt()); cornerRadius = 8 * dp }
+            setPadding(px(14), px(8), px(14), px(8))
+            setOnClickListener { onClick() }
+        }.also { row.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { leftMargin = px(8) }) }
+        var armed = false
+        lateinit var clr: TextView
+        clr = btn("기록 지우기", 0xFFDC2626.toInt()) {
+            if (!armed) { armed = true; clr.text = "한 번 더 누르면 지움" }
+            else { Report.clear(this); body.text = Report.summary(this); armed = false; clr.text = "기록 지우기" }
+        }
+        btn("닫기", 0xFF1E8A4C.toInt()) { finish() }
+        root.addView(row)
+        setContentView(root)
+        window.setLayout((resources.displayMetrics.widthPixels * if (resources.displayMetrics.widthPixels > resources.displayMetrics.heightPixels) 0.5 else 0.9).toInt(),
+            (resources.displayMetrics.heightPixels * 0.85).toInt())
+        window.setBackgroundDrawable(GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = 16 * dp })
+    }
+}

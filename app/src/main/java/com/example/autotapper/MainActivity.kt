@@ -75,6 +75,10 @@ class MainActivity : Activity() {
     private val debTimes = mutableListOf<EditText>()
     private val debDelay = mutableListOf<EditText>()
 
+    // 리포트
+    private var expLive: TextView? = null
+    private var logInfo: TextView? = null
+
     private lateinit var updateBtn: TextView
     private var updating = false
 
@@ -89,6 +93,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         p = Prefs(this)
+        ALog.init(this)
         window.statusBarColor = BG
         if (Build.VERSION.SDK_INT >= 23) window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
 
@@ -113,7 +118,21 @@ class MainActivity : Activity() {
 
         // ---- 제목 + 상태 ----
         root.addView(TextView(this).apply {
-            text = "두두 오토클릭커"; textSize = 24f; setTextColor(TEXT); setTypeface(null, Typeface.BOLD)
+            text = if (p.admin) "두두 오토클릭커 · 관리자" else "두두 오토클릭커"
+            textSize = 24f; setTextColor(TEXT); setTypeface(null, Typeface.BOLD)
+            // 제목을 7번 연속 탭하면 관리자 모드 켜기/끄기 (모든 리포트가 관리자에게만 보임)
+            var taps = 0; var lastTap = 0L
+            setOnClickListener {
+                val t = android.os.SystemClock.uptimeMillis()
+                taps = if (t - lastTap < 600) taps + 1 else 1
+                lastTap = t
+                if (taps >= 7) {
+                    taps = 0
+                    p.admin = !p.admin
+                    toast(if (p.admin) "관리자 모드 켜짐" else "관리자 모드 꺼짐")
+                    recreate()
+                }
+            }
         })
         statusText = TextView(this).apply {
             textSize = 13f; setTextColor(SUB); setPadding(0, dp(4), 0, dp(14)); setLineSpacing(dp(2).toFloat(), 1f)
@@ -214,6 +233,46 @@ class MainActivity : Activity() {
                     "• 일치율 기준은 디버프마다 따로 있어요. 권장값은 디버프 없는 화면 82장에서 오감지 0이면서 가장 잘 잡히도록 계산한 값입니다.\n" +
                     "• 테스트로 확인하세요: 디버프가 없을 때 기준보다 낮고, 걸렸을 때 높게 나와야 합니다.")
         }!!
+
+        // ---- 7. 리포트 ----
+        // 권한 (세 앱 공통): 사용자 = 나의 리포트 · 버그 리포트 보내기 / 관리자 = 모든 리포트 (위 두 개 + 동작 기록 보기·공유)
+        section("7. 리포트", if (p.admin) "나의 리포트 · 버그 리포트 보내기 · 모든 리포트 (관리자)" else "나의 리포트 · 버그 리포트 보내기", null) { body ->
+            label(body, "나의 리포트")
+            toggleRow(body, "실행 중 경험치 기록", p.expRecord).setOnCheckedChangeListener { _, on -> p.expRecord = on }
+            hint(body, "▶ 실행 중 30초마다 화면 왼쪽 아래 레벨·경험치 %(예: Lv.56 45.2323%)를 읽고, 10분마다(또는 일시정지할 때) 기록해요. " +
+                    "레벨이 오르면 (100 - 시작%) + 끝%로 계산해요. 예) Lv.45 90.9555% → Lv.46 10.9555% = +20.0000%\n" +
+                    "화면 녹화가 필요해서, 켜 두면 ▶ 실행 때 녹화 허용 창이 떠요. 가로 화면에서만 읽어요.")
+            expLive = info(body)
+            pill(body, "📊  나의 리포트 보기", ACCENT, Color.WHITE) { startActivity(Intent(this, ReportActivity::class.java)) }
+
+            label(body, "버그 리포트 보내기")
+            hint(body, "이상하게 움직였다면 눌러 주세요. 최근 동작 기록(글자)만 관리자에게 가요. 화면·영상은 안 보내고, 7일 뒤 자동으로 지워져요.")
+            pill(body, "📤  버그 리포트 보내기", ACCENT_SOFT, ACCENT) {
+                val et = EditText(this).apply { hint = "무슨 일이 있었는지 (선택)"; setPadding(dp(16), dp(12), dp(16), dp(12)) }
+                android.app.AlertDialog.Builder(this).setTitle("버그 리포트 보내기").setView(et)
+                    .setPositiveButton("보내기") { _, _ ->
+                        toast("보내는 중…")
+                        LogUpload.send(this, et.text.toString()) { _, msg -> ui.post { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() } }
+                    }.setNegativeButton("취소", null).show()
+            }
+
+            if (p.admin) {
+                label(body, "모든 리포트 (관리자)")
+                hint(body, "시작·정지, 감지해서 누른 터치(물약·알림·디버프), 경험치 판독과 리포트 기록을 남겨요. [Claude에게 보내기]로 공유할 수 있어요.")
+                logInfo = info(body)
+                pill(body, "동작 기록 보기", CARD, TEXT, stroke = true) {
+                    val tv = TextView(this).apply {
+                        text = ALog.tail(400).ifEmpty { "기록이 없어요" }; textSize = 11f; setTextIsSelectable(true)
+                        setPadding(dp(16), dp(12), dp(16), dp(12))
+                    }
+                    android.app.AlertDialog.Builder(this).setTitle("동작 기록 (최근 400줄)")
+                        .setView(ScrollView(this).apply { addView(tv) }).setPositiveButton("닫기", null).show()
+                }
+                pill(body, "Claude에게 보내기 (공유)", CARD, TEXT, stroke = true) { ALog.share(this) }
+                pill(body, "동작 기록 지우기", CARD, DANGER, stroke = true) { ALog.clear(); toast("기록을 지웠어요") }
+                pill(body, "관리자 모드 끄기", CARD, TEXT, stroke = true) { p.admin = false; recreate() }
+            }
+        }
         built = true
 
         // ---- 실행 버튼 ----
@@ -527,6 +586,8 @@ class MainActivity : Activity() {
                 (if (p.running) "●  실행 중" else "○  정지")
         statusText.setTextColor(if (p.running) OK else SUB)
         colorLive.text = "감시 지점 현재 색\n${p.lastColor}"
+        expLive?.text = "마지막으로 읽은 경험치: ${p.lastExp}"
+        logInfo?.text = ALog.sizeText()
     }
 
     private fun loadFields() {
