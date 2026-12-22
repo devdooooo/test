@@ -233,21 +233,21 @@ class MainActivity : Activity() {
                     "• 테스트로 확인하세요: 디버프가 없을 때 기준보다 낮고, 걸렸을 때 높게 나와야 합니다.")
         }!!
 
-        // ---- 7. 리포트 ----
-        section("7. 리포트", "나의 리포트 · 버그 리포트 보내기", null) { body ->
-            label(body, "나의 리포트")
+        // ---- 7. 사냥 기록 · 문제 신고 ----
+        section("7. 사냥 기록 · 문제 신고", "경험치 기록 보기 · 이상할 때 신고하기", null) { body ->
+            label(body, "사냥 기록")
             toggleRow(body, "실행 중 경험치 기록", p.expRecord).setOnCheckedChangeListener { _, on -> p.expRecord = on }
             hint(body, "▶ 실행 중 30초마다 화면 왼쪽 아래 레벨·경험치 %(예: Lv.56 45.2323%)를 읽고, 10분마다(또는 일시정지할 때) 기록해요. " +
                     "레벨이 오르면 (100 - 시작%) + 끝%로 계산해요. 예) Lv.45 90.9555% → Lv.46 10.9555% = +20.0000%\n" +
                     "화면 녹화가 필요해서, 켜 두면 ▶ 실행 때 녹화 허용 창이 떠요. 가로 화면에서만 읽어요.")
             expLive = info(body)
-            pill(body, "📊  나의 리포트 보기", ACCENT, Color.WHITE) { startActivity(Intent(this, ReportActivity::class.java)) }
+            pill(body, "📊  사냥 기록 보기", ACCENT, Color.WHITE) { startActivity(Intent(this, ReportActivity::class.java)) }
 
-            label(body, "버그 리포트 보내기")
+            label(body, "문제 신고")
             hint(body, "이상하게 움직였다면 눌러 주세요. 최근 동작 기록(글자)만 관리자에게 가요. 화면·영상은 안 보내고, 7일 뒤 자동으로 지워져요.")
-            pill(body, "📤  버그 리포트 보내기", ACCENT_SOFT, ACCENT) {
+            pill(body, "📤  문제 신고", ACCENT_SOFT, ACCENT) {
                 val et = EditText(this).apply { hint = "무슨 일이 있었는지 (선택)"; setPadding(dp(16), dp(12), dp(16), dp(12)) }
-                android.app.AlertDialog.Builder(this).setTitle("버그 리포트 보내기").setView(et)
+                android.app.AlertDialog.Builder(this).setTitle("문제 신고").setView(et)
                     .setPositiveButton("보내기") { _, _ ->
                         toast("보내는 중…")
                         LogUpload.send(this, et.text.toString()) { _, msg -> ui.post { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() } }
@@ -346,10 +346,10 @@ class MainActivity : Activity() {
             "처음 한 번은 '이 출처의 앱 설치 허용'을 켜야 해요 (버튼을 누르면 설정 화면으로 이동)",
             "설치가 막히면 Play 프로텍트 앱 검사를 잠깐 끄고 다시 시도하세요")
 
-        label(body, "리포트")
+        label(body, "사냥 기록 · 문제 신고")
         guide(body,
-            "7. 리포트 → 나의 리포트: 실행 중 경험치(Lv.56 45.2323%)를 읽어 시간당·일간·주간으로 보여줘요",
-            "이상하게 움직이면 [버그 리포트 보내기] (글자 기록만, 7일 보관)")
+            "7번 칸 → 사냥 기록: 실행 중 경험치(Lv.56 45.2323%)를 읽어 시간당·일간·주간으로 보여줘요",
+            "이상하게 움직이면 [문제 신고] (글자 기록만, 7일 보관)")
 
         label(body, "팁")
         guide(body,

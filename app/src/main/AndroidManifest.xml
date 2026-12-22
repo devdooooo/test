@@ -39,7 +39,7 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
-        <!-- 나의 리포트 팝업 -->
+        <!-- 사냥 기록 팝업 -->
         <activity
             android:name=".ReportActivity"
             android:exported="false"

@@ -7,7 +7,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * [버그 리포트 보내기] → 로그 관리 서버(Apps Script, 턴사냥·요정사냥과 같은 서버)로 글자 기록만 보냄.
+ * [문제 신고] → 로그 관리 서버(Apps Script, 턴사냥·요정사냥과 같은 서버)로 글자 기록만 보냄.
  * 이미지·영상은 보내지 않음. 서버는 7일만 보관하고, 관리자가 읽어서 분석함.
  * 서버 주소는 GitHub turnhunt 브랜치 license/logserver.txt 에서 받음 (앱을 다시 안 만들어도 바꿀 수 있게).
  */

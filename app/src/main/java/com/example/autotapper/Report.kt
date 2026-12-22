@@ -18,7 +18,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 나의 리포트: 실행(▶) 중 경험치를 구간(최대 10분)마다 기록하고 시간당 · 일간 · 주간으로 정리. 저장 형식은 턴사냥과 같음.
+ * 사냥 기록: 실행(▶) 중 경험치를 구간(최대 10분)마다 기록하고 시간당 · 일간 · 주간으로 정리. 저장 형식은 턴사냥과 같음.
  * 기록: files/report.jsonl — 한 줄에 한 구간
  *   {end, turnMs, huntMs, gain, lv0, exp0, lv1, exp1}  (turnMs = huntMs = 구간 길이)
  *   lv = 레벨(못 읽으면 없음), exp = 그 레벨 안의 % (소수 4자리), gain = 얻은 경험치 %
@@ -136,7 +136,7 @@ object Report {
     }
 }
 
-/** 나의 리포트 팝업 (게임 화면 위에 대화상자로) */
+/** 사냥 기록 팝업 (게임 화면 위에 대화상자로) */
 class ReportActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -147,7 +147,7 @@ class ReportActivity : Activity() {
             setPadding(px(18), px(16), px(18), px(12))
         }
         root.addView(TextView(this).apply {
-            text = "📊 나의 리포트"; textSize = 19f; typeface = Typeface.DEFAULT_BOLD; setTextColor(0xFF1E8A4C.toInt())
+            text = "📊 사냥 기록"; textSize = 19f; typeface = Typeface.DEFAULT_BOLD; setTextColor(0xFF1E8A4C.toInt())
         })
         val body = TextView(this).apply {
             text = Report.summary(this@ReportActivity); textSize = 14f; setTextColor(0xFF374151.toInt())
