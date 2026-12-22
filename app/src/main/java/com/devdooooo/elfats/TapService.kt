@@ -370,7 +370,7 @@ class TapService : AccessibilityService() {
         val dp = resources.displayMetrics.density
         barLp?.let { lp ->
             lp.width = maxOf(if (barCols * 46 * dp <= leftMargin()) leftMargin() else 0, ((cols * 46 + 8) * dp).toInt())
-            if (v.isAttachedToWindow) runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).updateViewLayout(v, lp) }
+            runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).updateViewLayout(v, lp) }
         }
         var row: LinearLayout? = null; var n = 0
         allBtns.filter { it.visibility != View.GONE }.forEach { b ->
