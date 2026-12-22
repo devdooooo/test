@@ -304,6 +304,7 @@ class TapService : AccessibilityService() {
     private var playBtn: BarButton? = null
     private var editBtn: BarButton? = null
     private var recBtn: BarButton? = null
+    private var learnBtn: BarButton? = null
     private var statusView: TextView? = null
     private var fixedStatus: String? = null
     /** 지금 떠 있는 바가 동작 중 모양인지 */
@@ -455,12 +456,12 @@ class TapService : AccessibilityService() {
         btn(BarIcon.EYE, "기록", 0xFFB2F2BB.toInt()) {
             startActivity(Intent(this, EventLogActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
-        // 몬스터 학습 사진 모으기
-        btn(BarIcon.TARGET, "학습", 0xFFFFA94D.toInt()) {
+        // 몬스터 학습 사진 모으기 (관리자만)
+        learnBtn = btn(BarIcon.TARGET, "학습", 0xFFFFA94D.toInt()) {
             editor.close()
             learn.toggle()
         }
-        // 녹화 (리포트용, 모든 사용자)
+        // 녹화 (관리자만)
         recBtn = btn(BarIcon.REC, "녹화", 0xFFFF5252.toInt()) { toggleRec() }
         Recorder.onChange = { h.post { refreshRec() } }
         editBtn = btn(BarIcon.TARGET, "위치", Color.WHITE) {
@@ -644,7 +645,7 @@ class TapService : AccessibilityService() {
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         bar?.let { runCatching { wm.removeView(it) } }
         logBox?.let { runCatching { wm.removeView(it) } }
-        bar = null; barLp = null; logBox = null; playBtn = null; editBtn = null; recBtn = null; statusView = null; foldBtn = null; scrollView = null
+        bar = null; barLp = null; logBox = null; playBtn = null; editBtn = null; recBtn = null; learnBtn = null; statusView = null; foldBtn = null; scrollView = null
     }
 
     fun resetOverlay() {
@@ -666,6 +667,11 @@ class TapService : AccessibilityService() {
         val run = hunter.running
         // 시작 → 왼쪽 아래 작은 바, 종료·스스로 멈춤 → 예전 바가 원래 자리로
         if (bar != null && run != compact) { removeBar(); showOverlay(); return }
+        // 관리자가 아니면 녹화·학습 버튼을 숨김 (이미 녹화 중이면 멈출 수 있게 남김)
+        val admin = Prefs(this).admin
+        if (!admin && Recorder.armed && !Recorder.on) { Recorder.armed = false; refreshRec() }
+        recBtn?.visibility = if (admin || Recorder.on) View.VISIBLE else View.GONE
+        learnBtn?.visibility = if (admin) View.VISIBLE else View.GONE
         editBtn?.background = if (editor.isOpen) GradientDrawable().apply {
             setColor(0x66FFD43B); cornerRadius = 14 * resources.displayMetrics.density
         } else null

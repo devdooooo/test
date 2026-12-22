@@ -54,12 +54,15 @@ class MainActivity : Activity() {
     private lateinit var licText: TextView
     private lateinit var updateBtn: TextView
     private var updating = false
+    /** 지금 화면을 만들 때 관리자였는지 — 서버 확인 뒤 달라지면 화면을 다시 만듦 */
+    private var builtAdmin = false
     private val dp get() = resources.displayMetrics.density
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         p = Prefs(this)
         DLog.init(this)
+        builtAdmin = p.admin
         window.statusBarColor = ACCENT_DARK
         window.navigationBarColor = Color.WHITE
 
@@ -140,7 +143,7 @@ class MainActivity : Activity() {
         setContentView(outer)
         root = pages[0]
 
-        // 제목을 7번 연속 탭하면 관리자 모드 켜기/끄기 (디버그 기록 칸이 관리자에게만 보임)
+        // 제목을 7번 연속 탭하면 관리자 모드 켜기/끄기 — 서버(시트)가 관리자라고 한 기기만, 아니면 반응 없음
         var taps = 0; var lastTap = 0L
         header.setOnClickListener {
             val t = android.os.SystemClock.uptimeMillis()
@@ -148,6 +151,7 @@ class MainActivity : Activity() {
             lastTap = t
             if (taps >= 7) {
                 taps = 0
+                if (!License.isAdmin(this)) return@setOnClickListener
                 p.admin = !p.admin
                 DLog.init(this)
                 Toast.makeText(this, if (p.admin) "관리자 모드 켜짐" else "관리자 모드 꺼짐", Toast.LENGTH_SHORT).show()
@@ -331,7 +335,7 @@ class MainActivity : Activity() {
 
         // ---- 여기부터 관리자만 (모든 리포트) ----
         learnText = sub("")
-        if (p.admin) {
+        if (builtAdmin) {
         // ---- 녹화 (리포트용) ----
         val recCard = card("🎥 녹화 (리포트용)")
         val recs = Recorder.files(this)
@@ -370,7 +374,7 @@ class MainActivity : Activity() {
 
         // ---- 디버그 기록 (관리자만) ----
         logText = sub("")
-        if (p.admin) {
+        if (builtAdmin) {
         val dbg = card("모든 리포트 · 디버그 기록 (관리자)")
         dbg.addView(sub("사이클마다 단계·터치 좌표·이미지 일치율·MP/HP/존/ATS 판독을 기록하고(녹화를 보낼 때 그 시간 기록이 자동으로 같이 가요), 이미지를 못 찾거나 멈출 때 화면을 저장해요. 문제가 생기면 [Claude에게 보내기]로 공유 → Claude 앱을 골라 보내 주세요."))
         toggle(dbg, "기록 켜기", p.debugLog) { p.debugLog = it; DLog.init(this) }
@@ -440,7 +444,15 @@ class MainActivity : Activity() {
         learnText.text = Learn.summary(this)
         licText.text = License.statusText(this) + "\n기기코드 " + License.deviceCode(this)
         licText.setTextColor(if (License.isLicensed(this)) OK else if (License.canRun(this)) SUB else DANGER)
-        Thread { License.checkOnline(this); ui.post { if (!isFinishing) licText.text = License.statusText(this) + "\n기기코드 " + License.deviceCode(this) } }.start()
+        Thread {
+            License.checkOnline(this)
+            ui.post {
+                if (isFinishing || isDestroyed) return@post
+                licText.text = License.statusText(this) + "\n기기코드 " + License.deviceCode(this)
+                // 시트에서 관리자 체크가 바뀌었거나 24시간이 지났으면 관리자 칸을 맞춤
+                if (p.admin != builtAdmin) { DLog.init(this); recreate() }
+            }
+        }.start()
     }
 
     private val keyButtons = LinkedHashMap<Spot, TextView>()

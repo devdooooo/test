@@ -74,7 +74,7 @@ object License {
     fun hasServer(ctx: Context) = serverUrl(ctx).startsWith("https://")
 
     /**
-     * 서버에 물어보기 (op = check | turn). 응답: {ok, blocked, expiry:"yyyyMMdd", trialLeft, now}
+     * 서버에 물어보기 (op = check | turn). 응답: {ok, blocked, expiry:"yyyyMMdd", trialLeft, now, admin}
      * 성공하면 결과와 시각을 저장. 실패하면 false (저장된 결과는 유지 → 24시간 여유)
      */
     fun serverCall(ctx: Context, op: String): Boolean {
@@ -94,6 +94,7 @@ object License {
                 .putBoolean("blocked", j.optBoolean("blocked", false))
                 .putString("sExpiry", j.optString("expiry", ""))
                 .putInt("sTrialLeft", j.optInt("trialLeft", 0))
+                .putBoolean("sAdmin", j.optBoolean("admin", false))   // 시트 '관리자' 칸. 값이 없으면 관리자 아님
                 .putLong("sAt", System.currentTimeMillis())
             val srv = j.optLong("now", 0)
             if (srv > 0) e.putLong("srvTime", maxOf(srv, sp(ctx).getLong("srvTime", 0)))
@@ -119,6 +120,16 @@ object License {
     }
 
     private fun serverFresh(ctx: Context) = System.currentTimeMillis() - sp(ctx).getLong("sAt", 0) < GRACE_MS
+
+    /**
+     * 관리자 기기인지: 서버(시트 '관리자' 칸)가 true 라고 한 기기만. 마지막 확인 결과는 24시간까지만 씀.
+     * 폰 시계를 되돌려 늘리지 못하게 확인 시각이 미래면 무효 (시계 자동 보정 5분은 봐줌).
+     */
+    fun isAdmin(ctx: Context): Boolean {
+        if (!hasServer(ctx) || isBlocked(ctx) || !sp(ctx).getBoolean("sAdmin", false)) return false
+        return System.currentTimeMillis() - sp(ctx).getLong("sAt", 0) in -300_000L until GRACE_MS
+    }
+
     private fun serverExpiry(ctx: Context) = sp(ctx).getString("sExpiry", "") ?: ""
     /** 서버(시트)에 적힌 만료일로 인증됨 */
     private fun serverLicensed(ctx: Context) = hasServer(ctx) && serverFresh(ctx) && serverExpiry(ctx).length == 8 && expiryEnd(serverExpiry(ctx)) > trustedNow(ctx)
