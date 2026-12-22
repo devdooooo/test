@@ -43,7 +43,7 @@ object Updater {
         val text = js.optString("body") + " " + js.optString("name")
         latestName = Regex("version=([0-9]+\\.[0-9]+\\.[0-9]+)").find(text)?.groupValues?.get(1)
         Regex("versionCode=(\\d+)").find(text)?.groupValues?.get(1)?.toLong()
-            ?: Regex("v0\\.(\\d+)(?![.\\d])").find(text)   // 옛 이름 'v0.89'만 (새 이름 'v0.90.0'은 빌드 번호가 아님)?.groupValues?.get(1)?.toLong()
+            ?: Regex("v0\\.(\\d+)(?![.\\d])").find(text)?.groupValues?.get(1)?.toLong()   // 옛 이름 'v0.89'만 (새 이름 'v0.90.0'은 빌드 번호가 아님)
     }.getOrNull()
 
     /** APK 다운로드 (진행률 0~100 콜백). 백그라운드에서 호출 */
