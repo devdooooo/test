@@ -183,7 +183,7 @@ class MainActivity : Activity() {
         button(setup, "플로팅 바 다시 띄우기") {
             val svc = TapService.instance
             if (svc == null) Toast.makeText(this, "접근성을 먼저 켜 주세요", Toast.LENGTH_SHORT).show()
-            else { svc.resetOverlay(); Toast.makeText(this, "화면 왼쪽 아래에 띄웠어요", Toast.LENGTH_SHORT).show() }
+            else { svc.resetOverlay(); Toast.makeText(this, "화면 위쪽 가운데에 띄웠어요", Toast.LENGTH_SHORT).show() }
         }
 
         // ---- 사용 순서 ----

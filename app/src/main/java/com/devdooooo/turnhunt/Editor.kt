@@ -188,7 +188,7 @@ class Editor(private val ctx: Context) {
 
         val lp = params(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT)
         lp.x = (4 * dp).toInt()
-        lp.y = (6 * dp).toInt()   // 바가 왼쪽 아래로 옮겨져서 위쪽에 둠
+        lp.y = (TapService.instance?.barBottom() ?: 0) + (6 * dp).toInt()
         wm.addView(box, lp)
         panel = box
         markTabs(); updateInfo()

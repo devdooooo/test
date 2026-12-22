@@ -73,8 +73,15 @@ class TapService : AccessibilityService() {
         super.onConfigurationChanged(newConfig)
         h.postDelayed({
             editor.refresh()
-            // 화면 크기가 바뀌면 왼쪽 여백 폭도 바뀜 → 바를 다시 만듦
-            if (bar != null && builtFor != screenKey()) { removeBar(); showOverlay() }
+            val v = bar; val lp = barLp
+            if (v != null && lp != null) {
+                if (compact) { if (builtFor != screenKey()) { removeBar(); showOverlay() } }   // 왼쪽 여백 폭이 바뀜
+                else {
+                    lp.x = 0; lp.y = 0
+                    Prefs(this).apply { overlayX = 0; overlayY = 0 }
+                    runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).updateViewLayout(v, lp) }
+                }
+            }
         }, 300)
     }
 
@@ -282,13 +289,18 @@ class TapService : AccessibilityService() {
     }
 
     // ---------- 플로팅 바 ----------
-    // 12/22 Doo: 왼쪽 검은 여백에 세로로. 위 = 버튼(시작·종료 한 버튼, 녹화, 접기 + 정지 상태에서만 나머지), 아래 = 로그.
-    // 로그는 터치가 통과하는 별도 창 (게임 화면에 조금 걸쳐도 자동 터치를 막지 않게). 접기 = 로그 숨김.
+    // 정지 상태 = 끌어서 옮기는 가로 바, 동작 중 = 왼쪽 아래 검은 여백에 작은 버튼 줄 + 로그. 시작·종료할 때 서로 바뀜 (12/22 Doo)
     private var foldBtn: BarButton? = null
+    private var scrollView: View? = null
 
+    /** 접기 — 정지 상태: 버튼 줄·상태 숨김 (이동 + 펼치기만 남음) / 동작 중: 로그 숨김 */
     private fun applyFold() {
-        val f = Prefs(this).barFolded
-        logBox?.visibility = if (f || barHidden) View.GONE else View.VISIBLE
+        val f = Prefs(this).let { if (compact) it.runLogHidden else it.barFolded }
+        if (compact) logBox?.visibility = if (f || barHidden) View.GONE else View.VISIBLE
+        else {
+            scrollView?.visibility = if (f) View.GONE else View.VISIBLE
+            statusView?.visibility = if (f) View.GONE else View.VISIBLE
+        }
         foldBtn?.set(if (f) BarIcon.CHEVRON_R else BarIcon.CHEVRON_L, if (f) "펼치기" else "접기")
     }
 
@@ -300,10 +312,7 @@ class TapService : AccessibilityService() {
     private var recBtn: BarButton? = null
     private var statusView: TextView? = null
     private var fixedStatus: String? = null
-    /** 버튼 순서 전부 / 실행 중에는 숨기는 버튼 */
-    private var allBtns: List<View> = emptyList()
-    private var runHide: List<View> = emptyList()
-    private var barCols = 3
+    /** 지금 떠 있는 바가 동작 중 모양인지 */
     private var compact = false
     @Volatile private var barHidden = false
     /** 지금 바가 맞춰진 (왼쪽 여백, 화면 짧은 쪽) — 바뀌면 다시 만듦 */
@@ -319,7 +328,7 @@ class TapService : AccessibilityService() {
         }
     }
 
-    /** 로그 칸: 맨 위 = 지금 단계·화면 판독값, 그 아래 = 지나간 단계 (새것부터, 넘치면 오래된 것이 아래에서 잘림) */
+    /** 상태 글. 동작 중 로그 칸은 맨 위 = 지금 단계·화면 판독값, 그 아래 = 지나간 단계 (새것부터, 넘치면 오래된 것이 아래에서 잘림) */
     private fun updateStatusText(fixed: String? = null) {
         if (fixed != null) fixedStatus = fixed
         val v = statusView ?: return
@@ -330,7 +339,7 @@ class TapService : AccessibilityService() {
             CaptureService.active -> r?.text() ?: "화면 읽는 중…"
             else -> "▶ 시작 (화면 녹화 허용 필요)"
         }
-        val text = (listOf(now) + DLog.recentSteps()).joinToString("\n")
+        val text = if (compact) (listOf(now) + DLog.recentSteps()).joinToString("\n") else now
         if (v.text.toString() != text) v.text = text
     }
 
@@ -351,7 +360,7 @@ class TapService : AccessibilityService() {
 
     private fun screenKey() = leftMargin() to Util.screenSize(this).let { minOf(it.x, it.y) }
 
-    private fun overlayLp(touch: Boolean) = WindowManager.LayoutParams(
+    private fun cornerLp(touch: Boolean) = WindowManager.LayoutParams(
         WindowManager.LayoutParams.WRAP_CONTENT,
         WindowManager.LayoutParams.WRAP_CONTENT,
         WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -367,43 +376,141 @@ class TapService : AccessibilityService() {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
     }
 
-    /** 보이는 버튼만 줄 맞춰 다시 배치 — 동작 중엔 여백에 들어가는 [barCols]개씩, 정지 상태엔 3개씩 */
-    private fun layoutButtons() {
-        val v = bar ?: return
-        allBtns.forEach { (it.parent as? android.view.ViewGroup)?.removeView(it) }
-        v.removeAllViews()
-        val cols = if (compact) barCols else 3
-        val dp = resources.displayMetrics.density
-        barLp?.let { lp ->
-            lp.width = maxOf(if (barCols * 46 * dp <= leftMargin()) leftMargin() else 0, ((cols * 46 + 8) * dp).toInt())
-            runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).updateViewLayout(v, lp) }
-        }
-        var row: LinearLayout? = null; var n = 0
-        allBtns.filter { it.visibility != View.GONE }.forEach { b ->
-            if (row == null || n == cols) {
-                row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-                v.addView(row); n = 0
-            }
-            row!!.addView(b); n++
-        }
+    /** 시작 ↔ 종료 한 버튼 */
+    private fun togglePlay() { if (hunter.running) Controller.pause(this) else Controller.start(this) }
+
+    /** 지금 상태(정지 / 동작 중)에 맞는 바를 띄움 */
+    private fun buildOverlay() {
+        compact = hunter.running
+        builtFor = screenKey()
+        if (compact) buildRunBar() else buildIdleBar()
+        refreshRec()
+        applyFold()
+        bar?.visibility = if (barHidden) View.INVISIBLE else View.VISIBLE
+        refreshPlay()
+        updateStatusText()
     }
 
-    private fun buildOverlay() {
+    /** 정지 상태 바: 끌어서 옮기는 가로 바 (이동 · 버튼 줄 스크롤 · 접기 · 상태) */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun buildIdleBar() {
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val p = Prefs(this)
         val dp = resources.displayMetrics.density
-        val scr = Util.screenSize(this)
-        val margin = leftMargin()
-        val btnW = (46 * dp).toInt()
-        val pad = (8 * dp).toInt()
-        builtFor = screenKey()
-        // 버튼 한 칸도 안 들어가는 기기(태블릿 등): 대화창을 가리지 않게 맨 아래에 버튼 한 줄 + 오른쪽에 두 줄 로그
-        val narrow = margin < btnW + pad
-        barCols = if (narrow) 3 else ((margin - pad) / btnW).coerceIn(1, 3)
 
-        // 아래: 로그 (화면 높이의 40%). 게임 쪽으로는 4dp 만 — 더 들어가면 상점 목록·대화창 왼쪽 끝을 가려 이미지 찾기가 틀어짐
-        val logH = if (narrow) (34 * dp).toInt() else (minOf(scr.x, scr.y) * 0.40f).toInt()
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply { setColor(0xDD2A2A2A.toInt()); cornerRadius = 26 * dp }
+            setPadding((8 * dp).toInt(), (2 * dp).toInt(), (10 * dp).toInt(), (2 * dp).toInt())
+        }
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            x = p.overlayX; y = p.overlayY
+            if (Build.VERSION.SDK_INT >= 28)
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+
+        // 버튼 줄: 짧게(버튼 5개 폭) + 옆으로 스크롤. 이동 손잡이·접기 버튼·상태 줄은 밖에 고정 (요정사냥과 같음)
+        val maxW = (5 * 54 * dp).toInt()
+        val strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val scroller = object : android.widget.HorizontalScrollView(this) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                super.onMeasure(View.MeasureSpec.makeMeasureSpec(maxW, View.MeasureSpec.AT_MOST), heightMeasureSpec)
+            }
+        }.apply {
+            isHorizontalScrollBarEnabled = true
+            isHorizontalFadingEdgeEnabled = true
+            setFadingEdgeLength((18 * dp).toInt())
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(strip)
+        }
+        fun btn(icon: BarIcon, label: String, color: Int, onClick: () -> Unit) = BarButton(this, icon, label, color).apply {
+            setOnClickListener { onClick() }
+        }.also { strip.addView(it) }
+
+        val handle = BarButton(this, BarIcon.GRIP, "이동", Color.GRAY).also { layout.addView(it) }
+        layout.addView(scroller)
+        var downX = 0f; var downY = 0f; var startX = 0; var startY = 0
+        handle.setOnTouchListener { _, e ->
+            when (e.action) {
+                MotionEvent.ACTION_DOWN -> { downX = e.rawX; downY = e.rawY; startX = lp.x; startY = lp.y }
+                MotionEvent.ACTION_MOVE -> {
+                    lp.x = startX + (e.rawX - downX).toInt()
+                    lp.y = (startY + (e.rawY - downY).toInt()).coerceAtLeast(0)
+                    wm.updateViewLayout(layout, lp)
+                }
+                MotionEvent.ACTION_UP -> { p.overlayX = lp.x; p.overlayY = lp.y }
+            }
+            true
+        }
+        playBtn = btn(BarIcon.PLAY, "시작", Color.WHITE) { togglePlay() }
+        btn(BarIcon.EYE, "키찾기", 0xFF9BE7FF.toInt()) { scanKeys() }
+        btn(BarIcon.AREA, "리포트", 0xFFFFD43B.toInt()) {
+            startActivity(Intent(this, ReportActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        // 녹화 (관리자만) — 실행 중에도 보임
+        recBtn = btn(BarIcon.REC, "녹화", 0xFFFF5252.toInt()) { toggleRec() }.apply {
+            visibility = if (p.admin) View.VISIBLE else View.GONE
+        }
+        Recorder.onChange = { h.post { refreshRec() } }
+        editBtn = btn(BarIcon.TARGET, "위치", Color.WHITE) {
+            if (hunter.running) Controller.pause(this)
+            editor.toggle()
+            refreshPlay()
+        }
+        btn(BarIcon.SETTINGS, "설정", Color.WHITE) {
+            if (hunter.running) Controller.pause(this)
+            editor.close()
+            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        btn(BarIcon.CLOSE, "끄기", 0xFFFF6B6B.toInt()) { Controller.exit(this) }
+
+        // 접기/펼치기 (접으면 이동 손잡이 + 펼치기만)
+        foldBtn = BarButton(this, BarIcon.CHEVRON_L, "접기", 0xFFB0B0B0.toInt()).apply {
+            setOnClickListener { p.barFolded = !p.barFolded; applyFold() }
+        }.also { layout.addView(it) }
+        scrollView = scroller
+
+        statusView = TextView(this).apply {
+            textSize = 10f; setTextColor(Color.WHITE); maxLines = 2
+            setPadding((6 * dp).toInt(), 0, 0, 0)
+            minWidth = (120 * dp).toInt(); maxWidth = (400 * dp).toInt()
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        layout.addView(statusView)
+
+        wm.addView(layout, lp)
+        bar = layout
+        barLp = lp
+    }
+
+    /**
+     * 동작 중 바: 왼쪽 아래 검은 여백에 위 = 작은 버튼 줄(종료·녹화·접기), 아래 = 넓은 로그.
+     * 로그는 터치가 통과하는 별도 창. 게임 쪽으로는 4dp 만 — 더 들어가면 상점 목록·대화창 왼쪽 끝을 가려 이미지 찾기가 틀어짐
+     */
+    private fun buildRunBar() {
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        val p = Prefs(this)
+        val dp = resources.displayMetrics.density
+        val margin = leftMargin()
+        val pad = (6 * dp).toInt()
+        // 여백이 거의 없는 기기(태블릿 등): 대화창을 가리지 않게 맨 아래에 버튼 한 줄 + 오른쪽에 두 줄 로그
+        val narrow = margin < 3 * 30 * dp + pad
+        val btnW = if (narrow) (40 * dp).toInt() else minOf((44 * dp).toInt(), (margin - pad) / 3)
+        val btnH = (36 * dp).toInt()
+        val rowW = if (narrow) 3 * btnW + pad else margin
+        val logH = if (narrow) (34 * dp).toInt() else (Util.screenSize(this).let { minOf(it.x, it.y) } * 0.5f).toInt()
         val logW = if (narrow) (120 * dp).toInt() else margin + (4 * dp).toInt()
+
         statusView = TextView(this).apply {
             textSize = 9f; setTextColor(Color.WHITE)
             gravity = Gravity.TOP or Gravity.LEFT
@@ -412,58 +519,30 @@ class TapService : AccessibilityService() {
             setPadding((5 * dp).toInt(), (3 * dp).toInt(), (3 * dp).toInt(), (4 * dp).toInt())
             background = GradientDrawable().apply { setColor(0xB3141414.toInt()); cornerRadius = 8 * dp }
         }
-        val logLp = overlayLp(touch = false).apply { width = logW; height = logH; if (narrow) x = 3 * btnW + pad }
-        wm.addView(statusView, logLp)
+        wm.addView(statusView, cornerLp(touch = false).apply { width = logW; height = logH; if (narrow) x = rowW })
         logBox = statusView
 
-        // 위: 버튼 (로그 바로 위)
         val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            background = GradientDrawable().apply { setColor(0xDD2A2A2A.toInt()); cornerRadius = 12 * dp }
-            setPadding((4 * dp).toInt(), (2 * dp).toInt(), (4 * dp).toInt(), (2 * dp).toInt())
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply { setColor(0xDD2A2A2A.toInt()); cornerRadius = 10 * dp }
         }
-        val lp = overlayLp(touch = true).apply { y = if (narrow) 0 else logH + (4 * dp).toInt() }
-
-        fun btn(icon: BarIcon, label: String, color: Int, onClick: () -> Unit) = BarButton(this, icon, label, color).apply {
-            setOnClickListener { onClick() }
-        }
-        // 시작/종료 한 버튼
-        playBtn = btn(BarIcon.PLAY, "시작", Color.WHITE) {
-            if (hunter.running) Controller.pause(this) else Controller.start(this)
-        }
-        // 녹화 (관리자만) — 실행 중에도 보임
-        recBtn = btn(BarIcon.REC, "녹화", 0xFFFF5252.toInt()) { toggleRec() }.apply {
-            visibility = if (p.admin) View.VISIBLE else View.GONE
-        }
+        fun btn(icon: BarIcon, label: String, color: Int, onClick: () -> Unit) =
+            BarButton(this, icon, label, color, small = true).apply { setOnClickListener { onClick() } }
+                .also { layout.addView(it, LinearLayout.LayoutParams(btnW, btnH)) }
+        playBtn = btn(BarIcon.STOP, "종료", 0xFFFF6B6B.toInt()) { togglePlay() }
+        recBtn = btn(BarIcon.REC, "녹화", 0xFFFF5252.toInt()) { toggleRec() }
         Recorder.onChange = { h.post { refreshRec() } }
-        foldBtn = btn(BarIcon.CHEVRON_L, "접기", 0xFFB0B0B0.toInt()) { p.barFolded = !p.barFolded; applyFold() }
-        val scanBtn = btn(BarIcon.EYE, "키찾기", 0xFF9BE7FF.toInt()) { scanKeys() }
-        val reportBtn = btn(BarIcon.AREA, "리포트", 0xFFFFD43B.toInt()) {
-            startActivity(Intent(this, ReportActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }
-        editBtn = btn(BarIcon.TARGET, "위치", Color.WHITE) {
-            if (hunter.running) Controller.pause(this)
-            editor.toggle()
-            refreshPlay()
-        }
-        val gear = btn(BarIcon.SETTINGS, "설정", Color.WHITE) {
-            if (hunter.running) Controller.pause(this)
-            editor.close()
-            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }
-        val close = btn(BarIcon.CLOSE, "끄기", 0xFFFF6B6B.toInt()) { Controller.exit(this) }
-        allBtns = listOf(playBtn!!, recBtn!!, foldBtn!!, scanBtn, reportBtn, editBtn!!, gear, close)
-        runHide = listOf(scanBtn, reportBtn, editBtn!!, gear, close)
+        foldBtn = btn(BarIcon.CHEVRON_L, "접기", 0xFFB0B0B0.toInt()) { p.runLogHidden = !p.runLogHidden; applyFold() }
 
+        val lp = cornerLp(touch = true).apply {
+            width = rowW; y = if (narrow) 0 else logH + (3 * dp).toInt()
+            // 실행 중엔 폰 화면이 꺼지지 않게 (자동 터치는 '사용자 조작'으로 안 쳐서 화면 꺼짐 시간이 지나면 꺼짐 → 캡처가 검게 멈춤, 12/22)
+            flags = flags or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        }
         wm.addView(layout, lp)
         bar = layout
         barLp = lp
-        compact = false   // 실행 중이면 바로 아래 refreshPlay 가 줄이고 화면 켜짐 유지도 켬
-        layoutButtons()
-        applyFold()
-        refreshPlay()
-        updateStatusText()
     }
 
     /**
@@ -565,7 +644,7 @@ class TapService : AccessibilityService() {
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         bar?.let { runCatching { wm.removeView(it) } }
         logBox?.let { runCatching { wm.removeView(it) } }
-        bar = null; barLp = null; logBox = null; playBtn = null; editBtn = null; recBtn = null; statusView = null; foldBtn = null
+        bar = null; barLp = null; logBox = null; playBtn = null; editBtn = null; recBtn = null; statusView = null; foldBtn = null; scrollView = null
     }
 
     fun resetOverlay() {
@@ -582,31 +661,23 @@ class TapService : AccessibilityService() {
         }
     }
 
-    /** 실행 중이면 시작 → 종료, 위치 편집 중이면 노란 배경 */
-
+    /** 상태에 맞는 바로 바꾸고, 위치 편집 중이면 노란 배경 */
     fun refreshPlay() {
         val run = hunter.running
-        val recVis = if (Prefs(this).admin || Recorder.on) View.VISIBLE else View.GONE
-        if (recBtn != null && recBtn?.visibility != recVis) { recBtn?.visibility = recVis; layoutButtons() }
-        val v = bar; val lp = barLp
-        if (v != null && lp != null && run != compact) {
-            compact = run
-            runHide.forEach { it.visibility = if (run) View.GONE else View.VISIBLE }
-            // 실행 중엔 폰 화면이 꺼지지 않게 (자동 터치는 '사용자 조작'으로 안 쳐서 화면 꺼짐 시간이 지나면 꺼짐 → 캡처가 검게 멈춤, 12/22)
-            lp.flags = if (run) lp.flags or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-                else lp.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON.inv()
-            layoutButtons()
-            runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).updateViewLayout(v, lp) }
-        }
-        playBtn?.let { b ->
-            if (run) { b.set(BarIcon.STOP, "종료"); b.tint = 0xFFFF6B6B.toInt() }
-            else { b.set(BarIcon.PLAY, "시작"); b.tint = 0xFF2EE66B.toInt() }
-        }
+        // 시작 → 왼쪽 아래 작은 바, 종료·스스로 멈춤 → 예전 바가 원래 자리로
+        if (bar != null && run != compact) { removeBar(); showOverlay(); return }
+        recBtn?.visibility = if (Prefs(this).admin || Recorder.on) View.VISIBLE else View.GONE
         editBtn?.background = if (editor.isOpen) GradientDrawable().apply {
             setColor(0x66FFD43B); cornerRadius = 14 * resources.displayMetrics.density
         } else null
     }
 
+    /** 바가 지금 화면에서 차지하는 영역 (위치 편집 패널이 피하려고 씀) */
+    fun barBottom(): Int {
+        val v = bar ?: return 0
+        val loc = IntArray(2); v.getLocationOnScreen(loc)
+        return loc[1] + v.height
+    }
 }
 
 /** 실행 / 정지 / 종료 — 앱 화면, 플로팅 바, 볼륨키, 알림에서 공통으로 사용 */
