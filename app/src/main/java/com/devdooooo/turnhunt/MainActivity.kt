@@ -217,6 +217,10 @@ class MainActivity : Activity() {
 
         // ===== 탭 3: 턴 설정 =====
         root = pages[2]
+        // ---- 사냥터 설정 (요정사냥과 같은 모양) ----
+        val place = card("사냥터 설정")
+        choice(place, "사냥터", listOf("일반 (축순 → 공간의 일그러짐)", "PC방 (말하는 섬 여관 앞 오라클)"), if (p.pcRoom) 1 else 0) { p.pcRoom = it == 1 }
+        choice(place, "ATS 장소", listOf("버림받은 자들의 땅", "버림받은 자들의 땅:심연"), if (p.huntAbyss) 1 else 0) { p.huntAbyss = it == 1 }
         // ---- 턴 설정 ----
         val cfg = card("턴 설정")
         num(cfg, "MP 귀환 기준 (% 이하)", p.mpReturn) { p.mpReturn = it.coerceIn(0, 90) }
@@ -245,8 +249,6 @@ class MainActivity : Activity() {
         num(sup, "귀환 주문서: 이 개수 미만이면 구매", p.retMin) { p.retMin = it.coerceIn(0, 9999) }
         num(sup, "귀환 주문서: 이 개수까지 채움", p.retKeep) { p.retKeep = it.coerceIn(1, 999) }
 
-        toggle(cfg, "입장: 버림받은 자들의 땅:심연 (끄면 버림받은 자들의 땅)", p.huntAbyss) { p.huntAbyss = it }
-        toggle(cfg, "PC방: 축순 대신 오라클(PC방 던전 안내인)로 이동", p.pcRoom) { p.pcRoom = it }
         toggle(cfg, "턴 언데드 보조 (ATS 중 '선택받지 못한 자' 보이면 F5 → 터치)", p.turnUndead) { p.turnUndead = it }
         num(cfg, "턴 언데드 간격 (ms)", p.tuGapMs) { p.tuGapMs = it.coerceIn(500, 10000) }
         toggle(cfg, "날빠판매 ON (ATS 끝나고 무게 50% 이상이면 오렌 비우스에서 판매 후 여관 — 두루마리 즐겨찾기에 '[오렌] 텔레포터' 필요)", p.sellNalppa) { p.sellNalppa = it }
@@ -599,6 +601,23 @@ class MainActivity : Activity() {
         })
         row.addView(et, LinearLayout.LayoutParams(px(84), LinearLayout.LayoutParams.WRAP_CONTENT))
         parent.addView(row)
+    }
+
+    /** 제목 + 하나만 켜지는 스위치들. 하나를 켜면 나머지는 꺼지고, 켜진 것을 눌러도 꺼지지 않음 */
+    private fun choice(parent: LinearLayout, title: String, options: List<String>, selected: Int, save: (Int) -> Unit) {
+        parent.addView(TextView(this).apply {
+            text = title; textSize = 14.5f; setTextColor(ACCENT); typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, px(14), 0, px(2))
+        })
+        var cur = selected
+        val sws = ArrayList<Switch>()
+        options.forEachIndexed { i, label ->
+            toggle(parent, label, i == cur) { on ->
+                if (on && i != cur) { cur = i; save(i) }
+                sws.forEachIndexed { k, sw -> if (sw.isChecked != (k == cur)) sw.isChecked = k == cur }
+            }
+            sws += parent.getChildAt(parent.childCount - 1) as Switch
+        }
     }
 
     private fun toggle(parent: LinearLayout, label: String, value: Boolean, save: (Boolean) -> Unit) {
