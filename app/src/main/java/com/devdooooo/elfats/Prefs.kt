@@ -324,7 +324,9 @@ class Prefs(ctx: Context) {
     var running: Boolean get() = b("running", false); set(v) = pb("running", v)
     var overlayX: Int get() = i("overlayX", 0); set(v) = pi("overlayX", v)
     var overlayY: Int get() = i("overlayY", 0); set(v) = pi("overlayY", v)
-    /** 플로팅 바 로그 숨김 (버튼은 그대로) */
+    /** 동작 중 로그 숨김 (버튼은 그대로) */
+    var runLogHidden: Boolean get() = b("runLogHidden", false); set(v) = pb("runLogHidden", v)
+    /** 정지 상태 플로팅 바 접힘 (이동 손잡이 + 펼치기만) */
     var barFolded: Boolean get() = b("barFolded", false); set(v) = pb("barFolded", v)
     var lastTab: Int get() = i("lastTab", 0); set(v) = pi("lastTab", v)
     var lastStop: String get() = sp.getString("lastStop", "") ?: ""; set(v) = sp.edit().putString("lastStop", v).apply()

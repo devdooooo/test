@@ -16,19 +16,19 @@ import android.widget.TextView
 enum class BarIcon { GRIP, PLAY, PAUSE, SETTINGS, TARGET, TRASH, EYE, AREA, CLOSE, CHEVRON_L, CHEVRON_R, REC, REC_STOP, STOP }
 
 /** 아이콘 + 아래 짧은 이름표로 된 플로팅 바 버튼 */
-class BarButton(ctx: Context, icon: BarIcon, label: String, tint: Int) : LinearLayout(ctx) {
+class BarButton(ctx: Context, icon: BarIcon, label: String, tint: Int, small: Boolean = false) : LinearLayout(ctx) {
     private val dp = ctx.resources.displayMetrics.density
     private val iconView = IconView(ctx, icon, tint)
     private val labelView = TextView(ctx).apply {
-        text = label; textSize = 9f; setTextColor(0xCCFFFFFF.toInt()); gravity = Gravity.CENTER
+        text = label; textSize = if (small) 8f else 9f; setTextColor(0xCCFFFFFF.toInt()); gravity = Gravity.CENTER
         includeFontPadding = false
     }
 
     init {
         orientation = VERTICAL; gravity = Gravity.CENTER
         layoutParams = LayoutParams((46 * dp).toInt(), (52 * dp).toInt())
-        addView(iconView, LayoutParams((24 * dp).toInt(), (24 * dp).toInt()))
-        addView(labelView, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { topMargin = (3 * dp).toInt() })
+        addView(iconView, ((if (small) 18 else 24) * dp).toInt().let { LayoutParams(it, it) })
+        addView(labelView, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { topMargin = ((if (small) 1 else 3) * dp).toInt() })
     }
 
     var tint: Int
