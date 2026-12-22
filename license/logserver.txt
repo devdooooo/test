@@ -1,1 +1,2 @@
 # 로그 관리 서버(Apps Script 웹 앱) 주소. 비어 있으면 [최근 기록 보내기]가 꺼짐.
+https://script.google.com/macros/s/AKfycbx_-6HWZ5YvMj3PGhVOsueB0o7rgwHoqC424soS34ahkeHsgtle5uE-AJRpg2r-brNRaQ/exec
