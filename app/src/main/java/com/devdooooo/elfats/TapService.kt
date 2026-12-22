@@ -75,7 +75,7 @@ class TapService : AccessibilityService() {
         h.postDelayed({
             editor.refresh()
             // 화면 크기가 바뀌면 왼쪽 여백 폭도 바뀜 → 바를 다시 만듦
-            if (bar != null) { hideOverlay(); showOverlay() }
+            if (bar != null && builtFor != screenKey()) { removeBar(); showOverlay() }
         }, 300)
     }
 
@@ -300,7 +300,8 @@ class TapService : AccessibilityService() {
     private var barCols = 3
     private var compact = false
     @Volatile private var barHidden = false
-    private var logLines = 8
+    /** 지금 바가 맞춰진 (왼쪽 여백, 화면 짧은 쪽) — 바뀌면 다시 만듦 */
+    private var builtFor = 0 to 0
 
     val overlayShown get() = bar != null
 
@@ -312,7 +313,7 @@ class TapService : AccessibilityService() {
         }
     }
 
-    /** 로그 칸: 위 = 최근 기록(오래된 → 새것), 맨 아래 2줄 = 지금 단계·화면 판독값 */
+    /** 로그 칸: 맨 위 = 지금 단계·화면 판독값, 그 아래 = 지나간 단계 (새것부터, 넘치면 오래된 것이 아래에서 잘림) */
     private fun updateStatusText(fixed: String? = null) {
         if (fixed != null) fixedStatus = fixed
         val v = statusView ?: return
@@ -323,16 +324,14 @@ class TapService : AccessibilityService() {
             CaptureService.active -> r?.text() ?: "화면 읽는 중…"
             else -> "▶ 시작 (화면 녹화 허용 필요)"
         }
-        val keep = (logLines - now.count { it == '\n' } - 1).coerceAtLeast(0)
-        val recent = DLog.recent(keep)
-        val text = if (recent.isEmpty()) now else recent.joinToString("\n") + "\n" + now
+        val text = (listOf(now) + DLog.recentSteps()).joinToString("\n")
         if (v.text.toString() != text) v.text = text
     }
 
     fun showOverlay() {
         if (bar != null) return
         try { buildOverlay() } catch (e: Throwable) {
-            hideOverlay()
+            removeBar()
             Toast.makeText(this, "플로팅 바 오류: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
@@ -343,6 +342,8 @@ class TapService : AccessibilityService() {
         val w = maxOf(s.x, s.y); val hh = minOf(s.x, s.y)
         return ((w - hh * 4f / 3f) / 2f).toInt().coerceAtLeast(0)
     }
+
+    private fun screenKey() = leftMargin() to Util.screenSize(this).let { minOf(it.x, it.y) }
 
     private fun overlayLp(touch: Boolean) = WindowManager.LayoutParams(
         WindowManager.LayoutParams.WRAP_CONTENT,
@@ -360,14 +361,20 @@ class TapService : AccessibilityService() {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
     }
 
-    /** 보이는 버튼만 [barCols]개씩 줄 맞춰 다시 배치 */
+    /** 보이는 버튼만 줄 맞춰 다시 배치 — 동작 중엔 여백에 들어가는 [barCols]개씩, 정지 상태엔 3개씩 */
     private fun layoutButtons() {
         val v = bar ?: return
         allBtns.forEach { (it.parent as? android.view.ViewGroup)?.removeView(it) }
         v.removeAllViews()
+        val cols = if (compact) barCols else 3
+        val dp = resources.displayMetrics.density
+        barLp?.let { lp ->
+            lp.width = maxOf(if (barCols * 46 * dp <= leftMargin()) leftMargin() else 0, ((cols * 46 + 8) * dp).toInt())
+            if (v.isAttachedToWindow) runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).updateViewLayout(v, lp) }
+        }
         var row: LinearLayout? = null; var n = 0
         allBtns.filter { it.visibility != View.GONE }.forEach { b ->
-            if (row == null || n == barCols) {
+            if (row == null || n == cols) {
                 row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
                 v.addView(row); n = 0
             }
@@ -375,7 +382,6 @@ class TapService : AccessibilityService() {
         }
     }
 
-    @SuppressLint("ClickableViewAccessibility")
     private fun buildOverlay() {
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val p = Prefs(this)
@@ -383,23 +389,24 @@ class TapService : AccessibilityService() {
         val scr = Util.screenSize(this)
         val margin = leftMargin()
         val btnW = (46 * dp).toInt()
-        barCols = ((margin - (8 * dp).toInt()) / btnW).coerceIn(2, 3)
-        val colW = maxOf(margin, barCols * btnW + (8 * dp).toInt())
+        val pad = (8 * dp).toInt()
+        builtFor = screenKey()
+        // 버튼 한 칸도 안 들어가는 기기(태블릿 등): 대화창을 가리지 않게 맨 아래에 버튼 한 줄 + 오른쪽에 두 줄 로그
+        val narrow = margin < btnW + pad
+        barCols = if (narrow) 3 else ((margin - pad) / btnW).coerceIn(1, 3)
 
-        // 아래: 로그 (화면 높이의 40%, 여백보다 조금만 게임 쪽으로)
-        val logH = (minOf(scr.x, scr.y) * 0.40f).toInt()
-        val logW = colW + (12 * dp).toInt()
+        // 아래: 로그 (화면 높이의 40%). 게임 쪽으로는 4dp 만 — 더 들어가면 상점 목록·대화창 왼쪽 끝을 가려 이미지 찾기가 틀어짐
+        val logH = if (narrow) (34 * dp).toInt() else (minOf(scr.x, scr.y) * 0.40f).toInt()
+        val logW = if (narrow) (120 * dp).toInt() else margin + (4 * dp).toInt()
         statusView = TextView(this).apply {
             textSize = 9f; setTextColor(Color.WHITE)
-            setHorizontallyScrolling(true)   // 줄바꿈 없이 한 줄씩 (넘치면 오른쪽이 잘림)
-            gravity = Gravity.BOTTOM or Gravity.LEFT
+            gravity = Gravity.TOP or Gravity.LEFT
             includeFontPadding = false
             setLineSpacing(0f, 1.05f)
             setPadding((5 * dp).toInt(), (3 * dp).toInt(), (3 * dp).toInt(), (4 * dp).toInt())
             background = GradientDrawable().apply { setColor(0xB3141414.toInt()); cornerRadius = 8 * dp }
         }
-        logLines = ((logH - 7 * dp) / (statusView!!.lineHeight * 1.05f)).toInt().coerceAtLeast(3)
-        val logLp = overlayLp(touch = false).apply { width = logW; height = logH }
+        val logLp = overlayLp(touch = false).apply { width = logW; height = logH; if (narrow) x = 3 * btnW + pad }
         wm.addView(statusView, logLp)
         logBox = statusView
 
@@ -410,7 +417,7 @@ class TapService : AccessibilityService() {
             background = GradientDrawable().apply { setColor(0xDD2A2A2A.toInt()); cornerRadius = 12 * dp }
             setPadding((4 * dp).toInt(), (2 * dp).toInt(), (4 * dp).toInt(), (2 * dp).toInt())
         }
-        val lp = overlayLp(touch = true).apply { width = colW; y = logH + (4 * dp).toInt() }
+        val lp = overlayLp(touch = true).apply { y = if (narrow) 0 else logH + (4 * dp).toInt() }
 
         fun btn(icon: BarIcon, label: String, color: Int, onClick: () -> Unit) = BarButton(this, icon, label, color).apply {
             setOnClickListener { onClick() }
@@ -419,7 +426,7 @@ class TapService : AccessibilityService() {
         playBtn = btn(BarIcon.PLAY, "시작", Color.WHITE) {
             if (hunter.running) Controller.pause(this) else Controller.start(this)
         }
-        // 활동 기록 (회피·구매·입장·실패) — 실행 중에도 보임
+        // 활동 기록 (회피·구매·입장·실패) — 정지 상태에서만
         val logBtn = btn(BarIcon.EYE, "기록", 0xFFB2F2BB.toInt()) {
             startActivity(Intent(this, EventLogActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
@@ -457,8 +464,7 @@ class TapService : AccessibilityService() {
         wm.addView(layout, lp)
         bar = layout
         barLp = lp
-        compact = hunter.running
-        runHide.forEach { it.visibility = if (compact) View.GONE else View.VISIBLE }
+        compact = false   // 실행 중이면 바로 아래 refreshPlay 가 줄이고 화면 켜짐 유지도 켬
         layoutButtons()
         applyFold()
         refreshPlay()
@@ -556,6 +562,10 @@ class TapService : AccessibilityService() {
     fun hideOverlay() {
         editor.close()
         learn.close()
+        removeBar()
+    }
+
+    private fun removeBar() {
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         bar?.let { runCatching { wm.removeView(it) } }
         logBox?.let { runCatching { wm.removeView(it) } }

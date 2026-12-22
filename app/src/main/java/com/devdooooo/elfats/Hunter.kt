@@ -257,7 +257,7 @@ class Hunter(private val svc: TapService) {
     }
 
     private fun setStatus(s: String) {
-        if (s != status && !s.contains("사냥 · MP") && !s.contains("MP 회복 ")) DLog.i("▶ $s")
+        if (s != status && !s.contains("사냥 · MP") && !s.contains("MP 회복 ")) { DLog.i("▶ $s"); DLog.step(s) }
         status = s
         svc.onStatus()
     }

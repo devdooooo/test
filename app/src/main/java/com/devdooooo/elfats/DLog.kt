@@ -46,17 +46,18 @@ object DLog {
         lines.joinToString("\n")
     }.getOrDefault("")
 
-    /** 플로팅 바 로그 칸에 보일 최근 기록 (시:분:초 + 글) */
-    private val recentBuf = ArrayDeque<String>()
-    private val hf = SimpleDateFormat("HH:mm:ss", Locale.KOREA)
+    /** 플로팅 바 로그 칸에 보일 지나간 단계 (새것이 앞). 디버그 기록과 달리 사용자가 읽는 글만 */
+    private val steps = ArrayDeque<String>()
+    private val hf = SimpleDateFormat("HH:mm", Locale.KOREA)
 
-    fun recent(n: Int): List<String> = synchronized(recentBuf) { recentBuf.toList().takeLast(n) }
+    fun step(msg: String) = synchronized(steps) {
+        steps.addFirst("${hf.format(Date())} ${msg.replace('\n', ' ')}")
+        while (steps.size > 20) steps.removeLast()
+    }
+
+    fun recentSteps(): List<String> = synchronized(steps) { steps.toList() }
 
     fun i(msg: String) {
-        synchronized(recentBuf) {
-            msg.lines().filter { it.isNotBlank() }.forEach { recentBuf.addLast("${hf.format(Date())} ${it.trimEnd()}") }
-            while (recentBuf.size > 60) recentBuf.removeFirst()
-        }
         if (!enabled) return
         val line = "${tf.format(Date())} $msg\n"
         io.execute {
