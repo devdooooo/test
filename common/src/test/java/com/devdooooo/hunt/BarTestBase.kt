@@ -100,6 +100,7 @@ abstract class BarTestBase {
     }
 
     /** 로그창: 최대 10줄, 새것이 맨 위, 한 기록은 한 줄, 마지막 줄까지 다 보임 (Doo 12/23) */
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)   // 글자 폭을 실제로 잼
     @Test fun logTenRows() {
         val s = service(); s.onServiceConnected0()
         val j = kotlinx.coroutines.Job(); setJob(s.hunter, j); s.refreshPlay(); tick(50)
