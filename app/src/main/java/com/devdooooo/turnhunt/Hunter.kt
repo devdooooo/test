@@ -796,9 +796,9 @@ class Hunter(private val svc: TapService) {
             if (p.qtyMode != mode) { p.qtyMode = mode; DLog.i("  " + "개수 입력은 '${QTY_MODES[mode]}' 방식이 맞음 → 앞으로 이 방식") }
             return true
         }
-        qtyWrongValue = true
+        qtyWrongValue = got != null   // 못 읽은 것은 입력 방식 탓이 아님 → 방식은 그대로 두고 다시
         DLog.shot("qty_wrong", force = true)
-        DLog.i("  " + "$what 개수 칸이 ${got?.let { "${it}개" } ?: "안 읽힘"} (입력 ${want}개, '${QTY_MODES[mode]}') → 취소하고 다른 방식으로")
+        DLog.i("  " + "$what 개수 칸이 ${got?.let { "${it}개" } ?: "안 읽힘"} (입력 ${want}개, '${QTY_MODES[mode]}') → 이 물건만 취소하고 다시")
         return false
     }
 
@@ -842,7 +842,6 @@ class Hunter(private val svc: TapService) {
     /** 비우스에서 살 물건 한 줄: 줄 이미지 · 개수 칸 위치 비율 · 이름 · 지금 개수 · 살 개수 */
     private class BiusItem(val st: String?, val tpl: String, val qx: Float, val qy: Float, val label: String, val have: Int?, val need: Int) {
         var modeIdx = 0
-        var skips = 0
     }
 
 
@@ -886,7 +885,7 @@ class Hunter(private val svc: TapService) {
         }
         val chk = withContext(Dispatchers.Default) { Vision.findAll(svc, it.tpl) }.minByOrNull { h -> h.left }
         if (chk != null && kotlin.math.abs(chk.top - row.top) > 6) {
-            DLog.i("  ${it.label} 줄이 움직임 → 이번엔 건너뜀"); if (svc.editField() != null) { svc.hideKeyboard(); pause(400) }
+            DLog.i("  ${it.label} 줄이 움직임 → 목록을 다시 열어서 다시"); if (svc.editField() != null) { svc.hideKeyboard(); pause(400) }
             return RowRes.SKIP
         }
         if (typeQty(tx, ty, q, it.label, mode)) return RowRes.OK
@@ -896,58 +895,48 @@ class Hunter(private val svc: TapService) {
         val fixed = nudgeQty(tx, ty, row.h, q)
         return when {
             fixed == q -> { DLog.i("  ${it.label} ▲/▼로 ${q}개 맞춤"); RowRes.OK }
-            fixed == 0 -> { DLog.i("  ${it.label} 칸 0 → 이 물건만 건너뛰고 나머지는 삼"); RowRes.SKIP }
+            fixed == 0 -> { DLog.i("  ${it.label} 칸 0 → 다시"); RowRes.SKIP }
             else -> RowRes.BAD
         }
     }
 
     /**
-     * 비우스 구매 창을 한 번 열고 뚱빨·순간이동·귀환 개수를 다 넣은 뒤 Buy 한 번.
-     * 어떤 줄에 틀린 숫자가 들어갔으면(BAD) 그대로 사면 안 되니 창을 닫고, 남은 것만 다음 입력 방식으로 다시.
+     * 물건을 하나씩 따로 삼: 구매 목록 열기 → 개수 입력·확인 → Buy → 다음 물건.
+     * (예전엔 다 넣고 Buy 한 번 → 한 물건이 틀리거나 안 읽히면 맞게 넣은 물건까지 취소됨, 요정사냥 12/22 리포트)
+     * 개수가 확인되지 않으면 절대 Buy 하지 않고 창을 닫음. 줄이 움직였거나 '뒤로 가기'에 목록이 닫힌 경우도 목록부터 다시 엶.
      */
     private suspend fun buyAllAtBius(items: List<BiusItem>) {
-        if (items.isEmpty()) return
         val modes = qtyModeOrder()
-        val left = items.toMutableList()
-        var rounds = 0
-        while (left.isNotEmpty() && rounds < modes.size + 1) {
-            rounds++
-            if (!openBius("비우스 구매")) continue
-            setStatus("비우스 구매 · Buy (${left.joinToString(" · ") { it.label }})")
-            // Buy → 구매 목록 확인 (안 열리면 Buy 다시, 최대 3번). 예전: 누르고 0.6초 고정 → 목록 기다림
-            if (find("BIUS_BUY") == null && !waitTpl("BIUS_BUY", 3000)) { closeWindows(); continue }
-            if (!actUntil("비우스 구매 목록", 4000, act = { tapTpl("BIUS_BUY", 1500, 0) }, ok = { find("ARROW_BUY_OK") != null })) {
-                DLog.i("  비우스 구매 목록 안 열림"); DLog.shot("bius_nolist"); closeWindows(); continue }
-            val entered = ArrayList<Pair<BiusItem, Int>>()
-            var bad: BiusItem? = null
-            for (it in left) {
-                // 앞 물건에서 맞은 방식이 있으면 그걸로 (typeQty가 맞은 방식을 p.qtyMode에 기억)
-                val mode = if (it.modeIdx == 0) p.qtyMode.coerceIn(QTY_MODES.indices) else modes[it.modeIdx.coerceAtMost(modes.size - 1)]
-                when (enterBiusRow(it, mode)) {
-                    RowRes.OK -> entered += it to qtyFor(it.need, mode)
-                    RowRes.SKIP -> it.skips++
-                    RowRes.BAD -> { bad = it; break }
+        for (it in items) {
+            var bought = false
+            var misses = 0   // 틀린 숫자(방식을 바꿔 다시) 말고 다른 이유로 실패한 횟수 — 3번이면 이 물건은 포기
+            while (!bought && misses < 3 && it.modeIdx < modes.size) {
+                if (!openBius("비우스 구매")) { misses++; continue }
+                setStatus("비우스 구매 · Buy (${it.label})")
+                // Buy → 구매 목록 확인 (안 열리면 Buy 다시, 최대 3번)
+                if (find("BIUS_BUY") == null && !waitTpl("BIUS_BUY", 3000)) { misses++; closeWindows(); continue }
+                if (!actUntil("비우스 구매 목록", 4000, act = { tapTpl("BIUS_BUY", 1500, 0) }, ok = { find("ARROW_BUY_OK") != null })) {
+                    DLog.i("  비우스 구매 목록 안 열림"); DLog.shot("bius_nolist"); misses++; closeWindows(); continue
                 }
+                // 앞 물건에서 맞은 방식이 있으면 그걸로 (typeQty가 맞은 방식을 p.qtyMode에 기억)
+                val before = it.modeIdx
+                val mode = if (before == 0) p.qtyMode.coerceIn(QTY_MODES.indices) else modes[before]
+                val res = enterBiusRow(it, mode)
+                if (res != RowRes.OK) {
+                    if (it.modeIdx == before) misses++
+                    DLog.i("  ${it.label} 개수 확인 안 됨 ($res) → 사지 않고 창 닫음 ($misses/3)"); closeWindows(); continue
+                }
+                val q = qtyFor(it.need, mode)
+                pause(300)
+                setStatus("비우스 구매 · ${it.label} ${q}개 Buy")
+                if (!tapTpl("ARROW_BUY_OK", 2000, 0)) { DLog.i("  구매 버튼이 안 보임 (목록이 닫힘?) → 다시"); misses++; closeWindows(); continue }
+                bought = true   // Buy를 눌렀으면 다시 사지 않음 (두 번 사는 것 방지)
+                if (waitUntil(3000, 200) { find("ARROW_BUY_OK") == null })
+                    DLog.i("  " + if (it.st == null) "${it.label} ${q}개 구매" else "${it.label} ${q}개 구매 (${it.have?.let { h -> "${h}개 → " } ?: "개수 못 읽음 → "}${it.st})")
+                else { DLog.i("  ${it.label} Buy를 눌렀는데 구매 목록이 안 닫힘"); DLog.shot("bius_noclose"); closeWindows() }
             }
-            if (bad != null) {
-                if (bad.modeIdx >= modes.size) { DLog.i("  " + "${bad.label} 구매 실패 (개수 입력이 안 맞음)"); left.remove(bad) }
-                DLog.i("  ${bad.label} 개수가 틀리게 들어감 → 창 닫고 남은 것 다시"); closeWindows(); continue
-            }
-            // 두 번 건너뛴 물건(줄을 못 찾음)은 포기
-            left.filter { it.skips >= 2 && entered.none { e -> e.first === it } }.forEach { DLog.i("  " + "${it.label} 구매 실패 (목록에서 줄을 못 찾음)"); left.remove(it) }
-            if (entered.isEmpty()) { DLog.i("  넣은 물건 없음 → 창 닫음"); closeWindows(); continue }
-            pause(300)
-            setStatus("비우스 구매 · Buy 한 번 (${entered.joinToString(" · ") { "${it.first.label} ${it.second}" }})")
-            if (!tapTpl("ARROW_BUY_OK", 2000, 0)) { closeWindows(); continue }   // 닫힘은 아래에서 확인 (예전 1초 고정)
-            val end = now() + 3000
-            while (now() < end && find("ARROW_BUY_OK") != null) pause(200)
-            if (find("ARROW_BUY_OK") != null) { DLog.i("  비우스 구매 목록이 안 닫힘"); DLog.shot("bius_noclose"); closeWindows(); continue }
-            for ((it, q) in entered) {
-                DLog.i("  " + if (it.st == null) "${it.label} ${q}개 구매" else "${it.label} ${q}개 구매 (${it.have?.let { h -> "${h}개 → " } ?: "개수 못 읽음 → "}${it.st})")
-                left.remove(it)
-            }
+            if (!bought) DLog.i("  ${it.label} 구매 실패 → 다음 물건으로")
         }
-        for (it in left) DLog.i("  " + "${it.label} 구매 실패")
     }
 
     // ---------- 순간이동·귀환 주문서 자동 구매 (턴사냥 전용, Doo 12/22) ----------
@@ -972,7 +961,11 @@ class Hunter(private val svc: TapService) {
         return n
     }
 
+    /** 주문서 구매 중이고 비우스 앞에 있음 */
+    private var nearBius = false
+
     private suspend fun supply() {
+        nearBius = false
         val pr = p
         if (!pr.supplyOn) return
         val items = ArrayList<BiusItem>()
@@ -1004,13 +997,21 @@ class Hunter(private val svc: TapService) {
         if (items.isEmpty()) return
         setStatus("턴 ${turn + 1} · 주문서 구매 (${items.joinToString(" · ") { it.label }})")
         if (!openBius("주문서 구매")) { DLog.i("  주문서 구매 실패 — 비우스에 못 감 → 그대로 출발"); closeWindows(); return }
+        nearBius = true
         buyAllAtBius(items)
+        nearBius = false
         closeWindows()
     }
 
-    /** 말하는 두루마리 › [오렌] 텔레포터 → 잡화상 비우스 대화창이 열리면 true (날빠 판매·주문서 구매 같이 씀) */
+    /** 말하는 두루마리 › [오렌] 텔레포터 → 잡화상 비우스 대화창이 열리면 true. [nearBius]면 이동은 건너뜀 (날빠 판매·주문서 구매 같이 씀) */
     private suspend fun openBius(t: String): Boolean {
         if (find("BIUS_TITLE") != null) return true
+        // 이번 구매에서 이미 비우스와 대화했으면 아직 그 자리 → 두루마리로 다시 이동하지 않고 바로 눌러 봄
+        if (nearBius) {
+            svc.tapSpot(Spot.BIUS)
+            if (waitHit("BIUS_TITLE", 3000) != null) return true
+            nearBius = false
+        }
         var arrived = false
         for (n in 0 until 2) {
             setStatus("$t · 말하는 두루마리 → [오렌] 텔레포터")
