@@ -1,15 +1,30 @@
-# 두두 턴사냥 (TurnHunt)
+# 두두 턴사냥 · 두두 요정사냥
 
-리니지 클래식 + 폰 퍼플(가로)용 ATS 턴사냥 안드로이드 앱.
+리니지 클래식 + 폰 퍼플(가로)용 ATS 안드로이드 앱 두 개. 같은 코드는 `common` 한 곳에 있고, 고치면 두 앱에 같이 들어감.
 
-턴: MP 가득 → 순간이동(북마크 첫 줄) → 공간의 일그러짐 → 버림받은 자들의 땅 입장 → ATS 사냥 →
-MP 부족·HP 위험 → 여관열쇠 → 마나 세트·메디테이션 → 인트 세트·버프 → 반복.
-여관열쇠가 없으면 귀환 → 말하는 두루마리(말섬 여관) → 구매 1~5 → 여관열쇠.
+| 폴더 | 내용 |
+|---|---|
+| `common/` | 플로팅 바, 키설정·위치 편집, 화면·글자 읽기, 상점 개수 입력, 인증·관리자, 업데이트, 녹화·기록·문제 신고, 설정 화면 틀 |
+| `turnhunt/` | 두두 턴사냥: 사냥 순서와 설정 ([README](turnhunt/README.md)) |
+| `elfats/` | 두두 요정사냥: 사냥 순서와 설정, 활동 기록, 몬스터 학습 ([README](elfats/README.md)) |
 
-- 화면 감지(MediaProjection): MP·HP바, 우하단 존 글자 색(Safety/Normal/Combat), ATS 빨간 아이콘
-- 시작: ESC로 창 닫기 → 안전존이면 여관방에 들어가(열쇠 없으면 구매) MP 회복부터, 존을 못 찾으면 말하는 섬 여관으로, 포탈 앞·사냥터면 그 자리에서 이어감
-- 플로팅 바는 퍼플(`com.ncsoft.*`)이 화면에 있을 때만 보이고, 사냥 중 다른 앱으로 가면 일시정지 → 돌아오면 이어감 (설정에서 끌 수 있음)
-- 터치(접근성 dispatchGesture): 위치는 화면 비율로 저장, 플로팅 바 [위치]에서 끌어서 지정
-- 빌드: `turnhunt` 브랜치 push → GitHub Actions. 커밋 메시지에 `[release]`가 있을 때만 `turnhunt-latest` 릴리즈
-- 날빠판매 ON: 날빠·마물의 기운을 오렌 비우스에서 판매
+## 코드 나누는 법
 
+- `common` 은 따로 빌드되는 모듈이 아니라 두 앱에 같이 들어가는 소스 폴더. 그래서 앱 코드(`App`, `Front`, `Hunter`, `Prefs`, `Vision`, `Spot`, `Key` …)를 이름 그대로 부를 수 있음. 두 앱에 같은 이름으로 있어야 함.
+- 앱마다 다른 값은 `common/…/AppSpec.kt` 에 정의하고 `<앱>/…/App.kt` 에서 채움.
+- `VisionBase`·`PrefsBase`·`HunterBase`·`SettingsActivity`·`TapService` 는 공통 부분, 앱 폴더의 하위 클래스가 앱 전용 부분.
+- 그림(`assets/tpl`)도 두 앱이 같이 쓰면 `common`, 아니면 앱 폴더. 같은 이름이 양쪽에 있으면 빌드가 안 됨.
+
+## 바꾸면 쓰던 사람에게 문제가 생기는 것
+
+- `applicationId`, `App.id`, `App.folder`, 서명 키: 업데이트·기기코드(인증)가 끊김
+- `com.devdooooo.<앱>.TapService` 이름: 켜 둔 접근성이 꺼짐
+- `com.devdooooo.<앱>.MainActivity` 이름: 홈 화면 아이콘이 사라짐
+- `Prefs` 저장 이름, `Spot`·`Key` 이름: 저장된 설정·위치가 처음 값으로 돌아감
+- `.github/workflows/build-<앱>.yml` 파일 이름: 빌드 번호(versionCode)가 다시 시작해 업데이트가 안 보임
+- **`turnhunt` 브랜치의 `license/` 폴더**: 두 앱이 인증·로그 서버 주소와 차단 명단을 여기서 받음. 브랜치를 지우거나 옮기지 말 것 (이 브랜치에는 일부러 두지 않음)
+
+## 빌드와 릴리즈
+
+- `hunt` 브랜치에 push → 바뀐 앱만 빌드 (`common` 이 바뀌면 둘 다). 빌드 때 시험(`src/test`)이 틀리면 APK가 안 나옴.
+- 릴리즈: `<앱>/version.txt` 를 올리고 커밋 메시지에 `[release turnhunt]`, `[release elfats]` 또는 `[release all]`. 그냥 `[release]` 는 아무것도 릴리즈하지 않음.

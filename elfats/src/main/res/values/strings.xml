@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">두두 요정사냥</string>
+    <string name="a11y_desc">퍼플 화면의 버튼을 대신 눌러 리니지 클래식 요정 ATS 사냥(입장 → ATS → 회피·MP 관리 → 여관 귀환 → 마을 정리 → 재입장)을 반복합니다. 볼륨 다운 키 = 정지.</string>
+</resources>

@@ -1,0 +1,14 @@
+package com.devdooooo.turnhunt
+
+/**
+ * 턴사냥 접근성 서비스. 내용은 공통(com.devdooooo.hunt.TapService)에 있음.
+ * ⚠ 이 클래스 이름은 바꾸지 말 것 — 폰 접근성 설정이 이 이름으로 저장돼 있어, 바뀌면 업데이트한 사용자의 접근성이 꺼짐.
+ */
+class TapService : com.devdooooo.hunt.TapService() {
+    override val statusMinDp = 120
+    override val statusMaxDp = 400
+
+    override fun missingKeysText(miss: List<com.devdooooo.hunt.Key>) =
+        "\n못 찾음: " + miss.joinToString(" ") { "${it.label}(일치 ${com.devdooooo.hunt.Vision.last[it.tpl] ?: "?"})" } +
+            "\n퍼플 버튼 배치에 있는지 확인하거나, 설정에서 그 행동을 '위치 마커'로 바꿔 직접 위치를 정해 주세요"
+}

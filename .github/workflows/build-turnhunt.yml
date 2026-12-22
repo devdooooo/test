@@ -1,9 +1,18 @@
+# ⚠ 이 파일 이름을 바꾸면 빌드 번호(versionCode)가 1부터 다시 시작해서, 쓰던 사람에게 업데이트가 안 보임
 name: Build TurnHunt APK
 
 on:
   push:
-    branches: [turnhunt]
-    paths-ignore: ["license/**"]
+    branches: [hunt]
+    # 공통 코드가 바뀌면 두 앱 모두, 앱 폴더가 바뀌면 그 앱만 빌드
+    paths:
+      - "common/**"
+      - "turnhunt/**"
+      - "!turnhunt/tools/**"
+      - "!**/README.md"
+      - "*.gradle.kts"
+      - "gradle.properties"
+      - ".github/workflows/build-turnhunt.yml"
   workflow_dispatch:
 
 permissions:
@@ -37,21 +46,27 @@ jobs:
           echo "sdk.dir=$ANDROID_HOME" > local.properties
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           set -o pipefail
-          KS_PATH="$HOME/ks/autotapper.jks" KS_PASS=dudu-sign-key gradle assembleDebug 2>&1 | tee build.log
+          KS_PATH="$HOME/ks/autotapper.jks" KS_PASS=dudu-sign-key gradle :turnhunt:assembleDebug 2>&1 | tee build.log
       # 실패하면 컴파일 오류 줄을 주석(annotation)으로 남김 → 로그인 없이 확인 가능
       - name: Report build errors
         if: failure()
         run: |
           grep -E "^e: |error:|What went wrong" -A2 build.log | head -40 | while IFS= read -r l; do echo "::error::$l"; done
       - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk TurnHunt.apk
-      # 릴리즈(다운로드 링크 갱신)는 커밋 메시지에 [release] 가 있을 때만
-      # 버전 이름: 저장소 맨 위 version.txt (메이저.마이너.패치)
+        run: cp turnhunt/build/outputs/apk/debug/turnhunt-debug.apk TurnHunt.apk
+      # 릴리즈 전에 폰에서 확인할 APK (Actions 실행 화면에서 받음)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TurnHunt
+          path: TurnHunt.apk
+          retention-days: 14
+      # 릴리즈(다운로드 링크 갱신)는 커밋 메시지에 [release turnhunt] 또는 [release all] 이 있을 때만
+      # 버전 이름: turnhunt/version.txt (메이저.마이너.패치)
       - name: Read version
         id: ver
-        run: echo "v=$(tr -d ' \n\r' < version.txt)" >> "$GITHUB_OUTPUT"
+        run: echo "v=$(tr -d ' \n\r' < turnhunt/version.txt)" >> "$GITHUB_OUTPUT"
       - name: Publish release
-        if: contains(github.event.head_commit.message, '[release]')
+        if: contains(github.event.head_commit.message, '[release turnhunt]') || contains(github.event.head_commit.message, '[release all]')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: turnhunt-latest

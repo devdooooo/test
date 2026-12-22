@@ -1,0 +1,79 @@
+package com.devdooooo.hunt
+import android.os.Looper
+import android.view.*
+import android.widget.*
+import kotlinx.coroutines.launch
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.*
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
+import java.util.concurrent.TimeUnit
+
+/**
+ * 플로팅 바가 상태마다 맞게 보이는지 (Doo 12/22):
+ * 시작 전·멈춘 뒤 = 위쪽 바만 / 동작 중 = 왼쪽 아래 바 + 로그만 / 접으면 왼쪽 맨 아래에 종료·녹화(관리자)·작은 ▲만
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w1040dp-h480dp-land-xxhdpi")
+abstract class BarTestBase {
+    /** 매니페스트에 등록된 앱의 서비스 */
+    fun service(): TapService = Robolectric.buildService(App.service).create().get()
+
+    fun views(): List<View> {
+        val g = Class.forName("android.view.WindowManagerGlobal"); val i = g.getMethod("getInstance").invoke(null)
+        val f = g.getDeclaredField("mViews").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST") return (f.get(i) as List<View>).toList()
+    }
+    fun labels(v: View): List<String> = when {
+        v.visibility != View.VISIBLE -> emptyList()
+        v is BarButton -> listOf((v.getChildAt(1) as TextView).let { if (it.visibility == View.VISIBLE) it.text.toString() else "▲" })
+        v is ViewGroup -> (0 until v.childCount).flatMap { labels(v.getChildAt(it)) }
+        else -> emptyList()
+    }
+    fun show(t: String): List<String> {
+        val out = views().filter { it.visibility == View.VISIBLE }.map { v ->
+            val lp = v.layoutParams as WindowManager.LayoutParams
+            val kind = if (v is TextView) "로그" else if (lp.gravity and Gravity.BOTTOM == Gravity.BOTTOM) "왼쪽아래바" else "위쪽바"
+            "$kind y=${lp.y} w=${lp.width} ${labels(v)}"
+        }
+        println("[$t] 창 ${out.size}개: " + out.joinToString(" | ")); return out
+    }
+    fun btn(l: String): View { fun f(v: View): View? = if (v is BarButton && labels(v) == listOf(l)) v else if (v is ViewGroup) (0 until v.childCount).firstNotNullOfOrNull { f(v.getChildAt(it)) } else null
+        return views().firstNotNullOf { f(it) } }
+    fun tick(ms: Long) = ShadowLooper.idleMainLooper(ms, TimeUnit.MILLISECONDS)
+    fun setJob(h: Hunter, j: kotlinx.coroutines.Job?) { Hunter::class.java.getDeclaredField("job").apply { isAccessible = true }.set(h, j) }
+
+    fun run(admin: Boolean) {
+        println("==== 관리자 $admin")
+        val s = service()
+        if (admin) {
+            s.getSharedPreferences("lic", 0).edit().putString("serverUrl", "https://x").putBoolean("sAdmin", true).putLong("sAt", System.currentTimeMillis()).commit()
+            Prefs(s).admin = true
+        }
+        s.onServiceConnected0(); tick(50)
+        check(show("시작 전").single().startsWith("위쪽바"))
+        // 시작: 실제 사냥 대신 끝나지 않는 작업을 넣음 (게임 화면이 없어서)
+        val j = kotlinx.coroutines.Job(); setJob(s.hunter, j); s.refreshPlay()
+        var o = show("시작 직후 (바로)"); check(o.none { it.startsWith("위쪽바") } && o.size == 2)
+        tick(3000); o = show("동작 중 3초 뒤"); check(o.none { it.startsWith("위쪽바") } && o.size == 2)
+        btn("접기").performClick(); tick(10)
+        o = show("접기"); check(o.size == 1 && o[0].contains("y=0 "))
+        check(o[0].contains(if (admin) "[종료, 녹화, ▲]" else "[종료, ▲]"))
+        s.setBarHidden(true); tick(10); show("경험치 읽는 동안"); s.setBarHidden(false); tick(10)
+        check(show("경험치 읽은 뒤").size == 1)
+        btn("▲").performClick(); tick(10); o = show("펼치기"); check(o.size == 2)
+        btn("종료").performClick(); tick(10)
+        check(show("종료 누름").single().startsWith("위쪽바"))
+        // 오류로 스스로 멈춤
+        val j2 = kotlinx.coroutines.Job(); setJob(s.hunter, j2); s.refreshPlay(); check(show("다시 시작").size == 2)
+        s.onHuntEnded("시험 오류", false); j2.cancel(); tick(800)
+        check(show("오류로 멈춘 뒤 0.8초").single().startsWith("위쪽바"))
+        s.hideOverlay(); tick(10); check(show("끄기").isEmpty())
+    }
+    fun TapService.onServiceConnected0() = TapService::class.java.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(this)
+    @Test fun admin() = run(true)
+    @Test fun user() = run(false)
+
+    protected val P = "com.ncsoft.community"
+}

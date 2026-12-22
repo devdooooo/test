@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="updates" path="updates/" />
+    <files-path name="log" path="log/" />
+    <files-path name="rec" path="rec/" />
+    <cache-path name="learn" path="learn/" />
+</paths>

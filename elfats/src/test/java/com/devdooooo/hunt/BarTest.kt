@@ -1,0 +1,69 @@
+package com.devdooooo.hunt
+import kotlinx.coroutines.launch
+import org.junit.Test
+
+/** 퍼플에서만 보이기 등 요정사냥 전용 시험 (바 모양 시험은 공통 BarTestBase) */
+class BarTest : BarTestBase() {
+    /** 퍼플에서만 보이기: 다른 앱·홈이면 숨고 돌아오면 보임, 알림창·키보드·팝업·모르는 창에는 그대로 */
+    @Test fun onlyOnPurple() {
+        println("==== 퍼플에서만")
+        val s = service()
+        var front: List<String?> = listOf(P)
+        s.front.packages = { front }
+        fun go(name: String, f: List<String?>, main: Boolean = false): Int { front = f; Front.mainOpen = main; s.onAccessibilityEvent(null); tick(1500); return show(name).size }
+        s.onServiceConnected0(); tick(50)
+        check(go("퍼플", listOf(P)) == 1)
+        check(go("홈 화면", listOf("com.sec.android.app.launcher")) == 0)
+        check(go("퍼플로 돌아옴", listOf(P)) == 1)
+        check(go("알림창·잠금 (앱 창 없음)", emptyList()) == 1)
+        check(go("우리 앱 팝업", listOf(s.packageName)) == 1)
+        check(go("우리 앱 설정 화면", listOf(s.packageName), main = true) == 0)
+        check(go("앱 이름을 못 읽음", listOf(null)) == 1)
+        check(go("다른 앱", listOf("com.kakao.talk")) == 0)
+        s.resetOverlay(); tick(1500); check(show("[다시 띄우기]").size == 1)
+        go("퍼플", listOf(P))
+        // 잠깐(0.3초) 다른 창이 끼어도 깜빡이지 않음
+        front = listOf("com.kakao.talk"); s.onAccessibilityEvent(null); tick(300); check(show("0.3초 뒤").size == 1)
+        go("퍼플", listOf(P))
+        val j = kotlinx.coroutines.Job(); setJob(s.hunter, j); s.refreshPlay()
+        check(go("동작 중 퍼플", listOf(P)) == 2); check(go("동작 중 다른 앱", listOf("com.kakao.talk")) == 0); check(go("동작 중 돌아옴", listOf(P)) == 2)
+        j.cancel(); tick(800)
+        s.hideOverlay(); go("홈", listOf("com.sec.android.app.launcher")); check(go("[끄기] 뒤 퍼플", listOf(P)) == 0)
+    }
+
+    /** 사냥 중 다른 앱으로 가면 멈추고, 돌아오면 이어서. 이름을 못 읽으면 안 멈춤 */
+    @Test fun pauseWhileAway() {
+        val s = service()
+        var front: List<String?> = listOf(P)
+        s.front.packages = { front }
+        CaptureService.active = true
+        val now = HunterBase::class.java.getDeclaredMethod("now").apply { isAccessible = true }
+        fun clock() = now.invoke(s.hunter) as Long
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main)
+        fun hold(): BooleanArray { val d = booleanArrayOf(false); scope.launch { s.hunter.holdWhileAway(); d[0] = true }; return d }
+        tick(200); val a = hold(); tick(50); check(a[0]) { "퍼플인데 멈춤" }
+        front = listOf(null); tick(200); val b = hold(); tick(50); check(b[0]) { "모르는 창인데 멈춤" }
+        front = listOf("com.kakao.talk"); tick(200)
+        val c0 = clock(); val c = hold(); tick(60_000)
+        check(!c[0]) { "다른 앱인데 안 멈춤" }; println("[다른 앱 60초] ${s.hunter.status}")
+        front = listOf(P); tick(3000); check(c[0]) { "돌아왔는데 안 이어짐" }
+        val d = clock() - c0; println("[돌아옴] 사냥 시계는 ${d}ms 만 흐름"); check(d < 3000)
+        CaptureService.active = false
+    }
+
+    /** 무기 칸을 연달아 눌러도 더블클릭(무기 벗겨짐)이 안 되게 1.5초 넘게 띄움 */
+    @Test fun weaponNeverDoubleClicked() {
+        val s = service()
+        s.front.packages = { listOf(P) }
+        CaptureService.active = true
+        tick(1000)
+        val at = ArrayList<Long>()
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+            repeat(4) { s.hunter.tapWeapon(); at += android.os.SystemClock.uptimeMillis() }
+        }
+        repeat(400) { tick(25) }
+        CaptureService.active = false
+        val gaps = at.zipWithNext { a, b -> b - a }
+        println("[무기 연달아 4번] 간격 $gaps ms"); check(at.size == 4 && gaps.all { it >= 1500 })
+    }
+}
