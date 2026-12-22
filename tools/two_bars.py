@@ -8,9 +8,16 @@ def bars():
             if re.search(r"ty=ACCESSIBILITY_OVERLAY", b) and (f"package={p} " in b or f"package={p}\n" in b):
                 r.setdefault(a, []).append("isVisible=true" in b or ("mHasSurface=true" in b and "mViewVisibility=0x0" in b))
     return {a: sum(v) for a, v in r.items()}
+def debug():
+    print("DBG prefs", sh("shell", "run-as", P["turnhunt"], "cat", "shared_prefs/cfg.xml")[:300].replace("\n", " "))
+    for b in re.split(r"\n  Window #", sh("shell", "dumpsys", "window", "windows")):
+        if "devdooooo" in b[:900]: print("DBG win", " ".join(b[:900].split()))
+    print("DBG acc", " ".join(sh("shell", "dumpsys", "accessibility")[:1500].split()))
+    print("DBG log", [l for l in sh("logcat", "-d").splitlines() if "devdooooo" in l][-15:], flush=True)
 def check(n, want):
     global bad; time.sleep(5); got = {a: c for a, c in bars().items() if c}; ok = got == want; bad += not ok
     print("PASS" if ok else "FAIL", n, got, "want", want, flush=True)
+    if not ok and not globals().get("dbg"): globals()["dbg"] = 1; debug()
 def enable(*a): sh("shell", "settings", "put", "secure", "enabled_accessibility_services", ":".join(f"{P[x]}/{P[x]}.TapService" for x in a)); sh("shell", "settings", "put", "secure", "accessibility_enabled", "1")
 def prefs(a):
     x = '<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><boolean name="purpleOnly" value="false" /></map>'
