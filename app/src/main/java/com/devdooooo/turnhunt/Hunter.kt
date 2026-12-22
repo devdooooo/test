@@ -414,8 +414,49 @@ class Hunter(private val svc: TapService) {
      * 행동 실행: 정해 둔 퍼플 버튼을 누름 (위치 마커 모드면 마커).
      * 키가 '안 씀'이면 false.
      */
+    /** 퀵슬롯 탭 (1·2·3) — 켜진 탭의 'F?' 글자만 밝음. 못 읽으면 0 */
+    private fun slotTab(): Int = synchronized(CaptureService.lock) {
+        val b = CaptureService.bmp ?: return 0
+        val w = CaptureService.bmpW.coerceIn(1, b.width); val lm = Layout.of(w, b.height)
+        val hw = 18f * lm.s; val hh = 8.5f * lm.s
+        val cnt = listOf(1601f, 1645f, 1689f).map { cx ->
+            val x0 = (lm.x(cx) - hw).toInt().coerceIn(0, w - 1); val x1 = (lm.x(cx) + hw).toInt().coerceIn(0, w - 1)
+            val y0 = (lm.y(853f) - hh).toInt().coerceIn(0, b.height - 1); val y1 = (lm.y(853f) + hh).toInt().coerceIn(0, b.height - 1)
+            var n = 0
+            var y = y0
+            while (y <= y1) { var x = x0; while (x <= x1) {
+                val px = b.getPixel(x, y)
+                if ((android.graphics.Color.red(px) + android.graphics.Color.green(px) + android.graphics.Color.blue(px)) / 3 > 150) n++
+                x += 2 }; y += 2 }
+            n
+        }
+        val best = cnt.indices.maxByOrNull { cnt[it] } ?: return 0
+        val second = cnt.filterIndexed { i, _ -> i != best }.maxOrNull() ?: 0
+        if (cnt[best] >= 20 && cnt[best] >= second * 3) best + 1 else 0
+    }
+    private var tabWarnAt = 0L
+
+    /** 퀵슬롯이 F2 탭이 아니면(F1·F3) 퍼플 F2를 눌러 되돌림.
+     *  12/22 17:22: 사냥 중 탭이 F1로 바뀌어 F10(여관열쇠)·F8(말두)·F5(턴언데드)가 엉뚱한 칸을 써서 귀환 못 하고 사망 */
+    private suspend fun ensureTab2() {
+        val t = slotTab()
+        if (t == 0 || t == 2) return
+        val h = keys[Key.F2] ?: run { locateKeys(); keys[Key.F2] }
+        if (h == null) {
+            if (now() - tabWarnAt > 30_000) { tabWarnAt = now(); DLog.i("  ⚠ 퀵슬롯이 F$t 탭인데 퍼플 F2 버튼이 없어요 — 퍼플에 F2 버튼을 추가해 주세요") }
+            return
+        }
+        DLog.i("  퀵슬롯이 F$t 탭 → 퍼플 F2로 되돌림")
+        svc.tap(h.x, h.y); pause(350)
+    }
+    /** F2 탭 퀵슬롯에 있는 것들 */
+    private val slotSpots = setOf(Spot.TELEPORT, Spot.TELE, Spot.TURN_UNDEAD, Spot.BER, Spot.INN_KEY, Spot.MANA_SET,
+        Spot.MEDITATE, Spot.INT_SET, Spot.TALK_SCROLL, Spot.RETURN)
+
     private suspend fun press(s: Spot, after: Long = 700): Boolean {
-        when (val k = p.key(s)) {
+        val k0 = p.key(s)
+        if (s in slotSpots && k0 != Key.NONE && k0 != Key.POS && k0.name.startsWith("F")) ensureTab2()
+        when (val k = k0) {
             Key.NONE -> return false
             Key.POS -> { DLog.i("  [${s.short}] 위치 마커"); svc.tapSpot(s) }
             else -> {
