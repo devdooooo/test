@@ -42,8 +42,10 @@ class OtherBar(private val svc: TapService) {
     var hidesBar = false; private set
 
     private val receiver = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) =
+        override fun onReceive(c: Context, i: Intent) {
+            if (i.getStringExtra("from") != App.otherId) return
             onNews(i.getBooleanExtra("open", false), i.getBooleanExtra("running", false), i.getLongExtra("usedAt", 0L))
+        }
     }
 
     fun start() {
@@ -80,7 +82,7 @@ class OtherBar(private val svc: TapService) {
         sentAt = SystemClock.uptimeMillis()
         sentRunning = svc.hunter.running; sentOpen = svc.overlayShown
         svc.sendBroadcast(Intent(ACTION).setPackage(otherPkg)
-            .putExtra("open", sentOpen).putExtra("running", sentRunning).putExtra("usedAt", Prefs(svc).lastUsedAt), PERM)
+            .putExtra("from", App.id).putExtra("open", sentOpen).putExtra("running", sentRunning).putExtra("usedAt", Prefs(svc).lastUsedAt), PERM)
         update()
     }
 
