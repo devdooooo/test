@@ -34,7 +34,9 @@ object LogUpload {
         val p = Prefs(ctx)
         return buildString {
             append("두두 오토클릭커 버그 리포트 · v${version(ctx)} · ${deviceCode(ctx)}\n")
-            append("오토클릭 ${p.autoEnabled} · 알림감지 ${p.notiEnabled} · 색감지 ${p.colorEnabled}(HP ${p.hpThreshold}%) · 디버프 ${p.debuffEnabled} · 경험치기록 ${p.expRecord}\n")
+            append("오토클릭 ${p.autoEnabled} · 알림감지 ${p.notiEnabled} · HP이벤트 ${p.colorEnabled} · 디버프 ${p.debuffEnabled} · 경험치기록 ${p.expRecord}\n")
+            append("HP 이벤트: " + Rules.hpEvents(ctx).joinToString(" · ") { "${it.pct}%→${PKey.of(it.key)?.label ?: "키 없음"}${if (it.on) "" else "(꺼짐)"}" } + "\n")
+            append("찾은 키: " + KeyMap.all(ctx).entries.joinToString(" ") { "${it.key.label}(${it.value.first},${it.value.second})" } + "\n")
             append("마지막 HP 판독: ${p.lastColor.replace('\n', ' ')}\n마지막 경험치: ${p.lastExp}\n")
             append("\n===== 나의 리포트 =====\n").append(Report.summary(ctx)).append('\n')
             append("\n===== 동작 기록 (최근) =====\n").append(ALog.tail(3000))

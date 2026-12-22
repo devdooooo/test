@@ -14,7 +14,7 @@ import org.opencv.imgproc.Imgproc
 
 /** 디버프 1개: 아이콘이 버프 줄에 보이면 (x,y) 를 times 번, delayMs 간격으로 터치 */
 data class DebuffR(val key: String, val name: String, var on: Boolean, var x: Int, var y: Int,
-                   var times: Int = 1, var delayMs: Long = 300, var thr: Int = 70)
+                   var times: Int = 1, var delayMs: Long = 300, var thr: Int = 70, var pkey: String = "")
 
 /**
  * 7. 디버프 감지
@@ -43,14 +43,12 @@ object Debuff {
     // ---------- 설정 ----------
     fun list(ctx: Context): MutableList<DebuffR> {
         val sp = ctx.applicationContext.getSharedPreferences("cfg", Context.MODE_PRIVATE)
-        val s = Util.screenSize(ctx)
-        val w = maxOf(s.x, s.y); val h = minOf(s.x, s.y)
         val saved = sp.getString(K, null)?.let { JSONArray(it) }
         return TYPES.mapIndexed { i, (key, name) ->
             val o = (0 until (saved?.length() ?: 0)).map { saved!!.getJSONObject(it) }.firstOrNull { it.optString("key") == key }
             if (o != null) DebuffR(key, name, o.optBoolean("on", true), o.getInt("x"), o.getInt("y"),
-                o.optInt("times", 1), o.optLong("delay", 300), o.optInt("thr2", DEFAULT_THR[i]))
-            else DebuffR(key, name, true, (w * 0.80).toInt(), (h * (0.45 + 0.08 * i)).toInt(), thr = DEFAULT_THR[i])
+                o.optInt("times", 1), o.optLong("delay", 300), o.optInt("thr2", DEFAULT_THR[i]), o.optString("pkey"))
+            else DebuffR(key, name, true, -1, -1, thr = DEFAULT_THR[i])   // 위치 없음 → 키를 골라야 동작
         }.toMutableList()
     }
 
@@ -58,7 +56,7 @@ object Debuff {
         val a = JSONArray()
         list.forEach {
             a.put(JSONObject().put("key", it.key).put("on", it.on).put("x", it.x).put("y", it.y)
-                .put("times", it.times).put("delay", it.delayMs).put("thr2", it.thr))
+                .put("times", it.times).put("delay", it.delayMs).put("thr2", it.thr).put("pkey", it.pkey))
         }
         ctx.applicationContext.getSharedPreferences("cfg", Context.MODE_PRIVATE).edit().putString(K, a.toString()).apply()
     }

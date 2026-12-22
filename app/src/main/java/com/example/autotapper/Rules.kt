@@ -10,8 +10,11 @@ import android.os.VibratorManager
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** 오토클릭 위치 1개 — 위치마다 반복 간격이 따로 있음 */
-data class AutoT(var x: Int, var y: Int, var ms: Long)
+/** 오토클릭 1개 — 누를 키(key, 비우면 예전 위치 x,y)와 반복 간격 */
+data class AutoT(var x: Int, var y: Int, var ms: Long, var key: String = "")
+
+/** HP 이벤트 1개: HP가 pct% 이하로 떨어지면 key 를 한 번 누름. pct+10% 넘게 회복하면 다시 준비 */
+data class HpEv(var pct: Int, var key: String, var on: Boolean = true)
 
 /**
  * 색 감시 규칙 1개: 감시 지점 W(x,y) 의 색이 바뀌면 C(tx,ty) 터치
@@ -20,8 +23,8 @@ data class AutoT(var x: Int, var y: Int, var ms: Long)
  */
 data class WatchR(var x: Int, var y: Int, var tx: Int, var ty: Int, var on: Boolean = true, var ref: Int? = null)
 
-/** 알림 규칙 1개: 키워드가 들어간 알림이 오면 N(x,y) 를 times 번, delayMs 간격으로 터치 (키워드 비우면 모든 알림) */
-data class NotiR(var kw: String, var x: Int, var y: Int, var times: Int = 1, var delayMs: Long = 300)
+/** 알림 규칙 1개: 키워드가 들어간 알림이 오면 key(비우면 예전 위치 x,y) 를 times 번, delayMs 간격으로 터치 (키워드 비우면 모든 알림) */
+data class NotiR(var kw: String, var x: Int, var y: Int, var times: Int = 1, var delayMs: Long = 300, var key: String = "")
 
 object Rules {
     private const val K_AUTO = "autoList"
@@ -39,12 +42,12 @@ object Rules {
             return Util.parseTaps(p.autoTaps).map { AutoT(it.first.toInt(), it.second.toInt(), p.autoInterval) }.toMutableList()
         }
         val a = JSONArray(js)
-        return MutableList(a.length()) { i -> a.getJSONObject(i).run { AutoT(getInt("x"), getInt("y"), getLong("ms")) } }
+        return MutableList(a.length()) { i -> a.getJSONObject(i).run { AutoT(optInt("x"), optInt("y"), getLong("ms"), optString("key")) } }
     }
 
     fun saveAuto(ctx: Context, list: List<AutoT>) {
         val a = JSONArray()
-        list.forEach { a.put(JSONObject().put("x", it.x).put("y", it.y).put("ms", it.ms)) }
+        list.forEach { a.put(JSONObject().put("x", it.x).put("y", it.y).put("ms", it.ms).put("key", it.key)) }
         sp(ctx).edit().putString(K_AUTO, a.toString()).apply()
     }
 
@@ -89,16 +92,34 @@ object Rules {
         }
         val a = JSONArray(js)
         return MutableList(a.length()) { i ->
-            a.getJSONObject(i).run { NotiR(optString("kw"), getInt("x"), getInt("y"), optInt("times", 1), optLong("delay", 300)) }
+            a.getJSONObject(i).run { NotiR(optString("kw"), optInt("x"), optInt("y"), optInt("times", 1), optLong("delay", 300), optString("key")) }
         }
     }
 
     fun saveNoti(ctx: Context, list: List<NotiR>) {
         val a = JSONArray()
         list.forEach {
-            a.put(JSONObject().put("kw", it.kw).put("x", it.x).put("y", it.y).put("times", it.times).put("delay", it.delayMs))
+            a.put(JSONObject().put("kw", it.kw).put("x", it.x).put("y", it.y).put("times", it.times).put("delay", it.delayMs).put("key", it.key))
         }
         sp(ctx).edit().putString(K_NOTI, a.toString()).apply()
+    }
+
+    // ---------- HP 이벤트 ----------
+    private const val K_HP = "hpEvents"
+
+    /** HP 이벤트 목록 (pct 높은 순으로 보여줌) */
+    fun hpEvents(ctx: Context): MutableList<HpEv> {
+        val js = sp(ctx).getString(K_HP, null)
+            // 예전 '물약 C + 기준%' 설정이 있으면 그 %로 이벤트 1개 (키는 새로 골라야 함)
+            ?: return if (watch(ctx).isNotEmpty()) mutableListOf(HpEv(Prefs(ctx).hpThreshold, "")) else mutableListOf()
+        val a = JSONArray(js)
+        return MutableList(a.length()) { i -> a.getJSONObject(i).run { HpEv(optInt("pct", 50), optString("key"), optBoolean("on", true)) } }
+    }
+
+    fun saveHp(ctx: Context, list: List<HpEv>) {
+        val a = JSONArray()
+        list.forEach { a.put(JSONObject().put("pct", it.pct).put("key", it.key).put("on", it.on)) }
+        sp(ctx).edit().putString(K_HP, a.toString()).apply()
     }
 
     fun rgb(c: Int) = "RGB(${(c shr 16) and 0xff},${(c shr 8) and 0xff},${c and 0xff})"

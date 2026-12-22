@@ -25,6 +25,13 @@ object Updater {
         return if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode else @Suppress("DEPRECATION") pi.versionCode.toLong()
     }
 
+    /** 화면에 보이는 버전 (version.txt 의 메이저.마이너.패치) */
+    fun currentName(ctx: Context): String =
+        runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?"
+
+    /** 마지막으로 확인한 최신 릴리즈 버전 이름 (예: 1.64.0, 확인 전이면 null) */
+    @Volatile var latestName: String? = null
+
     /** 최신 릴리즈의 versionCode (확인 실패 시 null). 네트워크라서 백그라운드에서 호출 */
     fun latestCode(): Long? = runCatching {
         val c = URL(API).openConnection() as HttpURLConnection
@@ -32,6 +39,7 @@ object Updater {
         c.connectTimeout = 10000; c.readTimeout = 10000
         val js = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
         val text = js.optString("body") + " " + js.optString("name")
+        latestName = Regex("v(\\d+\\.\\d+\\.\\d+)").find(js.optString("name"))?.groupValues?.get(1)
         Regex("versionCode=(\\d+)").find(text)?.groupValues?.get(1)?.toLong()
             ?: Regex("v1\\.(\\d+)").find(text)?.groupValues?.get(1)?.toLong()
     }.getOrNull()

@@ -45,7 +45,7 @@ class NotiWatcher : NotificationListenerService() {
         ALog.init(this)
         val rules = Rules.noti(this)
         if (rules.isEmpty()) {
-            if (isTest) toast("테스트: 알림 규칙(N)이 없어요 (🎯 +알림)")
+            if (isTest) toast("테스트: 알림 규칙이 없어요 (앱 2번 [+ 키워드 추가])")
             return result("❌ 알림 규칙(N)이 없음")
         }
         // 키워드가 들어간 첫 번째 규칙 (키워드가 빈 규칙은 모든 알림에 해당)
@@ -72,17 +72,17 @@ class NotiWatcher : NotificationListenerService() {
         lastFired = now
 
         val svc = TapService.instance
+        val xy = KeyMap.resolve(this, rule.key, rule.x, rule.y, "알림 N${idx + 1}")
         if (isTest) {
-            val scr = Util.screenSize(this)
-            val off = rule.x !in 0 until scr.x || rule.y !in 0 until scr.y
             toast(when {
                 svc == null -> "테스트: 접근성이 꺼져 있어 터치 불가"
-                off -> "테스트: N${idx + 1} (${rule.x},${rule.y})이 지금 화면 밖 — 🎯 → 모으기"
-                else -> "테스트: 감지 → N${idx + 1} ${rule.times}회 터치"
+                xy == null -> "테스트: N${idx + 1} 누를 키 위치를 몰라요 — 키설정에서 [키 자동 찾기]"
+                else -> "테스트: 감지 → N${idx + 1} ${PKey.of(rule.key)?.label ?: "위치"} ${rule.times}회 터치"
             })
         }
-        svc?.triggerRepeat(rule.x.toFloat(), rule.y.toFloat(), rule.times, rule.delayMs)
-        ALog.i("🔔 알림 감지 → N (${rule.x},${rule.y}) ×${rule.times}")
+        if (xy == null) return result("❌ N${idx + 1} 누를 키 위치를 몰라서 건너뜀")
+        svc?.triggerRepeat(xy.first, xy.second, rule.times, rule.delayMs)
+        ALog.i("🔔 알림 감지 → ${PKey.of(rule.key)?.label ?: "위치"} (${xy.first.toInt()},${xy.second.toInt()}) ×${rule.times}")
     }
 
     /** 앱 업데이트 등으로 연결이 끊기면 다시 연결 요청 */

@@ -60,11 +60,13 @@ class MainActivity : Activity() {
     private lateinit var autoRows: LinearLayout
     private lateinit var notiRows: LinearLayout
     private lateinit var watchRows: LinearLayout
+    private lateinit var keyList: TextView
+    private val hpPct = mutableListOf<EditText>()
     private val autoMs = mutableListOf<EditText>()
     private val notiKw = mutableListOf<EditText>()
     private val notiTimes = mutableListOf<EditText>()
     private val notiDelay = mutableListOf<EditText>()
-    private val watchOn = mutableListOf<Switch>()
+    private val hpOn = mutableListOf<Switch>()
 
     // 7. 디버프 감지
     private lateinit var swDebuff: Switch; private lateinit var debuffRows: LinearLayout
@@ -147,7 +149,7 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
         }
         upRow.addView(TextView(this).apply {
-            text = "현재 버전 v1.${Updater.currentCode(this@MainActivity)}"; textSize = 14f; setTextColor(TEXT)
+            text = "현재 버전 v${Updater.currentName(this@MainActivity)}"; textSize = 14f; setTextColor(TEXT)
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         })
         updateBtn = TextView(this).apply {
@@ -161,25 +163,33 @@ class MainActivity : Activity() {
         // ---- 사용설명서 ----
         section("📖  사용설명서", "처음 설정 · 사용 방법", null) { body -> manual(body) }
 
+        // ---- 키설정 ----
+        section("⌨  키설정", "퍼플 화면 버튼(F1~F12·Tab·ATS·Alt+G·인벤토리 등)을 자동으로 찾아 저장", null) { body ->
+            hint(body, "게임 화면(가로)에서 퍼플 버튼이 다 보이게 한 뒤 [키 자동 찾기]를 누르세요. 5초 뒤 화면을 읽어서 보이는 버튼을 모두 저장해요. " +
+                    "아래 기능들은 위치 대신 여기서 찾은 키를 골라서 눌러요. 퍼플 버튼 배치를 바꾸면 다시 찾아 주세요.")
+            keyList = info(body)
+            pill(body, "🔍  키 자동 찾기", ACCENT, Color.WHITE) { findKeys() }
+            hint(body, "F4는 퍼플 화면에 버튼이 없어서 찾지 못해요. 게임종료는 찾아 두지만, 직접 고를 때만 눌러요.")
+        }
+
         // ---- 1. 오토클릭 ----
-        swAuto = section("1. 오토클릭", "위치마다 각자 간격으로 반복 터치", p.autoEnabled) { body ->
-            label(body, "터치 위치와 간격")
+        swAuto = section("1. 오토클릭", "키마다 각자 간격으로 반복 터치", p.autoEnabled) { body ->
+            label(body, "누를 키와 간격")
             autoRows = rows(body)
-            pill(body, "+  위치 추가", ACCENT_SOFT, ACCENT) { addRule("auto") }
-            hint(body, "위치는 플로팅 바 🎯 에서 A 마커를 끌어서 지정하세요.")
+            pill(body, "+  키 추가", ACCENT_SOFT, ACCENT) { addRule("auto") }
+            hint(body, "키를 누르면 다른 키로 바꿀 수 있어요. 키 위치는 위 키설정에서 자동으로 찾아요.")
             etGap = field(body, "동시에 몰릴 때 터치 사이 간격 (ms)", p.tapGap.toString(), number = true)
         }!!
 
         // ---- 2. 푸쉬알림감지 ----
-        swNoti = section("2. 푸쉬알림감지", "키워드마다 다른 위치 터치", p.notiEnabled) { body ->
+        swNoti = section("2. 푸쉬알림감지", "키워드마다 다른 키 터치", p.notiEnabled) { body ->
             label(body, "① 알림 감지 → ② 터치 × 반복 (위에서부터 먼저 맞는 규칙 하나)")
             notiRows = rows(body)
             pill(body, "+  키워드 추가", ACCENT_SOFT, ACCENT) { addRule("noti") }
             hint(body, "① 알림 감지: 키워드가 들어간 알림 (비우면 모든 알림)\n" +
-                    "② 터치 × 반복: N 위치를 정한 횟수만큼, 정한 간격으로 터치 (최대 50회, 최소 100ms)\n" +
+                    "② 터치 × 반복: 고른 키를 정한 횟수만큼, 정한 간격으로 터치 (최대 50회, 최소 100ms)\n" +
                     "③ 재실행 대기: 실행 후 이 시간 안에는 다시 실행 안 함\n" +
-                    "④ 연속 알림 무시: 공격 알림이 계속 오는 동안은 한 번만 실행\n" +
-                    "위치는 🎯 에서 N 마커로 지정합니다.")
+                    "④ 연속 알림 무시: 공격 알림이 계속 오는 동안은 한 번만 실행")
             etNotiPkg = field(body, "앱 패키지 (비워 두기 권장)", p.notiPackage)
             etNotiCd = field(body, "③ 재실행 대기 (ms)", p.notiCooldown.toString(), number = true)
             etNotiQuiet = field(body, "④ 연속 알림 무시 — 알림이 이 시간(초) 동안 안 와야 다시 실행",
@@ -190,11 +200,13 @@ class MainActivity : Activity() {
         }!!
 
         // ---- 3. 색감지 ----
-        swColor = section("3. 색감지", "HP바를 읽어서 기준 이하면 물약(C) 터치", p.colorEnabled) { body ->
-            label(body, "물약 터치 위치 C (HP바는 자동으로 찾아요)")
+        swColor = section("3. HP 이벤트", "HP바를 읽어서 정한 % 이하면 그 키를 터치", p.colorEnabled) { body ->
+            label(body, "HP 이벤트 (HP바는 자동으로 읽어요)")
             watchRows = rows(body)
-            hint(body, "HP바 판독: 화면 아래 HP 바의 빨강 비율로 HP%를 계산합니다. 기준 이하로 떨어지면 C를 한 번 누르고, 기준보다 10% 더 회복하면 다시 준비합니다. " +
-                    "C 위치는 플로팅 바 🎯 편집에서 옮겨 주세요. 화면 녹화가 켜져 있어야 동작해요.")
+            pill(body, "+  이벤트 추가", ACCENT_SOFT, ACCENT) { addRule("hp") }
+            hint(body, "HP %를 직접 입력하고 누를 키를 골라 이벤트를 여러 개 만들 수 있어요. 예) 80% 이하 → F7, 50% 이하 → F9\n" +
+                    "HP가 그 % 이하로 떨어지면 키를 한 번 누르고, 그 %보다 10% 더 회복하면 다시 준비해요. 한꺼번에 여러 이벤트에 걸리면 가장 낮은 % 이벤트 하나만 눌러요.\n" +
+                    "화면 녹화가 켜져 있어야 동작해요.")
             etColorInt = field(body, "검사 간격 (ms)", p.colorInterval.toString(), number = true)
             etColorCd = field(body, "재실행 대기 (ms)", p.colorCooldown.toString(), number = true)
             colorLive = info(body)
@@ -221,7 +233,7 @@ class MainActivity : Activity() {
         }
         // ---- 6. 디버프 감지 ----
         swDebuff = section("6. 디버프 감지", "위쪽 버프 줄·오른쪽 줄에 디버프 아이콘이 하나라도 보이면 D 터치", p.debuffEnabled) { body ->
-            label(body, "디버프별 터치 (D1·D2·D3 위치는 🎯 에서 지정)")
+            label(body, "디버프별로 누를 키")
             debuffRows = rows(body)
             etDebInt = field(body, "검사 간격 (ms)", p.debuffInterval.toString(), number = true)
             etDebCd = field(body, "같은 디버프 재실행 대기 (ms)", p.debuffCooldown.toString(), number = true)
@@ -324,42 +336,40 @@ class MainActivity : Activity() {
         step(body, "6", "알림 표시 권한 허용", "테스트 알림과 실행 알림 표시용") {
             notiPermission()
         }
-        step(body, "7", "화면 녹화 켜기 (색감지·디버프용)", "팝업에서 '전체 화면' 선택 → 시작") {
+        step(body, "7", "화면 녹화 켜기 (키 찾기·HP·디버프·경험치용)", "팝업에서 '전체 화면' 선택 → 시작") {
             if (CaptureService.active) toast("이미 화면 녹화가 켜져 있어요")
             else { save(); startActivity(Intent(this, ProjectionActivity::class.java)) }
         }
+        step(body, "8", "키 자동 찾기", "게임 화면에서 퍼플 버튼 위치를 찾아 저장 (키설정 칸)") { findKeys() }
         hint(body, "업데이트 설치 후에는 다시 할 필요 없고, 삭제 후 재설치하면 처음부터 다시 하세요.")
 
-        label(body, "화면 녹화 켜기 (색감지에 필요)")
+        label(body, "화면 녹화 켜기 (키 찾기·HP 이벤트·디버프·경험치 기록에 필요)")
         guide(body,
-            "3번 색감지 또는 6번 디버프 감지를 켜고 ▶ 시작 (또는 위 7번 버튼)",
+            "위 7번 버튼, 또는 HP 이벤트·디버프·경험치 기록을 켜고 ▶ 시작",
             "\"녹화 또는 전송을 시작할까요?\" 팝업이 뜨면",
             "Android 14 이상: '단일 앱'이 아니라 '전체 화면'을 선택 → 시작",
             "상단 알림에 '두두 오토클릭커 실행 중'이 보이면 켜진 것",
             "■ 일시정지해도 녹화는 유지 · ✕ 종료하면 꺼짐 (다음 ▶ 때 다시 허용)",
             "녹화 중에는 상태바에 녹화 아이콘이 표시될 수 있어요")
 
+        label(body, "키설정")
+        guide(body,
+            "⌨ 키설정 → [키 자동 찾기]: 5초 뒤 게임 화면에서 퍼플 버튼을 모두 찾아 저장",
+            "찾는 버튼: F1~F3·F5~F12, ESC, Tab, ATS, Alt+G, 인벤토리, 마법, 줍기, 캐릭터정보, 설정, 게임종료 (F4는 퍼플 화면에 버튼이 없음)",
+            "오토클릭·알림·HP 이벤트·디버프는 위치 대신 키를 골라요 (키 이름을 누르면 바꾸기)",
+            "못 찾은 키는 ⚠ 로 보이고, 실행 중 그 키를 눌러야 하면 알림만 띄우고 건너뛰어요",
+            "게임종료는 찾아 두기만 하고, 직접 고르면 한 번 더 확인해요",
+            "퍼플 버튼 배치를 바꾸면 다시 [키 자동 찾기]")
+
         label(body, "플로팅 바")
         guide(body,
-            "버튼 아래에 이름이 적혀 있어요: 이동 · 실행 · 정지 · 설정 · 위치 · 삭제 · 보기 · 영역 · 종료 · 접기",
+            "버튼 아래에 이름이 적혀 있어요: 이동 · 실행 · 정지 · 설정 · 영역 · 종료 · 접기",
             "⠿  끌어서 바 이동",
             "▶  실행   ·   ■  일시정지   ·   ⚙  이 설정 화면",
-            "🎯  위치 편집 — 마커를 끌어서 위치 지정, +버튼으로 추가",
-            "🗑  위치 삭제 — 마커를 탭하면 삭제",
-            "👁  위치 표시/숨김 — 실행 중에도 표시, 자동 터치 시 반짝임",
-            "▣  영역 설정 — 디버프 검색 영역(위쪽줄·오른쪽줄) 크기 조절, 켜기·끄기",
+            "▣  영역 설정 — 디버프 검색 영역(위쪽줄·오른쪽줄) 크기 조절, 켜기·끄기 (B1·B2 / R1·R2 모서리를 끌기)",
             "✕  종료 (캡처·플로팅 바 끄기)",
-            "세로 화면에서는 🎯🗑👁▣ 가 숨겨지고 마커도 꺼져요 · 화면을 돌리면 바가 위쪽 가운데로 정렬",
+            "세로 화면에서는 ▣ 가 숨겨져요 · 화면을 돌리면 바가 위쪽 가운데로 정렬",
             "‹ / ›  바 접기·펼치기 (접으면 ⠿ ▶ ■ 만 표시)")
-
-        label(body, "마커 이름")
-        guide(body,
-            "A1, A2…  오토클릭 위치 (위치마다 간격 따로)",
-            "N1, N2…  키워드별 알림 터치 위치",
-            "C  물약 터치 위치 (HP바를 읽어서 기준 이하면 한 번 터치)",
-            "D1·D2·D3  디버프(사일런스·커스 패럴라이즈·디케이 포션) 걸리면 터치할 곳 (분홍)",
-            "B1·B2 / R1·R2  디버프 검색 영역 모서리 (위쪽 버프 줄 / 오른쪽 줄, ▣ 영역 설정에서만 보임)",
-            "▣ 패널의 '위쪽줄 ON/OFF', '오른쪽줄 ON/OFF'로 디버프 검색 영역을 켜고 끔 (꺼진 영역은 회색)")
 
         label(body, "업데이트")
         guide(body,
@@ -379,7 +389,7 @@ class MainActivity : Activity() {
             "▶ 실행하면 바가 자동으로 접히고(이동·실행·정지·펼치기), 정지하면 펼쳐져요",
             "접힌 바가 디버프 검색 영역을 가리면 자동으로 왼쪽 끝으로 비켜요",
             "안전: 가로 화면(게임)이 아니거나, 화면이 꺼졌거나, 잠금화면이면 아무것도 누르지 않아요",
-            "🎯·🗑 편집 중에는 자동으로 일시정지 → 끝나면 ▶",
+            "▣ 영역 설정 중에는 자동으로 일시정지 → 끝나면 ▶",
             "푸쉬알림이 동작 안 하면 2번의 테스트 알림으로 확인 (결과가 토스트로 표시)")
     }
 
@@ -557,7 +567,7 @@ class MainActivity : Activity() {
     // =========================================================
     override fun onResume() {
         super.onResume()
-        loadFields()   // 🎯 화면에서 바꾼 위치 반영
+        loadFields()   // 키 찾기 결과 등 반영
         // 업데이트 후 알림 감지 연결이 끊겼을 수 있어 다시 연결 요청
         if (Build.VERSION.SDK_INT >= 24) runCatching {
             android.service.notification.NotificationListenerService.requestRebind(ComponentName(this, NotiWatcher::class.java))
@@ -591,7 +601,8 @@ class MainActivity : Activity() {
                 "화면 녹화 ${mark(CaptureService.active)}   ·   " +
                 (if (p.running) "●  실행 중" else "○  정지")
         statusText.setTextColor(if (p.running) OK else SUB)
-        colorLive.text = "감시 지점 현재 색\n${p.lastColor}"
+        colorLive.text = "HP 판독\n${p.lastColor}"
+        keyList.text = keyListText()
         expLive?.text = "마지막으로 읽은 경험치: ${p.lastExp}"
         logInfo?.text = ALog.sizeText()
     }
@@ -647,11 +658,12 @@ class MainActivity : Activity() {
         // 오토클릭
         autoRows.removeAllViews(); autoMs.clear()
         val auto = Rules.auto(this)
-        if (auto.isEmpty()) empty(autoRows, "위치가 없습니다.")
+        if (auto.isEmpty()) empty(autoRows, "키가 없습니다.")
         auto.forEachIndexed { i, t ->
             val r = rowBox()
             r.addView(tag("A${i + 1}"))
-            r.addView(small("(${t.x}, ${t.y})", 1f))
+            r.addView(keyBtn(t.key, t.x, t.y) { k -> editRule { Rules.auto(this).also { l -> if (i < l.size) { l[i].key = k; Rules.saveAuto(this, l) } } } })
+            r.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
             val e = input(t.ms.toString(), "ms", true, w = 84)
             autoMs += e
             r.addView(e); r.addView(small(" ms"))
@@ -682,7 +694,8 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, dp(8), 0, 0)
             }
-            rep.addView(small("터치 (${n.x}, ${n.y})  ×", 1f))
+            rep.addView(keyBtn(n.key, n.x, n.y) { k -> editRule { Rules.noti(this).also { l -> if (i < l.size) { l[i].key = k; Rules.saveNoti(this, l) } } } })
+            rep.addView(small("  ×", 1f))
             val t = input(n.times.toString(), "1", true, w = 52); notiTimes += t
             rep.addView(t); rep.addView(small(" 회   간격 "))
             val d = input(n.delayMs.toString(), "300", true, w = 70); notiDelay += d
@@ -690,32 +703,98 @@ class MainActivity : Activity() {
             box.addView(rep)
             notiRows.addView(box)
         }
-        // 색 감시 = HP바 자동 판독 + 물약 터치 C 1개
-        watchRows.removeAllViews(); watchOn.clear()
-        val watch = Rules.watch(this)
-        if (watch.isEmpty()) {
-            empty(watchRows, "물약 터치 위치가 없습니다.")
-            pill(watchRows, "+  물약 터치 위치 추가", ACCENT_SOFT, ACCENT) { addRule("watch") }
-        } else {
-            val w = watch[0]
-            val pr = Prefs(this)
-            val box = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                background = rounded(0xFFF9FAFB.toInt(), 10, LINE)
-                setPadding(dp(10), dp(8), dp(8), dp(10))
-                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
+        // HP 이벤트: HP % 직접 입력 + 누를 키 (여러 개)
+        watchRows.removeAllViews(); hpPct.clear(); hpOn.clear()
+        val hp = Rules.hpEvents(this)
+        if (hp.isEmpty()) empty(watchRows, "이벤트가 없습니다.")
+        hp.forEachIndexed { i, e ->
+            val r = rowBox()
+            r.addView(small("HP "))
+            val pe = input(e.pct.toString(), "50", true, w = 56); hpPct += pe
+            r.addView(pe); r.addView(small(" % 이하 →  "))
+            r.addView(keyBtn(e.key, -1, -1) { k -> editRule { Rules.hpEvents(this).also { l -> if (i < l.size) { l[i].key = k; Rules.saveHp(this, l) } } } })
+            r.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+            val sw = Switch(this).apply {
+                isChecked = e.on
+                val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+                thumbTintList = ColorStateList(states, intArrayOf(Color.WHITE, Color.WHITE))
+                trackTintList = ColorStateList(states, intArrayOf(ACCENT, 0xFFD1D5DB.toInt()))
             }
-            val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            top.addView(tag("HP바 → 물약 C"))
-            top.addView(small("자동 인식", 1f))
-            top.addView(xBtn { removeRule("watch", 0) })
-            box.addView(top)
-            box.addView(small("물약 터치 C (${w.tx}, ${w.ty})   ·   현재 기준 HP ${pr.hpThreshold}% 이하").apply { setPadding(0, dp(4), 0, 0) })
-            val items = mutableListOf<Pair<String, () -> Unit>>()
-            listOf(80, 70, 50, 30).forEach { pct -> items += "HP$pct%" to { Prefs(this).hpThreshold = pct; buildRows() } }
-            chips(box, items)
-            watchRows.addView(box)
+            hpOn += sw; r.addView(sw)
+            r.addView(xBtn { removeRule("hp", i) })
+            watchRows.addView(r)
         }
+    }
+
+    // ---------- 키 ----------
+    /** 키 고르기 버튼: 지금 키 이름 (못 찾은 키는 ⚠). 누르면 목록에서 고름 */
+    private fun keyBtn(key: String, legacyX: Int, legacyY: Int, onPick: (String) -> Unit) = TextView(this).apply {
+        val k = PKey.of(key)
+        val found = k != null && KeyMap.all(this@MainActivity).containsKey(k)
+        text = when {
+            k != null -> (if (found) "" else "⚠ ") + k.label + "  ▾"
+            legacyX >= 0 && legacyY >= 0 -> "예전 위치 ($legacyX, $legacyY)  ▾"
+            else -> "키 고르기  ▾"
+        }
+        textSize = 13.5f; setTypeface(null, Typeface.BOLD)
+        setTextColor(if (k != null && found) ACCENT else DANGER)
+        background = rounded(CARD, 8, LINE)
+        setPadding(dp(10), dp(6), dp(10), dp(6))
+        setOnClickListener { pickKey(onPick) }
+    }
+
+    private fun pickKey(onPick: (String) -> Unit) {
+        val map = KeyMap.all(this)
+        val keys = PKey.values()
+        val names = keys.map { k ->
+            k.label + when {
+                map.containsKey(k) -> ""
+                k.tpl == null -> "  (화면에 버튼 없음)"
+                else -> "  (못 찾음)"
+            } + if (k.danger) "  ⚠ 누르면 게임이 꺼져요" else ""
+        }.toTypedArray()
+        android.app.AlertDialog.Builder(this).setTitle("누를 키")
+            .setItems(names) { _, i ->
+                val k = keys[i]
+                if (k.danger) {
+                    android.app.AlertDialog.Builder(this).setTitle("게임종료 키")
+                        .setMessage("이 키를 누르면 게임이 종료돼요. 정말 이 키를 쓸까요?")
+                        .setPositiveButton("쓰기") { _, _ -> onPick(k.name) }
+                        .setNegativeButton("취소", null).show()
+                } else onPick(k.name)
+            }.setNegativeButton("취소", null).show()
+    }
+
+    /** 화면 값 저장 → 목록 수정 → 다시 그리기 */
+    private fun editRule(f: () -> Unit) { save(); f(); buildRows(); buildDebuffRows() }
+
+    /** 새 규칙의 기본 키: 찾은 키 중 F키 첫 번째 (없으면 F1) */
+    private fun defaultKey(): String {
+        val map = KeyMap.all(this)
+        return (PKey.values().firstOrNull { it.name.startsWith("F") && map.containsKey(it) } ?: PKey.F1).name
+    }
+
+    private fun keyListText(): String {
+        val map = KeyMap.all(this)
+        if (map.isEmpty()) return "아직 찾은 키가 없어요. [키 자동 찾기]를 눌러 주세요."
+        val at = KeyMap.foundAt(this)
+        val df = java.text.SimpleDateFormat("M/d HH:mm", java.util.Locale.KOREA)
+        val miss = PKey.values().filter { !map.containsKey(it) }
+        return "찾은 키 ${map.size}개 (${df.format(java.util.Date(at))})\n" +
+            PKey.values().filter { map.containsKey(it) }.joinToString("  ") { it.label } +
+            (if (miss.isEmpty()) "" else "\n못 찾음: " + miss.joinToString("  ") { it.label })
+    }
+
+    private fun findKeys() {
+        save()
+        if (TapService.instance == null) { toast("먼저 접근성에서 두두 오토클릭커를 켜 주세요"); return }
+        if (!CaptureService.active) {
+            toast("화면 녹화를 먼저 허용해 주세요 — 허용한 뒤 [키 자동 찾기]를 다시 누르세요")
+            startActivity(Intent(this, ProjectionActivity::class.java)); return
+        }
+        KeyMap.requestAt = android.os.SystemClock.uptimeMillis() + 5000
+        toast("5초 뒤 화면에서 키를 찾아요 — 게임 화면(가로)으로 전환하세요")
+        moveTaskToBack(true)
     }
 
     private fun buildDebuffRows() {
@@ -748,7 +827,8 @@ class MainActivity : Activity() {
             val rep = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, 0)
             }
-            rep.addView(small("터치 (${d.x}, ${d.y})  ×", 1f))
+            rep.addView(keyBtn(d.pkey, d.x, d.y) { k -> editRule { Debuff.list(this).also { l -> if (i < l.size) { l[i].pkey = k; Debuff.save(this, l) } } } })
+            rep.addView(small("  ×", 1f))
             val t = input(d.times.toString(), "1", true, w = 52); debTimes += t
             rep.addView(t); rep.addView(small(" 회   간격 "))
             val dl = input(d.delayMs.toString(), "300", true, w = 70); debDelay += dl
@@ -778,13 +858,6 @@ class MainActivity : Activity() {
         moveTaskToBack(true)
     }
 
-    private fun setWatch(i: Int, f: (WatchR) -> Unit) {
-        save()
-        val list = Rules.watch(this)
-        if (i < list.size) { f(list[i]); Rules.saveWatch(this, list) }
-        buildRows(); TapService.instance?.refreshMarkers()
-    }
-
     private fun center(n: Int): Pair<Int, Int> {
         val s = Util.screenSize(this)
         val off = dp((n % 6) * 36)
@@ -794,12 +867,12 @@ class MainActivity : Activity() {
     private fun addRule(kind: String) {
         save()
         when (kind) {
-            "auto" -> Rules.auto(this).also { val (x, y) = center(it.size); it += AutoT(x, y, 1000); Rules.saveAuto(this, it) }
-            "noti" -> Rules.noti(this).also { val (x, y) = center(it.size); it += NotiR(if (it.isEmpty()) "캐릭터가 공격받고 있습니다" else "", x, y); Rules.saveNoti(this, it) }
-            "watch" -> Rules.watch(this).also { val (x, y) = center(it.size); it += WatchR(x, y, x + dp(60), y); Rules.saveWatch(this, it) }
+            "auto" -> Rules.auto(this).also { it += AutoT(-1, -1, 1000, defaultKey()); Rules.saveAuto(this, it) }
+            "noti" -> Rules.noti(this).also { it += NotiR(if (it.isEmpty()) "캐릭터가 공격받고 있습니다" else "", -1, -1, key = defaultKey()); Rules.saveNoti(this, it) }
+            "hp" -> Rules.hpEvents(this).also { it += HpEv(if (it.isEmpty()) 80 else (it.minOf { e -> e.pct } - 30).coerceAtLeast(10), defaultKey()); Rules.saveHp(this, it) }
         }
         buildRows(); TapService.instance?.refreshMarkers()
-        toast("추가됨 — 플로팅 바 🎯 에서 위치를 옮겨 주세요")
+        toast("추가됨 — 키를 눌러 다른 키로 바꿀 수 있어요")
     }
 
     private fun removeRule(kind: String, i: Int) {
@@ -807,7 +880,7 @@ class MainActivity : Activity() {
         when (kind) {
             "auto" -> Rules.auto(this).also { if (i < it.size) { it.removeAt(i); Rules.saveAuto(this, it) } }
             "noti" -> Rules.noti(this).also { if (i < it.size) { it.removeAt(i); Rules.saveNoti(this, it) } }
-            "watch" -> Rules.watch(this).also { if (i < it.size) { it.removeAt(i); Rules.saveWatch(this, it) } }
+            "hp" -> Rules.hpEvents(this).also { if (i < it.size) { it.removeAt(i); Rules.saveHp(this, it) } }
         }
         buildRows(); TapService.instance?.refreshMarkers()
     }
@@ -905,7 +978,7 @@ class MainActivity : Activity() {
         p.vibrate = swVib.isChecked
         p.sound = swSound.isChecked
 
-        // 목록 행의 간격 / 키워드 / ON-OFF (위치는 🎯 에서 저장됨)
+        // 목록 행의 간격 / 키워드 / ON-OFF / HP % (키는 고를 때 바로 저장됨)
         Rules.auto(this).also { l -> autoMs.forEachIndexed { i, e -> if (i < l.size) l[i].ms = e.text.toString().toLongOrNull() ?: l[i].ms }; Rules.saveAuto(this, l) }
         Rules.noti(this).also { l ->
             l.forEachIndexed { i, n ->
@@ -915,7 +988,13 @@ class MainActivity : Activity() {
             }
             Rules.saveNoti(this, l)
         }
-        Rules.watch(this).also { l -> watchOn.forEachIndexed { i, s -> if (i < l.size) l[i].on = s.isChecked }; Rules.saveWatch(this, l) }
+        Rules.hpEvents(this).also { l ->
+            l.forEachIndexed { i, e ->
+                hpPct.getOrNull(i)?.let { e.pct = (it.text.toString().toIntOrNull() ?: e.pct).coerceIn(1, 99) }
+                hpOn.getOrNull(i)?.let { e.on = it.isChecked }
+            }
+            Rules.saveHp(this, l)
+        }
     }
 
     // ---------- 앱 안에서 업데이트 ----------
@@ -931,10 +1010,10 @@ class MainActivity : Activity() {
                 updateBtn.text = "업데이트 확인"
                 when {
                     latest == null -> toast("버전 확인 실패 — 인터넷 연결을 확인하세요")
-                    latest <= cur -> toast("최신 버전이에요 (v1.$cur)")
+                    latest <= cur -> toast("최신 버전이에요 (v${Updater.currentName(this)})")
                     else -> android.app.AlertDialog.Builder(this)
-                        .setTitle("새 버전 v1.$latest")
-                        .setMessage("지금 버전은 v1.$cur 입니다. 업데이트할까요?\n설정과 위치는 그대로 유지돼요.")
+                        .setTitle("새 버전 v${Updater.latestName ?: "빌드 $latest"}")
+                        .setMessage("지금 버전은 v${Updater.currentName(this)} 입니다. 업데이트할까요?\n설정은 그대로 유지돼요.")
                         .setPositiveButton("업데이트") { _, _ -> downloadUpdate() }
                         .setNegativeButton("나중에", null).show()
                 }

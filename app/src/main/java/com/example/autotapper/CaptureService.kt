@@ -47,7 +47,8 @@ class CaptureService : Service() {
     private var curW = 0
     private var curH = 0
     private val redSeen = HashMap<Int, Boolean>()
-    private var hpArmed = true
+    /** HP 이벤트별 준비 상태 (이벤트 % → 준비됨). 없으면 준비됨 */
+    private val hpArmed = HashMap<Int, Boolean>()
     private var lastHpTap = 0L
     private val miss = HashMap<Int, Int>()
     private val lastFired = HashMap<Int, Long>()
@@ -153,33 +154,40 @@ class CaptureService : Service() {
     }
 
     private fun check(p: Prefs) {
-        val rules = Rules.watch(this)
+        val hpEvents = if (p.colorEnabled) Rules.hpEvents(this).filter { it.on } else emptyList()
         val now0 = SystemClock.uptimeMillis()
         val wantDebuff = !debuffBusy && now0 - lastDebuff >= p.debuffInterval.coerceAtLeast(100) &&
             (Debuff.testActive(now0) || (p.running && p.debuffEnabled)) && Util.isLandscape(this)
         val wantExp = !expBusy && p.running && p.expRecord && now0 - lastExpRead >= ExpTracker.READ_EVERY && Util.isLandscape(this)
-        if (rules.isEmpty() && !wantDebuff && !wantExp) return
+        val wantKeys = KeyMap.requestAt in 1..now0 && !KeyMap.busy && Util.isLandscape(this)
+        if (hpEvents.isEmpty() && !wantDebuff && !wantExp && !wantKeys) return
         val img = reader?.acquireLatestImage() ?: return  // 화면 변화가 없으면 새 프레임이 없음
         try {
             if (wantDebuff) runCatching { startDebuff(img, p) }
             if (wantExp) runCatching { startExp(img) }
+            if (wantKeys) runCatching { startKeys(img) }
             val plane = img.planes[0]
             val buf = plane.buffer
             val t = SystemClock.uptimeMillis()
             val lines = mutableListOf<String>()
 
-            // HP바 판독 → 기준 이하로 떨어지면 물약(C) 한 번 터치. 기준보다 10% 회복하면 다시 준비
-            val rule = rules.firstOrNull()
-            if (p.colorEnabled && rule != null && Util.isLandscape(this)) {
+            // HP바 판독 → 이벤트(사용자가 정한 % 이하)마다 그 키를 한 번 누름. 그 %보다 10% 더 회복하면 다시 준비.
+            // 한 번에 여러 이벤트가 걸리면(예: 90% → 40%) 가장 낮은 % 이벤트 하나만 누르고, 그보다 높은 이벤트는 같이 준비 해제
+            if (hpEvents.isNotEmpty() && Util.isLandscape(this)) {
                 val pct = HpBarReader.read(buf, img.width, img.height, plane.rowStride, plane.pixelStride, t)
                 if (pct == null) lines += "HP바: 못 찾음 (게임 화면 아래 HP바가 보이는지 확인)"
                 else {
-                    lines += "HP $pct% (기준 ${p.hpThreshold}% 이하면 물약 C 터치)"
-                    if (pct > p.hpThreshold + 10) hpArmed = true
-                    if (p.running && hpArmed && pct <= p.hpThreshold && t - lastHpTap >= p.colorCooldown) {
-                        hpArmed = false; lastHpTap = t
-                        ALog.i("❤ HP $pct% ≤ ${p.hpThreshold}% → 물약 C (${rule.tx},${rule.ty}) 터치")
-                        TapService.instance?.triggerTaps(listOf(rule.tx.toFloat() to rule.ty.toFloat()))
+                    lines += "HP $pct% · 이벤트 " + hpEvents.sortedByDescending { it.pct }.joinToString(" · ") { "${it.pct}%→${PKey.of(it.key)?.label ?: "키 없음"}" }
+                    for (e in hpEvents) if (pct > e.pct + 10) hpArmed[e.pct] = true
+                    val due = hpEvents.filter { pct <= it.pct && hpArmed[it.pct] != false }.minByOrNull { it.pct }
+                    if (p.running && due != null && t - lastHpTap >= p.colorCooldown) {
+                        lastHpTap = t
+                        hpEvents.filter { pct <= it.pct }.forEach { hpArmed[it.pct] = false }
+                        val xy = KeyMap.resolve(this, due.key, -1, -1, "HP ${due.pct}% 이벤트")
+                        if (xy != null) {
+                            TapService.instance?.triggerTaps(listOf(xy))
+                            ALog.i("❤ HP $pct% ≤ ${due.pct}% → ${PKey.of(due.key)?.label} 터치")
+                        }
                     }
                 }
             }
@@ -223,6 +231,32 @@ class CaptureService : Service() {
                 }
             } catch (_: Throwable) {
             } finally { bmp.recycle(); expBusy = false }
+        }
+    }
+
+    // ---------- 키 자동 찾기 (키설정 [키 자동 찾기] → 다음 화면에서 한 번) ----------
+    private fun startKeys(img: android.media.Image) {
+        val plane = img.planes[0]
+        val rowPx = plane.rowStride / plane.pixelStride
+        val w = img.width; val hgt = img.height
+        val bmp = android.graphics.Bitmap.createBitmap(rowPx, hgt, android.graphics.Bitmap.Config.ARGB_8888)
+        plane.buffer.rewind()
+        bmp.copyPixelsFromBuffer(plane.buffer)
+        plane.buffer.rewind()
+        KeyMap.busy = true
+        KeyMap.requestAt = 0L
+        expExec.execute {
+            try {
+                val found = KeyMap.locate(this, bmp, w, hgt)
+                val msg = when {
+                    found == null -> "키 찾기 준비 실패 (OpenCV)"
+                    found.size < 3 -> "버튼을 ${found.size}개만 찾아서 저장하지 않았어요 — 퍼플 버튼이 다 보이는 게임 화면에서 다시 해 주세요"
+                    else -> "버튼 ${found.size}개를 찾아 저장했어요: " + found.keys.joinToString(" ") { it.label }
+                }
+                ALog.i("🔍 $msg")
+                mainH.post { android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show() }
+            } catch (_: Throwable) {
+            } finally { bmp.recycle(); KeyMap.busy = false }
         }
     }
 
@@ -292,8 +326,9 @@ class CaptureService : Service() {
             // 2번 연속으로 보여야 발동 (순간 오인식 방지), 계속 걸려 있으면 재실행 대기마다 다시 발동
             if (debuffHits[i] >= 2 && now - debuffFired[i] >= p.debuffCooldown) {
                 debuffFired[i] = now
-                TapService.instance?.triggerRepeat(d.x.toFloat(), d.y.toFloat(), d.times, d.delayMs)
-                ALog.i("🌀 디버프 ${d.name} ${(sc[i] * 100).toInt()}% → D (${d.x},${d.y}) ×${d.times}")
+                val xy = KeyMap.resolve(this, d.pkey, d.x, d.y, "디버프 ${d.name}") ?: continue
+                TapService.instance?.triggerRepeat(xy.first, xy.second, d.times, d.delayMs)
+                ALog.i("🌀 디버프 ${d.name} ${(sc[i] * 100).toInt()}% → ${PKey.of(d.pkey)?.label ?: "위치"} ×${d.times}")
                 break   // 한 번에 하나씩
             }
         }

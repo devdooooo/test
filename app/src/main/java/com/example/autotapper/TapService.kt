@@ -167,8 +167,10 @@ class TapService : AccessibilityService() {
                 val list = Rules.auto(this@TapService)
                 for ((i, t) in list.withIndex()) {
                     if (now >= (nextDue[i] ?: 0L)) {
-                        tap(t.x.toFloat(), t.y.toFloat())
                         nextDue[i] = now + t.ms.coerceAtLeast(100)
+                        // 키 위치를 모르면 알림만 띄우고 그 위치는 건너뜀
+                        val xy = KeyMap.resolve(this@TapService, t.key, t.x, t.y, "오토클릭 A${i + 1}") ?: continue
+                        tap(xy.first, xy.second)
                         break   // 한 번에 하나만
                     }
                 }
@@ -200,9 +202,6 @@ class TapService : AccessibilityService() {
     private var bar: LinearLayout? = null
     private val editor by lazy { MarkerEditor(this).also { it.onChange = { refreshOverlay() } } }
     private var playBtn: BarButton? = null
-    private var editBtn: BarButton? = null
-    private var delBtn: BarButton? = null
-    private var viewBtn: BarButton? = null
     private var areaBtn: BarButton? = null
     private var barLp: WindowManager.LayoutParams? = null
     /** 접기 상태·화면 방향에 맞게 바 버튼 보이기/숨기기 */
@@ -285,26 +284,20 @@ class TapService : AccessibilityService() {
             if (p.running) Controller.pause(this)   // 설정 열 때는 실행 중지
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
-        editBtn = btn(BarIcon.TARGET, "위치", Color.WHITE) { editor.toggleEdit() }        // 위치 편집 (끌어서 이동/추가)
-        delBtn = btn(BarIcon.TRASH, "삭제", Color.WHITE) { editor.toggleDelete() }        // 위치 삭제 (탭해서 삭제)
-        viewBtn = btn(BarIcon.EYE, "보기", Color.WHITE) { editor.toggleView() }           // 위치 표시/숨김
+        // 위치 편집(🎯)·삭제(🗑)·보기(👁)는 없앰 — 기능마다 키설정의 퍼플 버튼을 골라 누름
+        if (p.markersVisible) p.markersVisible = false
         areaBtn = btn(BarIcon.AREA, "영역", 0xFFFF9FE3.toInt()) { editor.toggleArea() }    // 디버프 검색 영역 설정
         val close = btn(BarIcon.CLOSE, "종료", 0xFFFF6B6B.toInt()) { Controller.exit(this) }
 
-        // 접기/펼치기: 접으면 ⠿ ▶ ■ › 만 남김. 세로 화면에서는 🎯🗑👁▣ 숨김
-        val extras = listOf(gear, editBtn!!, delBtn!!, viewBtn!!, areaBtn!!, close)
-        val landOnly = setOf(editBtn!!, delBtn!!, viewBtn!!, areaBtn!!)
+        // 접기/펼치기: 접으면 ⠿ ▶ ■ › 만 남김. 세로 화면에서는 ▣ 숨김
+        val extras = listOf(gear, areaBtn!!, close)
+        val landOnly = setOf(areaBtn!!)
         lateinit var fold: BarButton
         barLayout = {
             val c = p.barCollapsed
             val land = Util.isLandscape(this)
-            // 기능 스위치가 켜져 있어야 관련 버튼 표시: 위치·삭제·보기 = 기능 하나라도 ON, 영역 = 디버프 감지 ON
-            val anyOn = p.autoEnabled || p.notiEnabled || p.colorEnabled || p.debuffEnabled
-            fun featureOk(v: View) = when (v) {
-                areaBtn -> p.debuffEnabled
-                editBtn, delBtn, viewBtn -> anyOn
-                else -> true
-            }
+            // 영역 버튼은 디버프 감지가 켜져 있을 때만
+            fun featureOk(v: View) = if (v === areaBtn) p.debuffEnabled else true
             extras.forEach { it.visibility = if (!c && (it !in landOnly || land) && featureOk(it)) View.VISIBLE else View.GONE }
             if (c) fold.set(BarIcon.CHEVRON_R, "펼치기") else fold.set(BarIcon.CHEVRON_L, "접기")
         }
@@ -319,7 +312,6 @@ class TapService : AccessibilityService() {
         bar = layout
         barLp = lp
         clampBarSoon()
-        if (Util.isLandscape(this)) editor.restoreView()   // 👁 켜 둔 상태였으면 마커 다시 표시 (가로 화면만)
         refreshOverlay()
     }
 
@@ -333,7 +325,7 @@ class TapService : AccessibilityService() {
     fun hideOverlay() {
         editor.close()
         bar?.let { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(it) }
-        bar = null; playBtn = null; editBtn = null; delBtn = null; viewBtn = null; areaBtn = null; barLp = null
+        bar = null; playBtn = null; areaBtn = null; barLp = null
     }
 
     /**
@@ -394,9 +386,6 @@ class TapService : AccessibilityService() {
             } else null
         }
         if (bar != null) {
-            mark(editBtn, editor.mode == MarkerEditor.Mode.EDIT)
-            mark(delBtn, editor.mode == MarkerEditor.Mode.DELETE)
-            mark(viewBtn, editor.viewOn)
             mark(areaBtn, editor.mode == MarkerEditor.Mode.AREA)
         }
     }
