@@ -776,6 +776,8 @@ class Hunter(private val svc: TapService) {
      */
     /** 마지막 개수 입력 실패 이유: true = 칸에 틀린 숫자가 들어감(입력 방식 문제), false = 입력칸이 안 열리는 등 (방식과 상관없음) */
     private var qtyWrongValue = false
+    /** 비우스 구매 목록에서 개수 칸 가운데가 이 높이(기준 화면)보다 아래면 목록 끝에 잘려서 안 보임 */
+    private val BIUS_QTY_MAX_Y = 590f
 
     private suspend fun typeQty(x: Float, y: Float, want: Int, what: String, mode: Int): Boolean {
         qtyWrongValue = false
@@ -845,20 +847,35 @@ class Hunter(private val svc: TapService) {
     }
 
 
-    private enum class RowRes { OK, SKIP, BAD }
+    /** OK = 맞게 들어감, NOROW = 목록에 그 줄이 없음, BAD = 못 넣었거나 칸이 틀림·안 읽힘 (사면 안 됨) */
+    private enum class RowRes { OK, NOROW, BAD }
 
+    /** 지금 화면에서 그 줄. 맨 왼쪽 것 ('귀환 주문서'가 '혈맹 귀환 주문서' 안에서도 비슷하게 잡히는데, 진짜 줄은 글자가 더 왼쪽에서 시작) */
+    private suspend fun biusRow(it: BiusItem): Vision.Hit? = withContext(Dispatchers.Default) { Vision.findAll(svc, it.tpl) }.minByOrNull { h -> h.left }
 
-    /** 구매 목록에서 그 줄을 찾아 개수 입력. OK=맞게 들어감, SKIP=칸은 그대로(줄 못 찾음·움직임), BAD=칸에 틀린 숫자가 들어갔을 수 있음 */
+    /**
+     * 그 줄의 개수 칸까지 목록 안에 다 보이는지. 목록 맨 아래(기준 화면 602)에 걸친 줄은 이름만 보이고 개수 칸이 잘려서
+     * 숫자를 못 읽고, 누르면 게임이 목록을 저절로 넘겨 줄이 움직임 (v0.40.0 리포트: 순간이동 주문서 칸이 606~608)
+     */
+    private fun qtyVisible(it: BiusItem, row: Vision.Hit) = Vision.toCanon(row.left, row.top + it.qy * row.h).second <= BIUS_QTY_MAX_Y
+
+    /** 구매 목록에서 그 줄을 찾아 개수 입력 */
     private suspend fun enterBiusRow(it: BiusItem, mode: Int): RowRes {
         var row: Vision.Hit? = null
         for (i in 0 until 24) {
             pause(if (i == 0) 200 else 250)
-            // 맨 왼쪽 것 ('귀환 주문서'가 '혈맹 귀환 주문서' 안에서도 비슷하게 잡히는데, 진짜 줄은 글자가 더 왼쪽에서 시작)
-            val a1 = withContext(Dispatchers.Default) { Vision.findAll(svc, it.tpl) }.minByOrNull { h -> h.left }
+            val a1 = biusRow(it)
             if (a1 != null) {
+                if (!qtyVisible(it, a1)) {
+                    // 줄이 맨 아래에 걸쳐 개수 칸이 안 보임 → 줄 한 개 반쯤만 더 올림
+                    DLog.i("  ${it.label} 개수 칸이 목록 아래로 잘림 → 조금 더 넘김")
+                    val (x1, y1) = Vision.toDev(700f, 470f); val (x2, y2) = Vision.toDev(700f, 360f)
+                    svc.swipeHold(x1, y1, x2, y2, 500, 250); pause(500 + 250 + 250)
+                    continue
+                }
                 // 목록이 멈춘 상태에서 같은 자리에 두 번 보여야 인정 (미끄러지는 중에 누르면 다른 줄이 눌림)
                 CaptureService.wantAt = now(); pause(220)
-                val a2 = withContext(Dispatchers.Default) { Vision.findAll(svc, it.tpl) }.minByOrNull { h -> h.left }
+                val a2 = biusRow(it)
                 if (a2 != null && kotlin.math.abs(a2.top - a1.top) < 4 && kotlin.math.abs(a2.left - a1.left) < 4) { row = a2; break }
                 continue
             }
@@ -870,32 +887,37 @@ class Hunter(private val svc: TapService) {
             // 더 천천히(0.7초에 줄 3개쯤) 끌고 0.25초 멈췄다 뗌 — 너무 빨라 지나친다는 피드백 (v0.32.3 녹화)
             svc.swipeHold(x1, y1, x2, y2, 700, 250); pause(700 + 250 + 250)
         }
-        if (row == null) { DLog.i("  구매 목록에 ${it.label} 줄 없음 — ${Vision.last[it.tpl]}"); DLog.shot("bius_norow_${it.tpl}"); return RowRes.SKIP }
-        val tx = row.left + it.qx * row.w
-        val ty = row.top + it.qy * row.h
+        if (row == null) { DLog.i("  구매 목록에 ${it.label} 줄 없음 — ${Vision.last[it.tpl]}"); DLog.shot("bius_norow_${it.tpl}"); return RowRes.NOROW }
+        var tx = row.left + it.qx * row.w
+        var ty = row.top + it.qy * row.h
         val q = qtyFor(it.need, mode)
+        var moved = false
         setStatus("${it.label} · ${q}개 입력 (지금 ${it.have ?: "?"}개)")
         if (!openQty(tx, ty, row.h, 29f)) {
             if (svc.editField() != null) { svc.hideKeyboard(); pause(400) }
-            // ▲가 눌려 칸이 1 이 됐을 수 있음
-            val g = withContext(Dispatchers.Default) { Vision.readShopQty(svc, tx, ty) }
-            if (g == null || g == 0) return RowRes.SKIP
             // ▲가 눌려 들어간 작은 숫자면 그 줄에서 바로 맞춤
-            return when (nudgeQty(tx, ty, row.h, q)) { q -> RowRes.OK; 0 -> RowRes.SKIP; else -> RowRes.BAD }
+            val g = withContext(Dispatchers.Default) { Vision.readShopQty(svc, tx, ty) }
+            return if (g != null && g != 0 && nudgeQty(tx, ty, row.h, q) == q) RowRes.OK else RowRes.BAD
         }
-        val chk = withContext(Dispatchers.Default) { Vision.findAll(svc, it.tpl) }.minByOrNull { h -> h.left }
+        // 누르면서 목록이 저절로 넘어갔으면 새 자리에서 개수 칸을 읽음 (고른 줄은 그대로라 입력은 그 줄에 들어감).
+        // 키보드를 닫으려고 '뒤로'를 누르지 않음 — 그 뒤 구매 목록이 사라졌음 (v0.40.0 리포트)
+        CaptureService.wantAt = now(); pause(220)
+        val chk = biusRow(it)
         if (chk != null && kotlin.math.abs(chk.top - row.top) > 6) {
-            DLog.i("  ${it.label} 줄이 움직임 → 목록을 다시 열어서 다시"); if (svc.editField() != null) { svc.hideKeyboard(); pause(400) }
-            return RowRes.SKIP
+            DLog.i("  ${it.label} 줄이 움직임 (%.0f → %.0f) → 새 자리에서 확인".format(row.top, chk.top))
+            if (!qtyVisible(it, chk)) return RowRes.BAD
+            tx = chk.left + it.qx * chk.w; ty = chk.top + it.qy * chk.h
+            moved = true
         }
         if (typeQty(tx, ty, q, it.label, mode)) return RowRes.OK
         // 입력 방식 탓(틀린 숫자)일 때만 다음엔 다른 방식 — 입력칸이 안 열린 건 방식 탓이 아님 (v0.32.3: 맞는 방식 1을 두고 0·2로 바뀌던 문제)
-        if (qtyWrongValue) it.modeIdx++
-        // 창을 닫지 말고 그 줄만 바로잡기: 0이면 그냥 두고(이 물건만 다음에), 조금 틀렸으면 ▲/▼로 맞춤
+        if (qtyWrongValue && !moved) it.modeIdx++
+        // 줄이 움직였는데 숫자가 안 맞으면 다른 줄에 들어갔을 수도 있음 → ▲/▼로 맞추지 말고 취소
+        if (moved) return RowRes.BAD
+        // 조금 틀렸으면 창을 닫지 말고 ▲/▼로 맞춤
         val fixed = nudgeQty(tx, ty, row.h, q)
         return when {
             fixed == q -> { DLog.i("  ${it.label} ▲/▼로 ${q}개 맞춤"); RowRes.OK }
-            fixed == 0 -> { DLog.i("  ${it.label} 칸 0 → 다시"); RowRes.SKIP }
             else -> RowRes.BAD
         }
     }
