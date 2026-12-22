@@ -163,9 +163,7 @@ class Prefs(ctx: Context) {
             PcPlace("버림받은 자들의 땅:심연", "ORA_ABYSS"),
             PcPlace("그림자 신전 1층", "ORA_SHADOW", 1),
             PcPlace("그림자 신전 2층", "ORA_SHADOW", 2),
-            PcPlace("그림자 신전:심연", "ORA_SHADOW_ABYSS"),
-            PcPlace("오염된 축복의 땅", "ORA_TAINT"),
-            PcPlace("타락한 축복의 땅", "ORA_FALLEN")
+            PcPlace("그림자 신전:심연", "ORA_SHADOW_ABYSS")
         )
     }
 
@@ -305,10 +303,12 @@ class Prefs(ctx: Context) {
     var portalDungeon: Int get() = i("portalDungeon", if (huntAbyss) 1 else 0); set(v) = pi("portalDungeon", v)
     /**
      * PC방 오라클에서 갈 ATS 던전 (PC_DUNGEONS 순서). v0.40.0 에서 그림자 신전이 1층·2층으로 나뉘어 새 이름(pcPlace)으로 저장하고,
-     * 아직 없으면 예전 번호(0 땅, 1 심연, 2 그림자 신전, 3 그림자 신전:심연)를 옮겨 읽음 — 그림자 신전은 1층으로
+     * 아직 없으면 예전 번호(0 땅, 1 심연, 2 그림자 신전, 3 그림자 신전:심연)를 옮겨 읽음 — 그림자 신전은 1층으로.
+     * v0.40.0 에만 있던 5·6번(오염된·타락한 축복의 땅)이 저장돼 있으면 그 전에 고른 장소로 돌아감
      */
     var pcDungeon: Int
-        get() = i("pcPlace", i("pcDungeon", if (huntAbyss) 1 else 0).let { if (it == 3) 4 else it })
+        get() = i("pcPlace", -1).takeIf { it in PC_DUNGEONS.indices }
+            ?: i("pcDungeon", if (huntAbyss) 1 else 0).let { if (it == 3) 4 else it }
         set(v) = pi("pcPlace", v)
     /** PC방: 축순 대신 말하는 섬 여관 앞 '오라클(PC방 던전 안내인)'으로 바로 이동 */
     /** 사냥 장소: 0 = ATS 던전(축순 → 일그러짐), 1 = 필드(축순 기억 위치에서 바로 ATS), 2 = PC방 던전(오라클) */

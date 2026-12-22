@@ -94,8 +94,6 @@ object Vision {
         put("ORA_ABYSS", Spec(DIALOG, 0.90))                  // '버림받은 자들의 땅:심연' (땅 줄과 0.80 정도라 구분됨)
         put("ORA_SHADOW", Spec(DIALOG, 0.90))                 // '그림자 신전 [Lv40~59]'
         put("ORA_SHADOW_ABYSS", Spec(DIALOG, 0.90))           // '그림자 신전:심연'
-        put("ORA_TAINT", Spec(DIALOG, 0.84))                  // '오염된 축복의 땅' (타락한 줄과는 0.77 까지)
-        put("ORA_FALLEN", Spec(DIALOG, 0.84))                 // '타락한 축복의 땅'
         put("ORA_FLOOR_ASK", Spec(DIALOG, 0.80))              // 층 선택 창 '이동할 층을 선택해 주세요.' (목록 창에선 0.55 이하)
         put("ORA_FLOOR_ROW", Spec(DIALOG, 0.82))              // 층 줄의 '그림자 신전' (1층·2층 두 줄 다 맞음)
         put("ORA_FL1", Spec(DIALOG, 0.60))                    // 줄 끝 '1층' / '2층' — 서로 0.84 까지 맞으므로 같은 줄에서 둘을 비교만 함
