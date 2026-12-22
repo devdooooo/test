@@ -116,7 +116,9 @@ class Hunter(private val svc: TapService) {
     private var expStart: Report.Exp? = null
 
     /** 경험치 % 를 3번 읽어 가장 많이 나온 값 */
-    private suspend fun readExpStable(): Report.Exp? {
+    private suspend fun readExpStable(): Report.Exp? = withBarHidden { readExpStable0() }
+
+    private suspend fun readExpStable0(): Report.Exp? {
         val v = ArrayList<Report.Exp>()
         // 화면 복사를 자주 하도록 알리고 새 화면이 들어올 때까지 잠깐
         CaptureService.wantAt = now(); pause(250)   // [시간 필요] 새 화면 캡처가 들어올 간격
@@ -305,6 +307,21 @@ class Hunter(private val svc: TapService) {
         }
         DLog.i("  기다림 ${ms}ms 시간 초과 — 판독 ${CaptureService.reading?.text()}")
         return false
+    }
+
+    /**
+     * 플로팅 바를 숨기고 바가 없는 새 화면이 들어온 뒤 [block] 실행 → 다시 보임.
+     * 실행 중 작은 바가 왼쪽 아래에 있어서, 화면이 좁은 기기에선 무게 게이지·경험치 숫자를 가림 (12/22 법사: 무게 50% 넘어도 날빠 안 팜)
+     */
+    private suspend fun <T> withBarHidden(block: suspend () -> T): T {
+        svc.setBarHidden(true)
+        try {
+            // 숨긴 뒤 새 화면이 두 장 들어올 때까지 (바가 사라진 화면), 최대 1.5초
+            val s0 = CaptureService.seq
+            CaptureService.wantAt = now()
+            waitUntil(1500, 50) { CaptureService.seq >= s0 + 2 }
+            return block()
+        } finally { svc.setBarHidden(false) }
     }
 
     private suspend fun find(name: String): Vision.Hit? = withContext(Dispatchers.Default) { Vision.find(svc, name) }
@@ -520,7 +537,7 @@ class Hunter(private val svc: TapService) {
                     var sold = false
                     if (p.sellNalppa) {
                         if (read().ats) { setStatus("ATS 끄기"); press(Spot.ATS, 0); waitFor(4000) { !it.ats } }
-                        val w = withContext(Dispatchers.Default) { Vision.readWeight() }
+                        val w = withBarHidden { withContext(Dispatchers.Default) { Vision.readWeight() } }
                         DLog.i("  무게 ${w ?: "?"}% (${Vision.last["WEIGHT"]})")
                         if (w != null && w >= 50) { sellNalppa(); sold = true }
                     }
