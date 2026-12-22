@@ -224,6 +224,17 @@ class MainActivity : Activity() {
         toggle(cfg, "축순이 없으면 자동 구매 (트리아 중앙 시장)", p.autoBuy) { p.autoBuy = it }
         num(cfg, "축순 구매 개수", p.buyCount) { p.buyCount = it.coerceIn(1, 9999) }
         toggle(cfg, "장비 세트 번호 바꾸기: 지능 = 2번, 엠틱 = 1번 (끄면 지능 1번 · 엠틱 2번)", p.intSetIs2) { p.intSetIs2 = it }
+        // ---- 순간이동·귀환 주문서 자동 구매 ----
+        val sup = card("순간이동·귀환 주문서 자동 구매")
+        sup.addView(sub("여관에서 MP가 다 차면 퀵슬롯 F11(순간이동)·F12(베르=귀환) 칸 숫자를 보고, 모자라면 오렌 잡화상 비우스에서 한 번에 사요. 그다음 버프 → 축순 순서로 출발해요."))
+        toggle(sup, "주문서 자동 구매 켜기", p.supplyOn) { p.supplyOn = it }
+        toggle(sup, "F11 텔레포트 = 순간이동 마법 (켜면 순간이동 주문서는 확인·구매 안 함, 끄면 순간이동 주문서)", p.tpMagic) { p.tpMagic = it }
+        num(sup, "순간이동 주문서: 이 개수 미만이면 구매", p.tpMin) { p.tpMin = it.coerceIn(0, 9999) }
+        num(sup, "순간이동 주문서: 이 개수까지 채움", p.tpKeep) { p.tpKeep = it.coerceIn(1, 999) }
+        toggle(sup, "F12 귀환 = 혈맹 귀환 주문서 (끄면 귀환 주문서)", p.retClan) { p.retClan = it }
+        num(sup, "귀환 주문서: 이 개수 미만이면 구매", p.retMin) { p.retMin = it.coerceIn(0, 9999) }
+        num(sup, "귀환 주문서: 이 개수까지 채움", p.retKeep) { p.retKeep = it.coerceIn(1, 999) }
+
         toggle(cfg, "입장: 버림받은 자들의 땅:심연 (끄면 버림받은 자들의 땅)", p.huntAbyss) { p.huntAbyss = it }
         toggle(cfg, "PC방: 축순 대신 오라클(PC방 던전 안내인)로 이동", p.pcRoom) { p.pcRoom = it }
         toggle(cfg, "턴 언데드 보조 (ATS 중 '선택받지 못한 자' 보이면 F5 → 터치)", p.turnUndead) { p.turnUndead = it }

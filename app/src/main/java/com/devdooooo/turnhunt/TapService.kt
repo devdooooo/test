@@ -173,6 +173,44 @@ class TapService : AccessibilityService() {
         return ok
     }
 
+    /** 입력줄 오른쪽 보내기 버튼(▷)을 눌러서 보내기 */
+    fun submitByButton(): Boolean {
+        val n = editField() ?: return false
+        // 같은 줄에서 입력칸 오른쪽에 있는 누를 수 있는 것 (보내기 ▷)
+        val eb = android.graphics.Rect(); n.getBoundsInScreen(eb)
+        var best: android.view.accessibility.AccessibilityNodeInfo? = null; var bestX = Int.MAX_VALUE
+        fun walk(x: android.view.accessibility.AccessibilityNodeInfo?) {
+            if (x == null) return
+            val b = android.graphics.Rect(); x.getBoundsInScreen(b)
+            if (x.isClickable && x.isVisibleToUser && b.left >= eb.right - 4 && b.centerY() in eb.top..eb.bottom && b.left < bestX) { best = x; bestX = b.left }
+            for (i in 0 until x.childCount) walk(x.getChild(i))
+        }
+        var root: android.view.accessibility.AccessibilityNodeInfo? = n
+        while (root?.parent != null) root = root.parent
+        walk(root)
+        val ok = best?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) == true
+        DLog.i("  입력 보내기 (보내기 버튼) → ${if (ok) "됨" else "실패"}")
+        return ok
+    }
+
+    /**
+     * 끌고 나서 손을 떼기 전에 [holdMs] 동안 그 자리에 멈춰 있음 → 목록이 관성으로 더 미끄러지지 않음.
+     * (그냥 끌면 손을 뗄 때 속도가 남아 목록이 계속 흘러서, 찾은 줄이 화면 밖으로 지나가 버림 — v0.32.3 녹화)
+     */
+    fun swipeHold(x1: Float, y1: Float, x2: Float, y2: Float, ms: Long = 450, holdMs: Long = 200) {
+        if (!canTapNow()) return
+        DLog.i("  끌고 멈춤 (%.0f,%.0f)→(%.0f,%.0f) %dms+%dms".format(x1, y1, x2, y2, ms, holdMs))
+        val move = GestureDescription.StrokeDescription(Path().apply { moveTo(x1, y1); lineTo(x2, y2) }, 0, ms, true)
+        val ok = dispatchGesture(GestureDescription.Builder().addStroke(move).build(), object : GestureResultCallback() {
+            override fun onCompleted(g: GestureDescription?) {
+                // 같은 손가락으로 끝 자리에 머물렀다가 뗌
+                val hold = move.continueStroke(Path().apply { moveTo(x2, y2); lineTo(x2, y2 + 0.5f) }, 0, holdMs, false)
+                dispatchGesture(GestureDescription.Builder().addStroke(hold).build(), null, null)
+            }
+        }, null)
+        if (!ok) swipe(x1, y1, x2, y2, ms)
+    }
+
     /** 키보드 닫기 (뒤로) */
     fun hideKeyboard() { performGlobalAction(GLOBAL_ACTION_BACK) }
 
@@ -222,7 +260,7 @@ class TapService : AccessibilityService() {
         if (msg.startsWith("🔑")) startActivity(Intent(this, LicenseActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    private fun alert(title: String, msg: String) {
+    fun alert(title: String, msg: String) {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(ALERT_CH, "턴사냥 정지 알림", NotificationManager.IMPORTANCE_HIGH))
         val openPi = PendingIntent.getActivity(this, 3, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)

@@ -178,6 +178,18 @@ class Prefs(ctx: Context) {
     /** 입장할 사냥터: false = 버림받은 자들의 땅, true = 버림받은 자들의 땅:심연 */
     /** 장비 세트 번호: false = 지능 1번·엠틱 2번 (기본), true = 지능 2번·엠틱 1번 */
     var intSetIs2: Boolean get() = b("intSetIs2", false); set(v) = pb("intSetIs2", v)
+    // ---- 순간이동·귀환 주문서 자동 구매 (오렌 비우스, 여관 회복 뒤 · 축순 이동 전) ----
+    var supplyOn: Boolean get() = b("supplyOn", true); set(v) = pb("supplyOn", v)
+    /** F11 텔레포트: true = 순간이동 마법 (주문서 확인·구매 안 함), false = 순간이동 주문서 */
+    var tpMagic: Boolean get() = b("tpMagic", false); set(v) = pb("tpMagic", v)
+    var tpMin: Int get() = i("tpMin", 20); set(v) = pi("tpMin", v)
+    var tpKeep: Int get() = i("tpKeep", 100); set(v) = pi("tpKeep", v)
+    /** F12(베르) 귀환: false = 귀환 주문서, true = 혈맹 귀환 주문서 */
+    var retClan: Boolean get() = b("retClan", false); set(v) = pb("retClan", v)
+    var retMin: Int get() = i("retMin", 5); set(v) = pi("retMin", v)
+    var retKeep: Int get() = i("retKeep", 20); set(v) = pi("retKeep", v)
+    /** 상점 개수 입력 방식 (마지막으로 칸에 맞게 들어간 것, 요정사냥과 같은 방식 번호) */
+    var qtyMode: Int get() = i("qtyMode4", 1); set(v) = pi("qtyMode4", v)
     var huntAbyss: Boolean get() = b("huntAbyss", false); set(v) = pb("huntAbyss", v)
     /** PC방: 축순 대신 말하는 섬 여관 앞 '오라클(PC방 던전 안내인)'으로 바로 이동 */
     var pcRoom: Boolean get() = b("pcRoom", false); set(v) = pb("pcRoom", v)

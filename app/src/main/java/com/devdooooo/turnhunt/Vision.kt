@@ -63,6 +63,11 @@ object Vision {
         // 날빠 판매 (요정사냥과 같은 방식): 말하는 두루마리 '[오렌] 텔레포터' → 잡화상 비우스 → Sell
         put("TALK_TOWN", Spec(DIALOG, 0.88))                                   // 두루마리 즐겨찾기 '[오렌] 텔레포터'
         put("BIUS_NPC", Spec(intArrayOf(800, 150, 1500, 800), 0.75))           // 오렌 텔레포터 옆 잡화상 비우스
+        put("BIUS_BUY", Spec(DIALOG, 0.85))                                    // 비우스 대화창 'Buy' (요정사냥과 같은 그림)
+        put("ROW_TP", Spec(DIALOG, 0.90))                                      // 구매 목록 '순간이동 주문서' 줄
+        put("ROW_CRET", Spec(DIALOG, 0.92))                                    // 구매 목록 '혈맹 귀환 주문서' 줄
+        put("ROW_RET", Spec(DIALOG, 0.95))                                     // 구매 목록 '귀환 주문서' 줄 (혈맹 귀환과 구분)
+        put("ARROW_BUY_OK", Spec(intArrayOf(700, 560, 1030, 700), 0.80))       // 구매 목록 아래 'Buy'
         put("BIUS_TITLE", Spec(intArrayOf(430, 0, 760, 120), 0.85))            // 대화창 제목 '비우스:'
         put("SELL_BTN", Spec(DIALOG, 0.85))                                    // 대화창 'Sell'
         put("SELL_ROW", Spec(DIALOG, 0.88))                                    // 판매 목록 '날이 빠진 무기' 줄
@@ -522,6 +527,141 @@ object Vision {
         val px = rb.x + mm.maxLoc.x.toFloat(); val py = rb.y + mm.maxLoc.y.toFloat()
         last["PICK"] = "(%.0f,%.0f) 여유 %.0f 보임 %.0f%% 밝기 %d%s".format(px, py, mm.maxVal, vis * 100, med, if (gA == null) " 움직임X" else "")
         return PortalPick(frameMap.x(px), frameMap.y(py), mm.maxVal.toFloat(), vis, px, py)
+    }
+
+    // ---------- 퀵슬롯 개수 · 상점 개수 칸 읽기 (요정사냥에서 가져옴) ----------
+    private val qsTpl = LinkedHashMap<Char, Mat>()
+    private val sqTpl = LinkedHashMap<Char, Mat>()
+
+    fun readShopQty(ctx: Context, devX: Float, devY: Float, thr: Double = 0.75): Int? {
+        if (!init(ctx)) return null
+        val W = 120; val H = 30
+        val part: android.graphics.Bitmap
+        val cx: Int; val cy: Int
+        CaptureService.wantAt = android.os.SystemClock.uptimeMillis()
+        synchronized(CaptureService.lock) {
+            val b = CaptureService.bmp ?: return null
+            val lm = Layout.of(CaptureService.bmpW, b.height)
+            cx = Math.round(lm.cx(devX)); cy = Math.round(lm.cy(devY))
+            val x = lm.x((cx - W / 2).toFloat()).toInt(); val y = lm.y((cy - H / 2).toFloat()).toInt()
+            val w = (W * lm.s).toInt(); val h = (H * lm.s).toInt()
+            if (x < 0 || y < 0 || w < 8 || h < 8 || x + w > CaptureService.bmpW.coerceAtMost(b.width) || y + h > b.height) return null
+            part = android.graphics.Bitmap.createBitmap(b, x, y, w, h)
+        }
+        val rgba = Mat(); Utils.bitmapToMat(part, rgba); part.recycle()
+        val small = Mat(); Imgproc.resize(rgba, small, Size(W.toDouble(), H.toDouble()), 0.0, 0.0, Imgproc.INTER_AREA); rgba.release()
+        val ch = ArrayList<Mat>(); Core.split(small, ch); small.release()
+        val mn = Mat(); Core.min(ch[0], ch[1], mn); Core.min(mn, ch[2], mn); ch.forEach { it.release() }
+        val px = ByteArray(W * H); mn.get(0, 0, px)
+        // 입력 커서 '|' 열 지우기: 숫자(높이 16)보다 세로로 길게(19 이상) 밝은 열은 커서.
+        // 커서가 숫자에 붙으면("16|") 덩어리 높이가 18을 넘어서 그 숫자가 통째로 빠지던 문제 (v0.30.5 녹화)
+        for (cx0 in 0 until W) {
+            // 끊김 없이 이어진 밝은 길이 (커서는 한 줄로 이어짐, 숫자 위아래 다른 글자는 끊겨 있음)
+            var run = 0; var best = 0
+            for (yy in 0 until H) { if ((px[yy * W + cx0].toInt() and 0xff) > 140) { run++; if (run > best) best = run } else run = 0 }
+            if (best >= 19) for (yy in 0 until H) px[yy * W + cx0] = 0
+        }
+        mn.put(0, 0, px)
+        fun v(x: Int, y: Int) = px[y * W + x].toInt() and 0xff
+        // 세로로 밝은 점이 있는 열 → 덩어리(글자). 높이 9 이상만 숫자 (▼▲ 는 4~5)
+        data class Seg(val x0: Int, val x1: Int, val y0: Int, val y1: Int)
+        val segs = ArrayList<Seg>()
+        var x = 0
+        while (x < W) {
+            if ((0 until H).any { v(x, it) > 140 }) {
+                var e = x; while (e < W && (0 until H).any { v(e, it) > 140 }) e++
+                val ys = (0 until H).filter { yy -> (x until e).any { v(it, yy) > 140 } }
+                segs += Seg(x, e, ys.first(), ys.last())
+                x = e
+            } else x++
+        }
+        // 높이 9~18 · 너비 4 이상 = 숫자 (▼▲ 는 높이 4~5, 입력 커서 | 는 너비 1~2·높이 20 넘음)
+        val tall = segs.filter { val h = it.y1 - it.y0 + 1; h in 9..18 && it.x1 - it.x0 >= 4 }
+        // 붙어 있는(간격 5 이하) 숫자끼리 묶고, 누른 자리(가운데)에 가장 가까운 묶음
+        val groups = ArrayList<MutableList<Seg>>()
+        for (sg in tall) { val g = groups.lastOrNull(); if (g != null && sg.x0 - g.last().x1 <= 5) g += sg else groups += mutableListOf(sg) }
+        val mid = W / 2
+        val grp = groups.minByOrNull { g -> val a = g.first().x0; val b = g.last().x1; if (mid in a..b) 0 else minOf(kotlin.math.abs(mid - a), kotlin.math.abs(mid - b)) }
+        if (grp == null) { mn.release(); last["QTY"] = "숫자 없음"; return null }
+        synchronized(sqTpl) {
+            if (sqTpl.isEmpty()) for (c in "0123456789") {
+                val m = tpl(ctx, "SQ_$c") ?: continue
+                val f = Mat(); m.convertTo(f, CvType.CV_32F); sqTpl[c] = f
+            }
+        }
+        val wf = Mat(); mn.convertTo(wf, CvType.CV_32F); mn.release()
+        val res = Mat()
+        val sb = StringBuilder(); var worst = 1.0
+        for (sg in grp) {
+            val rx = (sg.x0 - 3).coerceAtLeast(0); val ry = (sg.y0 - 3).coerceAtLeast(0)
+            val rw = (sg.x1 + 3).coerceAtMost(W) - rx; val rh = (sg.y1 + 4).coerceAtMost(H) - ry
+            val area = Mat(wf, Rect(rx, ry, rw, rh))
+            var bc = '?'; var bs = -1.0
+            for ((c, t) in sqTpl) {
+                if (t.cols() > area.cols() || t.rows() > area.rows()) continue
+                Imgproc.matchTemplate(area, t, res, Imgproc.TM_CCOEFF_NORMED)
+                val m = Core.minMaxLoc(res).maxVal
+                if (m > bs) { bs = m; bc = c }
+            }
+            if (bs < worst) worst = bs
+            sb.append(if (bs >= thr) bc else '?')
+        }
+        res.release(); wf.release()
+        val txt = sb.toString()
+        last["QTY"] = "%s (최저 %.2f)".format(txt, worst)
+        return txt.takeIf { '?' !in it && it.length in 1..4 }?.toIntOrNull()
+    }
+
+    /** 퀵슬롯 F5..F12 칸의 개수 숫자 자리 (위 줄 F5~F8, 아래 줄 F9~F12) */
+    fun slotBox(k: Int): IntArray {
+        val i = (k - 5).coerceIn(0, 7); val col = i % 4; val row = i / 4
+        val x0 = 1589 + 76 * col; val y0 = 912 + 74 * row
+        return intArrayOf(x0, y0, x0 + 65, y0 + 28)
+    }
+
+    /**
+     * 퀵슬롯 아이콘 오른쪽 아래 개수 숫자 읽기 (흰 숫자, 템플릿 QS_0..9 — 실제 녹화에서 자름).
+     * box = 기준 좌표 [x0, y0, x1, y1]. 못 읽으면 null
+     */
+    fun readSlotCount(ctx: Context, box: IntArray): Int? {
+        if (!init(ctx)) return null
+        val part: android.graphics.Bitmap
+        val bw = box[2] - box[0]; val bh = box[3] - box[1]
+        CaptureService.wantAt = android.os.SystemClock.uptimeMillis()
+        synchronized(CaptureService.lock) {
+            val b = CaptureService.bmp ?: return null
+            val lm = Layout.of(CaptureService.bmpW, b.height)
+            val x = lm.x(box[0].toFloat()).toInt(); val y = lm.y(box[1].toFloat()).toInt()
+            val w = (bw * lm.s).toInt(); val h = (bh * lm.s).toInt()
+            if (x < 0 || y < 0 || w < 8 || h < 8 || x + w > CaptureService.bmpW.coerceAtMost(b.width) || y + h > b.height) return null
+            part = android.graphics.Bitmap.createBitmap(b, x, y, w, h)
+        }
+        val rgba = Mat(); Utils.bitmapToMat(part, rgba); part.recycle()
+        val small = Mat(); Imgproc.resize(rgba, small, Size(bw.toDouble(), bh.toDouble()), 0.0, 0.0, Imgproc.INTER_AREA); rgba.release()
+        val ch = ArrayList<Mat>(); Core.split(small, ch); small.release()
+        val mn = Mat(); Core.min(ch[0], ch[1], mn); Core.min(mn, ch[2], mn); ch.forEach { it.release() }
+        val wf = Mat(); mn.convertTo(wf, CvType.CV_32F); mn.release()
+        synchronized(qsTpl) {
+            if (qsTpl.isEmpty()) for (c in "0123456789") {
+                val m = tpl(ctx, "QS_$c") ?: continue
+                val f = Mat(); m.convertTo(f, CvType.CV_32F); qsTpl[c] = f
+            }
+        }
+        data class Cand(val sc: Float, val x: Int, val c: Char)
+        val cands = ArrayList<Cand>()
+        val res = Mat()
+        for ((c, t) in qsTpl) {
+            if (t.cols() > wf.cols() || t.rows() > wf.rows()) continue
+            Imgproc.matchTemplate(wf, t, res, Imgproc.TM_CCOEFF_NORMED)
+            val arr = FloatArray(res.rows() * res.cols()); res.get(0, 0, arr)
+            for (i in arr.indices) if (arr[i] >= 0.82f) cands += Cand(arr[i], i % res.cols(), c)
+        }
+        res.release(); wf.release()
+        val pick = ArrayList<Cand>()
+        for (c in cands.sortedByDescending { it.sc }) if (pick.none { abs(it.x - c.x) < 6 }) pick += c
+        val txt = pick.sortedBy { it.x }.joinToString("") { it.c.toString() }
+        last["SLOT"] = txt
+        return txt.takeIf { it.isNotEmpty() && it.length <= 6 }?.toIntOrNull()
     }
 
     // ---------- 경험치 % 읽기 (LEV 칸 오른쪽 '73.5405%') ----------
