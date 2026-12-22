@@ -71,7 +71,7 @@ class TapService : AccessibilityService() {
         h.removeCallbacksAndMessages(null)
         hunter.stop()
         hideOverlay()
-        frontEx.shutdownNow()
+        frontThread.shutdownNow()
         instance = null
         super.onDestroy()
     }
@@ -108,7 +108,12 @@ class TapService : AccessibilityService() {
     // 퍼플에서만 바를 보이고, 사냥 중 다른 앱으로 가면 일시정지 (12/22 Doo). 알 수 없을 때는 지금 상태를 그대로 둠
     private enum class Front { GAME, OTHER, KEEP, UNREADABLE }
 
-    private val frontEx = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val frontThread = java.util.concurrent.Executors.newSingleThreadExecutor()
+    // 시험(BarTest)에서 바꿔 끼움
+    internal var frontEx: java.util.concurrent.Executor = frontThread
+    internal var packages: () -> List<String?> = ::bigPackages
+    /** 퍼플을 이름으로 한 번이라도 알아봄 */
+    @Volatile private var gameSeen = false
     @Volatile private var frontBusy = false
     private var otherSince = 0L
     private var unreadSince = 0L
@@ -134,20 +139,24 @@ class TapService : AccessibilityService() {
         }.onFailure { frontBusy = false }
     }
 
-    private fun readFront(): Pair<Front, String> {
+    /** 화면 절반을 넘는 앱 창들의 패키지 (못 읽으면 null). 알림창·키보드·플로팅 바는 앱 창이 아니고, PIP 같은 작은 창은 뺌 */
+    private fun bigPackages(): List<String?> {
         val scr = Util.screenSize(this)
         val b = android.graphics.Rect()
-        // 화면 절반을 넘는 앱 창만 봄. 알림창·키보드·플로팅 바는 앱 창이 아니고, PIP 같은 작은 창은 뺌
-        val big = windows.filter {
+        return windows.filter {
             it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION &&
                 run { it.getBoundsInScreen(b); b.width().toLong() * b.height() * 2 > scr.x.toLong() * scr.y }
-        }
-        if (big.isEmpty()) return Front.KEEP to ""   // 알림창이 화면을 덮음 · 화면 꺼짐
-        val pkgs = big.map { it.root?.packageName?.toString() }
-        if (pkgs.any { it?.startsWith(GAME_PKG) == true }) return Front.GAME to ""
-        // 이름과 상관없이 캡처에 게임 화면이 읽히면 게임 (다른 이름으로 게임이 떠도 사냥이 멈추지 않게)
+        }.map { it.root?.packageName?.toString() }
+    }
+
+    private fun readFront(): Pair<Front, String> {
+        val pkgs = packages()
+        if (pkgs.isEmpty()) return Front.KEEP to ""   // 알림창이 화면을 덮음 · 화면 꺼짐
+        if (pkgs.any { it?.startsWith(GAME_PKG) == true }) { gameSeen = true; return Front.GAME to "" }
+        // 퍼플 이름이 다른 기기: 이름을 한 번도 못 알아봤으면 캡처에 게임 화면이 읽힐 때 게임으로 봄.
+        // 알아본 뒤에는 쓰지 않음 — 존 판독이 2초쯤 남아서, 다른 앱으로 간 직후 그 앱을 누를 수 있음
         val r = CaptureService.reading
-        if (CaptureService.active && android.os.SystemClock.uptimeMillis() - CaptureService.frameAt < 1000 &&
+        if (!gameSeen && CaptureService.active && android.os.SystemClock.uptimeMillis() - CaptureService.frameAt < 1000 &&
             r != null && r.hp > 0 && r.zone != Zone.UNKNOWN) return Front.GAME to ""
         if (pkgs.any { it == null }) return Front.UNREADABLE to ""
         // 퍼플 위에 뜨는 창: 화면 녹화 허용 창(시스템), 우리 앱의 팝업(사냥 기록·인증)
@@ -381,22 +390,29 @@ class TapService : AccessibilityService() {
     private var foldBtn: BarButton? = null
     private var scrollView: View? = null
 
-    /** 접기 — 정지 상태: 버튼 줄·상태 숨김 (이동 + 펼치기만 남음) / 동작 중: 로그 숨기고 버튼 줄은 왼쪽 맨 아래로 */
+    /** 접기 — 정지 상태: 버튼 줄·상태 숨김 (이동 + 펼치기만 남음) / 동작 중: 로그 숨기고 종료·녹화·작은 ▲만 왼쪽 맨 아래로 */
     private fun applyFold() {
         val f = Prefs(this).let { if (compact) it.runLogHidden else it.barFolded }
         if (compact) {
             logBox?.visibility = if (f || hideNow) View.GONE else View.VISIBLE
             // 접으면 버튼 줄이 로그 자리(왼쪽 맨 아래)로 내려가고, 펼치면 로그 위로
-            val b = bar; val lp = barLp; val y = if (f) 0 else runBarY
-            if (b != null && lp != null && lp.y != y) {
-                lp.y = y
+            // 접었을 땐 종료·녹화 버튼 + 아주 작은 펼치기(▲)만
+            val b = bar; val lp = barLp
+            val y = if (f) 0 else runBarY
+            val w = if (f) WindowManager.LayoutParams.WRAP_CONTENT else runBarW
+            foldBtn?.let { fb ->
+                fb.set(if (f) BarIcon.CHEVRON_U else BarIcon.CHEVRON_D, if (f) "" else "접기")
+                fb.layoutParams = fb.layoutParams.apply { width = if (f) (20 * resources.displayMetrics.density).toInt() else runBtnW }
+            }
+            if (b != null && lp != null && (lp.y != y || lp.width != w)) {
+                lp.y = y; lp.width = w
                 runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).updateViewLayout(b, lp) }
             }
         } else {
             scrollView?.visibility = if (f) View.GONE else View.VISIBLE
             statusView?.visibility = if (f) View.GONE else View.VISIBLE
+            foldBtn?.set(if (f) BarIcon.CHEVRON_R else BarIcon.CHEVRON_L, if (f) "펼치기" else "접기")
         }
-        foldBtn?.set(if (f) BarIcon.CHEVRON_R else BarIcon.CHEVRON_L, if (f) "펼치기" else "접기")
     }
 
     private var bar: LinearLayout? = null
@@ -404,6 +420,9 @@ class TapService : AccessibilityService() {
     private var logBox: View? = null
     /** 동작 중 바가 로그 위에 있을 때 높이 (화면 아래에서 px) */
     private var runBarY = 0
+    /** 펼친 동작 중 바의 너비와 버튼 하나 너비 (px) */
+    private var runBarW = 0
+    private var runBtnW = 0
     private var playBtn: BarButton? = null
     private var editBtn: BarButton? = null
     private var recBtn: BarButton? = null
@@ -636,6 +655,7 @@ class TapService : AccessibilityService() {
 
         val lp = cornerLp(touch = true).apply {
             runBarY = if (narrow) 0 else logH + (3 * dp).toInt()
+            runBarW = rowW; runBtnW = btnW
             width = rowW; y = runBarY
             // 실행 중엔 폰 화면이 꺼지지 않게 (자동 터치는 '사용자 조작'으로 안 쳐서 화면 꺼짐 시간이 지나면 꺼짐 → 캡처가 검게 멈춤, 12/22)
             flags = flags or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON

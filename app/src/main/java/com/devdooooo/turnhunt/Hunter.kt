@@ -236,7 +236,7 @@ class Hunter(private val svc: TapService) {
     @Volatile private var awayMs = 0L
 
     /** 다른 앱이 화면에 있으면 퍼플로 돌아올 때까지 멈춤 */
-    private suspend fun waitGame() {
+    internal suspend fun waitGame() {
         if (!svc.leftGame) return
         val t0 = realNow(); val st = status
         var shown = false

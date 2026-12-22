@@ -13,7 +13,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /** 플로팅 바 아이콘 종류 — 폰마다 모양이 다른 이모지 대신 직접 그림 */
-enum class BarIcon { GRIP, PLAY, PAUSE, SETTINGS, TARGET, TRASH, EYE, AREA, CLOSE, CHEVRON_L, CHEVRON_R, REC, REC_STOP, STOP }
+enum class BarIcon { GRIP, PLAY, PAUSE, SETTINGS, TARGET, TRASH, EYE, AREA, CLOSE, CHEVRON_L, CHEVRON_R, CHEVRON_U, CHEVRON_D, REC, REC_STOP, STOP }
 
 /** 아이콘 + 아래 짧은 이름표로 된 플로팅 바 버튼 */
 class BarButton(ctx: Context, icon: BarIcon, label: String, tint: Int, small: Boolean = false) : LinearLayout(ctx) {
@@ -37,6 +37,7 @@ class BarButton(ctx: Context, icon: BarIcon, label: String, tint: Int, small: Bo
 
     fun set(icon: BarIcon, label: String) {
         iconView.icon = icon; iconView.invalidate(); labelView.text = label
+        labelView.visibility = if (label.isEmpty()) GONE else VISIBLE
     }
 }
 
@@ -126,6 +127,12 @@ private class IconView(ctx: Context, var icon: BarIcon, var tint: Int) : View(ct
                 val s = if (icon == BarIcon.CHEVRON_L) 1 else -1
                 c.drawPath(Path().apply {
                     moveTo(cx + s * r * 0.3f, cy - r * 0.65f); lineTo(cx - s * r * 0.35f, cy); lineTo(cx + s * r * 0.3f, cy + r * 0.65f)
+                }, stroke)
+            }
+            BarIcon.CHEVRON_U, BarIcon.CHEVRON_D -> {   // 위로 펼치기 / 아래로 접기
+                val s = if (icon == BarIcon.CHEVRON_U) 1 else -1
+                c.drawPath(Path().apply {
+                    moveTo(cx - r * 0.65f, cy + s * r * 0.3f); lineTo(cx, cy - s * r * 0.35f); lineTo(cx + r * 0.65f, cy + s * r * 0.3f)
                 }, stroke)
             }
         }

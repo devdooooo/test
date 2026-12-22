@@ -36,6 +36,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    testOptions.unitTests {
+        isIncludeAndroidResources = true
+        all { it.testLogging { showStandardStreams = true; exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL } }
+    }
 }
 
 dependencies {
@@ -44,4 +48,10 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     // 버튼·글자·NPC 이미지 찾기 (템플릿 매칭)
     implementation("org.opencv:opencv:4.10.0")
+    // 플로팅 바 상태 시험 (폰 없이 서비스 코드를 돌려 봄)
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("junit:junit:4.13.2")
 }
+
+// 시험이 틀리면 APK 도 안 만듦 → 릴리즈되지 않음
+tasks.matching { it.name == "assembleDebug" }.configureEach { dependsOn("testDebugUnitTest") }

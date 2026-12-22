@@ -32,7 +32,7 @@ import android.widget.Toast
 class MainActivity : Activity() {
     companion object {
         /** 설정 화면이 떠 있음 (팝업 창과 구분 — 설정 화면은 퍼플을 다 가림) */
-        @Volatile var shown = false; private set
+        @Volatile var shown = false
     }
 
 
