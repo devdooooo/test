@@ -74,7 +74,7 @@ object License {
     fun hasServer(ctx: Context) = serverUrl(ctx).startsWith("https://")
 
     /**
-     * 서버에 물어보기 (op = check | turn). 응답: {ok, blocked, expiry:"yyyyMMdd", trialLeft, now}
+     * 서버에 물어보기 (op = check | turn). 응답: {ok, blocked, expiry:"yyyyMMdd", trialLeft, admin, now}
      * 성공하면 결과와 시각을 저장. 실패하면 false (저장된 결과는 유지 → 24시간 여유)
      */
     fun serverCall(ctx: Context, op: String): Boolean {
@@ -94,10 +94,13 @@ object License {
                 .putBoolean("blocked", j.optBoolean("blocked", false))
                 .putString("sExpiry", j.optString("expiry", ""))
                 .putInt("sTrialLeft", j.optInt("trialLeft", 0))
+                .putBoolean("sAdmin", j.optBoolean("admin", false))
                 .putLong("sAt", System.currentTimeMillis())
             val srv = j.optLong("now", 0)
             if (srv > 0) e.putLong("srvTime", maxOf(srv, sp(ctx).getLong("srvTime", 0)))
             e.apply()
+            // 시트에서 관리자 체크를 풀면 켜 두었던 관리자 모드도 끔
+            if (!j.optBoolean("admin", false)) Prefs(ctx).admin = false
             true
         }.getOrDefault(false)
     }
@@ -116,6 +119,13 @@ object License {
             }
             c.disconnect()
         }
+    }
+
+    /** 관리자 기기인지 — 시트 '관리자' 칸이 체크돼 있다고 서버가 답한 지 24시간 안일 때만 (폰 시계를 되돌린 경우도 아님) */
+    fun isAdmin(ctx: Context): Boolean {
+        val s = sp(ctx)
+        return hasServer(ctx) && s.getBoolean("sAdmin", false) && !isBlocked(ctx) &&
+            System.currentTimeMillis() - s.getLong("sAt", 0) in 0 until GRACE_MS
     }
 
     private fun serverFresh(ctx: Context) = System.currentTimeMillis() - sp(ctx).getLong("sAt", 0) < GRACE_MS

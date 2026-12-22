@@ -24,6 +24,7 @@ object Feedback {
         if (token.isEmpty()) { lastResult = "토큰 없음"; return }
         val stamp = SimpleDateFormat("MMdd_HHmmss", Locale.KOREA).format(Date())
         val base = "fb_${stamp}_t$turn"
+        if (!Prefs(ctx).admin) return   // 관리자만
         try {
             val id = releaseId(token) ?: run { lastResult = "릴리즈를 못 찾음"; DLog.i("  📤 개선 보내기 실패 — 릴리즈 없음"); return }
             val log = File(ctx.cacheDir, "$base.txt")

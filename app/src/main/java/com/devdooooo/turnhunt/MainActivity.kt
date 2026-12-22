@@ -139,7 +139,7 @@ class MainActivity : Activity() {
         setContentView(outer)
         root = pages[0]
 
-        // 제목을 7번 연속 탭하면 관리자 모드 켜기/끄기 (디버그 기록 칸이 관리자에게만 보임)
+        // 제목을 7번 연속 탭하면 관리자 모드 켜기/끄기. 서버 시트에서 '관리자'로 체크한 기기만 — 아니면 아무 반응 없음
         var taps = 0; var lastTap = 0L
         header.setOnClickListener {
             val t = android.os.SystemClock.uptimeMillis()
@@ -147,10 +147,20 @@ class MainActivity : Activity() {
             lastTap = t
             if (taps >= 7) {
                 taps = 0
-                p.admin = !p.admin
-                DLog.init(this)
-                Toast.makeText(this, if (p.admin) "관리자 모드 켜짐" else "관리자 모드 꺼짐", Toast.LENGTH_SHORT).show()
-                recreate()
+                val was = p.admin
+                // 방금 시트에서 체크·해제한 것도 바로 반영되게 서버에 한 번 물어봄 (인터넷이 안 되면 24시간 안의 마지막 결과)
+                Thread {
+                    License.checkOnline(this, force = true)
+                    ui.post {
+                        if (isFinishing) return@post
+                        if (License.isAdmin(this)) {
+                            p.admin = !was
+                            Toast.makeText(this, if (p.admin) "관리자 모드 켜짐" else "관리자 모드 꺼짐", Toast.LENGTH_SHORT).show()
+                        }
+                        DLog.init(this)
+                        if (p.admin != was) recreate()
+                    }
+                }.start()
             }
         }
         // ---- 정식 인증 ----
@@ -269,7 +279,8 @@ class MainActivity : Activity() {
 
         // ---- 디버그 기록 (관리자만) ----
         logText = sub("")
-        if (p.admin) {
+        adminShown = p.admin
+        if (adminShown) {
         val dbg = card("모든 리포트 · 디버그 기록 (관리자)")
         dbg.addView(sub("턴마다 단계·터치 좌표·이미지 일치율·MP/HP/존/ATS 판독을 기록하고, 이미지를 못 찾거나 멈출 때 화면을 저장해요. 문제가 생기면 [Claude에게 보내기]로 공유 → Claude 앱을 골라 보내 주세요."))
         toggle(dbg, "기록 켜기", p.debugLog) { p.debugLog = it; DLog.init(this) }
@@ -363,9 +374,19 @@ class MainActivity : Activity() {
         logText.text = DLog.sizeText()
         licText.text = License.statusText(this) + "\n기기코드 " + License.deviceCode(this)
         licText.setTextColor(if (License.isLicensed(this)) OK else if (License.canRun(this)) SUB else DANGER)
-        Thread { License.checkOnline(this); ui.post { if (!isFinishing) licText.text = License.statusText(this) + "\n기기코드 " + License.deviceCode(this) } }.start()
+        Thread {
+            License.checkOnline(this)
+            ui.post {
+                if (isFinishing) return@post
+                licText.text = License.statusText(this) + "\n기기코드 " + License.deviceCode(this)
+                // 서버 확인 결과 관리자 권한이 바뀌었으면 화면을 다시 그림 (관리자 칸 숨기기·보이기)
+                if (p.admin != adminShown) { DLog.init(this); recreate() }
+            }
+        }.start()
     }
 
+    /** 지금 화면을 그릴 때 관리자였는지 */
+    private var adminShown = false
     private val keyButtons = LinkedHashMap<Spot, TextView>()
 
     private fun keyRow(parent: LinearLayout, sp: Spot) {

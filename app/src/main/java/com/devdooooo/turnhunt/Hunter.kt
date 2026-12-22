@@ -238,6 +238,7 @@ class Hunter(private val svc: TapService) {
         deadSince = 0L; lostSince = 0L; hpSeen = false
         errSince = 0L
         // 녹화 켜 둔 상태면 처음부터 한 사이클 끝날 때까지 녹화
+        if (!p.admin) Recorder.armed = false   // 녹화는 관리자만 (켜 둔 뒤 권한이 빠진 경우)
         if (Recorder.armed && !Recorder.on) Recorder.start(svc)
         job = scope.launch {
             while (true) {

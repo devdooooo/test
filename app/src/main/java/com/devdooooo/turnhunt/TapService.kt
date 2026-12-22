@@ -589,6 +589,7 @@ class TapService : AccessibilityService() {
     /** [녹화]: 켜 두면 ▶ 실행부터 한 사이클(여관 복귀)까지 자동 녹화. 녹화 중에 누르면 바로 멈춤 */
     private fun toggleRec() {
         if (Recorder.on) { Recorder.armed = false; Recorder.stop(); return }
+        if (!Prefs(this).admin) return   // 관리자만
         Recorder.armed = !Recorder.armed
         if (Recorder.armed && hunter.running) Recorder.start(this)   // 이미 실행 중이면 지금부터 이번 사이클 끝까지
         Toast.makeText(this, if (!Recorder.armed) "녹화 꺼짐"
