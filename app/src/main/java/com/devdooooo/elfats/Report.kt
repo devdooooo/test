@@ -18,31 +18,59 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * ATS 리포트: 턴마다 경험치(%)를 기록하고 1회당 · 시간당 · 일간 · 주간 · 월간으로 정리.
- * 기록: files/report.jsonl — 한 줄에 한 턴 {end: 끝난 시각, turnMs: 턴 전체(회복 포함), huntMs: 사냥 시간, gain: 경험치 %}
- * 경험치는 화면 왼쪽 아래 '73.5405%'를 읽은 값의 차이. 레벨업하면 (100 - 전) + 후.
+ * ATS 리포트: 사이클마다 경험치를 기록하고 1회당 · 시간당 · 일간 · 주간 · 월간으로 정리.
+ * 기록: files/report.jsonl — 한 줄에 한 사이클
+ *   {end, turnMs, huntMs, gain, lv0, exp0, lv1, exp1}
+ *   lv = 레벨(못 읽으면 없음), exp = 그 레벨 안의 % (소수 4자리), gain = 얻은 경험치 %
+ * 실제 경험치 값은 화면에 없어서 %로만 계산: 레벨이 오르면 (100 - 시작%) + (오른 레벨 - 1) × 100 + 끝%
+ *   예) 45레벨 90.9555% → 46레벨 10.9555% = 9.0445 + 10.9555 = +20.0000%
+ * 표시 형식: 'Lv.56 45.2323%' / 얻은 양 '+20.0000%'
  */
 object Report {
-    data class Turn(val end: Long, val turnMs: Long, val huntMs: Long, val gain: Double)
+    /** 화면에서 읽은 경험치: 레벨(못 읽으면 null) + 그 레벨 안의 % */
+    data class Exp(val level: Int?, val pct: Double) {
+        fun text() = (if (level != null) "Lv.$level " else "") + "%.4f%%".format(pct)
+    }
+
+    data class Turn(val end: Long, val turnMs: Long, val huntMs: Long, val gain: Double, val from: Exp? = null, val to: Exp? = null)
 
     private fun file(ctx: Context) = File(ctx.applicationContext.filesDir, "report.jsonl")
 
     fun add(ctx: Context, t: Turn) {
         runCatching {
-            file(ctx).appendText(JSONObject().put("end", t.end).put("turnMs", t.turnMs).put("huntMs", t.huntMs).put("gain", t.gain).toString() + "\n")
+            val o = JSONObject().put("end", t.end).put("turnMs", t.turnMs).put("huntMs", t.huntMs).put("gain", t.gain)
+            t.from?.let { e -> e.level?.let { o.put("lv0", it) }; o.put("exp0", e.pct) }
+            t.to?.let { e -> e.level?.let { o.put("lv1", it) }; o.put("exp1", e.pct) }
+            file(ctx).appendText(o.toString() + "\n")
         }
     }
 
+    private fun exp(o: JSONObject, lv: String, ex: String): Exp? =
+        if (!o.has(ex)) null else Exp(if (o.has(lv)) o.getInt(lv) else null, o.getDouble(ex))
+
     fun all(ctx: Context): List<Turn> = runCatching {
         file(ctx).readLines().mapNotNull { l ->
-            runCatching { JSONObject(l).let { Turn(it.getLong("end"), it.getLong("turnMs"), it.getLong("huntMs"), it.getDouble("gain")) } }.getOrNull()
+            runCatching { JSONObject(l).let { Turn(it.getLong("end"), it.getLong("turnMs"), it.getLong("huntMs"), it.getDouble("gain"), exp(it, "lv0", "exp0"), exp(it, "lv1", "exp1")) } }.getOrNull()
         }
     }.getOrDefault(emptyList())
 
     fun clear(ctx: Context) { file(ctx).delete() }
 
-    /** 경험치 차이 (레벨업 고려) */
-    fun gain(before: Double, after: Double): Double = if (after + 50 < before) (100 - before) + after else after - before
+    /**
+     * 얻은 경험치 % (레벨업 고려). 줄었으면(판독 실수) null.
+     * 레벨을 둘 다 읽었으면 레벨로, 못 읽었으면 %가 50 넘게 떨어진 걸 레벨업 1번으로 봄.
+     */
+    fun gain(a: Exp, b: Exp): Double? {
+        val g = if (a.level != null && b.level != null) {
+            val up = b.level - a.level
+            when {
+                up < 0 -> return null
+                up == 0 -> b.pct - a.pct
+                else -> (100 - a.pct) + (up - 1) * 100.0 + b.pct
+            }
+        } else if (b.pct + 50 < a.pct) (100 - a.pct) + b.pct else b.pct - a.pct
+        return if (g < 0) null else g
+    }
 
     private fun dayStart(t: Long): Long = Calendar.getInstance().apply {
         timeInMillis = t; set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
@@ -53,7 +81,10 @@ object Report {
         return if (m >= 60) "${m / 60}시간 ${m % 60}분" else if (m > 0) "${m}분 ${ms / 1000 % 60}초" else "${ms / 1000}초"
     }
 
-    private fun pct(v: Double) = "%+.4f%%".format(v)
+    fun pct(v: Double) = "%+.4f%%".format(v)
+
+    /** ' (Lv.45 90.9555% → Lv.46 10.9555%)' — 둘 다 있을 때만 */
+    private fun span(a: Exp?, b: Exp?): String = if (a == null || b == null) "" else "${a.text()} → ${b.text()}"
 
     /** 시간당 (턴 전체 시간 기준) */
     private fun perHour(list: List<Turn>): Double {
@@ -73,10 +104,12 @@ object Report {
         val df = SimpleDateFormat("M/d(E)", Locale.KOREA)
         val sb = StringBuilder()
 
+        // 지금 경험치 (마지막 기록 끝)
+        last.to?.let { sb.append("■ 지금  ${it.text()}\n\n") }
         sb.append("■ 1회당\n")
         val base = if (today.isNotEmpty()) today else week
         sb.append("  평균 ${pct(base.sumOf { it.gain } / base.size)}  (${if (today.isNotEmpty()) "오늘" else "7일"} ${base.size}회)\n")
-        sb.append("  최근 ${pct(last.gain)} · 사냥 ${dur(last.huntMs)} + 회복 ${dur((last.turnMs - last.huntMs).coerceAtLeast(0))}\n")
+        sb.append("  최근 ${pct(last.gain)}${span(last.from, last.to).let { if (it.isEmpty()) "" else " ($it)" }} · 사냥 ${dur(last.huntMs)} + 회복 ${dur((last.turnMs - last.huntMs).coerceAtLeast(0))}\n")
         sb.append("  평균 사냥 ${dur(base.sumOf { it.huntMs } / base.size)} · 사이클 전체 ${dur(base.sumOf { it.turnMs } / base.size)}\n\n")
 
         sb.append("■ 시간당 (회복 시간 포함)\n")
@@ -87,7 +120,9 @@ object Report {
         sb.append("\n")
 
         sb.append("■ 일간 (오늘 ${df.format(Date(now))})\n")
-        sb.append("  ${pct(today.sumOf { it.gain })} · ${today.size}회 · ${dur(today.sumOf { it.turnMs })}\n\n")
+        sb.append("  ${pct(today.sumOf { it.gain })} · ${today.size}회 · ${dur(today.sumOf { it.turnMs })}\n")
+        if (today.isNotEmpty()) span(today.first().from, today.last().to).takeIf { it.isNotEmpty() }?.let { sb.append("  $it\n") }
+        sb.append("\n")
 
         sb.append("■ 주간 (최근 7일)\n")
         sb.append("  합계 ${pct(week.sumOf { it.gain })} · ${week.size}회 · ${dur(week.sumOf { it.turnMs })}\n")
@@ -97,6 +132,7 @@ object Report {
             val dl = list.filter { it.end in s until e }
             if (dl.isEmpty()) continue
             sb.append("  ${df.format(Date(s))}  ${pct(dl.sumOf { it.gain })} · ${dl.size}회 · ${dur(dl.sumOf { it.turnMs })}\n")
+            span(dl.first().from, dl.last().to).takeIf { it.isNotEmpty() }?.let { sb.append("      $it\n") }
         }
         // 월간: 이번 달 + 최근 30일 (주 단위)
         val month0 = Calendar.getInstance().apply { timeInMillis = today0; set(Calendar.DAY_OF_MONTH, 1) }.timeInMillis
@@ -120,7 +156,7 @@ object Report {
             return "회피 ${n(EventLog.Kind.AVOID)} · 맞고 텔포 ${n(EventLog.Kind.HIT)} · 구매 ${n(EventLog.Kind.BUY)} · 판매 ${n(EventLog.Kind.SELL)} · 실패 ${n(EventLog.Kind.FAIL)}"
         }
         sb.append("\n■ 활동 횟수\n  오늘  ${cnt(today0)}\n  7일  ${cnt(week0)}\n  이번 달  ${cnt(month0)}\n")
-        sb.append("\n경험치는 레벨 대비 % (화면 왼쪽 아래 숫자)")
+        sb.append("\n경험치는 화면 왼쪽 아래 레벨·% 숫자로 계산해요 (실제 경험치 값은 화면에 없어서 %로만).\n레벨이 오르면 (100 - 시작%) + 끝%  예) Lv.45 90.9555% → Lv.46 10.9555% = +20.0000%")
         return sb.toString()
     }
 }

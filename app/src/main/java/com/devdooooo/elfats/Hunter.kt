@@ -70,18 +70,18 @@ class Hunter(private val svc: TapService) {
     private var turnStartAt = 0L
     private var huntStartAt = 0L
     private var huntEndAt = 0L
-    private var expStart: Double? = null
+    private var expStart: Report.Exp? = null
 
     /** 경험치 % 를 3번 읽어 가장 많이 나온 값 */
-    private suspend fun readExpStable(): Double? {
-        val v = ArrayList<Double>()
+    private suspend fun readExpStable(): Report.Exp? {
+        val v = ArrayList<Report.Exp>()
         // 화면 복사를 자주 하도록 알리고 새 화면이 들어올 때까지 잠깐
         CaptureService.wantAt = now(); pause(600)
         repeat(3) {
             withContext(Dispatchers.Default) { Vision.readExp(svc) }?.let { v += it }
             pause(250)
         }
-        if (v.isEmpty()) { DLog.i("  경험치 못 읽음 (${Vision.last["EXP"]})"); return null }
+        if (v.isEmpty()) { DLog.i("  경험치 못 읽음 (${Vision.last["EXP"]} · 레벨 ${Vision.last["LEV"]})"); return null }
         return v.groupingBy { it }.eachCount().maxByOrNull { it.value }!!.key
     }
 
@@ -489,11 +489,11 @@ class Hunter(private val svc: TapService) {
                     // 리포트: 여관 도착 후 경험치 읽어서 이번 사이클 획득량 기록
                     val e0 = expStart
                     val e1 = if (e0 != null) readExpStable() else null
-                    if (e0 != null && e1 != null) {
-                        val g = Report.gain(e0, e1)
-                        Report.add(svc, Report.Turn(System.currentTimeMillis(), now() - turnStartAt, (huntEndAt - huntStartAt).coerceAtLeast(0), g))
-                        DLog.i("  리포트: 경험치 $e0 → $e1 (%+.4f%%) 사이클 %d초 사냥 %d초".format(g, (now() - turnStartAt) / 1000, (huntEndAt - huntStartAt) / 1000))
-                    }
+                    val g = if (e0 != null && e1 != null) Report.gain(e0, e1) else null   // 줄었으면 판독 실수 → 기록 안 함
+                    if (e0 != null && e1 != null && g != null) {
+                        Report.add(svc, Report.Turn(System.currentTimeMillis(), now() - turnStartAt, (huntEndAt - huntStartAt).coerceAtLeast(0), g, e0, e1))
+                        DLog.i("  리포트: 경험치 ${e0.text()} → ${e1.text()} (${Report.pct(g)}) 사이클 %d초 사냥 %d초".format((now() - turnStartAt) / 1000, (huntEndAt - huntStartAt) / 1000))
+                    } else if (e0 != null && e1 != null) DLog.i("  리포트: 경험치가 줄어 보임 ${e0.text()} → ${e1.text()} → 기록 안 함")
                     turnStartAt = now(); expStart = null
                     if (p.maxTurns in 1..turn) throw Stop("목표 ${turn}사이클 완료", done = true)
                     Phase.REST
@@ -1230,7 +1230,7 @@ class Hunter(private val svc: TapService) {
         // 리포트: 사냥 시작 경험치
         huntStartAt = now()
         expStart = readExpStable()
-        DLog.i("  사냥 시작 경험치 $expStart%")
+        DLog.i("  사냥 시작 경험치 ${expStart?.text() ?: "?"}")
         val pr = p
         var dead = 0
         var outSince = 0L; var atsOffSince = 0L

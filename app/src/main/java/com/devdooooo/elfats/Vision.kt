@@ -397,20 +397,37 @@ object Vision {
      * 화면 왼쪽 아래 경험치 % 숫자 읽기. 퍼플 녹화로 만든 숫자 템플릿(0~9, .)을 흰색 정도(min(R,G,B)) 이미지에서 찾아
      * x 순서로 이어 붙인 뒤 '숫자.숫자4개' 를 찾음. 못 읽으면 null
      */
-    fun readExp(ctx: Context): Double? {
+    /**
+     * 화면 왼쪽 아래 'LEV:56  45.2323%' 읽기 → 레벨 + 경험치 %.
+     * 레벨을 못 읽으면 level = null (경험치 %만으로 계산)
+     */
+    fun readExp(ctx: Context): Report.Exp? {
         if (!init(ctx)) return null
+        val txt = readDigits(ctx, 560, 145) ?: return null
+        val m = Regex("(\\d{1,3})\\.(\\d{4})").find(txt)
+        last["EXP"] = txt
+        val pct = m?.value?.toDoubleOrNull()?.takeIf { it in 0.0..100.0 } ?: return null
+        // 레벨 숫자: 'LEV:' 바로 뒤 (기준 x 480~540)
+        val lvTxt = readDigits(ctx, 480, 60)
+        val lv = lvTxt?.let { Regex("\\d{1,3}").find(it.replace(".", ""))?.value?.toIntOrNull() }?.takeIf { it in 1..120 }
+        last["LEV"] = lvTxt ?: "?"
+        return Report.Exp(lv, pct)
+    }
+
+    /** 기준 좌표 (cx, 868) 부터 가로 cw, 세로 28 칸에서 숫자·점 글자 읽기 (왼쪽 → 오른쪽) */
+    private fun readDigits(ctx: Context, cx: Int, cw: Int): String? {
         val part: android.graphics.Bitmap
         CaptureService.wantAt = android.os.SystemClock.uptimeMillis()
         synchronized(CaptureService.lock) {
             val b = CaptureService.bmp ?: return null
             val lm = Layout.of(CaptureService.bmpW, b.height)
-            val x = lm.x(560f).toInt(); val y = lm.y(868f).toInt()
-            val w = (145 * lm.s).toInt(); val h = (28 * lm.s).toInt()
-            if (x + w > b.width || y + h > b.height) return null
+            val x = lm.x(cx.toFloat()).toInt(); val y = lm.y(868f).toInt()
+            val w = (cw * lm.s).toInt(); val h = (28 * lm.s).toInt()
+            if (x < 0 || x + w > b.width || y + h > b.height) return null
             part = android.graphics.Bitmap.createBitmap(b, x, y, w, h)
         }
         val rgba = Mat(); Utils.bitmapToMat(part, rgba); part.recycle()
-        val small = Mat(); Imgproc.resize(rgba, small, Size(145.0, 28.0), 0.0, 0.0, Imgproc.INTER_AREA); rgba.release()
+        val small = Mat(); Imgproc.resize(rgba, small, Size(cw.toDouble(), 28.0), 0.0, 0.0, Imgproc.INTER_AREA); rgba.release()
         val ch = ArrayList<Mat>(); Core.split(small, ch); small.release()
         val mn = Mat(); Core.min(ch[0], ch[1], mn); Core.min(mn, ch[2], mn); ch.forEach { it.release() }
         val wf = Mat(); mn.convertTo(wf, CvType.CV_32F); mn.release()
@@ -432,10 +449,7 @@ object Vision {
         res.release(); wf.release()
         val pick = ArrayList<Cand>()
         for (c in cands.sortedByDescending { it.sc }) if (pick.none { abs(it.x - c.x) < 7 }) pick += c
-        val txt = pick.sortedBy { it.x }.joinToString("") { it.c.toString() }
-        val m = Regex("(\\d{1,3})\\.(\\d{4})").find(txt)
-        last["EXP"] = txt
-        return m?.value?.toDoubleOrNull()?.takeIf { it in 0.0..100.0 }
+        return pick.sortedBy { it.x }.joinToString("") { it.c.toString() }
     }
 
     private val qsTpl = LinkedHashMap<Char, Mat>()

@@ -306,13 +306,32 @@ class MainActivity : Activity() {
         shop.addView(sub("개수 입력 방식: " + listOf("백스페이스 + 숫자 + 엔터", "숫자만 + 엔터", "0 앞 커서: 끝 0 빼고 + 엔터", "백스페이스 + 한 글자씩 + 엔터", "백스페이스 + 숫자 + 보내기 버튼").getOrElse(p.qtyMode) { "?" } + " (개수 칸이 맞게 들어간 방식을 자동으로 기억해요)"))
         num(shop, "상점 터치 간격 (ms)", p.shopGap) { p.shopGap = it.coerceIn(300, 10000) }
 
-        // ===== 탭 4: 리포트 (+ 관리자 기록) =====
+        // ===== 탭 4: 리포트 =====
+        // 권한 (세 앱 공통): 사용자 = 나의 리포트 · 버그 리포트 보내기 / 관리자 = 모든 리포트 (위 두 개 + 녹화·몬스터 학습·디버그 기록)
         root = pages[3]
-        // ---- ATS 리포트 ----
-        val rep = card("ATS 리포트")
-        rep.addView(sub("사이클마다 화면 왼쪽 아래 경험치 %를 읽어서 1회당 · 시간당 · 일간 · 주간으로 보여줘요. 플로팅 바 [리포트]로도 열 수 있어요."))
-        button(rep, "📊 리포트 보기", primary = true) { startActivity(Intent(this, ReportActivity::class.java)) }
+        // ---- 나의 리포트 ----
+        val rep = card("나의 리포트")
+        rep.addView(sub("사이클마다 화면 왼쪽 아래 레벨·경험치 %(예: Lv.56 45.2323%)를 읽어서 1회당 · 시간당 · 일간 · 주간 · 월간으로 보여줘요. 플로팅 바 [리포트]로도 열 수 있어요."))
+        button(rep, "📊 나의 리포트 보기", primary = true) { startActivity(Intent(this, ReportActivity::class.java)) }
+        button(rep, "📝 활동 기록 보기") { startActivity(Intent(this, EventLogActivity::class.java)) }
 
+        // ---- 버그 리포트 보내기 (모두) — 로그 관리 서버로 글자 로그만 (이미지·영상 X, 7일 보관) ----
+        run {
+            val fb = card("버그 리포트 보내기")
+            fb.addView(sub("이상하게 움직였다면 [버그 리포트 보내기]를 눌러 주세요. 최근 동작 기록(글자)만 관리자에게 가요 — 화면·영상은 안 보내고, 7일 뒤 자동으로 지워져요."))
+            button(fb, "📤 버그 리포트 보내기", primary = true) {
+                val et = android.widget.EditText(this).apply { hint = "무슨 일이 있었는지 (선택)"; val d = resources.displayMetrics.density; setPadding((16 * d).toInt(), (12 * d).toInt(), (16 * d).toInt(), (12 * d).toInt()) }
+                android.app.AlertDialog.Builder(this).setTitle("버그 리포트 보내기").setView(et)
+                    .setPositiveButton("보내기") { _, _ ->
+                        Toast.makeText(this, "보내는 중…", Toast.LENGTH_SHORT).show()
+                        LogUpload.send(this, et.text.toString()) { _, msg -> ui.post { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() } }
+                    }.setNegativeButton("취소", null).show()
+            }
+        }
+
+        // ---- 여기부터 관리자만 (모든 리포트) ----
+        learnText = sub("")
+        if (p.admin) {
         // ---- 녹화 (리포트용) ----
         val recCard = card("🎥 녹화 (리포트용)")
         val recs = Recorder.files(this)
@@ -330,14 +349,8 @@ class MainActivity : Activity() {
                 ui.post { Toast.makeText(this, if (ok) "다운로드/ElfATS 폴더에 저장했어요" else "저장하지 못했어요", Toast.LENGTH_LONG).show() }
             }.start()
         }
-        // ---- 활동 기록 ----
-        val evc = card("활동 기록")
-        evc.addView(sub("누가 공격해서 텔레포트로 도망쳤는지, 화살을 샀는지, 다시 들어갔는지, 실패했는지 등을 시간순으로 남겨요. 플로팅 바 [기록]으로도 열 수 있어요."))
-        button(evc, "📝 활동 기록 보기", primary = true) { startActivity(Intent(this, EventLogActivity::class.java)) }
-
         // ---- 몬스터 학습 ----
         val lc = card("몬스터 학습 (회피용)")
-        learnText = sub("")
         lc.addView(sub("플로팅 바 [학습] → 몬스터·동작(공격/이동/정지)을 고르고 화면의 그 몬스터를 탭하면 1장씩 모여요. '아님'(배경·다른 몹)도 꼭 모아 주세요. 다 모으면 [Claude에게 보내기]로 보내 주시면 학습해서 앱에 넣어요.\n화면 녹화 영상(mp4)을 보내 주셔도 돼요."))
         lc.addView(learnText)
         button(lc, "Claude에게 보내기 (zip 공유)") {
@@ -353,24 +366,12 @@ class MainActivity : Activity() {
             else { Learn.clear(this); learnArmed = false; learnClr.text = "모은 사진 모두 지우기"; refresh() }
         }
 
-        // ---- 최근 기록 보내기 (일반 사용자) — 로그 관리 서버로 글자 로그만 (이미지·영상 X, 7일 보관) ----
-        if (!p.admin) {
-            val fb = card("문제 알리기")
-            fb.addView(sub("이상하게 움직였다면 [최근 기록 보내기]를 눌러 주세요. 최근 동작 기록(글자)만 관리자에게 가요 — 화면·영상은 안 보내고, 7일 뒤 자동으로 지워져요."))
-            button(fb, "📤 최근 기록 보내기", primary = true) {
-                val et = android.widget.EditText(this).apply { hint = "무슨 일이 있었는지 (선택)"; val d = resources.displayMetrics.density; setPadding((16 * d).toInt(), (12 * d).toInt(), (16 * d).toInt(), (12 * d).toInt()) }
-                android.app.AlertDialog.Builder(this).setTitle("최근 기록 보내기").setView(et)
-                    .setPositiveButton("보내기") { _, _ ->
-                        Toast.makeText(this, "보내는 중…", Toast.LENGTH_SHORT).show()
-                        LogUpload.send(this, et.text.toString()) { _, msg -> ui.post { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() } }
-                    }.setNegativeButton("취소", null).show()
-            }
         }
 
         // ---- 디버그 기록 (관리자만) ----
         logText = sub("")
         if (p.admin) {
-        val dbg = card("디버그 기록 (관리자)")
+        val dbg = card("모든 리포트 · 디버그 기록 (관리자)")
         dbg.addView(sub("사이클마다 단계·터치 좌표·이미지 일치율·MP/HP/존/ATS 판독을 기록하고(녹화를 보낼 때 그 시간 기록이 자동으로 같이 가요), 이미지를 못 찾거나 멈출 때 화면을 저장해요. 문제가 생기면 [Claude에게 보내기]로 공유 → Claude 앱을 골라 보내 주세요."))
         toggle(dbg, "기록 켜기", p.debugLog) { p.debugLog = it; DLog.init(this) }
         dbg.addView(logText)
