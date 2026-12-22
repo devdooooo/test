@@ -32,10 +32,19 @@ object DLog {
 
     fun init(ctx: Context) {
         if (dir == null) dir = File(ctx.applicationContext.filesDir, "log").apply { mkdirs() }
-        enabled = Prefs(ctx).let { it.admin && it.debugLog }
+        // 일반 사용자도 [최근 기록 보내기]로 보낼 수 있게 항상 쌓음 (관리자는 설정에서 끌 수 있음)
+        enabled = Prefs(ctx).let { !it.admin || it.debugLog }
     }
 
     private fun logFile() = dir?.let { File(it, "log.txt") }
+
+    /** 최근 디버그 로그 [maxLines]줄 (글자만 — 로그 서버로 보낼 때) */
+    fun tail(maxLines: Int = 4000): String = runCatching {
+        val f = logFile()?.takeIf { it.exists() } ?: return ""
+        val lines = ArrayDeque<String>()
+        f.forEachLine { lines.addLast(it); if (lines.size > maxLines) lines.removeFirst() }
+        lines.joinToString("\n")
+    }.getOrDefault("")
 
     fun i(msg: String) {
         if (!enabled) return

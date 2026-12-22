@@ -241,6 +241,20 @@ class MainActivity : Activity() {
         rep.addView(sub("턴마다 화면 왼쪽 아래 경험치 %를 읽어서 1회당 · 시간당 · 일간 · 주간으로 보여줘요. 플로팅 바 [리포트]로도 열 수 있어요."))
         button(rep, "📊 리포트 보기", primary = true) { startActivity(Intent(this, ReportActivity::class.java)) }
 
+        // ---- 최근 기록 보내기 (일반 사용자) — 로그 관리 서버로 글자 로그만 (이미지·영상 X, 7일 보관) ----
+        if (!p.admin) {
+            val fb = card("문제 알리기")
+            fb.addView(sub("이상하게 움직였다면 [최근 기록 보내기]를 눌러 주세요. 최근 동작 기록(글자)만 관리자에게 가요 — 화면·영상은 안 보내고, 7일 뒤 자동으로 지워져요."))
+            button(fb, "📤 최근 기록 보내기", primary = true) {
+                val et = android.widget.EditText(this).apply { hint = "무슨 일이 있었는지 (선택)"; val d = resources.displayMetrics.density; setPadding((16 * d).toInt(), (12 * d).toInt(), (16 * d).toInt(), (12 * d).toInt()) }
+                android.app.AlertDialog.Builder(this).setTitle("최근 기록 보내기").setView(et)
+                    .setPositiveButton("보내기") { _, _ ->
+                        Toast.makeText(this, "보내는 중…", Toast.LENGTH_SHORT).show()
+                        LogUpload.send(this, et.text.toString()) { _, msg -> ui.post { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() } }
+                    }.setNegativeButton("취소", null).show()
+            }
+        }
+
         // ---- 디버그 기록 (관리자만) ----
         logText = sub("")
         if (p.admin) {
