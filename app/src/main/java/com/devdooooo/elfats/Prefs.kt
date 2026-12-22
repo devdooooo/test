@@ -303,6 +303,8 @@ class Prefs(ctx: Context) {
     /** PC방: 축순 대신 말하는 섬 여관 앞 '오라클(PC방 던전 안내인)'으로 바로 이동 */
     /** 사냥 장소: 0 = ATS 던전(축순 → 일그러짐), 1 = 필드(축순 기억 위치에서 바로 ATS), 2 = PC방 던전(오라클) */
     var huntMode: Int get() = i("huntMode", if (b("pcRoom", false)) 2 else 0); set(v) = pi("huntMode", v)
+    /** PC방으로 바꾸기 전 일반에서 '필드'를 골라 뒀는지 — 일반으로 돌아오면 되살림 */
+    var generalField: Boolean get() = b("generalField", false); set(v) = pb("generalField", v)
     val pcRoom: Boolean get() = huntMode == 2
     val field: Boolean get() = huntMode == 1
     /** 화살이 이 개수 이하면 보충하러 감 (0 = 개수 안 봄) */

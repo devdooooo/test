@@ -214,28 +214,13 @@ class MainActivity : Activity() {
 
         // ===== 탭 3: 턴 설정 =====
         root = pages[2]
+        huntPlaceCard()
         // ---- 턴 설정 ----
         val cfg = card("사냥 설정")
         num(cfg, "HP 위험: 이 % 이하면 바로 귀환 (기본 30)", p.hpReturn) { p.hpReturn = it.coerceIn(0, 95) }
         num(cfg, "말하는 두루마리 후 대기 (ms)", p.talkWait) { p.talkWait = it.coerceIn(500, 20000) }
         num(cfg, "최대 사이클 수 (0 = 무제한)", p.maxTurns) { p.maxTurns = it.coerceIn(0, 999) }
         toggle(cfg, "축순이 없으면 자동 구매 (트리아 중앙 시장)", p.autoBuy) { p.autoBuy = it }
-        val ptNames = Prefs.PORTAL_DUNGEONS.toTypedArray()
-        lateinit var ptBtn: TextView
-        ptBtn = button(cfg, "일그러짐 사냥터: " + ptNames[p.portalDungeon.coerceIn(0, ptNames.size - 1)]) {
-            android.app.AlertDialog.Builder(this).setTitle("공간의 일그러짐 › 사냥터").setItems(ptNames) { _, i ->
-                p.portalDungeon = i; p.huntAbyss = i == 1; ptBtn.text = "일그러짐 사냥터: " + ptNames[i] }.show()
-        }
-        val modes = arrayOf("ATS 던전 (축순 → 공간의 일그러짐)", "필드 (축순 기억 위치에서 바로 ATS)", "PC방 던전 (말섬 여관 앞 오라클)")
-        lateinit var modeBtn: TextView
-        modeBtn = button(cfg, "사냥 장소: " + modes[p.huntMode.coerceIn(0, 2)]) {
-            android.app.AlertDialog.Builder(this).setTitle("사냥 장소").setItems(modes) { _, i -> p.huntMode = i; modeBtn.text = "사냥 장소: " + modes[i] }.show()
-        }
-        val pcNames = Prefs.PC_DUNGEONS.map { it.first }.toTypedArray()
-        lateinit var pcBtn: TextView
-        pcBtn = button(cfg, "PC방 던전: " + pcNames[p.pcDungeon.coerceIn(0, pcNames.size - 1)]) {
-            android.app.AlertDialog.Builder(this).setTitle("PC방 오라클 › ATS 가능 사냥터").setItems(pcNames) { _, i -> p.pcDungeon = i; pcBtn.text = "PC방 던전: " + pcNames[i] }.show()
-        }
         num(cfg, "사냥 중 화살이 몇 발 이하면 귀환 (0 = 개수 안 봄)", p.arrowMin) { p.arrowMin = it.coerceIn(0, 99999) }
         num(cfg, "화살이 몇 초 동안 안 줄면 텔레포트 (0 = 안 함)", p.arrowIdleSec) { p.arrowIdleSec = it.coerceIn(0, 120) }
         num(cfg, "죽으면 리스타트 후 몇 분 기다렸다가 처음부터 (기본 15)", p.deathWaitMin) { p.deathWaitMin = it.coerceIn(0, 120) }
@@ -641,6 +626,58 @@ class MainActivity : Activity() {
         setOnClickListener { onClick() }
     }.also {
         parent.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = px(10) })
+    }
+
+    /** 사냥터 설정: ① 사냥터 (일반 / PC방 중 하나만 켜짐) ② ATS 장소 (고른 사냥터에서 갈 수 있는 곳만) */
+    private fun huntPlaceCard() {
+        val c = card("사냥터 설정")
+        fun title(s: String) = c.addView(TextView(this).apply {
+            text = s; textSize = 14.5f; setTextColor(ACCENT_DARK); typeface = Typeface.DEFAULT_BOLD; setPadding(0, px(12), 0, px(2))
+        })
+        title("1. 사냥터")
+        val areas = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        c.addView(areas)
+        title("2. ATS 장소")
+        val places = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        c.addView(places)
+
+        val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+        fun place(label: String, on: Boolean, pick: () -> Unit) {
+            if (places.childCount > 0) divider(places)
+            places.addView(android.widget.RadioButton(this).apply {
+                text = label; textSize = 14f; isChecked = on
+                setTextColor(if (on) ACCENT_DARK else TEXT); typeface = if (on) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                buttonTintList = android.content.res.ColorStateList(states, intArrayOf(ACCENT, 0xFF9AA8A0.toInt()))
+                setPadding(px(8), px(11), 0, px(11))
+                setOnClickListener { pick() }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        fun render() {
+            areas.removeAllViews(); places.removeAllViews()
+            // 하나를 켜면 다른 하나가 꺼지고, 켜진 것을 끄면 다른 쪽이 켜짐
+            fun setPc(pc: Boolean) {
+                if (pc == p.pcRoom) return
+                if (pc) { p.generalField = p.field; p.huntMode = 2 } else p.huntMode = if (p.generalField) 1 else 0
+                areas.post { render() }
+            }
+            toggle(areas, "일반 (축순으로 이동)", !p.pcRoom) { setPc(!it) }
+            toggle(areas, "PC방 (말섬 여관 앞 오라클로 입장)", p.pcRoom) { setPc(it) }
+            if (p.pcRoom) {
+                val cur = p.pcDungeon.coerceIn(0, Prefs.PC_DUNGEONS.size - 1)
+                Prefs.PC_DUNGEONS.forEachIndexed { i, (name, _) -> place(name, i == cur) { p.pcDungeon = i; render() } }
+            } else {
+                val cur = p.portalDungeon.coerceIn(0, Prefs.PORTAL_DUNGEONS.size - 1)
+                Prefs.PORTAL_DUNGEONS.forEachIndexed { i, name ->
+                    place(name, !p.field && i == cur) {
+                        p.pcDungeon = p.pcDungeon   // 아직 안 고른 PC방 장소는 예전 '심연' 값을 따라가므로 먼저 고정
+                        p.portalDungeon = i; p.huntAbyss = i == 1; p.huntMode = 0
+                        render()
+                    }
+                }
+                place("필드 (축순 위치에서 바로 ATS)", p.field) { p.huntMode = 1; render() }
+            }
+        }
+        render()
     }
 
     /** 카드 안 줄 사이 얇은 구분선 */
