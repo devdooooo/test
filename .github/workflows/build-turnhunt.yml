@@ -46,13 +46,18 @@ jobs:
       - name: Rename APK
         run: cp app/build/outputs/apk/debug/app-debug.apk TurnHunt.apk
       # 릴리즈(다운로드 링크 갱신)는 커밋 메시지에 [release] 가 있을 때만
+      # 버전 이름: 저장소 맨 위 version.txt (메이저.마이너.패치)
+      - name: Read version
+        id: ver
+        run: echo "v=$(tr -d ' \n\r' < version.txt)" >> "$GITHUB_OUTPUT"
       - name: Publish release
         if: contains(github.event.head_commit.message, '[release]')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: turnhunt-latest
-          name: 두두 턴사냥 v0.${{ github.run_number }}
+          name: 두두 턴사냥 v${{ steps.ver.outputs.v }}
           body: |
+            version=${{ steps.ver.outputs.v }}
             versionCode=${{ github.run_number }}
             커밋 ${{ github.sha }}
           target_commitish: ${{ github.sha }}
