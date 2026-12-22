@@ -120,4 +120,20 @@ class BarTest {
         val d = clock() - c0; println("[돌아옴] 사냥 시계는 ${d}ms 만 흐름"); check(d < 3000)
         CaptureService.active = false
     }
+
+    /** 무기 칸을 연달아 눌러도 더블클릭(무기 벗겨짐)이 안 되게 1.5초 넘게 띄움 */
+    @Test fun weaponNeverDoubleClicked() {
+        val s = Robolectric.buildService(TapService::class.java).create().get()
+        s.front.packages = { listOf(P) }
+        CaptureService.active = true
+        tick(1000)
+        val at = ArrayList<Long>()
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+            repeat(4) { s.hunter.tapWeapon(); at += android.os.SystemClock.uptimeMillis() }
+        }
+        repeat(400) { tick(25) }
+        CaptureService.active = false
+        val gaps = at.zipWithNext { a, b -> b - a }
+        println("[무기 연달아 4번] 간격 $gaps ms"); check(at.size == 4 && gaps.all { it >= 1500 })
+    }
 }

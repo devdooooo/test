@@ -1620,12 +1620,36 @@ class Hunter(private val svc: TapService) {
         }
     }
 
+    /** 무기 칸을 마지막으로 누른 시각 */
+    private var weaponTapAt = 0L
+    /**
+     * 무기 칸을 두 번 누를 때 최소 간격. 짧은 간격으로 두 번 누르면 더블클릭이 돼서 무기가 벗겨짐 (12/22 Doo).
+     * 보통 더블클릭 기준 0.5초의 3배 — 퍼플 원격이라 누른 간격이 줄어서 전달될 수 있어 넉넉하게
+     */
+    private val WEAPON_GAP_MS = 1500L
+
+    /** 무기 칸을 다시 눌러도 더블클릭이 안 될 때까지 기다림 */
+    private suspend fun weaponGap() {
+        while (true) {
+            val left = weaponTapAt + WEAPON_GAP_MS - realNow()
+            if (weaponTapAt == 0L || left <= 0) return
+            pause(left)
+        }
+    }
+
+    /** 맨 위 첫 칸(무기)을 한 번 누름. 무기 칸은 꼭 이 함수로만 누를 것 */
+    internal suspend fun tapWeapon() {
+        weaponGap()
+        val (wx, wy) = Vision.toDev(1582f, 72f)
+        svc.tap(wx, wy)
+        weaponTapAt = realNow()
+    }
+
     /** 첫 칸(무기)을 한 번 눌러서 설명의 손상도 읽기. 인벤토리는 열린 상태 */
     private suspend fun readWeaponDamage(): Int? {
         repeat(3) { n ->
             invScroll(top = true)
-            val (wx, wy) = Vision.toDev(1582f, 72f)
-            svc.tap(wx, wy)
+            tapWeapon()
             // 설명 '손상도:'가 뜰 때까지 (예전 0.5+0.2(+0.4)초 고정 → 최대 2.5초, 안 뜨면 다시 누름 · 최대 3번)
             CaptureService.wantAt = realNow()
             var d: Int? = null
@@ -1696,12 +1720,16 @@ class Hunter(private val svc: TapService) {
             setStatus("숫돌로 무기 수리 · 손상도 $cur (${tries}번째)")
             // 사용자 녹화(032839): F12(숫돌) → 약 1초 뒤 맨 위 무기 한 번 → 손상도 1 줄어듦.
             // 숫돌을 누른 뒤엔 '대상 고르기' 상태라 다른 곳(스크롤바 등)을 누르면 취소됨 → 바로 무기만 누름
+            // 간격은 숫돌을 누르기 전에 채움 (누른 뒤 오래 끌면 대상 고르기가 풀릴 수 있음)
+            weaponGap()
             press(Spot.WHET, 700)                                            // (F2 탭) → F12 (숫돌)
-            val (wx, wy) = Vision.toDev(1582f, 72f)
-            svc.tap(wx, wy); pause(800)                                      // 대상: 맨 위 무기
-            // 수리되면 무기 설명이 바로 뜸 → 먼저 그대로 읽고, 안 보이면 맨 위로 가서 무기를 다시 눌러 읽음
+            tapWeapon(); pause(800)                                          // 대상: 맨 위 무기
+            // 수리되면 무기 설명이 바로 뜸 → 다시 누르지 않고 2초까지 그대로 읽어 보고, 그래도 안 보일 때만 무기를 다시 눌러 읽음
             CaptureService.wantAt = realNow(); pause(150)
-            val d = withContext(Dispatchers.Default) { Vision.readDamage(svc) } ?: readWeaponDamage()
+            var d: Int? = null
+            val dEnd = now() + 2000
+            while (d == null && now() < dEnd) { d = withContext(Dispatchers.Default) { Vision.readDamage(svc) }; if (d == null) pause(POLL) }
+            if (d == null) d = readWeaponDamage()
             DLog.i("  숫돌 ${tries}번째 → 손상도 ${d ?: "글자 없음"}")
             if (d == null) { if (++noLabel >= 1) { cur = 0; break } else continue }   // '손상도' 글자가 없으면 손상 없음
             noLabel = 0
