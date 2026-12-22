@@ -449,7 +449,8 @@ class Hunter(private val svc: TapService) {
         val scr = Util.screenSize(svc)
         DLog.i("===== 시작 v${Updater.currentName(svc)} (빌드 ${Updater.currentCode(svc)}) 화면 ${scr.x}x${scr.y} · 키 " +
             Spot.values().filter { it.isAction }.joinToString(" ") { "${it.short}=${pr0.key(it).label}" } +
-            " · MP귀환${pr0.mpReturn} HP귀환${pr0.hpReturn} 베르HP${pr0.berHp} 가득${pr0.mpFull} 심연${pr0.huntAbyss} 텔포${pr0.teleIdleSec}s/${pr0.teleMaxSec}s HP텔포${pr0.teleHpDrop}%")
+            " · MP귀환${pr0.mpReturn} HP귀환${pr0.hpReturn} 베르HP${pr0.berHp} 가득${pr0.mpFull} 심연${pr0.huntAbyss} 텔포${pr0.teleIdleSec}s/${pr0.teleMaxSec}s HP텔포${pr0.teleHpDrop}%" +
+            " · 주문서구매${if (pr0.supplyOn) "켜짐" else "꺼짐"} 순간이동${if (pr0.tpMagic) "마법" else "주문서 ${pr0.tpMin}미만→${pr0.tpKeep}"} ${if (pr0.retClan) "혈맹귀환" else "귀환"} ${pr0.retMin}미만→${pr0.retKeep}")
         val first = read()
         DLog.i("  첫 판독: ${first.text()}")
         DLog.shot("start", force = true)
