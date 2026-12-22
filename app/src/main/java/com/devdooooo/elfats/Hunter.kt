@@ -526,9 +526,11 @@ class Hunter(private val svc: TapService) {
                         guardOn = false
                         entryFails++
                         EventLog.add(svc, EventLog.Kind.FAIL, "입장 실패 → 바로 귀환 (${f.msg}, 연속 ${entryFails}번)")
-                        if (entryFails >= 3) throw Stop("입장이 3번 연속 안 돼요 — ${f.msg}")
+                        // Doo: 포탈 앞엔 적이 늘 기다림 → 실패하면 바로 귀환 → 축순으로 다시 (최대 3번), 3번 다 실패면 마을에서 멈춤
                         goTown()
-                        Phase.REST
+                        if (entryFails >= 3) throw Stop("입장이 3번 연속 안 돼서 마을에서 멈췄어요 — ${f.msg}", fatal = true)
+                        setStatus("${turn + 1}사이클 · 입장 실패 ${entryFails}번 → 축순으로 다시")
+                        Phase.GO
                     } finally { guardOn = false }
                 }
                 Phase.HUNT -> {
@@ -1063,80 +1065,83 @@ class Hunter(private val svc: TapService) {
     }
 
     /**
-     * 공간의 일그러짐 열기 — 이상한 곳으로 걸어가지 않게:
-     *  1) 화면 3장에서 일그러짐 안의 보라색 소용돌이(색) + 일그러짐 이미지로 후보를 찾음
-     *  2) 확실한 후보가 있을 때만 누름 → 6초 안에 대화창 제목 '공간의 일그러짐'이 뜨면 성공
-     *  3) 후보가 없거나 대화창이 안 뜨면 그 자리에서 더 헤매지 않고 축순으로 다시 이동해서 처음부터 (최대 4번)
+     * 공간의 일그러짐 열기 — 포탈 앞엔 적이 늘 기다리니 오래 머물지 않음 (Doo):
+     *  1) 이름표로 타원 자리를 잡고, 화면 2장을 비교해 몬스터·캐릭터에 가린 곳(어두움·진한 색·움직임)을 뺀 뒤
+     *     가장자리·가림에서 가장 먼 점을 고름 (Vision.portalPick)
+     *  2) 바로 다음 화면으로 한 번 더 골라서 그때도 비어 있으면 누름 (누르기 직전 재확인)
+     *  3) 1.2초 안에 대화창 제목이 안 뜨면 다시 찾아 누름 (최대 3번, 약 4초)
+     *  4) 그래도 안 되면 false → 바로 귀환 → 축순으로 다시 (최대 3번, run() 의 EntryFail)
      */
     private suspend fun openPortal(): Boolean {
         if (seen("PORTAL_TITLE")) return true
-        repeat(2) { attempt ->
-            setStatus("${turn + 1}사이클 · 공간의 일그러짐 찾는 중 (${attempt + 1}/2)")
-            // 대기 PK가 있으니 빨리: 화면을 바로바로 다시 보며 최대 3번 (축순 다시 하기 전에)
-            var cands = scanPortal()
-            var re = 0
-            while (cands.isEmpty() && re < 2) { re++; setStatus("${turn + 1}사이클 · 일그러짐 넓게 다시 찾기 ($re/2)"); cands = scanPortal(wide = true) }
-            DLog.i("  일그러짐 후보: " + cands.take(5).joinToString(" ") { "%.2f@(%.0f,%.0f)".format(it.score, it.x, it.y) })
-            val c = cands.firstOrNull()
+        setStatus("${turn + 1}사이클 · 공간의 일그러짐 누를 자리 찾는 중")
+        if (tapPortal()) return true
+        if (!portalLabelSeen) {
+            // 이름표를 한 번도 못 찾음 → 예전 방식(보라 덩어리·일그러짐 이미지)으로 한 번만
+            val c = scanPortal(wide = true).firstOrNull()
+            DLog.i("  이름표 없음 → 색으로 찾은 후보 ${c?.let { "%.2f@(%.0f,%.0f)".format(it.score, it.x, it.y) } ?: "없음"}")
             if (c != null) {
-                if (tapPortalFast(c)) return true
-                DLog.i("  대화창 안 열림 (제목 ${Vision.last["PORTAL_TITLE"]})"); DLog.shot("portal_miss")
-            } else {
-                DLog.i("  일그러짐 후보 없음"); DLog.shot("portal_none")
-            }
-            if (attempt < 1) {
-                // 헤매지 말고 축순으로 다시 처음 자리로
-                setStatus("${turn + 1}사이클 · 일그러짐 실패 → 축순 다시")
-                retele()
+                svc.tap(c.x, c.y)
+                if (waitImage("PORTAL_TITLE", 1200)) return true
             }
         }
+        DLog.i("  일그러짐 대화창 안 열림 (제목 ${Vision.last["PORTAL_TITLE"]})"); DLog.shot("portal_miss")
         return false
     }
 
-    /**
-     * 일그러짐을 누르고 대화창이 뜰 때까지 빠르게 다시 누름.
-     * 누르기 직전 몬스터가 일그러짐 위로 오면 몬스터가 찍혀서 캐릭터가 공격하러 감 (v0.30.9 녹화) →
-     * 0.9초 안에 대화창이 안 뜨면 이름표로 일그러짐 위치를 다시 찾고(캐릭터가 움직이면 화면이 따라 움직임)
-     * 타원 안의 다른 자리(가운데 → 왼쪽 아래 → 오른쪽 아래 → 아래 → 왼쪽 → 오른쪽)를 바로 다시 누름. 최대 약 6초.
-     */
-    private suspend fun tapPortalFast(first: Vision.Hit): Boolean {
-        val scr = Util.screenSize(svc)
-        // 타원 크기 기준: 이름표 너비(없으면 화면 너비의 7%)
-        var lw = if (first.w > 0f) first.w else scr.x * 0.07f
-        var cx = first.x; var cy = first.y
-        val pts = listOf(0f to 0f, -0.28f to 0.12f, 0.28f to 0.12f, 0f to 0.3f, -0.35f to -0.08f, 0.35f to -0.08f, 0f to 0f)
-        val end = now() + 6000
-        var i = 0
-        while (now() < end) {
-            val (dx, dy) = pts[i % pts.size]
-            val tx = cx + dx * lw; val ty = cy + dy * lw
-            DLog.i("  일그러짐 누름 ${i + 1}번째 (%.0f,%.0f)".format(tx, ty))
-            svc.tap(tx, ty)
-            // 대화창이 뜨면 바로 (짧게 자주 확인)
-            val wEnd = now() + (if (i == 0) 1200 else 900)
-            while (now() < wEnd) { if (seen("PORTAL_TITLE")) { DLog.i("  일그러짐 대화창 열림 (${i + 1}번째)"); return true }; pause(80) }
-            i++
-            if (i == 1) setStatus("${turn + 1}사이클 · 일그러짐 다시 누름 (몬스터가 가렸을 수 있음)")
-            // 일그러짐 위치 다시 찾기 (이름표 → 그 아래 몸통). 못 찾으면 이전 자리 그대로
-            val again = withContext(Dispatchers.Default) { Vision.portalLabels(svc) }.firstOrNull()
-                ?: withContext(Dispatchers.Default) { Vision.portalLabels(svc, wide = true) }.firstOrNull()
-            if (again != null) { cx = again.x; cy = again.y; if (again.w > 0f) lw = again.w }
+    private class PFrame(val img: org.opencv.core.Mat, val lbl: Pair<Float, Float>)
+    private var portalLabelSeen = false
+
+    /** 새 화면 한 장 + 그 화면의 이름표 (기준 좌표). 이름표가 없으면 null */
+    private suspend fun portalFrame(minGap: Long): PFrame? {
+        val s0 = CaptureService.seq; val t0 = now()
+        CaptureService.wantAt = t0
+        while (now() - t0 < 600 && (CaptureService.seq == s0 || now() - t0 < minGap)) pause(30)
+        return withContext(Dispatchers.Default) {
+            val l = Vision.portalLabels(svc).firstOrNull() ?: Vision.portalLabels(svc, wide = true).firstOrNull() ?: return@withContext null
+            val lc = Vision.toCanon(l.left, l.top)
+            val img = Vision.colorCanon(svc) ?: return@withContext null
+            PFrame(img, lc)
         }
-        return false
     }
 
-    /** 축순 → ##버땅12시 로 다시 이동하고 오렌 설벽(노멀존) 확인. 마을(안전존)에 떨어지면 한 번 더 */
-    private suspend fun retele() {
-        repeat(3) {
-            press(Spot.TELEPORT, 400)
-            click(Spot.BOOKMARK, 4000, 300, double = true)
-            // 도착 확인: 노멀존이 될 때까지 (예전 2.5초 고정 → 최대 6초, 안 되면 아래에서 다시)
-            arrive(6000) { it.zone == Zone.NORMAL }
-            val r = read()
-            if (r.zone == Zone.NORMAL) return
-            DLog.i("  축순 후 노멀존 아님(${r.zone.label}) → 다시"); DLog.shot("retele_${r.zone.name}")
-        }
-        throw Stop("축순으로 오렌 설벽에 못 갔어요 — 기억 목록(##버땅12시)을 확인하세요")
+    /** 가린 곳을 뺀 자리를 두 번 연속 확인하고 누름 → 대화창 확인. 최대 3번 누름, 약 4초 */
+    private suspend fun tapPortal(): Boolean {
+        portalLabelSeen = false
+        val end = now() + 4000
+        var taps = 0; var misses = 0; var okBefore = false
+        var prev: PFrame? = null
+        try {
+            while (now() < end && taps < 3) {
+                val f = portalFrame(if (prev == null) 0 else 150)
+                if (f == null) {
+                    prev?.img?.release(); prev = null; okBefore = false
+                    if (++misses >= 3) { DLog.i("  이름표 못 찾음 (${Vision.last["LABEL"]})"); break }
+                    continue
+                }
+                portalLabelSeen = true
+                val p0 = prev; prev = f
+                if (p0 == null) continue
+                val pk = withContext(Dispatchers.Default) { Vision.portalPick(p0.img, p0.lbl, f.img, f.lbl) }
+                p0.img.release()
+                DLog.i("  누를 자리 ${Vision.last["PICK"]}")
+                if (pk == null || pk.free < Vision.PT_MIN_FREE) {
+                    okBefore = false
+                    setStatus("${turn + 1}사이클 · 일그러짐이 가려짐 → 다시 봄")
+                    continue
+                }
+                // 누르기 직전 재확인: 바로 앞 화면에서도 비어 있었어야 누름 (지나가는 몬스터 피하기)
+                if (!okBefore) { okBefore = true; continue }
+                taps++
+                DLog.i("  일그러짐 누름 ${taps}번째 (%.0f,%.0f · 여유 %.0f · 보임 %.0f%%)".format(pk.x, pk.y, pk.free, pk.vis * 100))
+                svc.tap(pk.x, pk.y)
+                if (waitImage("PORTAL_TITLE", if (taps == 1) 1200 else 1000)) { DLog.i("  일그러짐 대화창 열림 (${taps}번째)"); return true }
+                if (taps == 1) setStatus("${turn + 1}사이클 · 대화창 안 뜸 → 다시 찾아 누름")
+                // 캐릭터가 움직였을 수 있음 → 처음부터 두 장 다시
+                prev?.img?.release(); prev = null; okBefore = false
+            }
+        } finally { prev?.img?.release() }
+        return false
     }
 
     /** 화면 3장에서 일그러짐 후보: 보라 소용돌이 덩어리 (+ 근처에 일그러짐 이미지가 맞으면 가산점). 확실한 것만 점수순 */
