@@ -326,6 +326,8 @@ class Prefs(ctx: Context) {
     var debugLog: Boolean get() = b("debugLog", true); set(v) = pb("debugLog", v)
     /** 관리자 모드 (제목 7번 탭). 저장된 값만으로는 안 열리고 서버가 관리자라고 한 기기여야 함 — 녹화·학습·전체 기록·디버그가 모두 이 값을 봄 */
     var admin: Boolean get() = b("admin", false) && License.isAdmin(app); set(v) = pb("admin", v)
+    /** 퍼플이 앞에 있을 때만 바를 보이고, 사냥 중 벗어나면 일시정지 */
+    var purpleOnly: Boolean get() = b("purpleOnly", true); set(v) = pb("purpleOnly", v)
     var vibrate: Boolean get() = b("vibrate", true); set(v) = pb("vibrate", v)
     var sound: Boolean get() = b("sound", true); set(v) = pb("sound", v)
     /** 축순이 없으면 자동 구매 */

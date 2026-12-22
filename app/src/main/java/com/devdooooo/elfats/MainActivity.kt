@@ -225,6 +225,7 @@ class MainActivity : Activity() {
         num(cfg, "화살이 몇 초 동안 안 줄면 텔레포트 (0 = 안 함)", p.arrowIdleSec) { p.arrowIdleSec = it.coerceIn(0, 120) }
         num(cfg, "죽으면 리스타트 후 몇 분 기다렸다가 처음부터 (기본 15)", p.deathWaitMin) { p.deathWaitMin = it.coerceIn(0, 120) }
         toggle(cfg, "여관열쇠 쓰기 전에 ATS 끄기", p.atsOffBeforeReturn) { p.atsOffBeforeReturn = it }
+        toggle(cfg, "퍼플 화면에서만 플로팅 바 보이기 (사냥 중 퍼플을 벗어나면 일시정지)", p.purpleOnly) { p.purpleOnly = it }
         toggle(cfg, "멈추면 진동", p.vibrate) { p.vibrate = it }
         toggle(cfg, "멈추면 알림 소리", p.sound) { p.sound = it }
 
@@ -392,8 +393,11 @@ class MainActivity : Activity() {
     private val TABS = listOf("🏠" to "홈", "🎮" to "퍼플 버튼", "⚙️" to "사냥 설정", "📊" to "기록", "🖼️" to "이미지")
     private var selectTab: (Int) -> Unit = {}
 
+    override fun onPause() { super.onPause(); Front.mainOpen = false }
+
     override fun onResume() {
         super.onResume()
+        Front.mainOpen = true
         refresh()
         // 설치 화면에서 돌아왔는데 버전이 그대로면 → 설치가 안 된 것 → 권한 바로가기 안내
         if (installAt > 0 && System.currentTimeMillis() - installAt > 2500) {
@@ -409,7 +413,7 @@ class MainActivity : Activity() {
         val a11y = isA11yOn()
         val lines = mutableListOf<String>()
         lines += if (a11y) "✓ 접근성 켜짐" else "✗ 접근성 꺼짐 — ① 부터 해 주세요"
-        if (a11y) lines += if (TapService.instance?.overlayShown == true) "✓ 플로팅 바 표시 중" else "플로팅 바 숨김 — '플로팅 바 다시 띄우기'"
+        if (a11y) lines += if (TapService.instance?.overlayShown == true) "✓ 플로팅 바 켜짐 (퍼플 화면에서만 보여요)" else "플로팅 바 숨김 — '플로팅 바 다시 띄우기'"
         val miss = p.missing()
         lines += if (miss.isEmpty()) "✓ 필요한 버튼 모두 설정됨" else "✗ 정해 주세요: " + miss.joinToString(", ")
         if (p.lastStop.isNotEmpty()) lines += "마지막 정지: ${p.lastStop}"

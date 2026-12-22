@@ -83,7 +83,7 @@ class Hunter(private val svc: TapService) {
         svc.setBarHidden(true)
         try {
             val s0 = CaptureService.seq
-            CaptureService.wantAt = now()
+            CaptureService.wantAt = realNow()
             val end = now() + 1500
             while (now() < end && CaptureService.seq < s0 + 2) pause(50)
             return block()
@@ -93,7 +93,7 @@ class Hunter(private val svc: TapService) {
     private suspend fun readExpStable0(): Report.Exp? {
         val v = ArrayList<Report.Exp>()
         // 화면 복사를 자주 하도록 알리고 새 화면이 들어올 때까지 잠깐
-        CaptureService.wantAt = now(); pause(600)
+        CaptureService.wantAt = realNow(); pause(600)
         repeat(3) {
             withContext(Dispatchers.Default) { Vision.readExp(svc) }?.let { v += it }
             pause(250)
@@ -113,10 +113,12 @@ class Hunter(private val svc: TapService) {
     private suspend fun pause(ms: Long) {
         // 화면 녹화가 꺼지면(알림에서 녹화 중지 등) 아무것도 못 보므로 바로 멈춤
         if (!CaptureService.active) throw Stop("화면 녹화가 꺼졌어요 — ▶ 를 다시 눌러 녹화를 허용해 주세요")
+        holdWhileAway()
         watchdog()
         if (!guardOn) { delay(ms); return }
         val end = now() + ms
         while (true) {
+            holdWhileAway()
             watchdog()
             val r = CaptureService.reading
             // 이동·입장 중(여관 밖)에 진짜로 맞으면 → 여관으로 피신.
@@ -157,7 +159,7 @@ class Hunter(private val svc: TapService) {
             }
         } else deadSince = 0L
         // 연결 끊김: 화면이 30초 넘게 안 바뀜(게임은 계속 움직임) 또는 25초 넘게 게임 화면이 아님
-        val frozen = CaptureService.frameAt > 0 && t - CaptureService.frameAt > 30_000
+        val frozen = CaptureService.frameAt > 0 && realNow() - CaptureService.frameAt > 30_000
         // 존 글자를 못 읽어도 HP 바가 읽히거나 ATS 남은시간이 보이면 게임 화면임 (밤·눈밭에선 존 글자가 잘 안 읽힘)
         val notGame = r == null || (r.zone == Zone.UNKNOWN && !(r.ats && r.atsTime) && r.hp == 0)
         if (frozen || notGame) {
@@ -171,7 +173,31 @@ class Hunter(private val svc: TapService) {
     }
 
     private val p get() = Prefs(svc)
-    private fun now() = SystemClock.uptimeMillis()
+    private fun realNow() = SystemClock.uptimeMillis()
+    /** 퍼플을 벗어나 멈춰 있던 시간 (ms) */
+    private var awayMs = 0L
+    /** 사냥 시계: 멈춰 있던 시간은 빼서, 돌아왔을 때 기다림·타이머가 한꺼번에 끝나지 않게 */
+    private fun now() = realNow() - awayMs
+
+    /** 다른 앱이 앞에 있으면 퍼플로 돌아올 때까지 멈춤 (터치·판독·감시 모두). 돌아오면 하던 단계를 이어서 */
+    internal suspend fun holdWhileAway() {
+        if (!svc.front.check()) return
+        val t0 = realNow()
+        val before = status
+        setStatus("⏸ 퍼플을 벗어남 → 일시정지 (돌아오면 이어서)")
+        var back = 0
+        while (back < 2) {
+            if (!CaptureService.active) throw Stop("화면 녹화가 꺼졌어요 — ▶ 를 다시 눌러 녹화를 허용해 주세요")
+            delay(300)
+            if (svc.front.check(force = true)) back = 0 else back++
+        }
+        delay(1000)   // 퍼플 화면이 다시 그려지고 새로 판독될 시간
+        awayMs += realNow() - t0
+        // 다른 앱 화면을 읽은 값으로 사망·끊김·피격을 판단하지 않게
+        deadSince = 0L; lostSince = 0L; lowHits = 0; guardHp = -1
+        DLog.i("  퍼플로 돌아옴 (${(realNow() - t0) / 1000}초 만에) → 이어서")
+        setStatus(before)
+    }
 
     fun start() {
         if (running) return
@@ -386,7 +412,7 @@ class Hunter(private val svc: TapService) {
         val tab = pr.stTab(st); val slot = pr.stSlot(st)
         // 탭 바꾼 뒤 칸 숫자가 바뀌는 최소 시간 — 지금 탭이 몇 번인지 확인할 그림이 없어서 고정 (캡처 필요: 퀵슬롯 탭 표시)
         if (tab != 1) { openTab(tab); pause(300) }
-        CaptureService.wantAt = now(); pause(300)
+        CaptureService.wantAt = realNow(); pause(300)
         var n = withContext(Dispatchers.Default) { Vision.readSlotCount(svc, Vision.slotBox(slot)) }
         if (n == null) { pause(400); n = withContext(Dispatchers.Default) { Vision.readSlotCount(svc, Vision.slotBox(slot)) } }
         DLog.i("  ${st.label} 개수 (F$tab 탭 F$slot): ${n ?: "못 읽음"} (${Vision.last["SLOT"]})")
@@ -851,7 +877,7 @@ class Hunter(private val svc: TapService) {
             if (off.isNaN()) svc.tap(cx - 302f * k, cy - 21f * k) else svc.tap(qtyTapX(cx, rowH, tplH, off), cy)
             val end = now() + 1800
             while (now() < end) { if (svc.editField() != null) { pause(200); return true }; pause(150) }
-            CaptureService.wantAt = now(); pause(400)
+            CaptureService.wantAt = realNow(); pause(400)
             val got = withContext(Dispatchers.Default) { Vision.readShopQty(svc, cx, cy) }
             DLog.i("  ${if (off.isNaN()) "물건 그림" else "개수 칸 +${off}px"} 눌렀는데 키보드 안 뜸 (칸 ${got ?: "못 읽음"})")
             if (got != null && got != 0) { DLog.shot("qty_up", force = true); return false }   // ▲ 눌림
@@ -896,7 +922,7 @@ class Hunter(private val svc: TapService) {
         var got: Int? = null
         val seen = ArrayList<String>()
         for (i in 0 until 6) {
-            CaptureService.wantAt = now(); pause(if (i == 0) 500 else 260)
+            CaptureService.wantAt = realNow(); pause(if (i == 0) 500 else 260)
             val g = withContext(Dispatchers.Default) { Vision.readShopQty(svc, x, y) }
             seen += (g?.toString() ?: "?")
             if (g != null) got = g
@@ -1189,7 +1215,7 @@ class Hunter(private val svc: TapService) {
     /** 새 화면 한 장 + 그 화면의 이름표 (기준 좌표). 이름표가 없으면 null */
     private suspend fun portalFrame(minGap: Long): PFrame? {
         val s0 = CaptureService.seq; val t0 = now()
-        CaptureService.wantAt = t0
+        CaptureService.wantAt = realNow()
         while (now() - t0 < 600 && (CaptureService.seq == s0 || now() - t0 < minGap)) pause(30)
         return withContext(Dispatchers.Default) {
             val l = Vision.portalLabels(svc).firstOrNull() ?: Vision.portalLabels(svc, wide = true).firstOrNull() ?: return@withContext null
@@ -1290,7 +1316,7 @@ class Hunter(private val svc: TapService) {
         var lastSig = ""
         var still = 0
         while (now() < end) {
-            CaptureService.wantAt = now(); pause(60)
+            CaptureService.wantAt = realNow(); pause(60)
             val (lines, hdr, ab) = withContext(Dispatchers.Default) {
                 val ls = Vision.yellowLines()
                 val hd = Vision.findAll(svc, "SHADOW_HDR").filter { !Vision.isYellow(it) }.maxByOrNull { it.y }
@@ -1374,7 +1400,7 @@ class Hunter(private val svc: TapService) {
             for (t in 0 until 4) {
                 press(Spot.TELE, 900)
                 if (before == null) { pause(300); ok = true; break }
-                CaptureService.wantAt = now(); pause(300)
+                CaptureService.wantAt = realNow(); pause(300)
                 val after = withContext(Dispatchers.Default) { Vision.readSlotCount(svc, Vision.slotBox(p.stSlot(Stock.TP))) }
                 if (after != null && after < before!!) { before = after; ok = true; break }
                 DLog.i("  텔포 $n/2 확인 안 됨 (주문서 $before → ${after ?: "못 읽음"}) → 다시 (${t + 1}/4)")
@@ -1504,7 +1530,7 @@ class Hunter(private val svc: TapService) {
                         EventLog.add(svc, EventLog.Kind.DEBUFF, "$d 걸림 → 텔레포트 → 해결 키")
                         if (teleOn) { press(Spot.TELE, 700); lastTele = now(); teles++ }
                         press(Spot.DEBUFF_FIX, 1200)
-                        CaptureService.wantAt = now(); pause(400)
+                        CaptureService.wantAt = realNow(); pause(400)
                         val still = withContext(Dispatchers.Default) { Debuff.detect(svc) }
                         if (still == null) { EventLog.add(svc, EventLog.Kind.DEBUFF, "$d 해결됨 → 사냥 계속"); lastMp = -1; continue }
                         EventLog.add(svc, EventLog.Kind.DEBUFF, "$still 안 풀림 → 귀환")
@@ -1601,7 +1627,7 @@ class Hunter(private val svc: TapService) {
             val (wx, wy) = Vision.toDev(1582f, 72f)
             svc.tap(wx, wy)
             // 설명 '손상도:'가 뜰 때까지 (예전 0.5+0.2(+0.4)초 고정 → 최대 2.5초, 안 뜨면 다시 누름 · 최대 3번)
-            CaptureService.wantAt = now()
+            CaptureService.wantAt = realNow()
             var d: Int? = null
             val dEnd = now() + 2500
             while (d == null && now() < dEnd) { pause(POLL); d = withContext(Dispatchers.Default) { Vision.readDamage(svc) } }
@@ -1628,7 +1654,7 @@ class Hunter(private val svc: TapService) {
     private suspend fun readWhetHave(): Int {
         if (p.key(Spot.WHET) == Key.NONE) return 0
         openTab(2); pause(300)
-        CaptureService.wantAt = now(); pause(150)
+        CaptureService.wantAt = realNow(); pause(150)
         var n = withContext(Dispatchers.Default) { Vision.readSlotCount(svc, Vision.slotBox(12)) }
         if (n == null) { pause(300); n = withContext(Dispatchers.Default) { Vision.readSlotCount(svc, Vision.slotBox(12)) } }
         tabReset()
@@ -1674,7 +1700,7 @@ class Hunter(private val svc: TapService) {
             val (wx, wy) = Vision.toDev(1582f, 72f)
             svc.tap(wx, wy); pause(800)                                      // 대상: 맨 위 무기
             // 수리되면 무기 설명이 바로 뜸 → 먼저 그대로 읽고, 안 보이면 맨 위로 가서 무기를 다시 눌러 읽음
-            CaptureService.wantAt = now(); pause(150)
+            CaptureService.wantAt = realNow(); pause(150)
             val d = withContext(Dispatchers.Default) { Vision.readDamage(svc) } ?: readWeaponDamage()
             DLog.i("  숫돌 ${tries}번째 → 손상도 ${d ?: "글자 없음"}")
             if (d == null) { if (++noLabel >= 1) { cur = 0; break } else continue }   // '손상도' 글자가 없으면 손상 없음
@@ -1924,7 +1950,7 @@ class Hunter(private val svc: TapService) {
                     continue
                 }
                 // 목록이 멈춘 상태에서 같은 자리에 두 번 보여야 인정 (미끄러지는 중에 누르면 다른 줄이 눌림)
-                CaptureService.wantAt = now(); pause(220)
+                CaptureService.wantAt = realNow(); pause(220)
                 val a2 = biusRow(it)
                 if (a2 != null && kotlin.math.abs(a2.top - a1.top) < 4 && kotlin.math.abs(a2.left - a1.left) < 4) { row = a2; break }
                 continue
@@ -1950,7 +1976,7 @@ class Hunter(private val svc: TapService) {
         }
         // 누르면서 목록이 저절로 넘어갔으면 새 자리에서 개수 칸을 읽음 (고른 줄은 그대로라 입력은 그 줄에 들어감).
         // 키보드를 닫으려고 '뒤로'를 누르지 않음 — 그 뒤 구매 목록이 사라졌음 (v0.40.0 리포트)
-        CaptureService.wantAt = now(); pause(220)
+        CaptureService.wantAt = realNow(); pause(220)
         val chk = biusRow(it)
         if (chk != null && kotlin.math.abs(chk.top - row.top) > 6) {
             DLog.i("  ${it.label} 줄이 움직임 (%.0f → %.0f) → 새 자리에서 확인".format(row.top, chk.top))
@@ -1973,7 +1999,7 @@ class Hunter(private val svc: TapService) {
      * ▲ = 칸 가운데에서 오른쪽 22px, ▼ = 왼쪽 22px (기준 화면)
      */
     private suspend fun nudgeQty(tx: Float, ty: Float, rowH: Float, want: Int): Int? {
-        suspend fun rd(): Int? { CaptureService.wantAt = now(); pause(350); return withContext(Dispatchers.Default) { Vision.readShopQty(svc, tx, ty) } }
+        suspend fun rd(): Int? { CaptureService.wantAt = realNow(); pause(350); return withContext(Dispatchers.Default) { Vision.readShopQty(svc, tx, ty) } }
         suspend fun step(up: Boolean, n: Int) { repeat(n) { svc.tap(qtyTapX(tx, rowH, 29f, if (up) 22f else -22f), ty); pause(140) } }
         if (svc.editField() != null) { svc.hideKeyboard(); pause(400) }
         var g = rd() ?: return null

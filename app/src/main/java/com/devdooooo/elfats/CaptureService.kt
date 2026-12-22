@@ -164,7 +164,8 @@ class CaptureService : Service() {
                             r.copy(zone = z ?: if (t - lastZoneAt < 2000) lastZone else Zone.UNKNOWN)
                         } else null
                         keepFrame(img, Recorder.on)
-                        if (Recorder.on) synchronized(lock) { bmp?.let { Recorder.onFrame(it, bmpW) } }
+                        // 다른 앱 화면은 녹화에 담지 않음
+                        if (Recorder.on && TapService.instance?.front?.away != true) synchronized(lock) { bmp?.let { Recorder.onFrame(it, bmpW) } }
                     } finally { img.close() }
                 }
                 aliveAt = SystemClock.uptimeMillis()

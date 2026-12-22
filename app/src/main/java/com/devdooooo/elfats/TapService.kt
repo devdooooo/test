@@ -42,6 +42,7 @@ class TapService : AccessibilityService() {
         const val ALERT_CH = "elfats_alert"
         /** 화면에 띄운 바·로그 창 전부 — 바를 바꿀 때 하나도 안 남기고 지우려고 (예전 서비스가 띄운 것까지) */
         private val barViews = ArrayList<View>()
+        private const val AWAY_HIDE_MS = 500L
         private const val TURN_PKG = "com.devdooooo.turnhunt"
     }
 
@@ -49,6 +50,7 @@ class TapService : AccessibilityService() {
     val hunter by lazy { Hunter(this) }
     val editor by lazy { Editor(this) }
     val learn by lazy { LearnOverlay(this) }
+    val front by lazy { Front(this) }
 
     override fun onServiceConnected() {
         instance = this
@@ -89,11 +91,15 @@ class TapService : AccessibilityService() {
         }, 300)
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    /** 앞 화면이 바뀜 → 바를 바로 숨기거나 보임 (0.7초마다도 확인) */
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        h.removeCallbacks(frontTick)
+        h.post(frontTick); h.postDelayed(frontTick, AWAY_HIDE_MS + 100)
+    }
     override fun onInterrupt() {}
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
-        if (hunter.running && event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && event.action == KeyEvent.ACTION_DOWN) {
+        if (hunter.running && !front.check() && event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && event.action == KeyEvent.ACTION_DOWN) {
             Controller.pause(this)
             Toast.makeText(this, "두두 요정사냥 정지", Toast.LENGTH_SHORT).show()
             return true
@@ -102,9 +108,9 @@ class TapService : AccessibilityService() {
     }
 
     // ---------- 터치 ----------
-    /** 터치해도 되는 상태: 가로 화면(게임 중)이고, 화면이 켜져 있고, 잠금이 풀려 있음 */
+    /** 터치해도 되는 상태: 가로 화면(게임 중)이고, 다른 앱이 앞에 있지 않고, 화면이 켜져 있고, 잠금이 풀려 있음 */
     private fun canTapNow(): Boolean {
-        if (!Util.isLandscape(this)) return false
+        if (!Util.isLandscape(this) || front.check()) return false
         val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
         if (!pm.isInteractive) return false
         val km = getSystemService(KEYGUARD_SERVICE) as android.app.KeyguardManager
@@ -124,7 +130,7 @@ class TapService : AccessibilityService() {
     }
 
     fun tap(x: Float, y: Float) {
-        if (!canTapNow()) { DLog.i("  터치 안 함(가로·화면켜짐·잠금해제 아님) (%.0f,%.0f)".format(x, y)); return }
+        if (!canTapNow()) { DLog.i("  터치 안 함(가로·퍼플 화면·화면켜짐·잠금해제 아님) (%.0f,%.0f)".format(x, y)); return }
         DLog.i("  터치 (%.0f,%.0f)".format(x, y))
         val path = Path().apply { moveTo(x, y) }
         val g = GestureDescription.Builder()
@@ -193,7 +199,7 @@ class TapService : AccessibilityService() {
     }
 
     /** 키보드 닫기 (뒤로) */
-    fun hideKeyboard() { performGlobalAction(GLOBAL_ACTION_BACK) }
+    fun hideKeyboard() { if (!front.check()) performGlobalAction(GLOBAL_ACTION_BACK) }
 
     /** 끌기 (목록 넘기기) */
     fun swipe(x1: Float, y1: Float, x2: Float, y2: Float, ms: Long = 450) {
@@ -294,7 +300,7 @@ class TapService : AccessibilityService() {
     private fun applyFold() {
         val f = Prefs(this).let { if (compact) it.runLogHidden else it.barFolded }
         if (compact) {
-            logBox?.visibility = if (f || barHidden) View.GONE else View.VISIBLE
+            logBox?.visibility = if (f || hiddenNow) View.GONE else View.VISIBLE
             // 접으면 버튼 줄이 로그 자리(왼쪽 맨 아래)로 내려가고, 펼치면 로그 위로
             // 접었을 땐 종료·녹화 버튼 + 아주 작은 펼치기(▲)만
             val b = bar; val lp = barLp
@@ -332,13 +338,37 @@ class TapService : AccessibilityService() {
     /** 지금 떠 있는 바가 동작 중 모양인지 */
     private var compact = false
     @Volatile private var barHidden = false
+    /** 퍼플이 아닌 앱이 앞에 있어서 숨김 */
+    private var awayHidden = false
+    /** [플로팅 바 다시 띄우기]를 누름 → 퍼플을 알아볼 때까지는 어디서든 보임 */
+    private var forceShow = false
+    private val hiddenNow get() = barHidden || awayHidden
     /** 지금 바가 맞춰진 (왼쪽 여백, 화면 짧은 쪽) — 바뀌면 다시 만듦 */
     private var builtFor = 0 to 0
 
     val overlayShown get() = bar != null
 
+    private val frontTick = Runnable { updateFront() }
+
+    /** 퍼플이 앞에 있을 때만 바를 보임. 다른 앱이 0.5초 넘게 앞에 있으면 숨기고, 돌아오면 바로 보임 */
+    private fun updateFront() {
+        val away = front.check(force = true)
+        if (!away) forceShow = false
+        val hide = away && !forceShow && android.os.SystemClock.uptimeMillis() - front.awayAt >= AWAY_HIDE_MS
+        if (hide == awayHidden) return
+        awayHidden = hide
+        if (hide) { editor.close(); learn.close() }
+        applyVisible()
+    }
+
+    private fun applyVisible() {
+        bar?.visibility = if (hiddenNow) View.INVISIBLE else View.VISIBLE
+        applyFold()
+    }
+
     private val statusTick = object : Runnable {
         override fun run() {
+            updateFront()
             updateStatusText()
             refreshPlay()
             h.postDelayed(this, 700)
@@ -402,8 +432,7 @@ class TapService : AccessibilityService() {
         builtFor = screenKey()
         if (compact) buildRunBar() else buildIdleBar()
         refreshRec()
-        applyFold()
-        bar?.visibility = if (barHidden) View.INVISIBLE else View.VISIBLE
+        applyVisible()
         refreshPlay()
         updateStatusText()
     }
@@ -684,16 +713,14 @@ class TapService : AccessibilityService() {
 
     fun resetOverlay() {
         Prefs(this).apply { overlayX = 0; overlayY = 0 }
+        forceShow = true; awayHidden = false
         hideOverlay(); showOverlay()
     }
 
     /** 플로팅 바·로그 잠깐 숨기기/보이기 — 왼쪽 아래 경험치 숫자를 읽을 때 가리지 않게 (로그가 게임 화면에 조금 걸침) */
     fun setBarHidden(hide: Boolean) {
         barHidden = hide
-        h.post {
-            bar?.visibility = if (hide) View.INVISIBLE else View.VISIBLE
-            applyFold()
-        }
+        h.post { applyVisible() }
     }
 
     /** 상태에 맞는 바로 바꾸고, 위치 편집 중이면 노란 배경 */
