@@ -24,13 +24,25 @@ jobs:
           gradle-version: "8.9"
       - name: Test server script
         run: node server/test.js
+      # 혈원관리 전용 키. CLAN_KEY = 비밀번호.키파일(base64). 다른 앱의 키(KEYSTORE_B64)는 쓰지 않음
       - name: Load signing key from secret
         env:
-          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          CLAN_KEY: ${{ secrets.CLAN_KEY }}
+          RELEASE: ${{ contains(github.event.head_commit.message, '[release clan]') }}
         run: |
-          mkdir -p ~/ks
-          if [ -z "$KEYSTORE_B64" ]; then echo "::error::KEYSTORE_B64 secret 이 없습니다."; exit 1; fi
-          echo "$KEYSTORE_B64" | tr -d ' \n\r' | base64 -d > ~/ks/autotapper.jks
+          umask 077; mkdir -p ~/ks
+          K=$(printf %s "$CLAN_KEY" | tr -d ' \n\r')
+          if [ -n "$K" ]; then
+            P="${K%%.*}"; echo "::add-mask::$P"
+            printf %s "$P" > ~/ks/pass
+            printf %s "${K#*.}" | base64 -d > ~/ks/clan.p12 || { echo "::error::CLAN_KEY 비밀 값이 잘못 들어갔습니다."; exit 1; }
+          elif [ "$RELEASE" = true ]; then echo "::error::CLAN_KEY 비밀 값이 없습니다."; exit 1
+          else
+            echo "::warning::CLAN_KEY 비밀 값이 없습니다 (이번만 쓰고 버리는 키로 시험 빌드)"
+            openssl rand -hex 16 | tr -d '\n' > ~/ks/pass
+            keytool -genkeypair -keystore ~/ks/clan.p12 -storetype PKCS12 -storepass:file ~/ks/pass -alias clan -keyalg EC -groupname secp256r1 -validity 30 -dname "CN=Test"
+            echo "TEST_KEY=1" >> "$GITHUB_ENV"
+          fi
       # 비밀 값이 없거나 틀려도 시험 빌드는 되지만 릴리즈는 멈춤
       - name: Check server address
         env:
@@ -47,7 +59,7 @@ jobs:
           echo "sdk.dir=$ANDROID_HOME" > local.properties
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           set -o pipefail
-          KS_PATH="$HOME/ks/autotapper.jks" KS_PASS=dudu-sign-key gradle :app:assembleRelease 2>&1 | tee build.log
+          KS_PATH="$HOME/ks/clan.p12" KS_PASS="$(cat ~/ks/pass)" gradle :app:assembleRelease 2>&1 | tee build.log
       - name: Report build errors
         if: failure()
         run: |
@@ -62,7 +74,8 @@ jobs:
           grep -E "^package:" badging.txt
           if grep -q "application-debuggable" badging.txt; then echo "::error::개발용 APK 입니다."; exit 1; fi
           "$T/apksigner" verify --print-certs ClanManager.apk | grep "SHA-256 digest" | head -1 | tee cert.txt
-          grep -q "1195e05bedb32fd6827fabb06c15853e7246276206b14e8993f3e4a98c6a3c92" cert.txt || { echo "::error::서명 키가 다릅니다."; exit 1; }
+          if [ "$TEST_KEY" = 1 ]; then exit 0; fi
+          grep -q "ea57670f308fc3b5255ba70b7a16c1e5a798aeed9d7c98518d6094288e796a95" cert.txt || { echo "::error::서명 키가 다릅니다."; exit 1; }
       # 공개로 올라가는 파일이라 시트 주소가 들어 있으면 멈춤 (서버 주소는 앱에 고정하기로 해서 들어 있음)
       - name: Check no private address
         run: |

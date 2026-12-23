@@ -20,10 +20,10 @@ android {
     val ksPath = System.getenv("KS_PATH")
     signingConfigs {
         if (ksPath != null) create("fixed") {
-            storeFile = file(ksPath); storePassword = System.getenv("KS_PASS"); keyAlias = "autotapper"; keyPassword = System.getenv("KS_PASS")
+            storeFile = file(ksPath); storePassword = System.getenv("KS_PASS"); keyAlias = "clan"; keyPassword = System.getenv("KS_PASS")
         }
     }
-    // 나눠 주는 것은 배포용(release)만. 예전 개발용과 같은 키라 그대로 업데이트됨
+    // 나눠 주는 것은 배포용(release)만. v0.2.1 부터 혈원관리 전용 키
     buildTypes { getByName("release") { isDebuggable = false; isMinifyEnabled = false; if (ksPath != null) signingConfig = signingConfigs.getByName("fixed") } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
