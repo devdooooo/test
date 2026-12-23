@@ -43,6 +43,11 @@ jobs:
           [ -f build.log ] && grep -E "^e: |error:|What went wrong|FAILED|AssertionError|Exception" -A2 build.log | head -40 | while IFS= read -r l; do echo "::error::$l"; done
       - name: Rename APK
         run: cp app/build/outputs/apk/debug/app-debug.apk ClanManager.apk
+      # 공개로 올라가는 파일이라 실제 서버·시트 주소가 들어 있으면 멈춤
+      - name: Check no private address
+        run: |
+          mkdir -p apk && unzip -q -o ClanManager.apk -d apk
+          if grep -raoqE 'AKfyc[A-Za-z0-9_-]{20,}|spreadsheets/d/[A-Za-z0-9_-]{30,}' apk; then echo "::error::APK 안에 실제 주소가 있습니다."; exit 1; fi
       - uses: actions/upload-artifact@v4
         with:
           name: ClanManager
