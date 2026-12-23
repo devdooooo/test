@@ -60,6 +60,7 @@ abstract class SettingsActivity : Activity() {
     protected lateinit var spotText: TextView
     protected lateinit var logText: TextView
     protected lateinit var licText: TextView
+    private lateinit var licTop: TextView
     protected lateinit var updateBtn: TextView
     protected var updating = false
     protected val dp get() = resources.displayMetrics.density
@@ -106,17 +107,26 @@ abstract class SettingsActivity : Activity() {
         keyButtons.forEach { (sp, tv) -> tv.text = keyText(sp) }
         logText.text = DLog.sizeText()
         onRefresh()
-        licText.text = License.statusText(this) + "\n기기코드 " + License.deviceCode(this)
-        licText.setTextColor(if (License.isLicensed(this)) OK else if (License.canRun(this)) SUB else DANGER)
+        showLicense()
         Thread {
             License.checkOnline(this)
             ui.post {
                 if (isFinishing || isDestroyed) return@post
-                licText.text = License.statusText(this) + "\n기기코드 " + License.deviceCode(this)
+                showLicense()
                 // 서버 확인 결과 관리자 권한이 바뀌었으면 화면을 다시 그림 (관리자 칸 숨기기·보이기)
                 if (p.admin != adminShown) { DLog.init(this); recreate() }
             }
         }.start()
+    }
+
+    /** 인증 상태. 카드는 홈 맨 아래라서, 인증이 안 됐거나 만료됐으면 맨 위에도 한 줄 (Doo 12/23) */
+    private fun showLicense() {
+        val ok = License.isLicensed(this); val can = License.canRun(this)
+        licText.text = License.statusText(this) + "\n기기코드 " + License.deviceCode(this)
+        licText.setTextColor(if (ok) OK else if (can) SUB else DANGER)
+        licTop.visibility = if (ok) android.view.View.GONE else android.view.View.VISIBLE
+        licTop.text = License.statusText(this) + "\n눌러서 인증하러 가기 ▼"
+        licTop.setTextColor(if (can) ACCENT_DARK else DANGER)
     }
 
     /** 지금 화면을 그릴 때 관리자였는지 */
@@ -531,13 +541,21 @@ abstract class SettingsActivity : Activity() {
         return header
     }
 
-    /** 홈 탭의 공통 카드: 정식 인증 · 지금 상태(업데이트) · 처음 설정 */
-    protected fun addHomeCards() {
-        // ---- 정식 인증 ----
-        val licCard = card("정식 인증")
+    private lateinit var licCard: LinearLayout
+
+    /** 홈 탭 맨 아래: 정식 인증. 홈의 다른 카드를 다 넣은 뒤 부름 */
+    protected fun addLicenseCard() {
+        licCard = card("정식 인증")
         licText = sub("")
         licCard.addView(licText)
         button(licCard, "🔑 인증하기 · 기기코드 보기", primary = true) { startActivity(Intent(this, LicenseActivity::class.java)) }
+    }
+
+    /** 홈 탭의 공통 카드: 지금 상태(업데이트) · 처음 설정 */
+    protected fun addHomeCards() {
+        // ---- 인증이 필요할 때만 보이는 한 줄 (누르면 맨 아래 인증 카드로) ----
+        licTop = button(root, "") { (pages[0].parent as ScrollView).smoothScrollTo(0, licCard.top) }
+        licTop.setLineSpacing(0f, 1.2f)
 
         val stCard = card("지금 상태")
         statusText = sub("")

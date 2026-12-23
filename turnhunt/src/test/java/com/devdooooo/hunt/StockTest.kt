@@ -21,7 +21,7 @@ class StockTest {
 
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test fun cards() {
-        val g = SettingsPage(); val p = Prefs(app)
+        val g = SettingsPage(); g.tab(2); val p = Prefs(app)
         val place = g.card("사냥터 설정"); g.picture(place, "1_사냥터")
         g.tap(place, "PC방 (말섬 NPC)"); check(p.pcRoom); g.tap(place, "일반 (축순이동)"); check(!p.pcRoom)
         val c = g.card("물건 개수 유지"); g.picture(c, "2_구매")

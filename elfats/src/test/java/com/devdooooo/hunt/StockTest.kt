@@ -36,7 +36,7 @@ class StockTest {
 
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test fun cards() {
-        val g = SettingsPage(); val p = Prefs(app)
+        val g = SettingsPage(); g.tab(2); val p = Prefs(app)
         val place = g.card("사냥터 설정")
         check(g.texts(place).containsAll(listOf("✓ 일반\n(축순이동)", "PC방\n(말섬 NPC)")) && g.texts(place).none { it.contains("필드") })
         g.picture(place, "1_사냥터")
@@ -50,6 +50,5 @@ class StockTest {
         g.tap(c, "F2"); g.tap(c, "F11"); check(p.stPlace(Stock.TP) == "F2 탭 F6" && g.texts(c).any { it.contains("이미 '축순'") }); g.picture(c, "3_겹침")
         g.tap(c, "F8"); check(p.stPlace(Stock.TP) == "F2 탭 F8" && g.texts(c).none { it.contains("이미 '") })
         g.tap(c, "물건 RET"); g.tap(c, "혈맹 귀환"); check(p.retClan)
-        g.picture(g.card("지금 상태").parent as android.view.ViewGroup, "4_홈")
     }
 }

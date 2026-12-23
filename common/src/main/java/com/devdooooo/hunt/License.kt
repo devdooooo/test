@@ -263,7 +263,7 @@ class LicenseActivity : Activity() {
         val status = TextView(this).apply { textSize = 14f; setTextColor(App.theme.text); setPadding(0, px(8), 0, px(4)) }
         root.addView(status)
         root.addView(TextView(this).apply {
-            text = "아래 기기코드를 관리자에게 보내 주세요. 관리자가 등록하면 [다시 확인]으로 바로 쓸 수 있어요. 인증키를 받았다면 붙여넣고 [등록]."
+            text = "아래 기기코드를 관리자에게 보내 주세요. 관리자가 등록하면 [다시 확인]으로 바로 쓸 수 있어요. 인증키를 받았다면 맨 아래 [받은 인증키 넣기]를 눌러 주세요."
             textSize = 13f; setTextColor(App.theme.sub); setLineSpacing(0f, 1.25f)
         })
         root.addView(TextView(this).apply {
@@ -292,25 +292,34 @@ class LicenseActivity : Activity() {
             }, "기기코드 보내기"))
         }
         root.addView(row)
+        fun refresh() { status.text = License.statusText(this) }
+        btn(root, "다시 확인", true, false) {
+            status.text = "확인 중…"
+            Thread { License.checkOnline(this, force = true); runOnUiThread { refresh() } }.start()
+        }
+        // 인증키 붙여넣기·등록은 접어 둠, 누르면 펼침 (Doo 12/23)
+        val keyBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = android.view.View.GONE }
+        lateinit var keyBtn: TextView
+        fun openKey(on: Boolean) {
+            keyBox.visibility = if (on) android.view.View.VISIBLE else android.view.View.GONE
+            keyBtn.text = if (on) "받은 인증키 넣기 ▲" else "받은 인증키 넣기 ▼"
+        }
+        keyBtn = btn(root, "받은 인증키 넣기 ▼", false, false) { openKey(keyBox.visibility != android.view.View.VISIBLE) }
         val et = EditText(this).apply {
             hint = "받은 인증키 붙여넣기"; textSize = 13f; minLines = 2; maxLines = 4
             background = GradientDrawable().apply { setColor(App.theme.field); cornerRadius = 12 * dp; setStroke(px(1), App.theme.line) }
             setPadding(px(12), px(10), px(12), px(10))
         }
-        root.addView(et, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = px(14) })
-        fun refresh() { status.text = License.statusText(this) }
-        btn(root, "등록", true, false) {
+        keyBox.addView(et, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = px(10) })
+        btn(keyBox, "등록", true, false) {
             val err = License.register(this, et.text.toString())
-            if (err == null) { Notice.show(this, "인증됐어요! ${License.daysLeft(this)}일 사용할 수 있어요", long = true); refresh(); et.setText("") }
+            if (err == null) { Notice.show(this, "인증됐어요! ${License.daysLeft(this)}일 사용할 수 있어요", long = true); refresh(); et.setText(""); openKey(false) }
             else Notice.show(this, err, long = true)
         }
-        btn(root, "다시 확인", false, false) {
-            status.text = "확인 중…"
-            Thread { License.checkOnline(this, force = true); runOnUiThread { refresh() } }.start()
-        }
+        root.addView(keyBox)
         btn(root, "닫기", false, false) { finish() }
         refresh()
-        setContentView(root)
+        setContentView(android.widget.ScrollView(this).apply { addView(root) })   // 가로 화면·키보드에서도 [등록]까지 보이게
         window.setLayout((resources.displayMetrics.widthPixels * if (resources.displayMetrics.widthPixels > resources.displayMetrics.heightPixels) 0.5 else 0.92).toInt(),
             android.view.WindowManager.LayoutParams.WRAP_CONTENT)
         window.setBackgroundDrawable(GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = 18 * dp })
