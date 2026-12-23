@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
+import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
@@ -29,10 +30,12 @@ class ScreenTest {
     private val ctx: Context get() = RuntimeEnvironment.getApplication()
     private lateinit var st: Store
 
-    @Before fun ready() { st = Store(ctx) }
+    @Before fun ready() { st = Store(ctx); Server.okAt = 0; Server.monthsAt = 0 }
 
+    /** 인증된 군주 기기. 방금 확인한 것으로 해서 인터넷을 쓰지 않음 */
     private fun admin() {
-        st.state = "허용"; st.admin = true
+        SystemClock.setCurrentTimeMillis(5_000); Server.okAt = 1; Server.monthsAt = 1
+        st.state = "허용"; st.clan = "혈맹"; st.role = "군주"; st.expiry = "20270122"
         st.months = listOf(Month("26/12월 분배", 31, 9530000, 2), Month("26/11월 분배", 29, 6890000, 0), Month("26/10월 분배", 0, 0, 0))
     }
     private fun texts(v: View): String = when (v) { is TextView -> v.text.toString() + "\n"; is ViewGroup -> (0 until v.childCount).joinToString("") { texts(v.getChildAt(it)) }; else -> "" }
@@ -46,25 +49,50 @@ class ScreenTest {
         return texts(v)
     }
 
-    @Test fun 처음_화면() { val t = open("first"); assertTrue("서버 주소를 넣어 주세요" in t && "처음 설정" in t && "아직 지급하지 않아요" in t) }
+    private fun shot(v: View, name: String) {
+        v.measure(View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1500, View.MeasureSpec.AT_MOST)); v.layout(0, 0, v.measuredWidth, v.measuredHeight)
+        val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+        Canvas(b).apply { drawColor(App.BG); v.draw(this) }
+        File("build/shots").apply { mkdirs() }.resolve("$name.jpg").outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 55, it) }
+    }
+
+    @Test fun 허용되지_않으면_코드_창만_뜨고_종료() {
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        assertTrue(texts(a.window.decorView).let { "인증 확인 중" in it && "분배금" !in it && "카오개" !in it })
+        st.state = "비허용"; a.needAuth(); shadowOf(Looper.getMainLooper()).idle()
+        val d = ShadowDialog.getLatestDialog() as android.app.AlertDialog; val v = d.window!!.decorView
+        shot(v, "gate"); val t = texts(v)
+        assertTrue(t, "기기 인증이 필요해요" in t && Util.code(ctx) in t && "코드 복사" in t && "종료" in t)
+        d.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).performClick(); shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(d.isShowing && !a.isFinishing)
+        assertFalse(shadowOf(d).isCancelable)
+        d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick(); shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(a.isFinishing)
+    }
+
+    @Test fun 혈맹이_바뀌면_지급이_꺼짐() {
+        admin(); st.picked = setOf("26/12월 분배"); st.payOn = true; st.kaogaOn = true
+        st.clan = "혈맹"; assertTrue(st.paying); st.clan = "바람"; assertFalse(st.payOn || st.kaogaOn); assertTrue(st.picked.isEmpty() && st.months.isEmpty())
+    }
+
+    @Test fun 메시지는_서버에서_받은_것() {
+        assertEquals("", st.words().none); assertEquals(listOf("당신에게", "주었습니다"), st.giveList())
+        st.wordJson = """{"paid":"","none":"아니에요","give":"가, 나 "}"""
+        assertEquals("", st.words().paid); assertEquals("아니에요", st.words().none); assertEquals(listOf("가", "나"), st.giveList())
+    }
 
     @Test fun 관리자_화면() {
         admin(); st.picked = setOf("26/12월 분배"); st.payOn = true; st.alertsOn = true
         st.alerts = listOf(Alert("1", true, "8시 보탐 대기입니다", true, 20, 30, 0), Alert("2", false, "혈맹 창고 정리해 주세요", false, 0, 0, 60))
         val t = open("admin")
-        assertTrue(t, "26/12월  ·  남은 31명 · 9,530,000" in t && "모두 지급" in t && "@8시 보탐 대기입니다" in t && "60분마다" in t)
+        assertTrue(t, "26/12월  ·  남은 31명 · 9,530,000" in t && "모두 지급" in t && "@8시 보탐 대기입니다" in t && "60분마다" in t && "혈맹 · 군주 · 2027.01.22까지" in t && "26/12월" in t.substringBefore("카오개"))
     }
 
     /** 알림 추가 창을 띄워 두 모양(정한 시각, 몇 분마다)을 그림 */
     private fun dialog(a: MainActivity, name: String, press: (View) -> Unit): String {
         press(a.window.decorView); shadowOf(Looper.getMainLooper()).idle()
         val v = ShadowDialog.getLatestDialog().window!!.decorView
-        fun draw(n: String) {
-            v.measure(View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1500, View.MeasureSpec.AT_MOST)); v.layout(0, 0, v.measuredWidth, v.measuredHeight)
-            val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
-            Canvas(b).apply { drawColor(App.BG); v.draw(this) }
-            File("build/shots").apply { mkdirs() }.resolve("$n.jpg").outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 55, it) }
-        }
+        fun draw(n: String) = shot(v, n)
         draw(name + "_daily"); val t = texts(v)
         find(v, "매일 정한 시각")!!.performClick(); draw(name + "_every")
         return t + texts(v)
@@ -78,14 +106,22 @@ class ScreenTest {
         assertTrue(t, "알림 추가" in t && "매일 정한 시각" in t && "몇 분마다" in t && "분마다" in t)
     }
 
-    @Test fun 관리자가_아니면_분배금은_꺼짐() {
+    @Test fun 허용이_아니면_분배금은_꺼짐() {
         admin(); st.picked = setOf("26/12월 분배"); st.payOn = true
-        assertTrue(st.paying); st.admin = false; assertFalse(st.paying); st.admin = true; st.state = "차단"; assertFalse(st.paying)
+        assertTrue(st.paying); for (s in listOf("비허용", "만료", "")) { st.state = s; assertFalse(st.paying) }
+    }
+
+    @Test fun 문구_고치기_창() {
+        admin(); st.wordJson = """{"paid":"{대상자}님 수고하셨어요"}"""; st.ownWords = setOf("paid")
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        (find(a.window.decorView, "{대상자}님 수고하셨어요")!!.parent as View).performClick(); shadowOf(Looper.getMainLooper()).idle()
+        val v = ShadowDialog.getLatestDialog().window!!.decorView; shot(v, "word"); val t = texts(v)
+        assertTrue(t, "분배금 지급" in t && "수고하셨어요" in t && "기본으로" in t && "저장" in t)
     }
 
     @Test fun 교환은_아직_잠겨_있음() { assertFalse(TradeScreen.READY); assertNull(TradeScreen.ui(Robolectric.buildService(TapService::class.java).get())) }
 
-    @Test fun 기본값은_모두_꺼짐() { assertFalse(st.replyNone || st.payOn || st.kaogaOn || st.alertsOn || st.giveOn) }
+    @Test fun 기본값은_모두_꺼짐() { assertFalse(st.payOn || st.kaogaOn || st.alertsOn || st.giveOn) }
 
     @Test fun 끝나지_않은_지급이_남음() {
         st.put("id1", "가람", "분배금"); assertFalse(Store(ctx).unfinished()!!.getBoolean("armed"))
@@ -100,7 +136,6 @@ class ScreenTest {
 
     @Test fun 기기코드와_서버_주소() {
         assertTrue(Regex("CLAN-[A-Z0-9]{4}-[A-Z0-9]{4}").matches(Util.code(ctx))); assertTrue(Regex("[a-f0-9]{64}").matches(Util.key(ctx)))
-        assertEquals("https://script.google.com/macros/s/AKf_x-1/exec", Server.pick("주소: https://script.google.com/macros/s/AKf_x-1/exec 입니다"))
-        assertNull(Server.pick("https://example.com/macros/s/a/exec")); assertFalse(Server.valid("http://script.google.com/macros/s/a/exec"))
+        assertTrue(Server.valid("https://script.google.com/macros/s/AKf_x-1/exec")); assertFalse(Server.valid("https://example.com/macros/s/a/exec")); assertFalse(Server.valid("")); assertFalse(Server.valid("http://script.google.com/macros/s/a/exec"))
     }
 }

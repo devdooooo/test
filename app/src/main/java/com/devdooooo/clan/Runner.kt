@@ -42,7 +42,7 @@ class Runner(private val svc: TapService) {
                 // 30분마다 인증 다시 확인 (차단·만료되면 멈춤)
                 if (e - checkedAt > 30 * 60_000) {
                     checkedAt = e
-                    if (server.check() == null && st.state != "허용") { svc.h.post { svc.stop("인증 ${st.state}") }; return }
+                    if (server.check() == null && !st.allowed) { svc.h.post { svc.stop("인증 ${st.state}"); svc.hideBar() }; return }
                 }
                 if (!svc.inGame()) { set("퍼플 화면을 기다리는 중"); continue }
                 set("동작 중")

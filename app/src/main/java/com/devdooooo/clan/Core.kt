@@ -56,10 +56,11 @@ interface Journal {
     fun clear()
 }
 
-/** 메시지 틀 */
+/** 메시지 틀. 서버에 혈맹별로 저장됨 */
 class Words(
     val paid: String, val kaoga: String, val already: String, val extra: String,
-    val none: String, val replyNone: Boolean
+    /** 비어 있으면 대상이 아닌 사람에게 답하지 않음 */
+    val none: String
 )
 
 /** {대상자} {월} {개수} {금액} 채우기 */
@@ -103,7 +104,7 @@ class TradeFlow(
         val w = words()
         val msg = when (d.type) {
             "already" -> listOf(fill(w.already, name, d), fill(w.extra, name, d)).filter { it.isNotEmpty() }.joinToString(" ")
-            "none" -> if (w.replyNone) fill(w.none, name, d) else ""
+            "none" -> fill(w.none, name, d)
             else -> ""
         }
         // 같은 사람이 계속 걸어도 1분에 한 번만 답함
@@ -149,7 +150,7 @@ class TradeFlow(
             if (e is InterruptedException) throw e
             return
         }
-        say(fill(if (d.kind == Decision.PAY) words().paid else words().kaoga, name, d))
+        fill(if (d.kind == Decision.PAY) words().paid else words().kaoga, name, d).let { if (it.isNotEmpty()) say(it) }
     }
 
     private fun matches(name: String, d: Decision, o: Offer?): Boolean {

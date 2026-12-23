@@ -15,49 +15,54 @@ class Server(ctx: Context) : Desk {
     private val st = Store(ctx)
 
     private fun call(body: JSONObject): JSONObject {
-        val base = st.server
-        if (!valid(base)) throw IOException("서버 주소 없음")
+        if (!valid(BuildConfig.SERVER)) throw IOException("서버 주소가 없는 시험용 앱이에요")
         body.put("code", Util.code(st.app)).put("key", Util.key(st.app)).put("v", version(st.app))
-        val c = URL(base).openConnection() as HttpURLConnection
-        try {
-            c.requestMethod = "POST"; c.doOutput = true
-            c.connectTimeout = 10_000; c.readTimeout = 25_000
-            // 구글은 결과를 다른 주소로 넘겨줌 → 직접 따라가 GET 으로 받음
-            c.instanceFollowRedirects = false
-            c.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            c.outputStream.use { it.write(body.toString().toByteArray()) }
-            if (c.responseCode in 300..399) {
-                val to = URL(URL(base), c.getHeaderField("Location") ?: throw IOException("응답 없음"))
-                if (to.protocol != "https" || !(to.host == "script.google.com" || to.host.endsWith(".googleusercontent.com"))) throw IOException("서버 주소를 확인해 주세요")
-                val g = to.openConnection() as HttpURLConnection
-                g.connectTimeout = 10_000; g.readTimeout = 25_000
-                try { return JSONObject(g.inputStream.bufferedReader().readText()) } finally { g.disconnect() }
-            }
-            return JSONObject(c.inputStream.bufferedReader().readText())
-        } catch (e: org.json.JSONException) {
-            throw IOException("서버 배포 설정을 확인해 주세요")
-        } finally { c.disconnect() }
+        val s = try {
+            Http.post(URL(BuildConfig.SERVER), body.toString()) { it.protocol == "https" && (it.host == "script.google.com" || it.host.endsWith(".googleusercontent.com")) }
+        } catch (e: java.net.UnknownHostException) { throw IOException("인터넷 연결을 확인해 주세요")
+        } catch (e: java.net.SocketTimeoutException) { throw IOException("서버가 늦게 답하고 있어요. 잠시 뒤 다시 해 주세요") }
+        return try { JSONObject(s) } catch (e: org.json.JSONException) { throw IOException("서버 배포 설정을 확인해 주세요") }
     }
 
-    /** 인증 상태와 지급할 달 목록 새로 받기. 실패하면 이유 */
+    /** 인증 상태와 메시지 문구 새로 받기. 실패하면 이유 */
     fun check(): String? = try {
         val j = call(JSONObject().put("op", "check"))
-        if (!j.has("state")) throw IOException(j.optString("msg", "서버 오류"))
-        st.state = j.getString("state"); st.expiry = j.optString("expiry"); st.admin = j.optBoolean("admin")
-        j.optJSONArray("months")?.let { a ->
-            st.months = List(a.length()) { a.getJSONObject(it).run { Month(getString("tab"), getInt("people"), getDouble("sum").toLong(), getInt("noName")) } }
-            // 시트에서 사라진 달은 고른 목록에서도 뺌
-            st.picked = st.picked.filter { p -> st.months.any { it.tab == p } }.toSet()
-        }
+        if (!j.has("state")) throw IOException(why(j))
+        st.state = j.getString("state"); st.expiry = j.optString("expiry")
+        if (st.allowed) { st.clan = j.optString("clan"); st.role = j.optString("role"); keepWords(j) }
         okAt = android.os.SystemClock.elapsedRealtime()
         null
     } catch (e: Exception) { e.message ?: "서버에 연결할 수 없어요" }
+
+    /** 지급할 달 목록 새로 받기. 실패하면 이유 */
+    fun loadMonths(): String? = try {
+        val a = call(JSONObject().put("op", "months")).let { it.optJSONArray("months") ?: throw IOException(why(it)) }
+        st.months = List(a.length()) { a.getJSONObject(it).run { Month(getString("tab"), getInt("people"), getDouble("sum").toLong(), getInt("noName")) } }
+        // 시트에서 사라진 달은 고른 목록에서도 뺌
+        st.picked = st.picked.filter { p -> st.months.any { it.tab == p } }.toSet()
+        monthsAt = android.os.SystemClock.elapsedRealtime()
+        null
+    } catch (e: Exception) { e.message ?: "서버에 연결할 수 없어요" }
+
+    private fun keepWords(j: JSONObject) {
+        j.optJSONObject("words")?.let { st.wordJson = it.toString() }
+        j.optJSONArray("own")?.let { a -> st.ownWords = List(a.length()) { a.getString(it) }.toSet() }
+    }
+
+    /** 문구 저장. text = null 이면 기본으로 되돌림. 실패하면 이유 */
+    fun setWord(k: String, text: String?): String? = try {
+        val j = call(JSONObject().put("op", "word").put("k", k).apply { if (text != null) put("text", text) })
+        if (!j.optBoolean("ok")) throw IOException(why(j))
+        keepWords(j); null
+    } catch (e: Exception) { e.message ?: "서버에 연결할 수 없어요" }
+
+    private fun why(j: JSONObject) = when (val m = j.optString("msg")) { "" -> "서버 오류"; "busy" -> "서버가 바빠요. 잠시 뒤 다시 해 주세요"; else -> m }
 
     private fun rules(o: JSONObject, pay: Boolean, kaoga: Boolean) = o.put("months", JSONArray(st.picked.toList())).put("pay", pay)
         .put("kaoga", kaoga).put("per", st.kaogaPer).put("maxOnce", st.maxOnce).put("maxDay", st.maxDay)
 
     private fun decision(j: JSONObject): Decision {
-        if (!j.optBoolean("ok")) throw IOException(j.optString("msg", "서버 오류"))
+        if (!j.optBoolean("ok")) throw IOException(why(j))
         val d = j.getJSONObject("d")
         val type = d.getString("type"); val n = d.optDouble("n", 0.0)
         if (type == "pay" && (n <= 0 || n != Math.floor(n))) throw IOException("금액 오류")
@@ -86,11 +91,35 @@ class Server(ctx: Context) : Desk {
     companion object {
         /** 마지막으로 서버 확인에 성공한 시각 (0 = 없음) */
         @Volatile var okAt = 0L
+        /** 마지막으로 달 목록을 받은 시각 (0 = 없음) */
+        @Volatile var monthsAt = 0L
         fun valid(u: String) = Regex("https://script\\.google\\.com/macros/s/[A-Za-z0-9_-]+/exec").matches(u)
         fun version(ctx: Context) = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: ""
-        /** 붙여넣은 글에서 주소만 */
-        fun pick(s: String) = Regex("https://script\\.google\\.com/macros/s/[A-Za-z0-9_-]+/exec").find(s)?.value
     }
+}
+
+/** 구글 웹 앱에 보내고 받기. 구글은 결과를 다른 주소로 넘겨주므로 직접 따라가 GET 으로 받음 */
+object Http {
+    fun post(url: URL, body: String, allowed: (URL) -> Boolean): String {
+        val c = open(url)
+        try {
+            c.requestMethod = "POST"; c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            c.outputStream.use { it.write(body.toByteArray()) }
+            var r = c; var hops = 0
+            try {
+                while (r.responseCode in 300..399) {
+                    val to = URL(r.url, r.getHeaderField("Location") ?: throw IOException("서버가 답하지 않았어요"))
+                    if (!allowed(to) || hops++ >= 5) throw IOException("서버 배포 설정을 확인해 주세요 (액세스: 모든 사용자)")
+                    if (r !== c) r.disconnect()
+                    r = open(to)
+                }
+                if (r.responseCode != 200) throw IOException("서버 오류 ${r.responseCode}")
+                return r.inputStream.bufferedReader().readText()
+            } finally { if (r !== c) r.disconnect() }
+        } finally { c.disconnect() }
+    }
+    private fun open(u: URL) = (u.openConnection() as HttpURLConnection).apply { connectTimeout = 10_000; readTimeout = 40_000; instanceFollowRedirects = false }
 }
 
 /** 시트에 보낼 기록. 인터넷이 끊기면 폰에 모아 뒀다가 순서대로 보냄 */

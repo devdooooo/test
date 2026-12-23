@@ -6,7 +6,7 @@ import java.util.Calendar
 
 class CoreTest {
     private val pay = Decision("pay", "분배금", "26/12월 분배", "12월", 500000, "혈맹가람")
-    private val words = Words("{대상자}님 {월} 고생 많으셨습니다", "{대상자}님 카오개 {개수}개 드렸어요", "{대상자}님은 이미 받으셨습니다", "추가", "{대상자}님은 대상자가 아닙니다", true)
+    private val words = Words("{대상자}님 {월} 고생 많으셨습니다", "{대상자}님 카오개 {개수}개 드렸어요", "{대상자}님은 이미 받으셨습니다", "추가", "{대상자}님은 대상자가 아닙니다")
 
     private inner class Fake(var d: Decision = pay) : TradeUi, Desk, Journal {
         val did = ArrayList<String>(); val said = ArrayList<String>(); val logs = ArrayList<String>()
@@ -130,5 +130,34 @@ class CoreTest {
         for (row in 0..3) for (y in 0 until 40) for (x in 0 until 600) if ((x / 4 + y / 4) % 2 == 0) px[(20 + row * 54 + y) * w + 10 + x] = 0xFF000000.toInt() or colors[row]
         assertEquals(listOf(true, false, false, false), (0..3).map { ChatRows.system(px, w, it) })
         assertEquals(listOf(0, 1, 2, 3), listOf(41, 95, 149, 205).map { ChatRows.at(it) })
+    }
+
+    /** 구글처럼 POST 에 다른 주소로 답하고, 그 주소를 GET 하면 결과를 주는 서버 */
+    private fun fake(vararg answers: String, f: (Int, List<String>) -> Unit) {
+        val got = java.util.Collections.synchronizedList(ArrayList<String>())
+        java.net.ServerSocket(0, 5, java.net.InetAddress.getLoopbackAddress()).use { ss ->
+            kotlin.concurrent.thread(isDaemon = true) {
+                for (a in answers) runCatching {
+                    ss.accept().use { c ->
+                        val r = c.getInputStream().bufferedReader(); val first = r.readLine(); var n = 0
+                        while (true) { val l = r.readLine(); if (l.isNullOrEmpty()) break; if (l.lowercase().startsWith("content-length:")) n = l.substringAfter(":").trim().toInt() }
+                        got += first + " " + String(CharArray(n).also { b -> var i = 0; while (i < n) i += r.read(b, i, n - i) })
+                        c.getOutputStream().write(a.toByteArray())
+                    }
+                }
+            }
+            f(ss.localPort, got)
+        }
+    }
+    private val moved = "HTTP/1.1 302 Found\r\nLocation: /result?x=1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+
+    @Test fun 서버_답을_따라가_받음() = fake(moved, "HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"ok\":true}") { port, got ->
+        assertEquals("{\"ok\":true}", Http.post(java.net.URL("http://127.0.0.1:$port/exec"), "{\"a\":1}") { it.host == "127.0.0.1" })
+        assertEquals(listOf("POST /exec HTTP/1.1 {\"a\":1}", "GET /result?x=1 HTTP/1.1 "), got)
+    }
+
+    @Test fun 로그인_화면으로_넘기면_이유를_알림() = fake(moved) { port, _ ->
+        val e = runCatching { Http.post(java.net.URL("http://127.0.0.1:$port/exec"), "{}") { false } }.exceptionOrNull()
+        assertTrue(e?.message.orEmpty(), "모든 사용자" in e?.message.orEmpty())
     }
 }

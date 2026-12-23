@@ -37,6 +37,13 @@ class Store(ctx: Context) : Journal {
     val app: Context = ctx.applicationContext
     private val sp = app.getSharedPreferences("cfg", Context.MODE_PRIVATE)
 
+    companion object {
+        const val OK = "허용"
+        /** 서버에서 아직 못 받았을 때 쓰는 문구 (server/clan-server.gs 의 WORDS 와 같음) */
+        private val BASE = mapOf("paid" to "{대상자}님 {월} 고생 많으셨습니다", "kaoga" to "{대상자}님 카오개 {개수}개 드렸습니다",
+            "already" to "{대상자}님은 이미 분배금을 받으셨습니다", "extra" to "", "none" to "", "give" to "당신에게, 주었습니다")
+    }
+
     private fun b(k: String, d: Boolean) = sp.getBoolean(k, d)
     private fun s(k: String, d: String) = sp.getString(k, d) ?: d
     private fun set(k: String, v: Any) = sp.edit().apply {
@@ -44,10 +51,16 @@ class Store(ctx: Context) : Journal {
     }.apply()
 
     // ---- 서버·인증 ----
-    var server: String get() = s("server", ""); set(v) = set("server", v)
+    /** 관리 시트의 상태. '허용'일 때만 앱이 열림 */
     var state: String get() = s("state", ""); set(v) = set("state", v)
+    val allowed get() = state == OK
     var expiry: String get() = s("expiry", ""); set(v) = set("expiry", v)
-    var admin: Boolean get() = b("admin", false) && state == "허용"; set(v) = set("admin", v)
+    var role: String get() = s("role", ""); set(v) = set("role", v)
+    /** 이 기기의 혈맹. 바뀌면 고른 달과 지급을 모두 꺼서 다른 혈맹 설정으로 주지 않게 함 */
+    var clan: String get() = s("clan", ""); set(v) {
+        if (v != clan) { months = emptyList(); picked = emptySet(); payOn = false; kaogaOn = false }
+        set("clan", v)
+    }
     var months: List<Month>
         get() = runCatching { JSONArray(s("months", "[]")).let { a -> List(a.length()) { a.getJSONObject(it).run { Month(getString("tab"), getInt("people"), getLong("sum"), getInt("noName")) } } } }.getOrDefault(emptyList())
         set(v) = set("months", JSONArray(v.map { JSONObject().put("tab", it.tab).put("people", it.people).put("sum", it.sum).put("noName", it.noName) }))
@@ -60,16 +73,15 @@ class Store(ctx: Context) : Journal {
     var kaogaOn: Boolean get() = b("kaogaOn", false); set(v) = set("kaogaOn", v)
     var kaogaPer: Int get() = sp.getInt("kaogaPer", 1); set(v) = set("kaogaPer", v)
     /** 지금 실제로 분배금을 줄 상태인지 */
-    val paying get() = payOn && admin && picked.isNotEmpty()
+    val paying get() = payOn && allowed && picked.isNotEmpty()
 
-    // ---- 메시지 ----
-    var msgPaid: String get() = s("msgPaid", "{대상자}님 {월} 고생 많으셨습니다"); set(v) = set("msgPaid", v)
-    var msgKaoga: String get() = s("msgKaoga", "{대상자}님 카오개 {개수}개 드렸습니다"); set(v) = set("msgKaoga", v)
-    var msgAlready: String get() = s("msgAlready", "{대상자}님은 이미 분배금을 받으셨습니다"); set(v) = set("msgAlready", v)
-    var msgExtra: String get() = s("msgExtra", ""); set(v) = set("msgExtra", v)
-    var msgNone: String get() = s("msgNone", "{대상자}님은 대상자가 아닙니다"); set(v) = set("msgNone", v)
-    var replyNone: Boolean get() = b("replyNone", false); set(v) = set("replyNone", v)
-    fun words() = Words(msgPaid, msgKaoga, msgAlready, msgExtra, msgNone, replyNone)
+    // ---- 메시지 (서버에서 받은 것. 같은 혈맹이 함께 씀) ----
+    var wordJson: String get() = s("words", "{}"); set(v) = set("words", v)
+    /** 앱에서 고친 문구 */
+    var ownWords: Set<String> get() = sp.getStringSet("ownWords", emptySet())!!.toSet(); set(v) { sp.edit().putStringSet("ownWords", v).apply() }
+    fun word(k: String): String = BASE.getValue(k).let { d -> runCatching { JSONObject(wordJson).optString(k, d) }.getOrDefault(d) }
+    fun words() = Words(word("paid"), word("kaoga"),
+        word("already"), word("extra"), word("none"))
 
     // ---- 알림 ----
     var alertsOn: Boolean get() = b("alertsOn", false); set(v) = set("alertsOn", v)
@@ -82,8 +94,7 @@ class Store(ctx: Context) : Journal {
 
     // ---- 후원 ----
     var giveOn: Boolean get() = b("giveOn", false); set(v) = set("giveOn", v)
-    var giveWords: String get() = s("giveWords", "당신에게, 주었습니다"); set(v) = set("giveWords", v)
-    fun giveList() = giveWords.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+    fun giveList() = word("give").split(',').map { it.trim() }.filter { it.isNotEmpty() }
 
     var guide: Int get() = sp.getInt("guide", 1); set(v) = set("guide", v)
     var barX: Int get() = sp.getInt("barX", 0); set(v) = set("barX", v)

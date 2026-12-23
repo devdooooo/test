@@ -132,8 +132,8 @@ class TapService : AccessibilityService() {
                 starting = false
                 when {
                     err != null -> say(err)
-                    st.state != "허용" -> say("인증 ${st.state}. 설정을 확인해 주세요")
-                    !runner.anyOn() -> say("분배금은 관리자 기기에서 달을 골라야 줄 수 있어요")
+                    !st.allowed -> { hideBar(); startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    !runner.anyOn() -> say("지급할 달을 먼저 골라 주세요")
                     runner.needsScreen() && !CaptureService.active -> startActivity(Intent(this, ProjectionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     else -> { runner.start(); Recent.add("시작"); if (st.paying || st.kaogaOn) { if (!TradeScreen.READY) Recent.add("교환 지급은 준비 중이에요") }; showBar(); rebuild() }
                 }
@@ -180,7 +180,9 @@ class TapService : AccessibilityService() {
     }
 
     @SuppressLint("ClickableViewAccessibility")
+    /** 인증된 기기에서만 바가 보임 */
     fun showBar() {
+        if (!st.allowed) return
         if (bar != null) return
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         built = runner.running

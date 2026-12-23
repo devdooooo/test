@@ -31,7 +31,18 @@ jobs:
           mkdir -p ~/ks
           if [ -z "$KEYSTORE_B64" ]; then echo "::error::KEYSTORE_B64 secret 이 없습니다."; exit 1; fi
           echo "$KEYSTORE_B64" | tr -d ' \n\r' | base64 -d > ~/ks/autotapper.jks
+      # 비밀 값이 없거나 틀려도 시험 빌드는 되지만 릴리즈는 멈춤
+      - name: Check server address
+        env:
+          CLAN_SERVER: ${{ secrets.CLAN_SERVER }}
+          RELEASE: ${{ contains(github.event.head_commit.message, '[release clan]') }}
+        run: |
+          if echo "$CLAN_SERVER" | tr -d ' \n\r' | grep -qE '^https://script\.google\.com/macros/s/[A-Za-z0-9_-]+/exec$'; then echo "::notice::CLAN_SERVER 있음"; exit 0; fi
+          if [ -z "$CLAN_SERVER" ]; then M="CLAN_SERVER 비밀 값이 없습니다"; else M="CLAN_SERVER 비밀 값이 …/exec 주소가 아닙니다"; fi
+          if [ "$RELEASE" = true ]; then echo "::error::$M"; exit 1; else echo "::warning::$M (시험용 빌드)"; fi
       - name: Build debug APK
+        env:
+          CLAN_SERVER: ${{ secrets.CLAN_SERVER }}
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
@@ -43,11 +54,11 @@ jobs:
           [ -f build.log ] && grep -E "^e: |error:|What went wrong|FAILED|AssertionError|Exception" -A2 build.log | head -40 | while IFS= read -r l; do echo "::error::$l"; done
       - name: Rename APK
         run: cp app/build/outputs/apk/debug/app-debug.apk ClanManager.apk
-      # 공개로 올라가는 파일이라 실제 서버·시트 주소가 들어 있으면 멈춤
+      # 공개로 올라가는 파일이라 시트 주소가 들어 있으면 멈춤 (서버 주소는 앱에 고정하기로 해서 들어 있음)
       - name: Check no private address
         run: |
           mkdir -p apk && unzip -q -o ClanManager.apk -d apk
-          if grep -raoqE 'AKfyc[A-Za-z0-9_-]{20,}|spreadsheets/d/[A-Za-z0-9_-]{30,}' apk; then echo "::error::APK 안에 실제 주소가 있습니다."; exit 1; fi
+          if grep -raoqE 'spreadsheets/d/[A-Za-z0-9_-]{30,}' apk; then echo "::error::APK 안에 시트 주소가 있습니다."; exit 1; fi
       - uses: actions/upload-artifact@v4
         with:
           name: ClanManager

@@ -12,8 +12,11 @@ android {
         targetSdk = 35
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = file("version.txt").readText().trim()
+        // 서버 주소는 공개 저장소에 적지 않고 GitHub 비밀 값에서 빌드할 때만 넣음. 없으면 연결 안 되는 시험용 앱
+        buildConfigField("String", "SERVER", "\"${(System.getenv("CLAN_SERVER") ?: "").trim()}\"")
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
+    buildFeatures { buildConfig = true }
     val ksPath = System.getenv("KS_PATH")
     signingConfigs {
         if (ksPath != null) create("fixed") {
