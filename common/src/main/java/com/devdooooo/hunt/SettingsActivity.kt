@@ -100,7 +100,7 @@ abstract class SettingsActivity : Activity() {
             }
             "  ${s.label} — $st"
         }
-        keyButtons.forEach { (sp, tv) -> tv.text = p.key(sp).label }
+        keyButtons.forEach { (sp, tv) -> tv.text = keyText(sp) }
         logText.text = DLog.sizeText()
         onRefresh()
         licText.text = License.statusText(this) + "\n기기코드 " + License.deviceCode(this)
@@ -121,25 +121,33 @@ abstract class SettingsActivity : Activity() {
 
     protected val keyButtons = LinkedHashMap<Spot, TextView>()
 
+    /** 행동의 키를 보여 주는 글 */
+    protected open fun keyText(sp: Spot): String = p.key(sp).label
+
+    /** 행동의 키 고르기 */
+    protected open fun pickKey(sp: Spot) = pickKeyFrom(sp) { p.setKey(sp, it) }
+
+    protected fun pickKeyFrom(sp: Spot, save: (Key) -> Unit) {
+        val opts = Key.values()
+        android.app.AlertDialog.Builder(this)
+            .setTitle(sp.label)
+            .setItems(opts.map { it.label }.toTypedArray()) { _, i ->
+                save(opts[i])
+                if (opts[i] == Key.POS) Notice.show(this, "게임 화면의 플로팅 바 [위치]에서 마커를 옮겨 주세요", long = true)
+                refresh()
+            }.show()
+    }
+
     protected fun keyRow(parent: LinearLayout, sp: Spot) {
         if (parent.childCount > 1) divider(parent)
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(4), 0, px(4)) }
         row.addView(TextView(this).apply { text = sp.label + if (sp.required) " *" else ""; textSize = 14f; setTextColor(TEXT) },
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         val tv = TextView(this).apply {
-            text = p.key(sp).label; textSize = 14f; setTextColor(ACCENT); gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
+            text = keyText(sp); textSize = 14f; setTextColor(ACCENT); gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
             background = GradientDrawable().apply { setColor(ACCENT_SOFT); cornerRadius = 20 * dp }
             setPadding(px(10), px(6), px(10), px(6))
-            setOnClickListener {
-                val opts = Key.values()
-                android.app.AlertDialog.Builder(this@SettingsActivity)
-                    .setTitle(sp.label)
-                    .setItems(opts.map { it.label }.toTypedArray()) { _, i ->
-                        p.setKey(sp, opts[i])
-                        if (opts[i] == Key.POS) Notice.show(this@SettingsActivity, "게임 화면의 플로팅 바 [위치]에서 마커를 옮겨 주세요", long = true)
-                        refresh()
-                    }.show()
-            }
+            setOnClickListener { pickKey(sp) }
         }
         keyButtons[sp] = tv
         row.addView(tv, LinearLayout.LayoutParams(px(110), LinearLayout.LayoutParams.WRAP_CONTENT))

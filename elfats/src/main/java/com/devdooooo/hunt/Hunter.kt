@@ -331,17 +331,15 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         DLog.i("  퍼플 버튼: " + keys.entries.joinToString(" ") { (k, h) -> "%s=%.2f@(%.0f,%.0f)".format(k.label, h.score, h.x, h.y) })
     }
 
-    /**
-     * 행동 실행: 정해 둔 퍼플 버튼을 누름 (위치 마커 모드면 마커).
-     * 키가 '안 씀'이면 false.
-     */
-    /** 말하는 두루마리를 쓰려고 퀵슬롯 탭을 바꿨는지 (목록에서 고른 뒤 F1으로 되돌림) */
+    /** F1 이 아닌 퀵슬롯 탭을 열어 둠 → 다 쓰면 tabReset 으로 F1 */
     private var tabDirty = false
 
-    /** 퀵슬롯 F2·F3 탭 열기 (확인·사용할 때만. 다 쓰면 tabReset 으로 F1) */
-    private suspend fun openTab(t: Int) {
-        val sp = when (t) { 2 -> Spot.TALK_TAB; 3 -> Spot.TAB3; else -> return }
-        if (press(sp, 400)) tabDirty = true
+    /** 퀵슬롯 탭 열기. 잘못 터치해 다른 탭이 열려 있어도 맞게, 이미 그 탭이어도 누름 (Doo 12/23) */
+    private suspend fun openTab(t: Int, after: Long = if (t == 1) TAB_GAP else 400) {
+        val marker = Spot.TABS[t - 1]
+        tabDirty = t != 1
+        if (p.key(marker) == Key.POS) svc.tapSpot(marker) else keyButton(fKey(t), "퀵슬롯 F$t 탭").let { svc.tap(it.x, it.y) }
+        pause(after)
     }
 
     /**
@@ -351,7 +349,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val pr = p
         val tab = pr.stTab(st); val slot = pr.stSlot(st)
         // 탭 바꾼 뒤 칸 숫자가 바뀌는 최소 시간 — 지금 탭이 몇 번인지 확인할 그림이 없어서 고정 (캡처 필요: 퀵슬롯 탭 표시)
-        if (tab != 1) { openTab(tab); pause(300) }
+        openTab(tab, 700)
         val r = readSlotRange(slot, "${st.label} · F$tab 탭")
         // 애매하면 탭을 되돌리기 전에 못 읽은 숫자를 남겨 둠
         unreadCrop = if (r.exact == null) listOfNotNull(Vision.cropSlots()) else emptyList()
@@ -365,29 +363,38 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     private fun buyMin(st: Stock): Int = if (st == Stock.ARROW) maxOf(p.stMin(st), p.arrowMin) else p.stMin(st)
 
     /** 퀵슬롯 탭 되돌리기 (F1) */
-    private suspend fun tabReset() {
-        if (!tabDirty) return
-        tabDirty = false
-        press(Spot.TAB_RESET, 300)
+    private suspend fun tabReset() { if (tabDirty) openTab(1, 300) }
+
+    /** 누른 다음 화면에서 고를 것이 있어, 고른 뒤에 F1 탭으로 되돌리는 행동 (목록·대상 고르기) */
+    private val pickAfter = setOf(Spot.TELEPORT, Spot.TALK_SCROLL, Spot.WHET, Spot.PARTY)
+
+    /** 퍼플 버튼 자리. 없으면 한 번 더 찾아보고 멈춤 */
+    private suspend fun keyButton(k: Key, what: String): Hit {
+        keys[k]?.let { return it }
+        locateKeys()
+        return keys[k] ?: throw Stop("퍼플 '${k.label}' 버튼을 화면에서 못 찾았어요 — 퍼플 버튼 배치에 ${k.label}가 있는지, 설정의 $what 버튼을 확인하세요")
     }
 
-    private suspend fun press(s: Spot, after: Long = 700): Boolean {
-        // 말하는 두루마리(F2 탭 F9) · 축순(F2 탭 F11): 그 탭으로 바꾸고 누른 뒤, 목록에서 고르면 F1 탭으로 되돌림
-        if (s == Spot.TALK_SCROLL && p.isOn(Spot.TALK_TAB) && p.key(s) != Key.NONE) { openTab(2); }
-        if (s == Spot.TELEPORT && p.key(s) != Key.NONE) openTab(p.stTab(Stock.TELE))
-        if (s == Spot.WHET && p.key(s) != Key.NONE) openTab(2)
-        when (val k = p.key(s)) {
-            Key.NONE -> return false
-            Key.POS -> { DLog.i("  [${s.short}] 위치 마커"); svc.tapSpot(s) }
-            else -> {
-                var h = keys[k]
-                if (h == null) { locateKeys(); h = keys[k] }
-                if (h == null) throw Stop("퍼플 '${k.label}' 버튼을 화면에서 못 찾았어요 — 퍼플 버튼 배치에 ${k.label}가 있는지, 설정의 ${s.label} 버튼을 확인하세요")
-                DLog.i("  [${s.short}] 퍼플 ${k.label}")
-                svc.tap(h.x, h.y)
-            }
-        }
-        pause(after)
+    /** 행동의 단축키만 누름 (탭은 부른 쪽에서) */
+    private suspend fun tapKey(s: Spot) {
+        val k = p.key(s)
+        if (k == Key.POS) { DLog.i("  [${s.short}] 위치 마커"); svc.tapSpot(s); return }
+        val h = keyButton(k, s.label)
+        DLog.i("  [${s.short}] 퍼플 ${k.label}")
+        svc.tap(h.x, h.y)
+    }
+
+    /**
+     * 행동 실행: 퀵슬롯에 넣은 행동이면 [탭 → 단축키 → F1 탭], 아니면 단축키만. 키가 '안 씀'이면 false.
+     * [stay] = F1 탭으로 되돌리지 않음 (부른 쪽에서 [tabReset])
+     */
+    internal suspend fun press(s: Spot, after: Long = 700, stay: Boolean = false): Boolean {
+        val k = p.key(s)
+        if (k == Key.NONE) return false
+        if (s in Spot.SLOT_TAB && (k.slot != null || k == Key.POS)) openTab(p.tab(s))
+        tapKey(s)
+        if (tabDirty && !stay && s !in pickAfter) { pause(TAB_GAP); tabReset(); pause((after - 420).coerceAtLeast(0)) }
+        else pause(after)
         return true
     }
 
@@ -454,14 +461,17 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val pr0 = p
         val scr = Util.screenSize(svc)
         DLog.i("===== 시작 v${Updater.currentName(svc)} (빌드 ${Updater.currentCode(svc)}) 화면 ${scr.x}x${scr.y} · 키 " +
-            Spot.values().filter { it.isAction }.joinToString(" ") { "${it.short}=${pr0.key(it).label}" } +
+            Spot.values().filter { it.isAction }.joinToString(" ") { "${it.short}=${pr0.placeText(it)}" } +
             " · HP귀환${pr0.hpReturn} 화살귀환${pr0.arrowMin} 심연${pr0.huntAbyss} 디버프${pr0.debuffMode}")
         var first = read()
         DLog.i("  첫 판독: ${first.text()} [${ZoneReader.last}]")
         DLog.shot("start", force = true)
         turnStartAt = now(); expStart = null
         locateKeys()
-        val needKeys = Spot.values().filter { it.isAction && it != Spot.INVEN }.map { p.key(it) }.filter { it.tpl != null }.toSet()
+        // 쓰는 단축키 + 그 단축키가 든 퀵슬롯 탭 버튼(F1~F3)
+        val used = Spot.values().filter { it.isAction && it != Spot.INVEN && it !in Spot.TABS && p.key(it) != Key.NONE }
+        val tabs = (used.filter { it in Spot.SLOT_TAB }.map { p.tab(it) } + Stock.values().map { p.stTab(it) } + 1).filter { p.key(Spot.TABS[it - 1]) != Key.POS }.map { fKey(it) }
+        val needKeys = (used.map { p.key(it) }.filter { it.tpl != null } + tabs).toSet()
         val lost = needKeys.filter { it !in keys }
         if (lost.isNotEmpty()) {
             throw Stop("퍼플 버튼을 못 찾았어요: ${lost.joinToString(", ") { it.label }} — 퍼플 버튼 배치를 확인하거나 설정에서 다른 키를 고르세요")
@@ -482,6 +492,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             rereadZone()?.let { first = it }
             resume = hunting(first)
         }
+        openTab(1)   // 지난번에 다른 탭을 연 채 멈췄거나 사용자가 바꿔 뒀어도 F1 탭에서 시작
         if (resume) {
             if (!License.canRun(svc)) throw Stop("🔑 ${License.statusText(svc)}")
             EventLog.add(svc, EventLog.Kind.INFO, "시작: ATS가 사냥터에서 돌고 있음 → 바로 사냥 관리")
@@ -503,7 +514,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     if ((turn == 0 || fromInn) && !atOren) {
                         fromInn = false
                         setStatus("시작 · F1 → 말하는 두루마리")
-                        tabDirty = true; tabReset(); pause(250)
+                        openTab(1, 550)
                         goTown()
                     }
                     restTown()
@@ -678,11 +689,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         var joined = false
         for (n in 1..3) {
             setStatus("어스 · 파티 초대 ($n/3)")
-            // F2(퀵슬롯 탭) → F5(초대) → 어스 요정 누르기(타겟) → F1(탭 되돌리기)
-            press(Spot.PARTY_TAB, 400)
+            // 퀵슬롯 탭 → 초대 키 → 어스 요정 누르기(타겟) → F1(탭 되돌리기)
             press(Spot.PARTY, 500)
             click(Spot.PARTY_TARGET, 1500, 400)
-            press(Spot.PARTY_BACK, 300)
+            tabReset()
             val end = now() + 3000
             while (now() < end) {
                 if (isNew(chatHits("PARTY_JOIN"), baseJoin)) { joined = true; break }
@@ -741,10 +751,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 if (noList >= 2 && p.autoBuy && !bought) {
                     closeWindows()
                     val have = readStock(Stock.TELE)
-                    if (have.lo > 0) throw Stop("축순이 ${have}장 있는데 기억 목록이 안 열려요 — 퍼플 버튼 탭의 축순 키(F2 탭 F11)·기억 목록 첫 줄을 확인하세요")
+                    if (have.lo > 0) throw Stop("축순이 ${have}장 있는데 기억 목록이 안 열려요 — 플로팅 바 [키설정]의 축순 칸(${p.placeText(Spot.TELEPORT)})·기억 목록 첫 줄을 확인하세요")
                     bought = true
                     DLog.i("  축순 기억 목록이 2번 안 열림 + 개수 $have → 구매")
-                    if (!have.empty) throw Stop("축순 기억 목록이 안 열리고 축순 개수도 못 읽었어요 — 퍼플 버튼 탭의 축순 키(F2 탭 F11)를 확인하세요")
+                    if (!have.empty) throw Stop("축순 기억 목록이 안 열리고 축순 개수도 못 읽었어요 — 플로팅 바 [키설정]의 축순 칸(${p.placeText(Spot.TELEPORT)})를 확인하세요")
                     buyScrollsOrStop(p.stKeep(Stock.TELE))
                     return@repeat
                 }
@@ -1221,25 +1231,29 @@ class Hunter(svc: TapService) : HunterBase(svc) {
 
     /**
      * ATS가 돌아가는 게 확인되면 바로 텔레포트 2번 (반드시).
-     * 순간이동 주문서 개수(F1 탭 F11)와 화면이 바뀌었는지로 확인 → 둘 다 그대로일 때만 다시 누름 (한 번에 최대 4번).
+     * 순간이동 주문서 개수와 화면이 바뀌었는지로 확인 → 둘 다 그대로일 때만 다시 누름 (한 번에 최대 4번).
      */
     private suspend fun teleTwiceAfterAts() {
         if (p.key(Spot.TELE) == Key.NONE) { DLog.i("  텔레포트 키 '안 씀' → ATS 직후 텔포 2번 못 함"); EventLog.add(svc, EventLog.Kind.FAIL, "ATS 직후 텔포 2번: 텔레포트 키가 '안 씀'이에요"); return }
         waitFor(3000) { it.ats && (it.atsTime || it.zone == Zone.COMBAT) }
-        val slot = p.stSlot(Stock.TP)
-        var before = readSlotOnce(slot).exact
+        // 누르는 칸과 개수를 세는 칸이 같을 때만 개수로 확인 (다르면 화면이 바뀌었는지로만)
+        val slot = p.stSlot(Stock.TP); val tab = p.tab(Spot.TELE)
+        val counted = p.stTab(Stock.TP) == tab && p.key(Spot.TELE).slot == slot
+        openTab(tab); if (tab != 1) pause(300)
+        var before = if (counted) readSlotOnce(slot).exact else null
         for (n in 1..2) {
             setStatus("${turn + 1}사이클 · ATS 확인 → 텔레포트 $n/2")
             var res = Tele.RETRY
             for (t in 1..4) {
-                val (r, cnt) = teleOnce(slot, before) { press(Spot.TELE, 900) }
-                res = r; before = cnt ?: before
+                val (r, cnt) = teleOnce(slot, before) { press(Spot.TELE, 900, stay = true) }
+                res = r; if (counted) before = cnt ?: before
                 if (r != Tele.RETRY) break   // 확인이 안 되면 누른 것으로 봄 (또 누르면 주문서만 씀)
                 DLog.i("  텔포 $n/2: 주문서도 화면도 그대로 → 다시 ($t/4)")
             }
             DLog.i("  ATS 직후 텔포 $n/2 ${when (res) { Tele.OK -> "✓"; Tele.UNKNOWN -> "누름 (확인은 못 함)"; Tele.RETRY -> "실패" }}")
             if (res == Tele.RETRY) EventLog.add(svc, EventLog.Kind.FAIL, "ATS 직후 텔포 $n/2 안 됨 (순간이동 주문서 개수도 화면도 그대로)")
         }
+        tabReset()
     }
 
     /** 시작할 때 ATS가 이미 사냥 중이었음 → 이번 사냥은 ATS 켜기·텔포 2번 건너뜀 */
@@ -1320,6 +1334,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 if (arrowTrack.doubt) {
                     // 갑자기 크게 바뀌었거나 못 읽음 → 귀환하지 않고 3초 뒤 다시 읽음
                     arrowDoubts++
+                    if (arrowTab1 && arrowDoubts < 10) openTab(1)   // 다른 탭이 열려 있어서 다른 물건을 읽었을 수 있음
                     DLog.i("  화살 개수가 이상함: $raw (직전 ${if (arrows >= 0) arrows else "?"}) → 다시 읽기 $arrowDoubts")
                     if (!arrowNow && arrowDoubts < 10) lastArrowRead = now() - 27_000L
                     if (arrowDoubts == 10) EventLog.add(svc, EventLog.Kind.FAIL, "화살 숫자를 계속 못 읽음 ($raw) — 사냥은 계속", listOfNotNull(Vision.cropSlots()))
@@ -1542,11 +1557,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     /** 숫돌은 한 번에 최대 14개까지만 삼 */
     private val WHET_MAX = 14
 
-    /** 가지고 있는 숫돌 개수 (퀵슬롯 F2 탭 F12) */
+    /** 가지고 있는 숫돌 개수 */
     private suspend fun readWhetHave(): SlotNum.Range {
         if (p.key(Spot.WHET) == Key.NONE) return SlotNum.Range(0, 0, "숫돌 키 안 씀")
-        openTab(2); pause(300)
-        val r = readSlotRange(12, "숫돌 · F2 탭")
+        val tab = p.tab(Spot.WHET)
+        openTab(tab, 700)
+        val r = readSlotRange(p.key(Spot.WHET).slot ?: 12, "숫돌 · F$tab 탭")
         if (r.exact == null) unreadCrop = listOfNotNull(Vision.cropSlots())
         tabReset()
         return r
@@ -1610,11 +1626,11 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         else EventLog.add(svc, EventLog.Kind.FAIL, "숫돌 수리가 안 됨 (손상도 $start 그대로) — 숫돌 쓰는 순서를 녹화해 주세요")
     }
 
-    /** 힐 2번: F1(퀵슬롯 탭) → F6 → 0.1초 → F6 */
+    /** 힐 2번: 퀵슬롯 탭 → 힐 → 0.1초 → 힐 */
     private suspend fun healTwice() {
-        press(Spot.TAB_RESET, 100)
-        press(Spot.HEAL, 100)
-        press(Spot.HEAL, 500)
+        if (!press(Spot.HEAL, 100, stay = true)) return
+        tapKey(Spot.HEAL); pause(TAB_GAP)
+        if (tabDirty) tabReset() else pause(380)
     }
 
     /** 마을에서 확인한 화살 개수 → 사냥 중 갑자기 바뀌었는지 비교 (모르면 null) */
@@ -1641,7 +1657,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         // (예: 화살이 이미 기준보다 많으면 하이네에 안 감, 뚱빨·순간이동·귀환이 다 넉넉하고 판매도 꺼져 있으면 오렌 비우스에 안 감)
         setStatus("마을 정리 · 물건 개수 확인")
         // 퀵슬롯이 F2·F3 탭에 가 있으면 F1 탭 개수를 엉뚱하게 읽음 (v0.32.0 녹화: F2 탭인 채로 시작 → 화살 122·뚱빨/귀환 못 읽음)
-        tabDirty = true; tabReset(); pause(250)   // 앱이 탭을 안 바꿨어도(사용자가 바꿔 둠) 무조건 F1 한 번
+        openTab(1, 550)   // 앱이 탭을 안 바꿨어도(사용자가 바꿔 둠) 무조건 F1 한 번
         val have = HashMap<Stock, SlotNum.Range>()
         val needs = HashMap<Stock, Int>()
         val unsure = HashSet<Stock>()

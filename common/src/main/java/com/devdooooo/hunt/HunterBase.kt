@@ -69,6 +69,9 @@ abstract class HunterBase(protected val svc: TapService) {
 
     protected suspend fun find(name: String): Hit? = withContext(Dispatchers.Default) { Vision.find(svc, name) }
 
+    /** 퀵슬롯 탭(F1~F3)을 누른 뒤 칸을 누르기까지 — 탭이 이미 열려 있을 때. 터치 한 번이 60ms 라 그보다 길어야 함 */
+    protected val TAB_GAP = 120L
+
     // ---------- 퀵슬롯 개수 ----------
     protected suspend fun readSlotOnce(k: Int): SlotNum = withContext(Dispatchers.Default) { Vision.readSlot(svc, k) }
 

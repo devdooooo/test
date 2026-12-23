@@ -73,7 +73,9 @@ class MainActivity : SettingsActivity() {
         // ---- 퍼플 버튼 ----
         val keyCard = card("퍼플 버튼 (행동마다 누를 키)")
         keyCard.addView(sub("탭해서 바꾸기. '안 씀'이면 그 단계를 건너뛰어요 (축순·ATS·여관열쇠는 꼭 필요)"))
-        for (sp in Spot.values().filter { it.isAction }) keyRow(keyCard, sp)
+        keyCard.addView(sub("게임 화면의 플로팅 바 [키설정]을 누르면 하나씩 물어보면서 쉽게 정할 수 있어요. 퀵슬롯 탭을 여는 F1~F3은 늘 고정이라 정하지 않아도 돼요."))
+        // 탭 여는 버튼은 고정 (예전에 위치 마커로 정해 둔 것만 보임)
+        for (sp in Spot.values().filter { it.isAction && (it !in Spot.TABS || p.key(it) == Key.POS) }) keyRow(keyCard, sp)
 
         // ===== 탭 3: 턴 설정 =====
         root = pages[2]
@@ -94,7 +96,7 @@ class MainActivity : SettingsActivity() {
 
         // ---- 요정: 사냥 중 ----
         val elf = card("요정 · 사냥 중")
-        elf.addView(sub("소울·힐·디버프 해결 키는 '퍼플 버튼' 탭에서 정해요 (안 씀이면 꺼짐). 힐은 F1 → F6 → 0.1초 → F6 로 2번 눌러요."))
+        elf.addView(sub("소울·힐·디버프 해결 키는 '퍼플 버튼' 탭에서 정해요 (안 씀이면 꺼짐). 힐은 0.1초 간격으로 2번 눌러요."))
         toggle(elf, "몬스터 회피 (다음 버전 — 이미지 분석이 들어가야 동작)", p.avoidOn) { p.avoidOn = it }
         elf.addView(sub(MonsterEye.statusText(this)))
         val combos = arrayOf("소울 1번 + 일반 힐 2번", "소울 1번 + 익힐 1번")
@@ -126,7 +128,7 @@ class MainActivity : SettingsActivity() {
 
         // ---- 어스 파티 ----
         val ec = card("요정 · 어스 받기 (출발 전)")
-        ec.addView(sub("출발 전에 말하는 두루마리 › [켄트] 잡화 상인으로 가서 F2(퀵슬롯 탭) → F5(초대) → 어스 요정 누르기 → F1(탭 되돌리기)로 초대해요. 키는 '퍼플 버튼' 탭, 요정 위치는 [위치] › 여관·정비 › '어스요정'. 3초 안에 안 받으면 다시 초대, 3번 안 되면 건너뛰어요. 들어오면 어스 받고 강퇴될 때까지 기다렸다가 출발해요."))
+        ec.addView(sub("출발 전에 말하는 두루마리 › [켄트] 잡화 상인으로 가서 파티 초대 → 어스 요정 누르기 → F1(탭 되돌리기)로 초대해요. 키는 플로팅 바 [키설정]이나 '퍼플 버튼' 탭, 요정 위치는 [위치] › 여관·정비 › '어스요정'. 3초 안에 안 받으면 다시 초대, 3번 안 되면 건너뛰어요. 들어오면 어스 받고 강퇴될 때까지 기다렸다가 출발해요."))
         toggle(ec, "어스 받기 켜기", p.partyOn) { p.partyOn = it }
         num(ec, "어스·강퇴 최대 대기 (초)", p.partyWaitSec) { p.partyWaitSec = it.coerceIn(5, 300) }
 
@@ -142,7 +144,7 @@ class MainActivity : SettingsActivity() {
         val stc = card("물건 개수 유지 (화살·뚱빨·축순·순간이동·귀환)")
         stc.addView(sub("모두 같은 방식: 퀵슬롯 [탭]의 [칸] 숫자를 읽고 → F1 탭으로 돌아옴 → '이 개수 이하'면 '유지 개수'까지 모자란 만큼만 사요. 평소엔 늘 F1 탭, 확인할 때만 F2·F3 탭으로 가요. 축순은 트리아 시장 최저가."))
         for (st in Stock.values()) {
-            stc.addView(sub("■ ${st.label} — 지금: F${p.stTab(st)} 탭 F${p.stSlot(st)} 칸"))
+            stc.addView(sub("■ ${st.label}"))
             if (st == Stock.RET) {
                 val kinds = arrayOf("귀환 주문서", "혈맹 귀환 주문서")
                 lateinit var kb: TextView
@@ -150,8 +152,10 @@ class MainActivity : SettingsActivity() {
                     android.app.AlertDialog.Builder(this).setTitle("F${p.stSlot(st)} 칸에 둔 귀환 주문서").setItems(kinds) { _, i -> p.retClan = i == 1; kb.text = "이 칸에 둔 주문서: " + kinds[i] }.show()
                 }
             }
-            num(stc, "${st.label}: 퀵슬롯 탭 (1~3)", p.stTab(st)) { p.setStTab(st, it) }
-            num(stc, "${st.label}: 칸 (5~12 = F5~F12)", p.stSlot(st)) { p.setStSlot(st, it) }
+            lateinit var pb: TextView
+            pb = button(stc, "개수를 읽는 칸: ${p.stPlace(st)} (바꾸기)") {
+                pickPlace(st.label) { t, k -> p.setStPlace(st, t, k); pb.text = "개수를 읽는 칸: ${p.stPlace(st)} (바꾸기)"; refresh() }
+            }
             if (st == Stock.ARROW) stc.addView(sub("화살은 유지 개수보다 5% 넘게 모자라면 사요. 개수 1 = ${p.arrowPerUnit}발, 한 번에 최대 ${p.arrowMaxUnits}개씩 나눠서 사고, 살 때마다 개수를 다시 읽어요."))
             else num(stc, "${st.label}: 이 개수 이하면 사기", p.stMin(st)) { p.setStMin(st, it) }
             num(stc, "${st.label}: 유지 개수", p.stKeep(st)) { p.setStKeep(st, it) }
@@ -301,5 +305,22 @@ class MainActivity : SettingsActivity() {
             }
         }
         render()
+    }
+
+    // ---------- 단축키: 퀵슬롯에 넣는 행동은 [탭 + 단축키] ----------
+    override fun keyText(sp: Spot) = p.placeText(sp)
+
+    override fun pickKey(sp: Spot) {
+        if (sp !in Spot.SLOT_TAB) return super.pickKey(sp)
+        android.app.AlertDialog.Builder(this).setTitle("${sp.label} — 넣어 둔 퀵슬롯 탭").setItems(arrayOf("F1 탭", "F2 탭", "F3 탭")) { _, t ->
+            pickKeyFrom(sp) { k -> p.setPlace(sp, t + 1, k) }
+        }.show()
+    }
+
+    /** 퀵슬롯 탭 → 칸 고르기 */
+    private fun pickPlace(title: String, save: (Int, Int) -> Unit) {
+        android.app.AlertDialog.Builder(this).setTitle("$title — 넣어 둔 퀵슬롯 탭").setItems(arrayOf("F1 탭", "F2 탭", "F3 탭")) { _, t ->
+            android.app.AlertDialog.Builder(this).setTitle("$title — 칸").setItems(Array(8) { "F${it + 5}" }) { _, k -> save(t + 1, k + 5) }.show()
+        }.show()
     }
 }

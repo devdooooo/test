@@ -65,7 +65,7 @@ enum class Spot(
     BUFF3("버프 3", "버프3", Group.TOWN, 1690, 978, key = Key.NONE),
 
     // 여관 가기 (여관열쇠가 안 될 때: 귀환 → 말하는 두루마리 → 말섬 여관 → 셀레나)
-    RETURN("귀환 주문서", "귀환", Group.INN, 1620, 978, key = Key.NONE),
+    RETURN("귀환 주문서", "귀환", Group.INN, 1620, 978, key = Key.F12),
     TALK_SCROLL("말하는 두루마리", "말두", Group.INN, 1961, 641, key = Key.F8),
     TALK_INN("두루마리 목록: 말하는 섬 여관", "말섬여관", Group.INN, 507, 316, tpl = "TALK_INN"),
     INNKEEPER("여관 주인 셀레나", "셀레나", Group.INN, 721, 476, tpl = "INNKEEPER"),
@@ -98,6 +98,9 @@ enum class Spot(
 /** 모든 설정값 저장소 */
 
 class Prefs(ctx: Context) : PrefsBase(ctx) {
+    /** 단축키를 모두 넣어 둔 퀵슬롯 탭 (1~3 = F1~F3). 기능마다 이 탭을 먼저 누름 (Doo 12/23: 잘못 터치해 다른 탭이 열려 있어도 동작하게) */
+    var slotTab: Int get() = i("slotTab", 1).coerceIn(1, 3); set(v) = pi("slotTab", v.coerceIn(1, 3))
+
     // ---- 턴 설정 ----
     var mpReturn: Int get() = i("mpReturn", 5); set(v) = pi("mpReturn", v)
     var hpReturn: Int get() = i("hpReturn", 35); set(v) = pi("hpReturn", v)

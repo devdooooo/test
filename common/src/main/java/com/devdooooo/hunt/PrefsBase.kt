@@ -8,6 +8,11 @@ import android.view.WindowManager
 
 @Volatile private var cache: Triple<Int, Int, Layout.M>? = null
 
+/** 퀵슬롯 칸 단축키면 칸 번호 (F5~F12 → 5~12), 아니면 null */
+val Key.slot: Int? get() = name.removePrefix("F").toIntOrNull()?.takeIf { it in 5..12 }
+/** 퀵슬롯 탭·칸 번호 → 키 (F1~F3 탭, F5~F12 칸) */
+fun fKey(n: Int): Key = Key.valueOf("F$n")
+
 /** 저장된 설정 중 두 앱이 같이 쓰는 것. 저장 이름(키)을 바꾸면 쓰던 사람의 설정이 처음 값으로 돌아감 */
 abstract class PrefsBase(ctx: Context) {
     protected val app = ctx.applicationContext

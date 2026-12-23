@@ -142,5 +142,22 @@ abstract class BarTestBase {
         LiveLog.fail(s, "시험"); check(java.io.File(s.filesDir, "live").list().isNullOrEmpty())
     }
 
+    /** [run] 동안 화면에 보낸 터치 자리 (화면 폭의 %). 버튼은 setPos 로 정한 위치 마커를 씀 */
+    protected fun taps(s: TapService, run: suspend () -> Unit): List<Int> {
+        s.front.packages = { listOf(P) }
+        CaptureService.active = true; tick(1000)
+        val sh = org.robolectric.Shadows.shadowOf(s as android.accessibilityservice.AccessibilityService)
+        val from = sh.gesturesDispatched.size
+        var end = false
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch { run(); end = true }
+        repeat(400) { if (!end) tick(25) }
+        CaptureService.active = false
+        check(end) { "안 끝남" }
+        val w = Util.screenSize(s).x
+        return sh.gesturesDispatched.drop(from).map { g ->
+            val b = android.graphics.RectF(); g.description().getStroke(0).path.computeBounds(b, true); Math.round(b.left * 100 / w)
+        }
+    }
+
     protected val P = "com.ncsoft.community"
 }

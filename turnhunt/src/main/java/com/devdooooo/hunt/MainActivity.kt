@@ -82,6 +82,8 @@ class MainActivity : SettingsActivity() {
         // ---- 퍼플 버튼 ----
         val keyCard = card("퍼플 버튼 (행동마다 누를 키)")
         keyCard.addView(sub("탭해서 바꾸기. '안 씀'이면 그 단계를 건너뛰어요 (축순·ATS·여관열쇠는 꼭 필요)"))
+        keyCard.addView(sub("단축키(F5~F12)는 모두 아래에서 고른 퀵슬롯 탭 하나에 넣어 주세요. 기능을 쓸 때마다 그 탭을 먼저 눌러서, 잘못 터치해 다른 탭이 열려 있어도 제대로 동작해요."))
+        choice(keyCard, "단축키를 넣어 둔 퀵슬롯 탭 (기본 F1)", listOf("F1 탭", "F2 탭", "F3 탭"), p.slotTab - 1) { p.slotTab = it + 1 }
         for (sp in Spot.values().filter { it.isAction }) keyRow(keyCard, sp)
 
         // ===== 탭 3: 턴 설정 =====

@@ -149,16 +149,29 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             delay(minOf(left, 80))
         }
     }
-    /** 베르 키를 기다림 없이 바로 누름 (위치 모드면 마커, 키를 못 찾았으면 저장된 위치) */
-    private fun berNow() {
-        when (val k = p.key(Spot.BER)) {
-            Key.NONE -> return
-            Key.POS -> svc.tapSpot(Spot.BER)
-            else -> {
-                val h = keys[k] ?: Prefs(svc).keyPos(k)?.let { (fx, fy) -> val scr = Util.screenSize(svc); Hit(fx * scr.x, fy * scr.y, 0.0) } ?: return
-                svc.tap(h.x, h.y)
-            }
-        }
+    /** 버튼 자리: 이번에 찾은 것, 없으면 저장된 위치 */
+    private fun keyHit(k: Key): Hit? = keys[k] ?: Prefs(svc).keyPos(k)?.let { (fx, fy) -> val scr = Util.screenSize(svc); Hit(fx * scr.x, fy * scr.y, 0.0) }
+
+    /** 퀵슬롯에 넣어 쓰는 행동 (ATS·ESC 는 퀵슬롯이 아님) */
+    private fun inSlot(s: Spot, k: Key) = k.slot != null || (k == Key.POS && s != Spot.ATS)
+
+    /** 설정한 퀵슬롯 탭 버튼을 누름. 퍼플에 그 버튼이 없으면 탭은 건너뜀 (탭 없이 쓰던 사람도 그대로 동작하게) */
+    private fun tapTab(): Boolean {
+        val k = fKey(p.slotTab)
+        val h = keyHit(k)
+        if (h == null) { warnOnce("noTab", "퍼플에서 ${k.label} 버튼을 못 찾아 퀵슬롯 탭을 못 맞춰요 — 퍼플 버튼 배치에 ${k.label}를 넣어 주세요"); return false }
+        svc.tap(h.x, h.y)
+        return true
+    }
+    private suspend fun openTab() { if (tapTab()) pause(TAB_GAP) }
+
+    /** 베르 키를 바로 누름: 퀵슬롯 탭 → 0.1초 → 베르 (위치 모드면 마커, 키를 못 찾았으면 저장된 위치) */
+    private suspend fun berNow() {
+        val k = p.key(Spot.BER)
+        if (k == Key.NONE) return
+        val h = if (k == Key.POS) null else keyHit(k) ?: return
+        if (inSlot(Spot.BER, k) && tapTab()) delay(TAB_GAP)   // pause 는 다시 베르로 들어올 수 있어 delay
+        if (h == null) svc.tapSpot(Spot.BER) else svc.tap(h.x, h.y)
         berAt = now()
     }
     private var berAt = 0L
@@ -371,14 +384,16 @@ class Hunter(svc: TapService) : HunterBase(svc) {
      * 행동 실행: 정해 둔 퍼플 버튼을 누름 (위치 마커 모드면 마커).
      * 키가 '안 씀'이면 false.
      */
-    private suspend fun press(s: Spot, after: Long = 700): Boolean {
+    internal suspend fun press(s: Spot, after: Long = 700): Boolean {
         when (val k = p.key(s)) {
             Key.NONE -> return false
-            Key.POS -> { DLog.i("  [${s.short}] 위치 마커"); svc.tapSpot(s) }
+            Key.POS -> { if (inSlot(s, k)) openTab(); DLog.i("  [${s.short}] 위치 마커"); svc.tapSpot(s) }
             else -> {
                 var h = keys[k]
                 if (h == null) { locateKeys(); h = keys[k] }
+                if (h == null && s == Spot.RETURN) return false   // 귀환 버튼이 없으면 여관열쇠로 (부른 쪽에서)
                 if (h == null) throw Stop("퍼플 '${k.label}' 버튼을 화면에서 못 찾았어요 — 퍼플 버튼 배치에 ${k.label}가 있는지, 설정의 ${s.label} 버튼을 확인하세요")
+                if (inSlot(s, k)) openTab()
                 DLog.i("  [${s.short}] 퍼플 ${k.label}")
                 svc.tap(h.x, h.y)
             }
@@ -448,7 +463,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val scr = Util.screenSize(svc)
         DLog.i("===== 시작 v${Updater.currentName(svc)} (빌드 ${Updater.currentCode(svc)}) 화면 ${scr.x}x${scr.y} · 키 " +
             Spot.values().filter { it.isAction }.joinToString(" ") { "${it.short}=${pr0.key(it).label}" } +
-            " · MP귀환${pr0.mpReturn} HP귀환${pr0.hpReturn} 베르HP${pr0.berHp} 가득${pr0.mpFull} 심연${pr0.huntAbyss} 텔포${pr0.teleIdleSec}s/${pr0.teleMaxSec}s HP텔포${pr0.teleHpDrop}%" +
+            " · 탭F${pr0.slotTab} MP귀환${pr0.mpReturn} HP귀환${pr0.hpReturn} 베르HP${pr0.berHp} 가득${pr0.mpFull} 심연${pr0.huntAbyss} 텔포${pr0.teleIdleSec}s/${pr0.teleMaxSec}s HP텔포${pr0.teleHpDrop}%" +
             " · 주문서구매${if (pr0.supplyOn) "켜짐" else "꺼짐"} 순간이동${if (pr0.tpMagic) "마법" else "주문서 ${pr0.tpMin}미만→${pr0.tpKeep}"} ${if (pr0.retClan) "혈맹귀환" else "귀환"} ${pr0.retMin}미만→${pr0.retKeep}")
         val first = read()
         DLog.i("  첫 판독: ${first.text()}")
@@ -458,11 +473,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         // 시작하면 먼저 ESC로 열린 창 모두 닫기
         setStatus("ESC로 창 모두 닫기")
         closeWindows()
-        val needKeys = Spot.values().filter { it.isAction && it != Spot.BER }.map { p.key(it) }.filter { it.tpl != null }.toSet()
+        val needKeys = Spot.values().filter { it.isAction && it != Spot.BER && it != Spot.RETURN }.map { p.key(it) }.filter { it.tpl != null }.toSet()
         val lost = needKeys.filter { it !in keys }
         if (lost.isNotEmpty()) {
             throw Stop("퍼플 버튼을 못 찾았어요: ${lost.joinToString(", ") { it.label }} — 퍼플 버튼 배치를 확인하거나 설정에서 다른 키를 고르세요")
         }
+        openTab()   // 다른 퀵슬롯 탭이 열려 있어도 맞춰 놓고 시작
         // 출발점 세트: '장비 1/2' 아이콘을 찾아서 (1 = 지능, 2 = 엠틱)
         when (readSet()) {
             2 -> { manaSet = true; DLog.i("  시작 세트: 엠틱") }
@@ -677,28 +693,31 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         if (!pr.supplyOn) return
         val items = ArrayList<BiusItem>()
         // 순간이동 (F11): 마법이면 확인도 구매도 안 함
-        val tp = readSlotRange(11, "순간이동")
+        // 쓰는 키와 같은 칸에서 개수 확인 (퀵슬롯 칸이 아니면 예전처럼 F11·F12)
+        val tpSlot = pr.key(Spot.TELE).slot ?: 11; val retSlot = pr.key(Spot.BER).slot ?: pr.key(Spot.RETURN).slot ?: 12
+        openTab(); pause(300)   // [시간 필요] 다른 탭이었으면 칸이 바뀌는 시간
+        val tp = readSlotRange(tpSlot, "순간이동")
         val tpBuy = buyCount(tp, pr.tpMin - 1, pr.tpKeep)
         if (pr.tpMagic) {
-            if (tp.lo > 0) warnOnce("tpMagic", "설정은 '순간이동 마법'인데 F11 칸에 숫자(${tp})가 보여요 — 주문서라면 설정에서 '순간이동 주문서'로 바꿔 주세요")
+            if (tp.lo > 0) warnOnce("tpMagic", "설정은 '순간이동 마법'인데 F${tpSlot} 칸에 숫자(${tp})가 보여요 — 주문서라면 설정에서 '순간이동 주문서'로 바꿔 주세요")
         } else if (tpBuy == null) {
             // 아이콘은 있는데 숫자가 없음 → 0장이 아니라 못 읽었거나 마법 → 사지 않음 (Doo 12/23)
-            if (!tp.known) warnOnce("tpNoNum", "F11 칸에 순간이동 주문서 숫자가 안 보여서 안 샀어요 — 순간이동 마법이라면 설정에서 '순간이동 마법'으로 바꿔 주세요", listOfNotNull(Vision.cropSlots()))
+            if (!tp.known) warnOnce("tpNoNum", "F${tpSlot} 칸에 순간이동 주문서 숫자가 안 보여서 안 샀어요 — 순간이동 마법이라면 설정에서 '순간이동 마법'으로 바꿔 주세요", listOfNotNull(Vision.cropSlots()))
             else noteUnread("순간이동 주문서", tp)
         } else if (tpBuy > 0) {
-            if (tp.empty && tpUnreadBought) warnOnce("tpEmpty", "순간이동 주문서를 샀는데도 F11 칸이 비어 있어요 — 퀵슬롯 F11 칸을 확인해 주세요", listOfNotNull(Vision.cropSlots()))
+            if (tp.empty && tpUnreadBought) warnOnce("tpEmpty", "순간이동 주문서를 샀는데도 F${tpSlot} 칸이 비어 있어요 — 퀵슬롯 F${tpSlot} 칸을 확인해 주세요", listOfNotNull(Vision.cropSlots()))
             else {
                 tpUnreadBought = tp.empty
                 items += BiusItem("${tp}장 → ${pr.tpKeep}장", Goods.TP, tp.exact, tpBuy.coerceIn(1, 999))
             }
         } else { tpUnreadBought = false; DLog.i("  순간이동 주문서 ${tp}장 ≥ ${pr.tpMin}장 → 안 삼") }
         // 귀환 (F12 = 베르)
-        val ret = readSlotRange(12, "귀환")
+        val ret = readSlotRange(retSlot, "귀환")
         val retBuy = buyCount(ret, pr.retMin - 1, pr.retKeep)
         val retName = if (pr.retClan) "혈맹 귀환 주문서" else "귀환 주문서"
-        if (retBuy == null) noteUnread("F12(베르) $retName", ret)
+        if (retBuy == null) noteUnread("F${retSlot}(베르) $retName", ret)
         else if (retBuy > 0) {
-            if (ret.empty && retEmptyBought) warnOnce("retEmpty", "${retName}를 샀는데도 F12(베르) 칸이 비어 있어요 — 퀵슬롯 F12 칸을 확인해 주세요", listOfNotNull(Vision.cropSlots()))
+            if (ret.empty && retEmptyBought) warnOnce("retEmpty", "${retName}를 샀는데도 F${retSlot}(베르) 칸이 비어 있어요 — 퀵슬롯 F${retSlot} 칸을 확인해 주세요", listOfNotNull(Vision.cropSlots()))
             else {
                 retEmptyBought = ret.empty
                 items += BiusItem("${ret}장 → ${pr.retKeep}장", if (pr.retClan) Goods.CRET else Goods.RET, ret.exact, retBuy.coerceIn(1, 999))
@@ -1058,7 +1077,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         if (p.key(Spot.BER) != Key.NONE) berNow()
         else {
             val f12 = keys[Key.F12]
-            if (f12 != null) svc.tap(f12.x, f12.y)
+            if (f12 != null) { openTab(); svc.tap(f12.x, f12.y) }
             else if (!press(Spot.RETURN, 0)) press(Spot.INN_KEY, 0)
         }
         // 안전존이 보이면 바로. 안 되면 귀환 주문서·여관열쇠로 다시 (최대 2번 더)
@@ -1066,7 +1085,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         repeat(2) { n ->
             if (safe) return@repeat
             DLog.i("  귀환이 안 됨 → 귀환 주문서·여관열쇠 다시 (${n + 1}/2)")
-            if (!press(Spot.RETURN, 0)) press(Spot.INN_KEY, 0)
+            if (n == 1 || !press(Spot.RETURN, 0)) press(Spot.INN_KEY, 0)
             safe = waitFor(8000) { it.zone == Zone.SAFE }
         }
         if (!safe) DLog.shot("time_over_noreturn", force = true)

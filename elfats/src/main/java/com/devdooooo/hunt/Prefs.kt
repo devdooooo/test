@@ -46,7 +46,7 @@ enum class Spot(
     val optional: Boolean = false
 ) {
     // 입장·사냥
-    TELEPORT("축순 (퀵슬롯 F2 탭의 F11)", "축순", Group.ENTER, 2087, 446, key = Key.F11, required = true),
+    TELEPORT("축순 (사냥터로 가는 주문서)", "축순", Group.ENTER, 2087, 446, key = Key.F11, required = true),
     BOOKMARK("축순 기억 목록 첫 줄 (##버땅12시)", "기억목록", Group.ENTER, 542, 56, tpl = "BOOKMARK"),
     PORTAL("공간의 일그러짐", "일그러짐", Group.ENTER, 1250, 540, tpl = "PORTAL"),
     OPT_LAND("대화: 버림받은 자들의 땅 (노란 줄)", "버땅선택", Group.ENTER, 590, 518, tpl = "OPT_LAND"),
@@ -56,28 +56,26 @@ enum class Spot(
     TELE("텔레포트 (적 회피·적 찾기)", "텔포", Group.ENTER, 2042, 874, key = Key.F11),
     // 요정: MP 관리 · 디버프
     SOUL("소울 (HP → MP)", "소울", Group.ENTER, 1620, 826, key = Key.NONE),
-    HEAL("힐 (F1 탭의 F6 — F1 → F6 → 0.1초 → F6 로 2번)", "힐", Group.ENTER, 1690, 826, key = Key.F6),
+    HEAL("힐 (0.1초 간격으로 2번)", "힐", Group.ENTER, 1690, 826, key = Key.F6),
     GHEAL("익힐", "익힐", Group.ENTER, 1690, 902, key = Key.NONE),
     DEBUFF_FIX("디버프 해결 (리무브 커스 등)", "디버프해결", Group.ENTER, 1760, 826, key = Key.NONE),
     INVEN("인벤토리 열기 (Tab — 무기 손상도 확인·숫돌 수리)", "인벤", Group.ENTER, 2120, 72, key = Key.TAB),
-    WHET("숫돌 (퀵슬롯 F2 탭의 F12 — F2 → F12 → 무기 누름)", "숫돌", Group.ENTER, 2229, 902, key = Key.F12),
+    WHET("숫돌 (무기 수리)", "숫돌", Group.ENTER, 2229, 902, key = Key.F12),
     RESTART("죽었을 때 리스타트 버튼 (📷 등록하면 이미지로 찾음)", "리스타트", Group.ENTER, 1170, 600, tpl = "RESTART"),
 
     // 여관·정비
     INN_KEY("여관열쇠 (안 써도 됨)", "여관열쇠", Group.TOWN, 2229, 637, key = Key.NONE),
 
-    // 여관 가기 (여관열쇠가 안 될 때: 귀환 → 말하는 두루마리 → 말섬 여관 → 셀레나)
-    RETURN("귀환 주문서", "귀환", Group.INN, 1620, 978, key = Key.NONE),
-    TALK_TAB("퀵슬롯 F2 탭 열기 (두루마리·축순)", "F2탭", Group.INN, 1700, 826, key = Key.F2),
-    TALK_SCROLL("말하는 두루마리 ② (퀵슬롯 F2 탭의 F9)", "말두", Group.INN, 1961, 641, key = Key.F9, required = true),
-    TAB_RESET("퀵슬롯 F1 탭으로 되돌리기 (평소엔 늘 F1)", "탭초기화", Group.INN, 1620, 826, key = Key.F1),
+    // 여관 가기 (여관열쇠가 안 될 때: 말하는 두루마리 → 말섬 여관 → 셀레나)
+    // 퀵슬롯 탭 열기는 F1~F3 고정 (Doo 12/23). 예전에 탭 버튼을 위치 마커로 정해 둔 사람만 그 마커를 씀
+    TALK_TAB("퀵슬롯 F2 탭 열기", "F2탭", Group.INN, 1700, 826, key = Key.F2),
+    TALK_SCROLL("말하는 두루마리", "말두", Group.INN, 1961, 641, key = Key.F9, required = true),
+    TAB_RESET("퀵슬롯 F1 탭 열기", "탭초기화", Group.INN, 1620, 826, key = Key.F1),
     TAB3("퀵슬롯 F3 탭 열기", "F3탭", Group.INN, 1780, 826, key = Key.F3),
     TALK_TOWN("두루마리 목록: [오렌] 텔레포터 (보충 마을)", "보충마을", Group.INN, 570, 133, tpl = "TALK_TOWN"),
     TALK_KENT("두루마리 목록: [켄트] 잡화 상인 (어스 받는 곳)", "켄트", Group.INN, 590, 161, tpl = "TALK_KENT"),
-    PARTY_TAB("파티 초대 ① 퀵슬롯 탭 바꾸기", "파티탭", Group.TOWN, 1700, 826, key = Key.F2),
-    PARTY("파티 초대 ② 초대 키", "파티초대", Group.TOWN, 1700, 902, key = Key.F5),
-    PARTY_TARGET("파티 초대 ③ 어스 요정 누르기 (켄트)", "어스요정", Group.TOWN, 1438, 360, tpl = "PARTY_ELF"),
-    PARTY_BACK("파티 초대 ④ 퀵슬롯 탭 되돌리기", "탭복귀", Group.TOWN, 1620, 826, key = Key.F1),
+    PARTY("파티 초대", "파티초대", Group.TOWN, 1700, 902, key = Key.F5),
+    PARTY_TARGET("파티 초대: 어스 요정 누르기 (켄트)", "어스요정", Group.TOWN, 1438, 360, tpl = "PARTY_ELF"),
     TALK_INN("두루마리 목록: 말하는 섬 여관", "말섬여관", Group.INN, 507, 316, tpl = "TALK_INN"),
     INNKEEPER("여관 주인 셀레나", "셀레나", Group.INN, 721, 476, tpl = "INNKEEPER"),
     RENT("대화: 방을 대여한다", "방대여", Group.INN, 569, 259, tpl = "RENT"),
@@ -116,6 +114,10 @@ enum class Spot(
 
     companion object {
         val EXTRAS = listOf(BUY1, BUY2, BUY3)
+        /** 퀵슬롯 탭 여는 버튼 (F1, F2, F3 순서) */
+        val TABS = listOf(TAB_RESET, TALK_TAB, TAB3)
+        /** 퀵슬롯에 넣어 쓰는 행동 → 처음 탭. 나머지 행동(ATS·인벤토리)은 퀵슬롯이 아니라 탭을 누르지 않음 */
+        val SLOT_TAB = mapOf(TELEPORT to 2, TALK_SCROLL to 2, WHET to 2, PARTY to 2, TELE to 1, HEAL to 1, SOUL to 1, GHEAL to 1, DEBUFF_FIX to 1, INN_KEY to 1)
         val SELLS = listOf(SELL_NALPPA, SELL_MAMUL)
         val BUYS = listOf(BUY_ARROW, BUY_TELE, BUY_WAFER, BUY_RED, BUY_TP, BUY_RET)
     }
@@ -143,12 +145,59 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
     fun setStTab(s: Stock, v: Int) = pi("st_tab_${s.name}", v.coerceIn(1, 3))
     fun stSlot(s: Stock) = i("st_slot_${s.name}", s.defSlot).coerceIn(5, 12)
     fun setStSlot(s: Stock, v: Int) = pi("st_slot_${s.name}", v.coerceIn(5, 12))
+    /** 개수를 읽는 칸 */
+    fun stPlace(s: Stock) = "F${stTab(s)} 탭 F${stSlot(s)}"
+    /** 개수를 읽는 칸 정하기. 같은 물건을 쓰는 행동(축순·순간이동)의 칸도 같이 바꿈 */
+    fun setStPlace(s: Stock, tab: Int, slot: Int) {
+        setStTab(s, tab); setStSlot(s, slot)
+        val spot = STOCK_SPOT[s] ?: return
+        if (key(spot) != Key.NONE) { pi("tab_${spot.name}", tab); setKey(spot, fKey(slot)) }
+    }
+
+    // ---- 행동마다 [퀵슬롯 탭 + 단축키] (Doo 12/23) ----
+    /** 그 행동이 들어 있는 퀵슬롯 탭 (1~3) */
+    fun tab(s: Spot) = i("tab_${s.name}", if (s == Spot.TELEPORT) stTab(Stock.TELE) else Spot.SLOT_TAB[s] ?: 1).coerceIn(1, 3)
+    /** 행동의 칸 정하기. 같은 물건의 개수를 읽는 칸(축순·순간이동)도 같이 바꿈 */
+    fun setPlace(s: Spot, tab: Int, k: Key) {
+        pi("tab_${s.name}", tab.coerceIn(1, 3)); setKey(s, k)
+        val st = STOCK_SPOT.entries.firstOrNull { it.value == s }?.key
+        val slot = k.slot
+        if (st != null && slot != null) { setStTab(st, tab); setStSlot(st, slot) }
+    }
+    /** 화면에 보일 글: F2 탭 F11 */
+    fun placeText(s: Spot): String = key(s).let { k -> if (s in Spot.SLOT_TAB && k.slot != null) "F${tab(s)} 탭 ${k.label}" else k.label }
+
+    init { if (!b("tabsFixed", false)) fixTabs() }
+
+    /**
+     * 처음 한 번: 예전 설정(탭 여는 키를 따로 고르던 방식)을 행동마다의 탭 번호로 옮김 — 쓰던 사람은 누르는 순서가 그대로임.
+     * 탭 여는 키를 다른 F키로 바꿔 뒀으면 그 번호로, '안 씀'이면 F1 탭으로. 위치 마커로 정한 것은 그대로 둠
+     */
+    private fun fixTabs() = synchronized(Prefs::class.java) {
+        if (b("tabsFixed", false)) return@synchronized
+        val e = sp.edit()
+        fun old(name: String, n: Int): Int = when (val v = sp.getString("key_$name", null)) {
+            "F1", "F2", "F3" -> v.drop(1).toInt()
+            "NONE" -> 1
+            else -> n
+        }
+        val f2 = old("TALK_TAB", 2); val f3 = old("TAB3", 3)
+        fun move(t: Int) = when (t) { 2 -> f2; 3 -> f3; else -> t }
+        for (st in Stock.values()) if (move(stTab(st)) != stTab(st)) e.putInt("st_tab_${st.name}", move(stTab(st)))
+        if (f2 != 2) for (x in listOf(Spot.TALK_SCROLL, Spot.WHET)) e.putInt("tab_${x.name}", f2)
+        if (old("PARTY_TAB", 2) != 2) e.putInt("tab_${Spot.PARTY.name}", old("PARTY_TAB", 2))
+        for (n in listOf("TALK_TAB", "TAB3", "TAB_RESET")) if (sp.getString("key_$n", null).let { it != null && it != "POS" }) e.remove("key_$n")
+        e.putBoolean("tabsFixed", true).apply()
+    }
+
     fun stKeep(s: Stock) = i("st_keep_${s.name}", when (s) { Stock.RED -> i("redKeep", s.defKeep); Stock.TELE -> i("buyCount", s.defKeep); else -> s.defKeep })
     fun setStKeep(s: Stock, v: Int) = pi("st_keep_${s.name}", v.coerceIn(1, 99999))
     fun stMin(s: Stock) = i("st_min_${s.name}", s.defMin)
     fun setStMin(s: Stock, v: Int) = pi("st_min_${s.name}", v.coerceIn(0, 99999))
 
     companion object {
+        /** 개수도 세고 누르기도 하는 물건 → 누르는 행동 */
+        val STOCK_SPOT = mapOf(Stock.TELE to Spot.TELEPORT, Stock.TP to Spot.TELE)
         /** 공간의 일그러짐 대화 › 고를 줄. 그림자 신전은 '그림자 신전' 흰 제목 아래 노란 줄 순서(1·2·3번째)로 고름 */
         val PORTAL_DUNGEONS = listOf(
             "버림받은 자들의 땅",

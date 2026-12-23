@@ -64,4 +64,18 @@ class BarTest : BarTestBase() {
         check(s.front.leftGame) { "다른 앱인데 터치가 막히지 않음" }
         CaptureService.active = false; CaptureService.reading = null
     }
+
+    /** 기능마다 설정한 퀵슬롯 탭을 먼저 누름, ATS 는 단축키만. 귀환 기본은 F12 (Doo 12/23) */
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun tabThenKey() {
+        val s = service(); val p = Prefs(s)
+        check(p.slotTab == 1 && p.key(Spot.RETURN) == Key.F12 && p.key(Spot.TALK_SCROLL) == Key.F8)
+        for ((sp, x) in mapOf(Spot.TELE to 50, Spot.TALK_SCROLL to 60, Spot.ATS to 70)) { p.setKey(sp, Key.POS); p.setPos(sp, x / 100f, 0.5f) }
+        fun go(sp: Spot) = taps(s) { s.hunter.press(sp, 700) }.also { println("[누른 순서] ${sp.short} $it") }
+        check(go(Spot.TELE) == listOf(50))                      // 퍼플에 F1 버튼이 없으면 탭은 건너뜀
+        p.saveKeyPos(mapOf(Key.F1 to (0.1f to 0.5f), Key.F2 to (0.2f to 0.5f)))
+        check(go(Spot.TELE) == listOf(10, 50))
+        p.slotTab = 2; check(go(Spot.TALK_SCROLL) == listOf(20, 60))
+        check(go(Spot.ATS) == listOf(70))
+    }
 }

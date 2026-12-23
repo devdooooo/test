@@ -97,4 +97,19 @@ class BarTest : BarTestBase() {
             if (comesBack) check(end == "이어서" && steps().first().contains("사냥 계속")) else check(end!!.contains("ATS 시간이 끝나서 멈췄어요"))
         }
     }
+
+    /** 퀵슬롯에 넣은 행동은 [탭 → 단축키 → F1 탭], ATS 는 단축키만 (Doo 12/23) */
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun tabThenKey() {
+        val s = service(); val p = Prefs(s)
+        // F1 탭 = 10%, F2 탭 = 20%, F3 탭 = 30% 자리
+        val at = mapOf(Spot.TAB_RESET to 10, Spot.TALK_TAB to 20, Spot.TAB3 to 30, Spot.TELE to 50, Spot.TALK_SCROLL to 60, Spot.ATS to 70)
+        for ((sp, x) in at) { p.setKey(sp, Key.POS); p.setPos(sp, x / 100f, 0.5f) }
+        fun go(sp: Spot) = taps(s) { s.hunter.press(sp, 700) }.also { println("[누른 순서] ${sp.short} $it") }
+        check(go(Spot.TELE) == listOf(10, 50))
+        p.setPlace(Spot.TELE, 3, Key.POS); check(go(Spot.TELE) == listOf(30, 50, 10))
+        check(go(Spot.ATS) == listOf(70))
+        check(go(Spot.TALK_SCROLL) == listOf(20, 60))          // 목록에서 고른 뒤 F1 로
+        check(go(Spot.SOUL).isEmpty())                          // 안 씀
+    }
 }

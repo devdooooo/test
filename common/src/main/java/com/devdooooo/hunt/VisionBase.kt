@@ -512,6 +512,9 @@ abstract class VisionBase {
         if (r - l < 8 || bt - t < 8) null else android.graphics.Bitmap.createBitmap(b, l, t, r - l, bt - t)
     }
 
+    /** 퀵슬롯 F[k] 칸 그림 */
+    fun cropSlot(k: Int) = slotBox(k).let { b -> crop(b[0] - 2f, b[1] - 36f, b[0] + 70f, b[1] + 34f) }
+
     /** 퀵슬롯 전체 (F5~F12) 원본 화질 */
     fun cropSlots() = crop(1580f, 868f, 1892f, 1020f)
 
