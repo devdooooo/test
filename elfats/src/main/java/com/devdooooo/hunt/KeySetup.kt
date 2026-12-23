@@ -195,13 +195,12 @@ class KeySetup(private val svc: TapService) {
     private fun showList() {
         val p = Prefs(svc)
         val col = column()
-        col.addView(text("다 됐어요! 한 번 더 확인해 주세요", 23f, Color.WHITE, bold = true))
-        col.addView(text("틀린 것이 있으면 그 줄을 눌러 주세요.", 16f, SOFT), gap(2))
+        col.addView(text("다 됐어요! 틀린 것은 눌러서 고쳐 주세요", 21f, Color.WHITE, bold = true))
         for (pair in KeyItem.values().toList().chunked(3)) {
             val line = row()
             for (item in pair) line.addView(LinearLayout(svc).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL
-                background = round(0xFF2B3647.toInt()); setPadding(px(10), px(5), px(10), px(5))
+                background = round(0xFF2B3647.toInt()); setPadding(px(10), px(3), px(10), px(3))
                 addView(text(item.label, 15f, SOFT))
                 val c = item.saved(p)
                 val other = item.spot?.let { p.key(it) }?.takeIf { it != Key.NONE && it.slot == null }

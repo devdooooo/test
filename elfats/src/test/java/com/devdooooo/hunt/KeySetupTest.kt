@@ -89,8 +89,8 @@ class KeySetupTest {
         tap("F3"); tap("저장"); seen("단축키를 먼저 눌러 주세요"); tap("F5"); tap("저장"); check(p.placeText(Spot.GHEAL) == "F3 탭 F5")
         tap("건너뛰기")
         // 마지막 목록 → 틀린 줄을 눌러 고치면 다시 목록으로
-        seen("한 번 더 확인"); seen("F3 탭 F5"); picture("${size}4_목록")
-        tap("고치기 귀환 주문서"); tap("F12"); tap("저장"); check(p.isOn(Spot.BUY_RET)); seen("한 번 더 확인")
+        seen("다 됐어요"); seen("F3 탭 F5"); picture("${size}4_목록")
+        tap("고치기 귀환 주문서"); tap("F12"); tap("저장"); check(p.isOn(Spot.BUY_RET)); seen("다 됐어요")
         tap("완료"); check(!k.isOpen)
         // [종료]: 닫고, 저장한 것은 남음
         k.open(); tap("F1"); tap("F9"); tap("저장"); tap("F2"); tap("종료")
@@ -109,8 +109,6 @@ class KeySetupTest {
         val b = android.graphics.Bitmap.createBitmap(lp.width, lp.height, android.graphics.Bitmap.Config.ARGB_8888)
         v.draw(android.graphics.Canvas(b))
         java.io.File("build/keysetup").apply { mkdirs() }.resolve("$name.png").outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
-        java.io.ByteArrayOutputStream().also { o -> android.graphics.Bitmap.createScaledBitmap(b, lp.width / 2, lp.height / 2, true).compress(android.graphics.Bitmap.CompressFormat.JPEG, 70, o) } // TEMP
-            .toByteArray().let { java.util.Base64.getEncoder().encodeToString(it) }.chunked(3000).forEach { println("IMG|$name|$it") } // TEMP
         check(body.getChildAt(0).height <= body.height) { "한 화면에 안 들어감" }
     }
 }
