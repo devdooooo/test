@@ -500,6 +500,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 Phase.REST -> {
                     if (turn == 0 && !License.canRun(svc)) throw Stop("🔑 ${License.statusText(svc)}")
                     rest()
+                    checkExpRecover("마을")   // 버프창에 경험치 복구 표시가 있으면 사냥 안 가고 멈춤 (Doo 12/23)
                     // MP 회복 → 순간이동·귀환 주문서(오렌 비우스)·축순(트리아 시장) 확인·구매 → 버프 → 축순
                     supply()
                     buffs()

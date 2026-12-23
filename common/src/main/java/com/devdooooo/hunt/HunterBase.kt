@@ -155,9 +155,25 @@ abstract class HunterBase(protected val svc: TapService) {
         }
     }
 
+    /**
+     * 마을에서 버프창에 경험치 복구 표시가 두 번 연속 보이면 사냥 안 가고 멈춤 (Doo 12/23).
+     * 잘못 멈추지 않게 2번 확인. 아덴 성당 복구 로직은 나중에 추가.
+     */
+    protected suspend fun checkExpRecover(where: String) {
+        if (!withContext(Dispatchers.Default) { ExpRecover.detect(svc) }) return
+        delay(500)
+        if (!withContext(Dispatchers.Default) { ExpRecover.detect(svc) }) return
+        DLog.i("  경험치 복구 표시 2번 확인 (${ExpRecover.last}) → 정지")
+        noteFail("경험치 복구 필요 · 정지 ($where)")
+        throw Stop("🧪 경험치 복구가 필요해요 (버프창에 빨간 표시가 떴어요). 아덴 성당에서 복구한 뒤 다시 시작해 주세요", fatal = true)
+    }
+
     protected open val homeWaitMs = 4000L
     /** 누를 수 있으면 누르고 true (버튼을 안 정했거나 화면이 잠겨 터치가 안 되면 false) */
     protected open suspend fun pressHome(s: Spot) = p.key(s) != Key.NONE && svc.canTapNow() && svc.hunter.press(s, 0)
+
+    /** 화면을 못 볼 때, 정해 둔 귀환 버튼으로 못 돌아갔을 경우의 앱별 대비책. 누른 버튼 이름 또는 null */
+    protected open suspend fun pressHomeBlind(): String? = null
 
     /**
      * 화면 공유가 끊겨 더는 볼 수 없음 → 사냥터에 서 있지 않게 귀환 버튼만 눌러 보고 멈춤.
@@ -177,6 +193,8 @@ abstract class HunterBase(protected val svc: TapService) {
                         catch (e: Exception) { DLog.i("  [${s.short}] 못 누름: ${e.message}"); false }
                     if (ok) { pressed += s.short; delay(homeWaitMs); break }   // [시간 필요] 귀환하는 시간. 화면을 못 봐서 고정
                 }
+                // 정해 둔 귀환 버튼으로 못 눌렀으면(예: 여관열쇠 '안 씀') 앱별 대비책 — 요정사냥은 귀환 주문서
+                if (pressed.isEmpty()) pressHomeBlind()?.let { pressed += it; delay(homeWaitMs) }
             }
         } finally { dying = false }
         throw Stop("📡 화면 공유가 끊겨서 멈췄어요. ▶ 를 누르면 다시 허용할 수 있어요\n" + when {
@@ -222,6 +240,8 @@ abstract class HunterBase(protected val svc: TapService) {
             val back = now() + 30_000
             while (now() < back && (CaptureService.reading?.hp ?: 0) < 10) pause(500)
             if ((CaptureService.reading?.hp ?: 0) < 10) DLog.i("  리스타트 후에도 HP가 안 보임 — ${CaptureService.reading?.text()}")
+            // 리스타트 후 버프창에 경험치 복구 표시가 있으면 기다리지 않고 멈춤 (Doo 12/23)
+            checkExpRecover("리스타트 후")
             // 기다리는 동안 다른 앱을 봐도 시간은 계속 감
             val end = realNow() + p.deathWaitMin.coerceIn(0, 120) * 60_000L
             while (realNow() < end) {

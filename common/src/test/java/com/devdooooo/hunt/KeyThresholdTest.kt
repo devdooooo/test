@@ -21,4 +21,12 @@ class KeyThresholdTest {
         val n = a.open("tpl/KEY_ALTG.png").use { it.readBytes().size }
         check(n > 100) { "KEY_ALTG.png 가 있어야 함" }
     }
+
+    @Test fun expRecoverTemplateBundled() {
+        val a = RuntimeEnvironment.getApplication().assets
+        for (f in listOf("exp/exp_recover.png", "tpl/KEY_F10.png", "tpl/KEY_F11.png", "tpl/KEY_F12.png")) {
+            val n = a.open(f).use { it.readBytes().size }
+            check(n > 100) { "$f 가 있어야 함" }
+        }
+    }
 }

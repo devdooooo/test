@@ -351,6 +351,20 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         svc.tap(h.x, h.y)
     }
 
+    /** 화면이 끊겨 안 보일 때, 여관열쇠가 '안 씀'이면 귀환 주문서(Stock.RET)로 귀환 (Doo 12/23) */
+    override suspend fun pressHomeBlind(): String? {
+        if (!svc.canTapNow()) return null
+        return try {
+            val tab = p.stTab(Stock.RET); val slot = p.stSlot(Stock.RET)
+            openTab(tab)
+            val h = keyButton(fKey(slot), "귀환 주문서")
+            svc.tap(h.x, h.y)
+            DLog.i("  화면 끊김 → 귀환 주문서 누름 (F$tab 탭 F$slot)")
+            "귀환 주문서"
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
+        } catch (e: Exception) { DLog.i("  귀환 주문서 못 누름: ${e.message}"); null }
+    }
+
     /**
      * 행동 실행: 퀵슬롯에 넣은 행동이면 [탭 → 단축키 → F1 탭], 아니면 단축키만. 키가 '안 씀'이면 false.
      * [stay] = F1 탭으로 되돌리지 않음 (부른 쪽에서 [tabReset])
@@ -490,6 +504,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                         goTown()
                     }
                     restTown()
+                    checkExpRecover("마을")   // 버프창에 경험치 복구 표시가 있으면 사냥 안 가고 멈춤 (Doo 12/23)
                     licJob?.join(); licJob = null
                     if (!License.canRun(svc)) throw Stop("🔑 ${License.statusText(svc)}")
                     Phase.GO
