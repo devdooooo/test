@@ -87,12 +87,12 @@ ok('기본은 비허용. 혈맹까지 정해야 열림', () => {
   mt('사용자').set(r, 4, '허용'); assert.equal(call({ op: 'check' }).state, '혈맹 없음');
   allow(me.code, '혈맹', '군주');
   const a = call({ op: 'check' }); assert(a.ok); assert.deepEqual([a.clan, a.role, a.sheet, a.months], ['혈맹', '군주', undefined, undefined]);
-  assert.equal(a.words.paid, '{대상자}님 {월} 고생 많으셨습니다'); assert.equal(a.words.none, '');
+  assert.equal(a.words.paid, '[이름]님 [몇월] 고생 많으셨습니다'); assert.equal(a.words.none, '');
   assert.deepEqual(call({ op: 'months' }).months, [{ tab: '26/12월 분배', people: 7, sum: 10940020.5, noName: 1 }, { tab: '26/9월 분배', people: 1, sum: 100, noName: 0 }]);
 });
 ok('기본 문구는 관리 시트에서', () => {
-  const s = mt('메시지'), r = s.d.findIndex(x => x && x[1] === '분배금 지급'); s.set(r, 2, '{대상자}님 감사합니다'); assert.equal(call({ op: 'check' }).words.paid, '{대상자}님 감사합니다');
-  s.d.splice(r, 1); assert.equal(call({ op: 'check' }).words.paid, '{대상자}님 {월} 고생 많으셨습니다');
+  const s = mt('메시지'), r = s.d.findIndex(x => x && x[1] === '분배금 지급'); s.set(r, 2, '[이름]님 감사합니다'); assert.equal(call({ op: 'check' }).words.paid, '[이름]님 감사합니다');
+  s.d.splice(r, 1); assert.equal(call({ op: 'check' }).words.paid, '[이름]님 [몇월] 고생 많으셨습니다');
 });
 ok('기기키가 다르면 거절, 만료·비허용', () => {
   const u = mt('사용자'), r = userRow(me.code);
@@ -207,14 +207,14 @@ ok('혈맹 시트에는 기기코드와 기기키가 없음', () => {
   assert(mt('로그_2026').d.some(r => r && String(r[7]) === '군주 ' + me.code));
 });
 ok('앱에서 고친 문구는 혈맹끼리 같이 쓰고 기본으로 되돌림', () => {
-  const text = '{대상자}님 수고하셨어요';
+  const text = '[이름]님 수고하셨어요';
   let a = call({ op: 'word', k: 'paid', text }); assert(a.ok); assert.deepEqual([a.words.paid, a.own], [text, ['paid']]);
   assert.equal(call({ op: 'check', ...sub }).words.paid, text);                       // 부군주에게도
   call({ op: 'word', k: 'paid', text: text + '!', ...sub }); assert.equal(call({ op: 'check' }).words.paid, text + '!'); assert.equal(mt('혈맹 메시지').getLastRow(), 2);
   assert.equal(mt('혈맹 메시지').get(2, 5), '부군주 ' + sub.code);
   mt('혈맹').set(4, 1, ''); const other = { code: 'CLAN-OTHE-R234', key: 'e'.repeat(64) };
-  a = call({ op: 'check', ...other }); assert(a.ok); assert.deepEqual([a.words.paid, a.own], ['{대상자}님 {월} 고생 많으셨습니다', []]);   // 다른 혈맹은 그대로
-  a = call({ op: 'word', k: 'paid' }); assert.deepEqual([a.words.paid, a.own], ['{대상자}님 {월} 고생 많으셨습니다', []]); assert.equal(mt('혈맹 메시지').getLastRow(), 1);
+  a = call({ op: 'check', ...other }); assert(a.ok); assert.deepEqual([a.words.paid, a.own], ['[이름]님 [몇월] 고생 많으셨습니다', []]);   // 다른 혈맹은 그대로
+  a = call({ op: 'word', k: 'paid' }); assert.deepEqual([a.words.paid, a.own], ['[이름]님 [몇월] 고생 많으셨습니다', []]); assert.equal(mt('혈맹 메시지').getLastRow(), 1);
   assert.equal(call({ op: 'word', k: 'none', text: '=1+1' }).words.none, '=1+1'); assert.deepEqual(call({ op: 'word', k: 'none', text: '' }).own, ['none']); call({ op: 'word', k: 'none' });
   assert.equal(call({ op: 'word', k: 'give', text: ' , ' }).ok, false); assert.equal(call({ op: 'word', k: 'paid', text: '가'.repeat(101) }).ok, false); assert.equal(call({ op: 'word', k: '__proto__', text: 'x' }).ok, false);
 });

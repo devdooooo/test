@@ -63,10 +63,40 @@ class Words(
     val none: String
 )
 
-/** {대상자} {월} {개수} {금액} 채우기 */
-fun fill(t: String, name: String, d: Decision) = t
-    .replace("{대상자}", name).replace("{월}", d.month).replace("{개수}", d.n.toString()).replace("{금액}", money(d.n))
-    .replace(Regex("\\s+"), " ").trim()
+/** 문구 안에서 자동으로 바뀌는 자리. token 은 저장할 때만 쓰고 화면에는 색깔 이름표로 보임 */
+enum class Tag(val label: String, val token: String, val sample: String) {
+    NAME("이름", "[이름]", "홍길동"), MONTH("몇 월", "[몇월]", "12월"), ADENA("금액", "[금액]", "1,050,000"), COUNT("개수", "[개수]", "2");
+    companion object {
+        private val any = Regex(values().joinToString("|") { Regex.escape(it.token) })
+        /** 글을 보통 글과 이름표로 나눔 */
+        fun split(s: String): List<Pair<String, Tag?>> {
+            val out = ArrayList<Pair<String, Tag?>>(); var at = 0
+            for (m in any.findAll(s)) {
+                if (m.range.first > at) out += s.substring(at, m.range.first) to null
+                out += m.value to values().first { it.token == m.value }; at = m.range.last + 1
+            }
+            if (at < s.length) out += s.substring(at) to null
+            return out
+        }
+    }
+}
+
+/** 앱에서 고칠 수 있는 문구. samples 의 첫째가 기본, empty = 비었을 때 보여 줄 말 */
+enum class Word(val key: String, val label: String, val tags: List<Tag>, val empty: String, val samples: List<String>) {
+    PAID("paid", "분배금을 준 뒤", listOf(Tag.NAME, Tag.MONTH, Tag.ADENA), "아무 말도 하지 않아요",
+        listOf("[이름]님 [몇월] 고생 많으셨습니다", "[이름]님 [몇월] 분배금 [금액] 아데나 드렸습니다", "[이름]님 [몇월] 분배금 지급했습니다. 감사합니다")),
+    KAOGA("kaoga", "카오개를 준 뒤", listOf(Tag.NAME, Tag.COUNT), "아무 말도 하지 않아요",
+        listOf("[이름]님 카오개 [개수]개 드렸습니다", "[이름]님 카오개 [개수]개 받으세요. 감사합니다", "[이름]님 카오개 지급했습니다")),
+    ALREADY("already", "이미 받은 사람에게", listOf(Tag.NAME, Tag.MONTH), "아무 말도 하지 않아요",
+        listOf("[이름]님은 이미 분배금을 받으셨습니다", "[이름]님 [몇월] 분배금은 이미 드렸습니다", "[이름]님은 지급이 끝났습니다")),
+    EXTRA("extra", "이미 받은 사람에게 덧붙일 말", listOf(Tag.NAME), "덧붙이지 않아요", listOf("", "궁금한 점은 군주에게 물어봐 주세요", "다음 분배 때 뵙겠습니다")),
+    NONE("none", "대상이 아닌 사람에게", listOf(Tag.NAME), "답하지 않아요", listOf("", "[이름]님은 이번 지급 대상이 아닙니다", "[이름]님은 명단에 없습니다. 군주에게 물어봐 주세요"))
+}
+
+/** 이름표를 실제 값으로 채우기 */
+fun fill(t: String, name: String, d: Decision) = Tag.split(t).joinToString("") { (s, tag) ->
+    when (tag) { Tag.NAME -> name; Tag.MONTH -> d.month; Tag.ADENA -> money(d.n); Tag.COUNT -> d.n.toString(); null -> s }
+}.replace(Regex("\\s+"), " ").trim()
 
 fun money(n: Long): String = String.format(java.util.Locale.US, "%,d", n)
 fun norm(s: String) = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFC).filterNot { it.isWhitespace() }.lowercase()

@@ -40,8 +40,7 @@ class Store(ctx: Context) : Journal {
     companion object {
         const val OK = "허용"
         /** 서버에서 아직 못 받았을 때 쓰는 문구 (server/clan-server.gs 의 WORDS 와 같음) */
-        private val BASE = mapOf("paid" to "{대상자}님 {월} 고생 많으셨습니다", "kaoga" to "{대상자}님 카오개 {개수}개 드렸습니다",
-            "already" to "{대상자}님은 이미 분배금을 받으셨습니다", "extra" to "", "none" to "", "give" to "당신에게, 주었습니다")
+        private val BASE = Word.values().associate { it.key to it.samples[0] } + ("give" to "당신에게, 주었습니다")
     }
 
     private fun b(k: String, d: Boolean) = sp.getBoolean(k, d)

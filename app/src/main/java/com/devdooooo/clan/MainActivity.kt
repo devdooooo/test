@@ -209,24 +209,26 @@ class MainActivity : Activity() {
     private fun gives(c: LinearLayout) {
         c.addView(toggle("후원 저장", st.giveOn) { st.giveOn = it; draw() })
         c.addView(text("채팅창에 후원 메시지가 새로 뜨면 분배 시트 '후원' 탭에 그대로 저장해요", 13f, App.SUB))
-        word(c, "give", "찾을 말 (쉼표로 구분)")
+        c.addView(edit("찾을 말", st.word("give")) {
+            ask("찾을 말 (쉼표로 구분)", st.word("give"), "", Alert.MAX, back = if ("give" in st.ownWords) ({ save("give", null) }) else null) { save("give", it.trim()) }
+        }, lp(4))
     }
 
     private fun messages(c: LinearLayout) {
-        word(c, "paid", "분배금 지급"); word(c, "kaoga", "카오개 지급"); word(c, "already", "이미 받음")
-        word(c, "extra", "이미 받음 · 덧붙일 말"); word(c, "none", "대상 아님 · 비우면 답하지 않음")
-        c.addView(text("{대상자} {월} {금액} {개수} 는 자동으로 바뀌어요. 같은 혈맹의 군주·부군주가 함께 써요", 13f, App.SUB), lp(4))
+        for (w in Word.values()) c.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(0, px(7), 0, px(7))
+            val v = st.word(w.key)
+            addView(text(w.label + if (w.key in st.ownWords) "  · 고침" else "", 13f, App.SUB))
+            addView(text("", 15f, if (v.isEmpty()) App.SUB else App.TEXT).apply { text = android.text.TextUtils.concat(if (v.isEmpty()) w.empty else example(v), "  ›") })
+            setOnClickListener { WordEditor(this@MainActivity).show(w, v, w.key in st.ownWords) { save(w.key, it) } }
+        })
+        c.addView(text("홍길동·12월 같은 색 글자는 받는 사람에 맞게 바뀌어요. 같은 혈맹의 군주·부군주가 함께 써요", 13f, App.SUB), lp(4))
     }
 
-    /** 문구 한 줄. 누르면 고치고, 서버에 저장된 뒤에만 화면이 바뀜 */
-    private fun word(c: LinearLayout, k: String, label: String) = c.addView(LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL; setPadding(0, px(7), 0, px(7))
-        addView(text(label + if (k in st.ownWords) "  · 고침" else "", 13f, App.SUB)); addView(text("${st.word(k).ifEmpty { "없음" }}  ›", 15f, App.TEXT))
-        setOnClickListener {
-            fun save(v: String?) { thread { val err = Server(this@MainActivity).setWord(k, v); runOnUiThread { if (!isDestroyed) { if (err != null) tell("저장하지 못했어요\n$err") else draw() } } } }
-            ask(label, st.word(k), "", Alert.MAX, back = if (k in st.ownWords) ({ save(null) }) else null) { save(it.trim()) }
-        }
-    })
+    /** 문구를 서버에 저장. 저장된 뒤에만 화면이 바뀜. null = 기본으로 */
+    private fun save(k: String, v: String?) {
+        thread { val err = Server(this).setWord(k, v); runOnUiThread { if (!isDestroyed) { if (err != null) tell("저장하지 못했어요\n$err") else draw() } } }
+    }
 
     private fun lookup(c: LinearLayout) {
         c.addView(text("이름을 넣으면 무엇을 줄지 미리 보여 줘요. 시트는 바뀌지 않아요", 13f, App.SUB))

@@ -88,7 +88,7 @@ class ScreenTest {
         admin(); st.picked = setOf("26/12월 분배"); st.payOn = true; st.alertsOn = true
         st.alerts = listOf(Alert("1", true, "8시 보탐 대기입니다", true, 20, 30, 0), Alert("2", false, "혈맹 창고 정리해 주세요", false, 0, 0, 60))
         val t = open("admin")
-        assertTrue(t, "26/12월  ·  남은 31명 · 9,530,000" in t && "모두 지급" in t && "@8시 보탐 대기입니다" in t && "60분마다" in t && "혈맹 · 군주 · 2027.01.22까지" in t && "26/12월" in t.substringBefore("카오개"))
+        assertTrue(t, "26/12월  ·  남은 31명 · 9,530,000" in t && "모두 지급" in t && "@8시 보탐 대기입니다" in t && "60분마다" in t && "혈맹 · 군주 · 2027.01.22까지" in t && "26/12월" in t.substringBefore("카오개") && "홍길동님 12월 고생 많으셨습니다" in t && "[" !in t && "{" !in t)
     }
 
     /** 알림 추가 창을 띄워 두 모양(정한 시각, 몇 분마다)을 그림 */
@@ -114,12 +114,25 @@ class ScreenTest {
         assertTrue(st.paying); for (s in listOf("비허용", "만료", "")) { st.state = s; assertFalse(st.paying) }
     }
 
+    private fun all(v: View): List<View> = listOf(v) + if (v is ViewGroup) (0 until v.childCount).flatMap { all(v.getChildAt(it)) } else emptyList()
+
     @Test fun 문구_고치기_창() {
-        admin(); st.wordJson = """{"paid":"{대상자}님 수고하셨어요"}"""; st.ownWords = setOf("paid")
+        admin()
         val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
-        (find(a.window.decorView, "{대상자}님 수고하셨어요")!!.parent as View).performClick(); shadowOf(Looper.getMainLooper()).idle()
-        val v = ShadowDialog.getLatestDialog().window!!.decorView; shot(v, "word"); val t = texts(v)
-        assertTrue(t, "분배금 지급" in t && "수고하셨어요" in t && "기본으로" in t && "저장" in t)
+        var saved: String? = "아직"
+        val d = WordEditor(a).show(Word.PAID, "[이름]님 [몇월] 고생 많으셨습니다", true) { saved = it }; val v = d.window!!.decorView
+        shot(v, "word_pick"); assertTrue(texts(v), "홍길동님 12월 고생 많으셨습니다" in texts(v) && "기본으로" in texts(v)); assertFalse(texts(v).contains('[') || texts(v).contains('{'))
+        find(v, "직접 쓰기")!!.performClick()
+        val e = all(v).filterIsInstance<ChipEdit>().single()
+        assertEquals("[이름]님 [몇월] 고생 많으셨습니다", e.text.toString())
+        // 이름표 끝에서 한 글자 지우면 통째로 지워짐
+        e.text.delete(3, 4); assertEquals("님 [몇월] 고생 많으셨습니다", e.text.toString())
+        e.setSelection(0); find(v, "+ 이름")!!.performClick(); assertEquals("[이름]님 [몇월] 고생 많으셨습니다", e.text.toString())
+        e.setSelection(2); assertEquals(4, e.selectionStart)   // 이름표 가운데로 커서가 못 들어감
+        e.setSelection(e.length()); e.append(" "); find(v, "+ 금액")!!.performClick()
+        assertTrue(texts(v), "홍길동님 12월 고생 많으셨습니다 1,050,000" in texts(v)); shot(v, "word_own")
+        d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick(); shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("[이름]님 [몇월] 고생 많으셨습니다 [금액]", saved)
     }
 
     @Test fun 교환은_아직_잠겨_있음() { assertFalse(TradeScreen.READY); assertNull(TradeScreen.ui(Robolectric.buildService(TapService::class.java).get())) }

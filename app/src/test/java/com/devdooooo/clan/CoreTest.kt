@@ -6,7 +6,7 @@ import java.util.Calendar
 
 class CoreTest {
     private val pay = Decision("pay", "분배금", "26/12월 분배", "12월", 500000, "혈맹가람")
-    private val words = Words("{대상자}님 {월} 고생 많으셨습니다", "{대상자}님 카오개 {개수}개 드렸어요", "{대상자}님은 이미 받으셨습니다", "추가", "{대상자}님은 대상자가 아닙니다")
+    private val words = Words("[이름]님 [몇월] 고생 많으셨습니다", "[이름]님 카오개 [개수]개 드렸어요", "[이름]님은 이미 받으셨습니다", "추가", "[이름]님은 대상자가 아닙니다")
 
     private inner class Fake(var d: Decision = pay) : TradeUi, Desk, Journal {
         val did = ArrayList<String>(); val said = ArrayList<String>(); val logs = ArrayList<String>()
@@ -159,5 +159,11 @@ class CoreTest {
     @Test fun 로그인_화면으로_넘기면_이유를_알림() = fake(moved) { port, _ ->
         val e = runCatching { Http.post(java.net.URL("http://127.0.0.1:$port/exec"), "{}") { false } }.exceptionOrNull()
         assertTrue(e?.message.orEmpty(), "모든 사용자" in e?.message.orEmpty())
+    }
+
+    @Test fun 문구의_이름표() {
+        val d = Decision("pay", Decision.PAY, "", "12월", 1050000)
+        assertEquals("[가]람님 12월 1,050,000", fill("[이름]님  [몇월] [금액]", "[가]람", d)); assertEquals("[금액]님", fill("[이름]님", "[금액]", d))
+        for (w in Word.values()) for (s in w.samples) assertTrue(s, s.length <= Alert.MAX && Tag.split(s).mapNotNull { it.second }.all { it in w.tags } && !Regex("[\\[\\]{}]").containsMatchIn(Tag.split(s).filter { it.second == null }.joinToString("") { it.first }))
     }
 }
