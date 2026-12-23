@@ -50,6 +50,26 @@ class CaptureService : Service() {
         fun fast() = SystemClock.uptimeMillis() < fastUntil
         /** 마지막으로 새 화면(프레임)이 들어온 시각 — 오래 안 오면 화면이 멈춘 것 */
         @Volatile var frameAt = 0L
+        /**
+         * 다시 연결해도 화면이 안 와서 이 공유로는 더 볼 수 없음 → 사용자에게 화면 공유를 새로 허용받아야 함.
+         * 새 화면이 다시 들어오면 저절로 풀림
+         */
+        @Volatile var broken = false
+            internal set
+        /** 앱이 스스로 끄는 이유 (끊긴 이유 기록용). null = 밖에서 끊음 */
+        @Volatile private var closing: String? = null
+
+        /** 화면 공유를 끔 */
+        fun end(ctx: android.content.Context, why: String) {
+            closing = why
+            active = false; broken = false
+            ctx.stopService(Intent(ctx, CaptureService::class.java))
+        }
+
+        /** 끊긴 채 남아 있는 공유를 정리 → 이어서 화면 공유 허용 창이 다시 뜸 */
+        fun endIfBroken(ctx: android.content.Context) {
+            if (active && broken) { end(ctx, "굳은 공유 정리"); Notice.show(ctx, "화면 공유가 끊겨 있었어요. 다시 허용해 주세요", long = true) }
+        }
         private var lastZone = Zone.UNKNOWN
         private var lastZoneAt = 0L
         private var keptAt = 0L
@@ -63,6 +83,10 @@ class CaptureService : Service() {
     private var curW = 0
     private var curH = 0
     private val relink = Relink()
+    /** 마지막으로 정상으로 들어온 화면이 새까맸는지 */
+    private var wasBlank = false
+    private var markedAt = 0L
+    private var ended = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -84,9 +108,13 @@ class CaptureService : Service() {
         val mpm = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         projection = mpm.getMediaProjection(code, data).apply {
             registerCallback(object : MediaProjection.Callback() {
-                override fun onStop() { stopSelf() }
+                override fun onStop() { noteEnd("안드로이드가 중지"); stopSelf() }
+                override fun onCapturedContentVisibilityChanged(isVisible: Boolean) { DLog.i("📡 공유하는 화면 ${if (isVisible) "보임" else "안 보임"}") }
+                override fun onCapturedContentResize(width: Int, height: Int) { DLog.i("📡 공유하는 화면 크기 ${width}x$height") }
             }, h)
         }
+        closing = null; broken = false
+        ShareLog.started(this)
         setupDisplay()
         active = true
         h.post(loop)
@@ -144,7 +172,11 @@ class CaptureService : Service() {
             vd = projection?.createVirtualDisplay(
                 "turnhunt", curW, curH, dpi,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-                newReader.surface, null, h
+                newReader.surface, object : VirtualDisplay.Callback() {
+                    override fun onPaused() { DLog.i("📡 화면 복사 쉼") }
+                    override fun onResumed() { DLog.i("📡 화면 복사 다시 시작") }
+                    override fun onStopped() { DLog.i("📡 화면 복사 끝남") }
+                }, h
             )
         } else {
             vd?.surface = newReader.surface
@@ -156,12 +188,21 @@ class CaptureService : Service() {
 
     /**
      * 새 화면이 한동안 안 들어오면 화면 통로(ImageReader)를 새로 만들어 다시 연결. 화면 허용은 그대로라 다시 묻지 않음.
-     * 다른 화면 공유(PC 화면 창 등)가 끊길 때 우리 쪽 화면까지 같이 굳는 일이 있었음 (태블릿 12/23)
+     * 다른 화면 공유(PC 화면 창 등)가 끊길 때 우리 쪽 화면까지 같이 굳는 일이 있었음 (태블릿 12/23).
+     * AOSP(14~) 코드로는 다른 화면 복사가 끝날 때 우리 화면 복사 정보까지 지워지는데(ContentRecordingController),
+     * 그러면 여기서 되살릴 수 없고 같은 허용으로 화면을 새로 만드는 것도 막혀 있음 → 두 번 해 보고 안 되면 [broken].
+     * 다른 이유로 굳은 것은 살아날 수 있어 다시 연결은 그대로 해 봄
      */
     private fun relinkIfStuck() {
         val v = vd ?: return
-        if (!getSystemService(android.os.PowerManager::class.java).isInteractive) return
-        if (!relink.due(SystemClock.uptimeMillis(), frameAt)) return
+        // 화면이 꺼져 있으면 새 화면이 없는 게 정상 → 켜진 뒤부터 다시 셈
+        if (!getSystemService(android.os.PowerManager::class.java).isInteractive) { relink.reset(SystemClock.uptimeMillis()); return }
+        val due = relink.due(SystemClock.uptimeMillis(), frameAt)
+        if (relink.broken != broken) {
+            broken = relink.broken
+            DLog.i(if (broken) "📡 다시 연결해도 화면이 안 들어옴 → 화면 공유가 끊긴 것으로 봄 (새로 허용해야 함)" else "📡 화면이 다시 들어옴")
+        }
+        if (!due) return
         DLog.i("📡 새 화면이 안 들어옴 → 화면 다시 연결 (${relink.tries}번째)")
         // 껐다가 바로 켜면 시스템이 꺼진 걸 모르고 굳은 화면을 그대로 이어 줌 (v0.47.1 태블릿: 0.01초 간격, 4번 다 실패)
         // → 잠깐 꺼 둔 뒤 켜서 화면 복사를 처음부터 다시 시작하게 함
@@ -186,7 +227,8 @@ class CaptureService : Service() {
                 val img = reader?.acquireLatestImage()
                 if (img != null) {
                     val at = SystemClock.uptimeMillis()
-                    if (relink.fresh(at)) frameAt = at
+                    val blank = isBlank(img)
+                    if (relink.fresh(at)) { frameAt = at; wasBlank = blank } else relink.seen(at, blank && !wasBlank)
                     try {
                         // 세로 화면(다른 앱)에서는 판독하지 않음
                         // 리포트 창이 게임을 가리는 동안은 판독을 바꾸지 않음 (가려진 화면을 HP 0 등으로 읽지 않게)
@@ -205,9 +247,28 @@ class CaptureService : Service() {
                     } finally { img.close() }
                 }
                 aliveAt = SystemClock.uptimeMillis()
+                if (aliveAt - markedAt > 60_000) { markedAt = aliveAt; ShareLog.alive(this@CaptureService) }
             } catch (_: Exception) { }
             h.postDelayed(this, if (fast()) 50 else if (Recorder.on) 100 else 250)
         }
+    }
+
+    /** 화면이 통째로 새까만지 (띄엄띄엄 봄) */
+    private fun isBlank(img: android.media.Image): Boolean {
+        val plane = img.planes[0]; val buf = plane.buffer
+        for (j in 1..12) for (i in 1..16) {
+            val o = (img.height * j / 13) * plane.rowStride + (img.width * i / 17) * plane.pixelStride
+            if (o + 2 >= buf.capacity()) continue
+            for (k in 0..2) if ((buf.get(o + k).toInt() and 0xff) > 12) return false
+        }
+        return true
+    }
+
+    /** 끊긴 이유를 한 번만 기록 */
+    @Synchronized private fun noteEnd(how: String) {
+        if (ended || projection == null) return
+        ended = true
+        ShareLog.ended(this, how, closing)
     }
 
     /** 이미지 찾기용으로 화면 복사 (줄 끝 여백 포함 폭, 버퍼에 다 들어가는 줄까지만) */
@@ -237,9 +298,10 @@ class CaptureService : Service() {
     }
 
     override fun onDestroy() {
+        noteEnd(if (closing != null) "앱이 끔" else "화면 감지 서비스가 꺼짐")
         if (::h.isInitialized) runCatching { h.removeCallbacksAndMessages(null); h.post { Recorder.close() } }
         synchronized(lock) { bmp?.recycle(); bmp = null }
-        active = false
+        active = false; broken = false
         reading = null
         vd?.release(); vd = null
         reader?.close(); reader = null
@@ -249,23 +311,48 @@ class CaptureService : Service() {
     }
 }
 
-/** 화면이 굳었는지 보고 다시 연결할 때를 정함 */
+/**
+ * 화면이 굳었는지 보고 다시 연결할 때를 정함.
+ * 연결이 살아 있으면 멈춘 화면이라도 다시 연결할 때 한 장은 들어옴 → 두 번 이어서 한 장도 안 오면 [broken]
+ */
 class Relink {
     private var at = 0L
     var tries = 0
         private set
+    /** 다시 연결했는데 화면이 한 장도 안 온 횟수 (이어서) */
+    private var misses = 0
+    /** 마지막 다시 연결 뒤에 화면이 들어왔는지 */
+    private var answered = false
+    val broken get() = misses >= MISS
+
+    /** 화면이 꺼져 있는 동안: 지금부터 다시 셈. 끊긴 것으로 본 뒤에는 새 화면이 와야 풀림 */
+    fun reset(now: Long) { at = now; if (!broken) { tries = 0; misses = 0 } }
 
     /** 새 화면이 [WAIT] 동안 없으면 true. 계속 안 되면(원래 안 움직이는 화면일 수 있음) 드물게 */
     fun due(now: Long, frameAt: Long): Boolean {
         if (at == 0L) at = now
-        if (frameAt > at) tries = 0
-        if (now - maxOf(frameAt, at) < (if (tries < 3) WAIT else SLOW)) return false
-        at = now; tries++
+        if (frameAt > at) { tries = 0; misses = 0 }
+        val wait = when {
+            tries == 0 -> WAIT
+            broken -> SLOW
+            !answered -> RETRY
+            tries < 3 -> WAIT
+            else -> SLOW
+        }
+        if (now - maxOf(frameAt, at) < wait) return false
+        if (tries > 0) misses = if (answered) 0 else misses + 1
+        at = now; tries++; answered = false
         return true
     }
+
+    /** 다시 연결한 직후 들어온 화면. [lost] = 전에는 보이던 화면이 새까맣게 옴 → 빈 화면이라 들어온 것으로 안 침 */
+    fun seen(now: Long, lost: Boolean) { if (now - at >= OFF && !lost) answered = true }
 
     /** 다시 연결하면 멈춘 화면도 한 장은 들어오므로, 그 직후의 화면은 '움직임'으로 치지 않음 (연결 끊김 30초 감시를 속이지 않게) */
     fun fresh(now: Long) = tries == 0 || now - at > SETTLE
 
-    companion object { const val WAIT = 8_000L; const val SLOW = 30_000L; const val OFF = 1_000L; const val SETTLE = OFF + 1_500L }
+    companion object {
+        const val WAIT = 8_000L; const val RETRY = 5_000L; const val SLOW = 30_000L
+        const val OFF = 1_000L; const val SETTLE = OFF + 1_500L; const val MISS = 2
+    }
 }

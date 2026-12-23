@@ -14,4 +14,5 @@ object App : AppSpec {
 
     override val clearAdminWhenRevoked = true
     override val startOnFirstFrame = true
+    override val homeKeys = listOf(listOf(Spot.BER, Spot.RETURN), listOf(Spot.INN_KEY))
 }

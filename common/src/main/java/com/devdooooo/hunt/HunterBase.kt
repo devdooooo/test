@@ -134,6 +134,7 @@ abstract class HunterBase(protected val svc: TapService) {
 
     /** 감시 중에 부름. 죽었으면 Died, HP 0 인데 창이 안 뜨면 Stop, 살아 있는데 창이 열려 있으면 창만 닫음 */
     protected suspend fun checkDeath(r: Reading?) {
+        if (CaptureService.broken) stopBlind(r)
         if (r == null) return
         if (r.hp >= 10) hpSeen = true
         val t = now()
@@ -152,6 +153,37 @@ abstract class HunterBase(protected val svc: TapService) {
                 throw Stop("💀 HP가 0인데 리스타트 창이 안 보여서 멈췄어요. 게임 화면을 확인해 주세요", fatal = true)
             }
         }
+    }
+
+    protected open val homeWaitMs = 4000L
+    /** 누를 수 있으면 누르고 true (버튼을 안 정했거나 화면이 잠겨 터치가 안 되면 false) */
+    protected open suspend fun pressHome(s: Spot) = p.key(s) != Key.NONE && svc.canTapNow() && svc.hunter.press(s, 0)
+
+    /**
+     * 화면 공유가 끊겨 더는 볼 수 없음 → 사냥터에 서 있지 않게 귀환 버튼만 눌러 보고 멈춤.
+     * 터치는 접근성이라 화면을 못 봐도 됨. 다만 도착했는지는 확인할 수 없음
+     */
+    private suspend fun stopBlind(r: Reading?): Nothing {
+        val pressed = ArrayList<String>()
+        dying = true   // 누르는 동안 감시를 쉼 (여기로 다시 들어오지 않게)
+        try {
+            DLog.i("📡 화면 공유 끊김 → 멈춤 · 마지막 판독 ${r?.text()}")
+            if (r?.zone != Zone.SAFE) {
+                setStatus("📡 화면 공유가 끊김 → 귀환 누름")
+                for (group in App.homeKeys) for (s in group) {
+                    val ok = try { pressHome(s) }
+                        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (e: Danger) { true }   // 누른 뒤 기다리다가 굳은 화면의 HP를 보고 난 것
+                        catch (e: Exception) { DLog.i("  [${s.short}] 못 누름: ${e.message}"); false }
+                    if (ok) { pressed += s.short; delay(homeWaitMs); break }   // [시간 필요] 귀환하는 시간. 화면을 못 봐서 고정
+                }
+            }
+        } finally { dying = false }
+        throw Stop("📡 화면 공유가 끊겨서 멈췄어요. ▶ 를 누르면 다시 허용할 수 있어요\n" + when {
+            r?.zone == Zone.SAFE -> "마지막으로 본 곳은 안전한 곳이었어요"
+            pressed.isEmpty() -> "⚠ 귀환을 못 눌렀어요. 캐릭터가 사냥터에 있을 수 있으니 바로 확인해 주세요"
+            else -> "누른 버튼: ${pressed.joinToString(", ")}. 도착했는지는 못 봤으니 캐릭터 위치를 확인해 주세요"
+        }, fatal = true)
     }
 
     /** Restart 를 누르고 창이 사라졌는지 확인 (3번까지). HP가 돌아와 있으면 누르지 않음 */
@@ -675,8 +707,35 @@ abstract class HunterBase(protected val svc: TapService) {
 
     protected suspend fun waitImage(name: String, ms: Long): Boolean {
         val end = now() + ms
-        while (now() < end) { if (seen(name)) return true; pause(poll) }
+        while (now() < end) {
+            val s = CaptureService.seq
+            if (seen(name)) return true
+            nextFrame(s)
+        }
         return false
+    }
+
+    /** [seq] 다음 새 화면이 들어올 때까지 (최대 [ms]). 같은 화면을 또 뒤지지 않고, 새 화면은 들어오는 대로 봄 (예전: 0.15초 고정) */
+    protected suspend fun nextFrame(seq: Long, ms: Long = 300) {
+        CaptureService.wantAt = realNow()
+        val end = now() + ms
+        do pause(40) while (now() < end && CaptureService.seq == seq)
+    }
+
+    /** '발을 내딛는다'를 누른 직후 부름: 대화창이 닫힌 것을 보고, 안 닫혔으면 한 번 더 누름. [settle] = 누른 뒤 최소 대기 */
+    protected suspend fun confirmStep(settle: Long): Boolean {
+        val w = StepWatch(now())
+        while (true) {
+            val s = CaptureService.seq
+            nextFrame(s)
+            val h = find("OPT_STEP")
+            when (w.feed(now(), h != null)) {
+                StepWatch.Act.WAIT -> {}
+                StepWatch.Act.AGAIN -> if (h != null) { DLog.i("  '발을 내딛는다' 창이 그대로 → 한 번 더 누름"); svc.tap(h.x, h.y) }
+                StepWatch.Act.GONE -> { pause(w.left(now(), settle)); return true }
+                StepWatch.Act.STUCK -> { DLog.i("  '발을 내딛는다'를 두 번 눌러도 창이 안 닫힘"); return false }
+            }
+        }
     }
 
     /** 대화창 닫기 (ESC) */

@@ -52,6 +52,9 @@ interface AppSpec {
     /** 기록이 없을 때 안내 (…을/를 한 번 돌고) */
     val emptyReportHunt: String get() = hunt
 
+    /** 화면을 볼 수 없을 때 누를 귀환 버튼. 묶음마다 정해 둔 첫 버튼을 한 번씩 누름 */
+    val homeKeys: List<List<Spot>> get() = listOf(listOf(Spot.INN_KEY))
+
     /** 문제 신고에 같이 보내는 활동 기록 */
     fun recentEvents(ctx: Context): String = ""
     /** 사냥 기록에 넣는 [from] 이후 활동 횟수 한 줄 (null = 안 넣음) */

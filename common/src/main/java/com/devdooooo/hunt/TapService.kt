@@ -73,6 +73,7 @@ abstract class TapService : AccessibilityService() {
     override fun onServiceConnected() {
         instance = this
         DLog.init(this); LiveLog.resume(this)
+        ShareLog.checkKilled(this)
         Prefs(this).running = false
         showOverlay()
         h.post(statusTick)
@@ -127,7 +128,7 @@ abstract class TapService : AccessibilityService() {
 
     // ---------- 터치 ----------
     /** 터치해도 되는 상태: 퍼플이 떠 있고, 가로 화면이고, 화면이 켜져 있고, 잠금이 풀려 있음 */
-    private fun canTapNow(): Boolean {
+    internal fun canTapNow(): Boolean {
         if (!Util.isLandscape(this) || front.blocksTap()) return false
         val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
         if (!pm.isInteractive) return false
@@ -271,6 +272,10 @@ abstract class TapService : AccessibilityService() {
 
     /** 사냥이 멈춤 (오류 또는 목표 완료) → 알림 + 진동 */
     open fun onHuntEnded(msg: String, done: Boolean) {
+        ShareLog.huntEnded()
+        // 화면 공유가 끊겨서 멈췄으면 어떤 상태에서 끊겼는지도 알려 줌
+        @Suppress("NAME_SHADOWING")
+        val msg = msg + (ShareLog.lastWhy?.takeIf { !done && !CaptureService.active }?.let { "\n${it.text}" } ?: "")
         Recorder.stop()   // 오류·완료로 끝나면 녹화도 멈춤
         DLog.i("■ ${if (done) "완료" else "정지"}: $msg · 판독 ${CaptureService.reading?.text()} · 이미지 ${Vision.last}")
         DLog.shot("stop", force = true)
@@ -282,6 +287,8 @@ abstract class TapService : AccessibilityService() {
         updateStatusText("${if (done) "완료" else "정지"}: $msg")
         alert(if (done) "${App.hunt} 완료" else "${App.hunt} 정지", msg)
         if (msg.startsWith("🔑")) startActivity(Intent(this, LicenseActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        // 굳은 공유를 남겨 두면 ▶ 를 다시 눌러도 굳은 화면을 봄 → 끄고, 다음 ▶ 때 허용 창을 다시 띄움
+        if (CaptureService.broken) CaptureService.end(this, "굳은 공유 정리")
     }
 
     fun alert(title: String, msg: String) {
@@ -634,6 +641,7 @@ abstract class TapService : AccessibilityService() {
      */
     fun scanKeys() {
         if (!Util.isLandscape(this)) { Notice.show(this, "퍼플 게임 화면(가로)에서 눌러 주세요"); return }
+        CaptureService.endIfBroken(this)
         if (!CaptureService.active) {
             CaptureService.startAfterReady = false
             startActivity(Intent(this, ProjectionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -823,6 +831,7 @@ object Controller {
             return false
         }
         wifiAskedAt = 0L
+        CaptureService.endIfBroken(ctx)
         // 화면 캡처가 없으면 녹화 허용 창 → 허용되면 자동 시작
         if (!CaptureService.active) {
             CaptureService.startAfterReady = true
@@ -851,7 +860,7 @@ object Controller {
     /** 완전 종료: 캡처 끄고 플로팅 바도 닫기 */
     fun exit(ctx: Context) {
         pause(ctx)
-        ctx.stopService(Intent(ctx, CaptureService::class.java))
+        CaptureService.end(ctx, "종료 누름")
         TapService.instance?.hideOverlay()
     }
 }
