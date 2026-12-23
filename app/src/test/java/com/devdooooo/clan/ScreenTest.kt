@@ -59,7 +59,7 @@ class ScreenTest {
 
     @Test fun 교환은_아직_잠겨_있음() { assertFalse(TradeScreen.READY); assertNull(TradeScreen.ui(Robolectric.buildService(TapService::class.java).get())) }
 
-    @Test fun 기본값은_모두_꺼짐() { assertFalse(st.payOn || st.kaogaOn || st.alertsOn || st.giveOn) }
+    @Test fun 기본값은_모두_꺼짐() { assertFalse(st.replyNone || st.payOn || st.kaogaOn || st.alertsOn || st.giveOn) }
 
     @Test fun 끝나지_않은_지급이_남음() {
         st.put("id1", "가람", "분배금"); assertFalse(Store(ctx).unfinished()!!.getBoolean("armed"))

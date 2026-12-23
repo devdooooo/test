@@ -68,7 +68,7 @@ class Store(ctx: Context) : Journal {
     var msgAlready: String get() = s("msgAlready", "{대상자}님은 이미 분배금을 받으셨습니다"); set(v) = set("msgAlready", v)
     var msgExtra: String get() = s("msgExtra", ""); set(v) = set("msgExtra", v)
     var msgNone: String get() = s("msgNone", "{대상자}님은 대상자가 아닙니다"); set(v) = set("msgNone", v)
-    var replyNone: Boolean get() = b("replyNone", true); set(v) = set("replyNone", v)
+    var replyNone: Boolean get() = b("replyNone", false); set(v) = set("replyNone", v)
     fun words() = Words(msgPaid, msgKaoga, msgAlready, msgExtra, msgNone, replyNone)
 
     // ---- 알림 ----
