@@ -28,4 +28,19 @@ class SettingsPage {
     /** 아래쪽 탭을 골라 그 화면을 실제로 배치 */
     fun tab(i: Int) { val bar = (a.window.decorView.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup).getChildAt(2) as ViewGroup
         bar.getChildAt(i).performClick(); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
+
+    /** 제목을 눌러 접거나 펼침 */
+    fun fold(v: View, name: String) { all(v).first { it.contentDescription?.startsWith("$name, ") == true }.performClick(); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
+    /** 나란히 놓인 큰 버튼의 글자가 모두 한 줄이고 잘리지 않는지 */
+    fun oneLine(v: View) = all(v).filterIsInstance<TextView>().filter { it.maxLines == 1 && it.contentDescription != null && it.hasOnClickListeners() && it !is android.widget.EditText }.also { check(it.isNotEmpty()) }.forEach {
+        check(it.lineCount == 1 && it.layout.getLineEnd(0) == it.text.length && it.layout.getLineWidth(0) <= it.width - it.paddingLeft - it.paddingRight + 1) { "${it.text}: ${it.lineCount}줄 ${it.layout.getLineWidth(0)} / ${it.width}" }
+    }
+
+    fun picture(v: View, name: String) { // TEMP
+        v.viewTreeObserver.dispatchOnPreDraw() // TEMP
+        val b = android.graphics.Bitmap.createBitmap(v.width, v.height, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(App.theme.bg) } // TEMP
+        v.draw(android.graphics.Canvas(b)); val o = java.io.ByteArrayOutputStream() // TEMP
+        android.graphics.Bitmap.createScaledBitmap(b, 576, v.height * 576 / v.width, true).compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, o) // TEMP
+        java.util.Base64.getEncoder().encodeToString(o.toByteArray()).chunked(3000).forEach { println("IMG|$name|$it") } // TEMP
+    } // TEMP
 }

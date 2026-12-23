@@ -20,6 +20,8 @@ class LicensePageTest {
         check(home.getChildAt(home.childCount - 1) === lic)
         val top = g.all(home).filterIsInstance<android.widget.TextView>().first { it.text.contains("눌러서 인증하러 가기") }
         check(home.indexOfChild(top) == 0)
+        // 접혀 있다가 맨 위 한 줄을 누르면 펼쳐짐
+        check(g.texts(lic).none { it.startsWith("🔑") }); top.performClick(); check(g.texts(lic).any { it.startsWith("🔑") })
         // 인증된 기기는 한 줄이 안 보임
         g.app.getSharedPreferences("lic", 0).edit().putString("serverUrl", "https://x").putLong("sAt", System.currentTimeMillis()).putString("sExpiry", "20991231").commit()
         check(License.isLicensed(g.app))

@@ -36,6 +36,10 @@ abstract class PrefsBase(ctx: Context) {
     protected fun pb(k: String, v: Boolean) = sp.edit().putBoolean(k, v).apply()
     protected fun pi(k: String, v: Int) = sp.edit().putInt(k, v).apply()
 
+    // ---- 설정 화면에서 펼쳐 둔 칸 ----
+    fun isOpen(key: String, d: Boolean) = b("open_$key", d)
+    fun setOpen(key: String, v: Boolean) = pb("open_$key", v)
+
     // ---- 위치 (화면 비율 0..1 로 저장 → 해상도가 달라도 같은 자리) ----
     fun fx(s: Spot) = if (sp.contains("x_${s.name}")) sp.getFloat("x_${s.name}", s.fx) else defFx(s)
 

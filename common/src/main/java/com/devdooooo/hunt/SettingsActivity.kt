@@ -70,6 +70,7 @@ abstract class SettingsActivity : Activity() {
     override fun onResume() {
         super.onResume()
         OtherBar.use(this)
+        if (!isA11yOn()) setupFold.show(true)   // 아직 할 설정이 있으면 접어 두었어도 보이게
         refresh()
         // 설치 화면에서 돌아왔는데 버전이 그대로면 → 설치가 안 된 것 → 권한 바로가기 안내
         if (installAt > 0 && System.currentTimeMillis() - installAt > 2500) {
@@ -107,6 +108,7 @@ abstract class SettingsActivity : Activity() {
         keyButtons.forEach { (sp, tv) -> tv.text = keyText(sp) }
         logText.text = DLog.sizeText()
         onRefresh()
+        folds.forEach { it.update() }
         showLicense()
         Thread {
             License.checkOnline(this)
@@ -127,6 +129,7 @@ abstract class SettingsActivity : Activity() {
         licTop.visibility = if (ok) android.view.View.GONE else android.view.View.VISIBLE
         licTop.text = License.statusText(this) + "\n눌러서 인증하러 가기 ▼"
         licTop.setTextColor(if (can) ACCENT_DARK else DANGER)
+        licFold.update()
     }
 
     /** 지금 화면을 그릴 때 관리자였는지 */
@@ -152,7 +155,7 @@ abstract class SettingsActivity : Activity() {
     }
 
     protected fun keyRow(parent: LinearLayout, sp: Spot) {
-        if (parent.childCount > 1) divider(parent)
+        if (parent.childCount > 0) divider(parent)
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(4), 0, px(4)) }
         row.addView(TextView(this).apply { text = sp.label + if (sp.required) " *" else ""; textSize = 14f; setTextColor(TEXT) },
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -331,6 +334,71 @@ abstract class SettingsActivity : Activity() {
         return c
     }
 
+    /** 접고 펼치는 칸의 제목·요약·내용. [summary] = 접혀 있을 때 보이는 지금 값 한 줄 */
+    protected inner class Fold(private val key: String, private val def: Boolean, private val head: android.view.View, private val name: String,
+                               private val arrow: TextView, private val sum: TextView, val body: LinearLayout, private val summary: () -> String) {
+        private var on = p.isOpen(key, def)
+        init { val tap = android.view.View.OnClickListener { p.setOpen(key, !on); show(!on) }; head.setOnClickListener(tap); sum.setOnClickListener(tap); show(on) }
+        /** 저장하지 않고 펼치거나 접기 */
+        fun show(open: Boolean) {
+            on = open
+            body.visibility = if (on) android.view.View.VISIBLE else android.view.View.GONE
+            arrow.text = if (on) "접기 ▲" else "펼치기 ▼"
+            head.contentDescription = "$name, " + if (on) "펼쳐짐" else "접힘"
+            update()
+        }
+        fun update() {
+            val s = if (on) "" else summary()
+            sum.text = s; sum.visibility = if (s.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
+        }
+    }
+    private val folds = ArrayList<Fold>()
+    /** 가장 마지막에 만든 접는 칸 */
+    protected val lastFold get() = folds.last()
+
+    private fun arrowText() = TextView(this).apply { textSize = 13f; setTextColor(ACCENT); typeface = Typeface.DEFAULT_BOLD; setPadding(px(8), 0, 0, 0) }
+    private fun sumText() = TextView(this).apply {
+        textSize = 14f; setTextColor(SUB); setSingleLine(); ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, px(2), 0, px(4))
+    }
+    private fun foldBody() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+    /** 제목을 누르면 접고 펼치는 카드 (Doo 12/23). 돌려주는 칸에 내용을 넣음. 펼친 상태는 기억함 */
+    protected fun fold(head: String, open: Boolean = false, summary: () -> String = { "" }): LinearLayout {
+        val c = card(head)
+        c.setPadding(px(18), px(8), px(18), px(10))
+        val row = c.getChildAt(0) as LinearLayout
+        row.minimumHeight = px(44)
+        (row.getChildAt(1) as TextView).layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        val arrow = arrowText(); row.addView(arrow)
+        val sum = sumText(); c.addView(sum)
+        val body = foldBody(); c.addView(body)
+        folds += Fold(head, open, row, head, arrow, sum, body, summary)
+        return body
+    }
+
+    /** 카드 안에서 물건 하나를 접고 펼치는 칸 */
+    protected fun foldItem(parent: LinearLayout, name: String, key: String, summary: () -> String): LinearLayout {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(px(12), px(4), px(12), px(8))
+            background = GradientDrawable().apply { setColor(CARD); cornerRadius = 14 * dp; setStroke(px(1), LINE) }
+        }
+        parent.addView(box, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = px(8) })
+        val arrow = arrowText()
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = px(44)
+            addView(TextView(this@SettingsActivity).apply { text = name; textSize = 18f; setTextColor(TEXT); typeface = Typeface.DEFAULT_BOLD }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(arrow)
+        }
+        val sum = sumText(); val body = foldBody()
+        box.addView(row); box.addView(sum); box.addView(body)
+        folds += Fold(key, false, row, name, arrow, sum, body, summary)
+        return body
+    }
+
+    protected fun onOff(v: Boolean) = if (v) "켜짐" else "꺼짐"
+    /** 접힌 줄에 보이는 개수 유지 값 */
+    protected fun keepText(on: Boolean, less: Int, keep: Int) = if (on && less > 0) "$less 미만 → $keep" else "안 삼"
+
     /** 버튼: primary = 주 색 채움(흰 글자), 아니면 연한 색 */
     protected fun button(parent: LinearLayout, label: String, primary: Boolean = false, onClick: () -> Unit) = TextView(this).apply {
         text = label; textSize = 14.5f; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
@@ -351,7 +419,7 @@ abstract class SettingsActivity : Activity() {
     }
 
     protected fun num(parent: LinearLayout, label: String, value: Int, save: (Int) -> Unit) {
-        if (parent.childCount > 1) divider(parent)
+        if (parent.childCount > 0) divider(parent)
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(8), 0, px(8)) }
         row.addView(TextView(this).apply { text = label; textSize = 14f; setTextColor(TEXT); setLineSpacing(0f, 1.15f) },
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = px(10) })
@@ -376,12 +444,15 @@ abstract class SettingsActivity : Activity() {
         labels.forEachIndexed { i, label ->
             val on = i == selected
             row.addView(TextView(this).apply {
-                text = if (on) "✓ $label" else label; textSize = 16f; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
-                setTextColor(if (on) Color.WHITE else TEXT); minHeight = px(50); setPadding(px(4), px(8), px(4), px(8))
+                text = if (on) "✓ $label" else label; textSize = 15.5f; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
+                setTextColor(if (on) Color.WHITE else TEXT); setPadding(px(4), px(4), px(4), px(4))
+                // 늘 한 줄: 좁은 폰이나 글자를 키운 폰에서는 글자가 칸에 맞게 작아짐 (Doo 12/23)
+                maxLines = 1
+                setAutoSizeTextTypeUniformWithConfiguration(px(9), textSize.toInt().coerceAtLeast(px(10)), 1, android.util.TypedValue.COMPLEX_UNIT_PX)
                 background = GradientDrawable().apply { setColor(if (on) ACCENT else FIELD); cornerRadius = 12 * dp; if (!on) setStroke(px(1), LINE) }
-                contentDescription = label.replace('\n', ' '); isSelected = on
+                contentDescription = label; isSelected = on
                 setOnClickListener { pick(i) }
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { if (i > 0) leftMargin = px(6) })
+            }, LinearLayout.LayoutParams(0, px(46), 1f).apply { if (i > 0) leftMargin = px(6) })
         }
         parent.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = px(top) })
     }
@@ -400,7 +471,7 @@ abstract class SettingsActivity : Activity() {
     })
 
     /** 두 앱의 사냥터 고르기 글자 (Doo 12/23) */
-    protected val AREAS = listOf("일반\n(축순이동)", "PC방\n(말섬 NPC)")
+    protected val AREAS = listOf("일반 (축순이동)", "PC방 (말섬 NPC)")
 
     /**
      * 물건 개수 유지: [less]개 미만이면 [keep]개까지. 아래에 지금 설정이면 몇 개를 사는지 예를 보여 줌.
@@ -443,7 +514,7 @@ abstract class SettingsActivity : Activity() {
     }
 
     protected fun toggle(parent: LinearLayout, label: String, value: Boolean, save: (Boolean) -> Unit) {
-        if (parent.childCount > 1) divider(parent)
+        if (parent.childCount > 0) divider(parent)
         val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
         val sw = Switch(this).apply {
             text = label; textSize = 14f; setTextColor(TEXT); isChecked = value
@@ -542,19 +613,22 @@ abstract class SettingsActivity : Activity() {
     }
 
     private lateinit var licCard: LinearLayout
+    private lateinit var licFold: Fold
+    private lateinit var setupFold: Fold
 
     /** 홈 탭 맨 아래: 정식 인증. 홈의 다른 카드를 다 넣은 뒤 부름 */
     protected fun addLicenseCard() {
-        licCard = card("정식 인증")
+        val body = fold("정식 인증") { License.statusText(this) }
+        licFold = lastFold; licCard = body.parent as LinearLayout
         licText = sub("")
-        licCard.addView(licText)
-        button(licCard, "🔑 인증하기 · 기기코드 보기", primary = true) { startActivity(Intent(this, LicenseActivity::class.java)) }
+        body.addView(licText)
+        button(body, "🔑 인증하기 · 기기코드 보기", primary = true) { startActivity(Intent(this, LicenseActivity::class.java)) }
     }
 
     /** 홈 탭의 공통 카드: 지금 상태(업데이트) · 처음 설정 */
     protected fun addHomeCards() {
         // ---- 인증이 필요할 때만 보이는 한 줄 (누르면 맨 아래 인증 카드로) ----
-        licTop = button(root, "") { (pages[0].parent as ScrollView).smoothScrollTo(0, licCard.top) }
+        licTop = button(root, "") { licFold.show(true); licCard.post { (pages[0].parent as ScrollView).smoothScrollTo(0, licCard.top) } }
         licTop.setLineSpacing(0f, 1.2f)
 
         val stCard = card("지금 상태")
@@ -566,7 +640,8 @@ abstract class SettingsActivity : Activity() {
         button(stCard, "🔧 업데이트 설치가 안 될 때 (권한 바로가기)") { installHelp(null) }
 
         // ---- 처음 설정 ----
-        val setup = card("처음 설정 (한 번만)")
+        val setup = fold("처음 설정 (한 번만)", open = !(isA11yOn() && notiOn())) { if (isA11yOn()) (if (notiOn()) "✓ 다 됐어요" else "✓ 접근성 켜짐 · 알림을 켜 주세요") else "아직 할 일이 남았어요" }
+        setupFold = lastFold
         setupGuide = SetupGuide(this) { openSetup(it) }
         setup.addView(setupGuide)
         setup.addView(sub("게임 화면에서 ▶ 를 눌렀을 때 화면 녹화 창이 나오면 '전체 화면'으로 허용해 주세요."))
@@ -581,7 +656,7 @@ abstract class SettingsActivity : Activity() {
     protected fun addReportCard(okLabel: String) {
         // ---- 문제 신고 (모두) — 로그 관리 서버로 글자 로그만 (이미지·영상 X, 7일 보관) ----
         run {
-            val fb = card("문제 신고")
+            val fb = fold("문제 신고", open = true)
             fb.addView(sub("이상하게 움직였다면 [문제 신고]를 눌러 주세요. 최근 동작 기록(글자)만 관리자에게 가요 — 화면·영상은 안 보내고, 7일 뒤 자동으로 지워져요."))
             button(fb, "📤 문제 신고", primary = true) {
                 val et = android.widget.EditText(this).apply { hint = "무슨 일이 있었는지 (선택)"; val d = resources.displayMetrics.density; setPadding((16 * d).toInt(), (12 * d).toInt(), (16 * d).toInt(), (12 * d).toInt()) }
