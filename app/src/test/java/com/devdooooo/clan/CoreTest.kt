@@ -1,0 +1,120 @@
+package com.devdooooo.clan
+
+import org.junit.Assert.*
+import org.junit.Test
+import java.util.Calendar
+
+class CoreTest {
+    private val pay = Decision("pay", "분배금", "26/12월 분배", "12월", 500000, "혈맹가람")
+    private val words = Words("{대상자}님 {월} 고생 많으셨습니다", "{대상자}님 카오개 {개수}개 드렸어요", "{대상자}님은 이미 받으셨습니다", "추가", "{대상자}님은 대상자가 아닙니다", true)
+
+    private inner class Fake(var d: Decision = pay) : TradeUi, Desk, Journal {
+        val did = ArrayList<String>(); val said = ArrayList<String>(); val logs = ArrayList<String>()
+        var names = arrayListOf<String?>("혈맹가람", "혈맹가람")
+        var offers = arrayListOf<Offer?>(Offer("혈맹가람", 500000, "", 0), Offer("혈맹가람", 500000, "", 0))
+        var end = TradeEnd.DONE; var reserved: Decision? = null; var boom = ""; var t = 0L
+        private fun d(s: String) { did += s; if (boom == s) throw java.io.IOException(s); if (boom == "!$s") throw InterruptedException() }
+        override fun requester() = names.removeFirstOrNull()
+        override fun accept(): Boolean { d("accept"); return true }
+        override fun decline() { did += "decline" }
+        override fun putAdena(n: Long): Boolean { d("adena $n"); return true }
+        override fun putKaoga(n: Long): Boolean { d("kaoga $n"); return true }
+        override fun offer() = offers.removeFirstOrNull()
+        override fun confirm() { d("confirm") }
+        override fun result(): TradeEnd { d("result"); return end }
+        override fun cancel() { did += "cancel" }
+        override fun find(name: String): Decision { d("find"); return this.d }
+        override fun reserve(id: String, name: String, d: Decision): Decision { d("reserve"); return reserved ?: d }
+        override fun finish(id: String, name: String, kind: String, result: String, why: String) { did += "finish $result" }
+        override fun put(id: String, name: String, kind: String) { did += "journal" }
+        override fun armed() { did += "armed" }
+        override fun clear() { did += "clear" }
+        val flow = TradeFlow(this, this, this, { words }, { said += it }, { n, f, r, x -> logs += "$n|$f|$r|$x" }, { "id" }, { t }, {})
+        fun run(): Fake { flow.step(); return this }
+    }
+
+    @Test fun 정상_지급() {
+        val f = Fake().run()
+        assertEquals(listOf("find", "journal", "reserve", "accept", "adena 500000", "armed", "confirm", "result", "finish done", "clear"), f.did)
+        assertEquals(listOf("혈맹가람님 12월 고생 많으셨습니다"), f.said)
+    }
+
+    @Test fun 요청이_없으면_아무것도_안_함() { val f = Fake(); f.names.clear(); assertFalse(f.flow.step()); assertTrue(f.did.isEmpty()) }
+
+    @Test fun 이름이_흔들리면_안_줌() {
+        for (n in listOf(arrayListOf<String?>("혈맹가람", "혈맹가랑"), arrayListOf<String?>("", ""))) {
+            val f = Fake().apply { names = n }.run(); assertEquals(listOf("decline"), f.did); assertTrue(f.said.isEmpty())
+        }
+    }
+
+    @Test fun 확인_전에_값이_다르면_취소() {
+        val bad = listOf(null, Offer("혈맹가랑", 500000, "", 0), Offer("혈맹가람", 50000, "", 0), Offer("혈맹가람", 500000, "카오개", 1))
+        for (o in bad) for (at in 0..1) {
+            val f = Fake().apply { offers[at] = o }.run()
+            assertFalse("confirm" in f.did); assertTrue("cancel" in f.did && "finish cancel" in f.did); assertTrue(f.said.isEmpty())
+        }
+    }
+
+    @Test fun 예약이_안_되면_안_줌() {
+        for (r in listOf(Decision("unsure", why = "x"), pay.copy(n = 1), pay.copy(tab = "26/11월 분배"), pay.copy(kind = "카오개"))) {
+            val f = Fake().apply { reserved = r }.run(); assertFalse("accept" in f.did); assertTrue("finish cancel" in f.did)
+        }
+        val f = Fake().apply { boom = "reserve" }.run(); assertFalse("accept" in f.did); assertTrue("finish cancel" in f.did)
+    }
+
+    @Test fun 확인_뒤에_모르면_확인필요() {
+        assertTrue("finish check" in Fake().apply { end = TradeEnd.UNKNOWN }.run().did)
+        for (b in listOf("confirm", "result")) Fake().apply { boom = b }.run().let { assertTrue("finish check" in it.did); assertFalse("finish cancel" in it.did); assertTrue(it.said.isEmpty()) }
+        assertTrue("finish cancel" in Fake().apply { end = TradeEnd.CANCELED }.run().did)
+    }
+
+    @Test fun 정지하면_되돌리고_멈춤() {
+        val a = Fake().apply { boom = "!adena 500000" }
+        assertThrows(InterruptedException::class.java) { a.run() }; assertTrue("cancel" in a.did && "finish cancel" in a.did)
+        val b = Fake().apply { boom = "!result" }
+        assertThrows(InterruptedException::class.java) { b.run() }; assertTrue("finish check" in b.did)
+    }
+
+    @Test fun 카오개() {
+        val d = Decision("pay", "카오개", "", "", 2, "혈맹가람")
+        val f = Fake(d).apply { offers = arrayListOf(Offer("혈맹가람", 0, "카오스의 개", 2), null) }.run(); assertFalse("confirm" in f.did)
+        val g = Fake(d).apply { offers = arrayListOf(Offer("혈맹가람", 0, "카오개", 2), Offer("혈맹가람", 0, "카오개", 2)) }.run()
+        assertTrue("kaoga 2" in g.did && "finish done" in g.did); assertEquals("혈맹가람님 카오개 2개 드렸어요", g.said.single())
+    }
+
+    @Test fun 거절_메시지는_1분에_한_번() {
+        val f = Fake(Decision("already", "분배금", month = "12월"))
+        repeat(3) { f.names = arrayListOf("혈맹가람", "혈맹가람"); f.t = it * 30_000L; f.flow.step() }
+        assertEquals(listOf("혈맹가람님은 이미 받으셨습니다 추가", "혈맹가람님은 이미 받으셨습니다 추가"), f.said)
+        assertEquals(3, f.logs.size)
+        assertEquals("혈맹가람님은 대상자가 아닙니다", Fake(Decision("none")).run().said.single())
+        assertTrue(Fake(Decision("unsure", why = "x")).run().said.isEmpty())
+        val off = Fake().apply { boom = "find" }.run(); assertEquals(listOf("find", "decline"), off.did)
+    }
+
+    private fun at(h: Int, m: Int, day: Int = 23) = Calendar.getInstance().apply { clear(); set(2026, 11, day, h, m, 0) }.timeInMillis
+
+    @Test fun 알림_시각() {
+        val d = Alert("a", true, "8시 보탐", true, 20, 30, 0)
+        assertFalse(AlertClock.due(d, at(20, 29), 0, null)); assertTrue(AlertClock.due(d, at(20, 30), 0, null))
+        assertFalse(AlertClock.due(d, at(20, 31), 0, at(20, 30))); assertFalse(AlertClock.due(d, at(20, 40), 0, null))
+        assertTrue(AlertClock.due(d, at(20, 30, 24), 0, at(20, 30))); assertFalse(AlertClock.due(d.copy(on = false), at(20, 30), 0, null))
+        val e = d.copy(daily = false, every = 60)
+        assertFalse(AlertClock.due(e, at(10, 59), at(10, 0), null)); assertTrue(AlertClock.due(e, at(11, 0), at(10, 0), null))
+        assertFalse(AlertClock.due(e, at(11, 30), at(10, 0), at(11, 0))); assertFalse(AlertClock.due(e, at(12, 0), at(11, 50), at(11, 0)))
+        assertEquals("@8시 보탐", d.message()); assertEquals("@가", d.copy(text = " @@가").message()); assertEquals(100, d.copy(text = "가".repeat(200)).message().length)
+    }
+
+    @Test fun 후원_메시지() {
+        val w = listOf("당신에게", "주었습니다"); val r = GiveReader()
+        val g1 = "혈맹가람이 당신에게 아데나 (1000)를 주었습니다."; val g2 = g1.replace("1000", "2000")
+        assertTrue(r.read(listOf("a", g1), w).isEmpty())                       // 켜기 전 기록
+        assertTrue(r.read(listOf("a", g1), w).isEmpty())
+        assertEquals(listOf(g2), r.read(listOf(g1, g2), w))
+        assertEquals(listOf(g2), r.read(listOf(g2, g2), w))                    // 같은 사람이 같은 금액을 또 줌
+        assertTrue(r.read(listOf(g2.replace("혈맹", "헐맹"), g2), w).isEmpty())  // 한 글자 다르게 읽음
+        assertEquals(listOf("긴이름이 당신에게 물건을 주었습니다."), r.read(listOf(g2, "긴이름이 당신에게", "물건을 주었습니다."), w))
+        assertTrue(r.read(listOf("긴이름이 당신에게", "물건을 주었습니다.", "잡담"), w).isEmpty())
+        assertTrue(r.read(emptyList(), w).isEmpty())
+    }
+}
