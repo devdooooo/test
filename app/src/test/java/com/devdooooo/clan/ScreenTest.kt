@@ -30,7 +30,7 @@ class ScreenTest {
     private val ctx: Context get() = RuntimeEnvironment.getApplication()
     private lateinit var st: Store
 
-    @Before fun ready() { st = Store(ctx); Server.okAt = 0; Server.monthsAt = 0 }
+    @Before fun ready() { st = Store(ctx); Server.base = ""; Server.okAt = 0; Server.monthsAt = 0 }
 
     /** 인증된 군주 기기. 방금 확인한 것으로 해서 인터넷을 쓰지 않음 */
     private fun admin() {
@@ -58,7 +58,10 @@ class ScreenTest {
 
     @Test fun 허용되지_않으면_코드_창만_뜨고_종료() {
         val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
-        assertTrue(texts(a.window.decorView).let { "인증 확인 중" in it && "분배금" !in it && "카오개" !in it })
+        assertTrue(texts(a.window.decorView).let { "분배금" !in it && "카오개" !in it })
+        // 서버에 닿지 않으면 이유를 알리고 [종료]만 있음
+        for (i in 0 until 100) { shadowOf(Looper.getMainLooper()).idle(); if (ShadowDialog.getLatestDialog() != null) break; Thread.sleep(50) }
+        texts(ShadowDialog.getLatestDialog().window!!.decorView).let { assertTrue(it, "서버에 연결하지 못했어요" in it && "종료" in it && "코드 복사" !in it) }
         st.state = "비허용"; a.needAuth(); shadowOf(Looper.getMainLooper()).idle()
         val d = ShadowDialog.getLatestDialog() as android.app.AlertDialog; val v = d.window!!.decorView
         shot(v, "gate"); val t = texts(v)

@@ -15,10 +15,10 @@ class Server(ctx: Context) : Desk {
     private val st = Store(ctx)
 
     private fun call(body: JSONObject): JSONObject {
-        if (!valid(BuildConfig.SERVER)) throw IOException("서버 주소가 없는 시험용 앱이에요")
+        if (!valid(base)) throw IOException("서버 주소가 없는 시험용 앱이에요")
         body.put("code", Util.code(st.app)).put("key", Util.key(st.app)).put("v", version(st.app))
         val s = try {
-            Http.post(URL(BuildConfig.SERVER), body.toString()) { it.protocol == "https" && (it.host == "script.google.com" || it.host.endsWith(".googleusercontent.com")) }
+            Http.post(URL(base), body.toString()) { it.protocol == "https" && (it.host == "script.google.com" || it.host.endsWith(".googleusercontent.com")) }
         } catch (e: java.net.UnknownHostException) { throw IOException("인터넷 연결을 확인해 주세요")
         } catch (e: java.net.SocketTimeoutException) { throw IOException("서버가 늦게 답하고 있어요. 잠시 뒤 다시 해 주세요") }
         return try { JSONObject(s) } catch (e: org.json.JSONException) { throw IOException("서버 배포 설정을 확인해 주세요") }
@@ -89,6 +89,8 @@ class Server(ctx: Context) : Desk {
     }
 
     companion object {
+        /** 앱에 고정된 주소. 시험할 때만 비워서 실제 서버에 닿지 않게 함 */
+        internal var base = BuildConfig.SERVER
         /** 마지막으로 서버 확인에 성공한 시각 (0 = 없음) */
         @Volatile var okAt = 0L
         /** 마지막으로 달 목록을 받은 시각 (0 = 없음) */
