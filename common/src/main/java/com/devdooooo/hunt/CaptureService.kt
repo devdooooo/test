@@ -59,6 +59,7 @@ class CaptureService : Service() {
     private var reader: ImageReader? = null
     private var curW = 0
     private var curH = 0
+    private val relink = Relink()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -150,13 +151,32 @@ class CaptureService : Service() {
         reading = null
     }
 
+    /**
+     * 새 화면이 한동안 안 들어오면 화면 통로(ImageReader)를 새로 만들어 다시 연결. 화면 허용은 그대로라 다시 묻지 않음.
+     * 다른 화면 공유(PC 화면 창 등)가 끊길 때 우리 쪽 화면까지 같이 굳는 일이 있었음 (태블릿 12/23)
+     */
+    private fun relinkIfStuck() {
+        val v = vd ?: return
+        if (!getSystemService(android.os.PowerManager::class.java).isInteractive) return
+        if (!relink.due(SystemClock.uptimeMillis(), frameAt)) return
+        DLog.i("📡 새 화면이 안 들어옴 → 화면 다시 연결 (${relink.tries}번째)")
+        val newReader = ImageReader.newInstance(curW, curH, PixelFormat.RGBA_8888, 2)
+        val old = reader
+        v.surface = null
+        v.surface = newReader.surface
+        reader = newReader
+        old?.close()
+    }
+
     private val loop = object : Runnable {
         override fun run() {
             try {
                 setupDisplay()
+                relinkIfStuck()
                 val img = reader?.acquireLatestImage()
                 if (img != null) {
-                    frameAt = SystemClock.uptimeMillis()
+                    val at = SystemClock.uptimeMillis()
+                    if (relink.fresh(at)) frameAt = at
                     try {
                         // 세로 화면(다른 앱)에서는 판독하지 않음
                         // 리포트 창이 게임을 가리는 동안은 판독을 바꾸지 않음 (가려진 화면을 HP 0 등으로 읽지 않게)
@@ -217,4 +237,25 @@ class CaptureService : Service() {
         if (::thread.isInitialized) thread.quitSafely()
         super.onDestroy()
     }
+}
+
+/** 화면이 굳었는지 보고 다시 연결할 때를 정함 */
+class Relink {
+    private var at = 0L
+    var tries = 0
+        private set
+
+    /** 새 화면이 [WAIT] 동안 없으면 true. 계속 안 되면(원래 안 움직이는 화면일 수 있음) 드물게 */
+    fun due(now: Long, frameAt: Long): Boolean {
+        if (at == 0L) at = now
+        if (frameAt > at) tries = 0
+        if (now - maxOf(frameAt, at) < (if (tries < 3) WAIT else SLOW)) return false
+        at = now; tries++
+        return true
+    }
+
+    /** 다시 연결하면 멈춘 화면도 한 장은 들어오므로, 그 직후의 화면은 '움직임'으로 치지 않음 (연결 끊김 30초 감시를 속이지 않게) */
+    fun fresh(now: Long) = tries == 0 || now - at > SETTLE
+
+    companion object { const val WAIT = 8_000L; const val SLOW = 30_000L; const val SETTLE = 1_500L }
 }

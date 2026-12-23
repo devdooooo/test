@@ -1457,12 +1457,33 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             // 그보다 위(2483,67)는 한 줄만 올라가는 화살표 (12/23 Doo)
             val (x, y) = Vision.toDev(1860.75f, 80.25f)
             svc.tap(x, y); pause(300)
+            // 거의 맨 위면 그 자리가 스크롤 손잡이라 안 움직임 (태블릿 12/23: 두 줄 모자라 무기 대신 망토를 누름)
+            // → 위 화살표를 목록이 더 안 움직일 때까지 누름
+            val (ax, ay) = Vision.toDev(1862f, 53f)
+            var before = invGrid()
+            var still = 0; var n = 0
+            while (still < 2 && n < 14) {
+                svc.tap(ax, ay); n++
+                CaptureService.wantAt = realNow(); pause(500)
+                val after = invGrid()
+                if (before != null && after != null && gridDiff(before, after) < GRID_MOVED) still++ else still = 0
+                before = after
+            }
+            DLog.i("  인벤토리 맨 위로: 화살표 ${n}번${if (still < 2) " · 맨 위인지 확인 못 함" else ""}")
             return
         }
         for ((a, b) in listOf(40f to 580f, 300f to 580f)) {
             val (x1, y1) = Vision.toDev(1862f, a); val (x2, y2) = Vision.toDev(1862f, b)
             svc.swipe(x1, y1, x2, y2, 400); pause(350)
         }
+    }
+
+    /** 인벤토리 칸 전체를 작게 줄인 그림 (목록이 움직였는지 비교용) */
+    private suspend fun invGrid(): IntArray? = withContext(Dispatchers.Default) {
+        CaptureService.wantAt = realNow()
+        val b = Vision.crop(1549f, 44f, 1824f, 597f) ?: return@withContext null
+        val w = 68; val h = 136
+        IntArray(w * h) { i -> b.getPixel(i % w * b.width / w, i / w * b.height / h) }
     }
 
     /** 무기 칸을 마지막으로 누른 시각 */
@@ -1904,4 +1925,15 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         while (now() < end) { pause(400); if (find(tpl) == null) return true }
         return false
     }
+}
+
+/** 한 줄 움직이면 32 이상, 맨 위에서 안 움직이면 4 아래 (태블릿 12/23 실제 화면) */
+internal const val GRID_MOVED = 14f
+
+/** 두 그림의 평균 색 차이 (0~255). 크기가 다르면 움직인 것으로 봄 */
+internal fun gridDiff(a: IntArray, b: IntArray): Float {
+    if (a.size != b.size || a.isEmpty()) return 255f
+    var t = 0L
+    for (i in a.indices) for (k in intArrayOf(0, 8, 16)) t += kotlin.math.abs((a[i] shr k and 255) - (b[i] shr k and 255))
+    return t / (a.size * 3f)
 }
