@@ -74,6 +74,8 @@ class KeySetup(private val svc: TapService) {
     private val wm get() = svc.getSystemService(android.content.Context.WINDOW_SERVICE) as WindowManager
     private val dp = svc.resources.displayMetrics.density
     private fun px(v: Int) = (v * dp).toInt()
+    /** 화면 높이가 작은 폰(360dp)에서도 한 화면에 다 보이게 버튼 높이를 줄임 */
+    private fun fit(v: Int) = px(if (Util.screenSize(svc).y / dp < 400) v - 8 else v)
     private var root: FrameLayout? = null
     val isOpen get() = root != null
 
@@ -137,7 +139,7 @@ class KeySetup(private val svc: TapService) {
         // 이름 · 순서
         val head = row()
         item.pic?.let { n -> runCatching { svc.assets.open("items/$n.png").use { android.graphics.BitmapFactory.decodeStream(it) } }.getOrNull() }
-            ?.let { b -> head.addView(ImageView(svc).apply { setImageBitmap(b) }, LinearLayout.LayoutParams(px(52), px(52)).apply { rightMargin = px(10) }) }
+            ?.let { b -> head.addView(ImageView(svc).apply { setImageBitmap(b) }, LinearLayout.LayoutParams(fit(52), fit(52)).apply { rightMargin = px(10) }) }
         head.addView(LinearLayout(svc).apply {
             orientation = LinearLayout.VERTICAL
             addView(text("${item.label}  (${at + 1} / ${KeyItem.values().size})", 23f, Color.WHITE, bold = true))
@@ -195,7 +197,7 @@ class KeySetup(private val svc: TapService) {
         val col = column()
         col.addView(text("다 됐어요! 한 번 더 확인해 주세요", 23f, Color.WHITE, bold = true))
         col.addView(text("틀린 것이 있으면 그 줄을 눌러 주세요.", 16f, SOFT), gap(2))
-        for (pair in KeyItem.values().toList().chunked(2)) {
+        for (pair in KeyItem.values().toList().chunked(3)) {
             val line = row()
             for (item in pair) line.addView(LinearLayout(svc).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL
@@ -207,7 +209,7 @@ class KeySetup(private val svc: TapService) {
                 contentDescription = "고치기 ${item.label}"
                 setOnClickListener { fixing = true; done = ""; go(item.ordinal) }
             }, cell())
-            col.addView(line, gap(4))
+            col.addView(line, gap(5))
         }
         if (KeyItem.values().any { it.clash(p, it.saved(p)) != null })
             col.addView(text("노란색은 같은 칸을 두 가지가 쓰고 있어요.", 15f, WARN), gap(4))
@@ -247,14 +249,14 @@ class KeySetup(private val svc: TapService) {
     private fun text(s: String, size: Float, color: Int, bold: Boolean = false) = TextView(svc).apply { text = s; textSize = size; setTextColor(color); includeFontPadding = false; if (bold) typeface = Typeface.DEFAULT_BOLD }
 
     private fun choice(label: String, on: Boolean, run: () -> Unit) = text(if (on) "✓ $label" else label, 20f, Color.WHITE, bold = true).apply {
-        gravity = Gravity.CENTER; minHeight = px(46)
+        gravity = Gravity.CENTER; minHeight = fit(46)
         background = round(if (on) ON_BG else 0xFF2B3647.toInt(), if (on) Color.WHITE else 0)
         contentDescription = label
         setOnClickListener { run() }
     }
 
     private fun slotButton(k: Int, on: Boolean) = row().apply {
-        gravity = Gravity.CENTER; minimumHeight = px(50)
+        gravity = Gravity.CENTER; minimumHeight = fit(50)
         background = round(if (on) ON_BG else 0xFF2B3647.toInt(), if (on) Color.WHITE else 0)
         val pic = ImageView(svc).apply { visibility = View.GONE }
         slotViews[k] = pic
@@ -270,9 +272,9 @@ class KeySetup(private val svc: TapService) {
         val r = root ?: return
         val all = LinearLayout(svc).apply { orientation = LinearLayout.VERTICAL }
         all.addView(ScrollView(svc).apply { addView(body); isFillViewport = false }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        val bar = row().apply { setPadding(px(11), px(4), px(11), px(10)) }
+        val bar = row().apply { setPadding(px(11), px(4), px(11), px(8)) }
         for (b in buttons) bar.addView(text(b.label, 21f, Color.WHITE, bold = true).apply {
-            gravity = Gravity.CENTER; minHeight = px(52); background = round(b.color); contentDescription = b.label
+            gravity = Gravity.CENTER; minHeight = fit(52); background = round(b.color); contentDescription = b.label
             setOnClickListener { b.run() }
         }, cell())
         all.addView(bar)

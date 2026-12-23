@@ -63,13 +63,18 @@ class KeySetupTest {
     private fun seen(t: String) = check(texts().any { it.contains(t) }) { "'$t' 안 보임: ${texts()}" }
 
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    @Test fun walkThrough() {
+    @Test fun walkThrough() = walk()
+    /** 높이가 작은 폰(1080px, 3배)에서도 한 화면에 */
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) @Config(qualifiers = "w780dp-h360dp-land-xxhdpi")
+    @Test fun walkThroughSmall() = walk("small_")
+
+    private fun walk(size: String = "") {
         val s = Robolectric.buildService(App.service).create().get()
         val k = KeySetup(s); val p = Prefs(s)
-        k.open(); seen("축순  (1 / 12)"); seen("지금 저장된 칸: F2 탭 F11"); picture("1_축순")
+        k.open(); seen("축순  (1 / 12)"); seen("지금 저장된 칸: F2 탭 F11"); picture("${size}1_축순")
         check(texts().none { it == "안 씀" }) { "축순은 꼭 필요" }
         // 이미 쓰는 칸 → 알려 주고, 한 번 더 눌러야 저장
-        tap("F9"); seen("이미 '말하는 두루마리'가 쓰는 칸"); tap("저장"); seen("그래도 저장"); picture("2_겹침")
+        tap("F9"); seen("이미 '말하는 두루마리'가 쓰는 칸"); tap("저장"); seen("그래도 저장"); picture("${size}2_겹침")
         check(p.placeText(Spot.TELEPORT) == "F2 탭 F11")
         tap("F1"); tap("F10"); tap("저장")
         check(p.placeText(Spot.TELEPORT) == "F1 탭 F10" && p.stPlace(Stock.TELE) == "F1 탭 F10")
@@ -78,13 +83,13 @@ class KeySetupTest {
         seen("귀환 주문서  (3 / 12)"); tap("안 씀"); tap("저장"); check(!p.isOn(Spot.BUY_RET))
         seen("순간이동  (4 / 12)"); tap("F2"); tap("F7"); seen("F1 탭에 두면 더 빨라요"); tap("저장")
         check(p.placeText(Spot.TELE) == "F2 탭 F7" && p.stPlace(Stock.TP) == "F2 탭 F7")
-        seen("화살  (5 / 12)"); picture("3_화살"); tap("F2"); tap("F8"); tap("저장"); check(p.stPlace(Stock.ARROW) == "F2 탭 F8")
+        seen("화살  (5 / 12)"); picture("${size}3_화살"); tap("F2"); tap("F8"); tap("저장"); check(p.stPlace(Stock.ARROW) == "F2 탭 F8")
         repeat(4) { tap("건너뛰기") }
         seen("소울  (10 / 12)"); tap("저장"); check(p.key(Spot.SOUL) == Key.NONE)
         tap("F3"); tap("저장"); seen("단축키를 먼저 눌러 주세요"); tap("F5"); tap("저장"); check(p.placeText(Spot.GHEAL) == "F3 탭 F5")
         tap("건너뛰기")
         // 마지막 목록 → 틀린 줄을 눌러 고치면 다시 목록으로
-        seen("한 번 더 확인"); seen("F3 탭 F5"); picture("4_목록")
+        seen("한 번 더 확인"); seen("F3 탭 F5"); picture("${size}4_목록")
         tap("고치기 귀환 주문서"); tap("F12"); tap("저장"); check(p.isOn(Spot.BUY_RET)); seen("한 번 더 확인")
         tap("완료"); check(!k.isOpen)
         // [종료]: 닫고, 저장한 것은 남음
