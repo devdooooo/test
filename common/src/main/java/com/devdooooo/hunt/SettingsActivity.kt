@@ -630,12 +630,13 @@ abstract class SettingsActivity : Activity() {
 
     /** 홈 탭의 공통 카드: 지금 상태(업데이트) · 처음 설정 */
     protected fun addHomeCards() {
-        // ---- 와이파이 안내 (맨 위, 한 번) ----
-        val wifi = card("")
-        wifi.addView(sub("📶 안정적인 와이파이에서 사용해 주세요.\n인터넷이 느리면 화면이 흐려져 잘못 누를 수 있어요.\n공유기와 가까운 곳에서, 이름 뒤에 5G 가 붙은 와이파이로 연결하면 좋아요 (폰의 5G 데이터와는 달라요)."))
         // ---- 인증이 필요할 때만 보이는 한 줄 (누르면 맨 아래 인증 카드로) ----
         licTop = button(root, "") { licFold.show(true); licCard.post { (pages[0].parent as ScrollView).smoothScrollTo(0, licCard.top) } }
         licTop.setLineSpacing(0f, 1.2f)
+
+        // ---- 와이파이 안내 (맨 위, 늘 한 번) ----
+        val wifi = card("")
+        wifi.addView(sub("📶 안정적인 와이파이에서 사용해 주세요.\n인터넷이 느리면 화면이 흐려져 잘못 누를 수 있어요.\n공유기와 가까운 곳에서, 이름 뒤에 5G 가 붙은 와이파이로 연결하면 좋아요 (폰의 5G 데이터와는 달라요)."))
 
         val stCard = card("상태")
         statusText = sub("")
