@@ -103,7 +103,7 @@ class EventLogActivity : Activity() {
         fun px(v: Int) = (v * dp).toInt()
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(18), px(16), px(18), px(12)) }
         root.addView(TextView(this).apply {
-            text = "📝 활동 기록"; textSize = 19f; typeface = Typeface.DEFAULT_BOLD; setTextColor(0xFF1E8A4C.toInt())
+            text = "📝 활동 기록"; textSize = 19f; typeface = Typeface.DEFAULT_BOLD; setTextColor(App.theme.accent)
         })
         // 보기 고르기: 전체 / 회피 / 구매·판매 / 실패
         val filters = listOf<Pair<String, Set<EventLog.Kind>?>>(
@@ -124,7 +124,7 @@ class EventLogActivity : Activity() {
             chipViews.forEachIndexed { i, v ->
                 val on = filters[i].second == cur
                 v.setTextColor(if (on) Color.WHITE else 0xFF374151.toInt())
-                v.background = GradientDrawable().apply { setColor(if (on) 0xFF1E8A4C.toInt() else 0xFFF3F4F6.toInt()); cornerRadius = 14 * dp }
+                v.background = GradientDrawable().apply { setColor(if (on) App.theme.accent else 0xFFF3F4F6.toInt()); cornerRadius = 14 * dp }
             }
             body.text = EventLog.text(this, cur)
         }
@@ -149,7 +149,7 @@ class EventLogActivity : Activity() {
             if (!armed) { armed = true; clr.text = "한 번 더 누르면 지움" }
             else { EventLog.clear(this); body.postDelayed({ paint() }, 300); armed = false; clr.text = "기록 지우기" }
         }
-        btn("닫기", 0xFF1E8A4C.toInt()) { finish() }
+        btn("닫기", App.theme.accent) { finish() }
         root.addView(row)
         setContentView(root)
         paint()

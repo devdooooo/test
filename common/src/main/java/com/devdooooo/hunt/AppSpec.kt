@@ -3,6 +3,13 @@ package com.devdooooo.hunt
 import android.content.Context
 import java.io.File
 
+/** 화면 색. 기본 = 녹색 (턴사냥 아이콘). 흰 글자를 얹는 [accent]는 아이콘보다 진하게 (대비 4.5 이상) */
+class Theme(
+    val accent: Int = 0xFF1E8A4C.toInt(), val dark: Int = 0xFF0E4A28.toInt(), val soft: Int = 0xFFE4F3EA.toInt(),
+    val bg: Int = 0xFFF1F5F2.toInt(), val text: Int = 0xFF13261B.toInt(), val sub: Int = 0xFF5F6F66.toInt(),
+    val line: Int = 0xFFE3EBE6.toInt(), val field: Int = 0xFFF3F7F4.toInt(), val track: Int = 0xFF9FD8B5.toInt()
+)
+
 /**
  * 공통 코드(common)가 앱마다 다르게 써야 하는 값. 앱 폴더의 App.kt 가 채움.
  * 여기 값이 바뀌면 이미 설치한 사람에게 영향이 가는 것은 ⚠ 로 표시 — 바꾸지 말 것.
@@ -23,6 +30,8 @@ interface AppSpec {
     val unit: String
     /** 플로팅 바 아이콘 색 — 두 앱을 색으로 구분 (녹화·종료·끄기는 빨강 그대로) */
     val barColor: Int
+    /** 설정·인증·기록 화면의 색 */
+    val theme: Theme get() = Theme()
     /** 함께 켜져 있으면 바가 두 개로 보이는 다른 앱 */
     val otherId: String
     val otherHunt: String

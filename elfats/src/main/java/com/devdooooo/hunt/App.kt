@@ -15,6 +15,9 @@ object App : AppSpec {
     override val hunt = "요정사냥"
     override val unit = "사이클"
     override val barColor = 0xFF4DABF7.toInt()   // 파랑 (Doo 12/22)
+    /** 아이콘의 하늘색(#0EA5E9) 계열 (Doo 12/23) */
+    override val theme = Theme(accent = 0xFF0876BE.toInt(), dark = 0xFF07456F.toInt(), soft = 0xFFE0F2FE.toInt(),
+        bg = 0xFFF0F6FA.toInt(), text = 0xFF10222F.toInt(), sub = 0xFF556672.toInt(), line = 0xFFDDE8F0.toInt(), field = 0xFFF2F8FC.toInt(), track = 0xFF8ECDF3.toInt())
     override val otherId = "turnhunt"
     override val otherHunt = "턴사냥"
 

@@ -221,10 +221,15 @@ abstract class HunterBase(protected val svc: TapService) {
         CRET("ROW_CRET", 278f / 197f, 51f / 29f, "혈맹 귀환 주문서", BiusPage.SCROLL)
     }
 
-    /** 살 물건: 기록에 쓸 목표 글 · 지금 개수 · 살 개수 */
-    protected class BiusItem(val goal: String?, val goods: Goods, val have: Int?, val need: Int) {
+    /** 살 물건: 채울 개수([keep], null = 정해진 만큼만) · 지금 개수 · 살 개수. [read] = 산 뒤 퀵슬롯 개수 다시 읽기 (null = 확인 안 함) */
+    protected class BiusItem(val keep: Int?, val goods: Goods, val have: Int?, val need: Int, val read: (suspend () -> SlotNum.Range)? = null) {
         val modes = QtyTry()
+        /** Buy 를 눌렀음 → 다시 사지 않고, 퀵슬롯 개수로 확인함 */
+        var pressed = false
     }
+
+    /** 한 번 사 본 결과: OK = 삼, RETRY = 사지 않음 (창을 닫고 처음부터 다시), UNSURE = Buy 는 눌렀는데 결과를 모름 (또 사면 안 됨) */
+    protected enum class Bought { OK, RETRY, UNSURE }
 
     /** OK = 맞게 들어감, NOROW = 목록에 그 줄이 없음, BAD = 못 넣었거나 칸이 틀림·안 읽힘 (사면 안 됨) */
     private enum class RowRes { OK, NOROW, BAD }
@@ -301,41 +306,108 @@ abstract class HunterBase(protected val svc: TapService) {
         return r
     }
 
-    /** 다음에 쓸 개수 입력 방식 (qtyModeOrder 순서) — 창을 다시 열어도 이어서 씀 */
-    protected class QtyTry { var modeIdx = 0 }
+    /** 다음에 쓸 개수 입력 방식 (qtyModeOrder 순서) — 창을 다시 열어도 이어서 씀. [last] = 앞에서 틀리게 들어간 개수 */
+    protected class QtyTry { var modeIdx = 0; var last: Int? = null }
 
     /** 구매 목록의 개수 칸: 칸 가운데와 줄 크기. 누르면서 목록이 넘어가면 자리가 바뀜 */
     protected class QtyBox(var x: Float, var y: Float, val rowH: Float, val tplH: Float)
 
     /**
-     * 구매 목록에서 한 줄의 개수를 [want]로 맞춤 (비우스·시반 같이 씀). 틀리면 창을 닫지 않고 그 자리에서 ▲/▼나 다시 입력으로 고침.
-     * [opened] = 입력칸이 열린 뒤 줄 자리 확인 (false = 그만). [trustCell] = Total 로 확인이 안 되면 칸 숫자를 믿음
+     * 구매 목록에서 한 줄의 개수를 [want]로 한 번 입력하고 확인. 틀리면 그 자리에서 고치지 않고 null
+     * → 부른 쪽이 창을 닫고 처음부터 다시 (Doo 12/23 "그자리에서고치기힘들어").
+     * [opened] = 입력칸이 열린 뒤 줄 자리 확인 (false = 그만). [trustCell] = Total 로 확인이 안 되면 칸 숫자를 믿음.
+     * [partial] = 개인 상점: 파는 사람이 가진 것이 모자라면 그만큼만 (qtyAccepted)
      */
-    protected suspend fun fillQty(label: String, want: Int, box: QtyBox, price: Int?, tries: QtyTry, trustCell: Boolean = false, opened: suspend () -> Boolean = { true }): QtyRead? {
-        val modes = qtyModeOrder().filter { m -> m != 2 || want >= 10 }
-        return settleQty(want, 3, type = type@{
-            val mode = modes.getOrNull(tries.modeIdx) ?: return@type null
-            var sent: Int? = null
-            if (openQty(box.x, box.y, box.rowH, box.tplH)) {
-                if (!opened()) return@type null
-                val v = if (mode == 2) want / 10 * 10 else want
-                if (typeWith(v.toString(), mode)) sent = v
+    protected suspend fun fillQty(label: String, want: Int, box: QtyBox, price: Int?, tries: QtyTry, trustCell: Boolean = false, partial: Boolean = false, opened: suspend () -> Boolean = { true }): QtyRead? {
+        val modes = qtyModeOrder().filter { m -> m != 2 || (want >= 10 && want % 10 == 0) }
+        val mode = modes[tries.modeIdx % modes.size]
+        var sent = false
+        if (openQty(box.x, box.y, box.rowH, box.tplH)) {
+            if (!opened()) return null
+            sent = typeWith(want.toString(), mode)
+        }
+        if (svc.editField() != null) { svc.hideKeyboard(); pause(400) }
+        if (!sent) return null
+        val r = readCount(box.x, box.y, price, want, label, trustCell)
+        if (r.n == want && p.qtyMode != mode) { p.qtyMode = mode; tries.modeIdx = 0; noteQty(false, "개수 입력은 '${QTY_MODES[mode]}' 방식이 맞음 → 앞으로 이 방식") }
+        if (qtyAccepted(want, r.n, tries.last, partial)) return r
+        DLog.shot("qty_wrong", force = true)
+        // 입력 방식 탓(틀린 숫자)일 때만 다음엔 다른 방식 — 못 읽은 건 방식 탓이 아님
+        if (r.n != null) {
+            tries.last = r.n; tries.modeIdx++
+            // 세 번 다 틀렸으면 다음에 살 때는 아직 안 해 본 방식부터
+            if (tries.modeIdx == BUY_TRIES) p.qtyMode = modes[tries.modeIdx % modes.size]
+        }
+        return null
+    }
+
+    /** 구매 목록을 닫고 닫힌 것을 확인 (개수가 틀렸을 때 → 처음부터 다시) */
+    protected suspend fun closeBuyList() {
+        repeat(3) {
+            closeWindows()
+            CaptureService.wantAt = realNow(); pause(250)
+            if (find("ARROW_BUY_OK") == null && find("BUY_BTN") == null) return
+        }
+        DLog.i("  구매 목록이 안 닫힘"); DLog.shot("buy_stillopen")
+    }
+
+    // ---------- 산 뒤 확인 ----------
+    /** 사고 나서도 칸이 비어 있던 물건 → 사냥할 때마다 또 사지 않게 (칸에 다른 물건이 있거나 비어 있음) */
+    protected val emptyAfterBuy = HashSet<String>()
+
+    /** 산 뒤 지금 개수. 못 읽거나 칸이 비어 있으면 null (→ 더 사지 않음) */
+    protected suspend fun countAfterBuy(label: String, have: Int?, read: suspend () -> SlotNum.Range): Int? {
+        pause(800)   // [시간 필요] 퀵슬롯 숫자가 바뀌는 시간
+        var r = read()
+        if (have != null && r.exact.let { it != null && it <= have }) { pause(1500); r = read() }   // 아직 안 바뀐 것일 수 있음
+        if (r.empty) {
+            emptyAfterBuy += label
+            noteFail("$label 구매 뒤에도 퀵슬롯 칸이 비어 있어요 → 칸을 확인해 주세요 (이번에는 더 안 삼)", listOfNotNull(Vision.cropSlots()))
+            return null
+        }
+        emptyAfterBuy -= label
+        DLog.i("  $label 산 뒤 ${r}개")
+        return r.exact
+    }
+
+    /**
+     * 살 때까지 최대 3번: [buy]가 RETRY 면 처음부터 다시. 사고 나면 개수를 다시 읽어 모자란 만큼만 한 번 더.
+     * 결과 = 샀는지 (못 읽어서 모르는 것도 산 것으로 봄 → 두 번 사지 않게)
+     */
+    protected suspend fun buyUntilKept(label: String, have: Int?, need: Int, keep: Int, read: (suspend () -> SlotNum.Range)?, buy: suspend (Int, QtyTry) -> Bought): Boolean {
+        var tries = QtyTry(); var want = need; var n = 0; var topUp = false
+        while (n < BUY_TRIES) {
+            n++
+            if (buy(want, tries) == Bought.RETRY) {
+                noteFail("$label 구매 실패 $n/$BUY_TRIES → ${if (n < BUY_TRIES) "창을 닫고 처음부터" else "안 삼"}", cropBuyList())
+                if (svc.editField() != null) { svc.hideKeyboard(); pause(500) }
+                closeBuyList(); continue
             }
-            if (svc.editField() != null) { svc.hideKeyboard(); pause(400) }
-            val r = readCount(box.x, box.y, price, sent ?: want, label, trustCell)
-            if (sent != null && r.n == sent) {
-                if (p.qtyMode != mode) { p.qtyMode = mode; tries.modeIdx = 0; noteQty(false, "개수 입력은 '${QTY_MODES[mode]}' 방식이 맞음 → 앞으로 이 방식") }
-            } else {
-                DLog.shot("qty_wrong", force = true)
-                // 입력 방식 탓(틀린 숫자)일 때만 다음엔 다른 방식 — 입력칸이 안 열렸거나 못 읽은 건 방식 탓이 아님
-                if (sent != null && r.n != null) tries.modeIdx++
-            }
-            r
-        }, step = { d ->
-            DLog.i("  $label ${if (d > 0) "▲" else "▼"} ${kotlin.math.abs(d)}번")
-            // ▲ = 칸 가운데에서 오른쪽 22px, ▼ = 왼쪽 22px (기준 화면)
-            repeat(kotlin.math.abs(d)) { svc.tap(qtyTapX(box.x, box.rowH, box.tplH, if (d > 0) 22f else -22f), box.y); pause(140) }
-        }, read = { e -> readCount(box.x, box.y, price, e, label, trustCell) })
+            if (topUp || read == null) return true
+            val cur = countAfterBuy(label, have, read) ?: return true
+            if (cur >= keep) return true
+            DLog.i("  $label ${cur}개 < ${keep}개 → 모자란 ${keep - cur}개만 한 번 더")
+            closeBuyList()
+            topUp = true; want = keep - cur; tries = QtyTry(); n = BUY_TRIES - 1
+        }
+        return topUp
+    }
+
+    /** 개인 상점 구매 목록(비우스와 같은 모양)에서 [row] = 축순 줄을 [want]개 삼 */
+    protected suspend fun buyMarketRow(row: Hit, want: Int, tries: QtyTry): Bought {
+        // 줄 그림(SHOP_ROW 242×30)의 왼쪽 위에서 개수 칸 가운데까지 (334, 58) — 녹화에서 잼
+        val k = row.h / 30f
+        val box = QtyBox(row.left + 334 * k, row.top + 58 * k, row.h, 30f)
+        val price = readPrice(box.x, box.y)
+        val q = fillQty("축순", want, box, price, tries, trustCell = true, partial = true) ?: return Bought.RETRY
+        setStatus("축순 구매 · ${q.n}개 Buy")
+        if (!tapTpl("BUY_BTN", 3000, 0)) return Bought.RETRY   // Buy는 다시 누르면 두 번 살 수 있어서 한 번만
+        if (!waitTpl("BUY_OK", 6000)) { DLog.i("  '구매에 성공하였습니다'가 안 보임"); DLog.shot("buy_nook"); return Bought.UNSURE }
+        noteBuy("축순 ${q.n}개 구매 (트리아 중앙 시장)")
+        setStatus("축순 ${q.n}개 구매 완료")
+        val end = now() + 2500
+        while (now() < end && find("BUY_OK") != null) pause(POLL)   // 완료 글이 사라질 때까지
+        return Bought.OK
     }
 
     /** 개수를 못 맞췄을 때 보낼 그림: 구매 목록 (값·개수 칸·Total) */
@@ -375,38 +447,47 @@ abstract class HunterBase(protected val svc: TapService) {
     /**
      * 비우스에서 물건을 하나씩 따로 삼: 구매 목록 열기 → 기억한 자리 → 개수 입력·확인 → Buy. 같은 화면의 물건끼리 이어서.
      * (한 번에 다 넣고 Buy 하면 하나가 틀릴 때 맞게 넣은 물건까지 취소됨, v0.40.0 리포트)
+     * 다 산 뒤 퀵슬롯 개수를 다시 읽어 모자란 만큼만 한 번 더 삼.
      */
     protected suspend fun buyAllAtBius(items: List<BiusItem>) {
         buyCrop = emptyList()
-        for (it in items.sortedBy { i -> i.goods.page }) if (!buyAtBius(it)) noteFail("${it.goods.label} 구매 실패 → 이 물건만 건너뜀", buyCrop)
+        val list = items.sortedBy { i -> i.goods.page }
+        for (it in list) if (!buyAtBius(it)) noteFail("${it.goods.label} 구매 실패 → 이 물건만 건너뜀", buyCrop)
+        for (it in list) {
+            if (!it.pressed || it.keep == null || it.read == null) continue
+            val cur = countAfterBuy(it.goods.label, it.have, it.read) ?: continue
+            if (cur >= it.keep) continue
+            DLog.i("  ${it.goods.label} ${cur}개 < ${it.keep}개 → 모자란 ${it.keep - cur}개만 한 번 더")
+            if (!buyAtBius(BiusItem(it.keep, it.goods, cur, (it.keep - cur).coerceAtMost(BIUS_MAX)))) noteFail("${it.goods.label} 모자란 만큼 더 사기 실패", buyCrop)
+        }
     }
 
     /** 마지막으로 개수를 못 맞췄을 때의 구매 목록 */
     private var buyCrop: List<android.graphics.Bitmap> = emptyList()
 
-    /** 물건 하나 사기. 개수가 확인될 때만 Buy, 그 자리에서 못 맞추면 창을 닫아 취소하고 다시 (최대 3번) */
+    /** 물건 하나 사기. 개수가 확인될 때만 Buy, 틀리면 창을 닫고 처음부터 다시 (최대 3번) */
     private suspend fun buyAtBius(it: BiusItem): Boolean {
         val name = it.goods.label
-        for (n in 1..3) {
+        for (n in 1..BUY_TRIES) {
             if (!openBiusTalk()) continue
-            setStatus("비우스 구매 · $name ($n/3)")
+            setStatus("비우스 구매 · $name ($n/$BUY_TRIES)")
             if (waitHit("BIUS_BUY", 3000) == null) { closeWindows(); continue }
             if (!actUntil("비우스 구매 목록", 4000, act = { tapTpl("BIUS_BUY", 1500, 0) }, ok = { find("ARROW_BUY_OK") != null })) {
                 DLog.i("  비우스 구매 목록 안 열림"); DLog.shot("bius_nolist"); closeWindows(); continue
             }
             when (enterBiusRow(it)) {
                 RowRes.OK -> {}
-                RowRes.NOROW -> { closeWindows(); return false }
-                RowRes.BAD -> { DLog.i("  $name 개수를 그 자리에서 못 맞춤 → 사지 않고 창 닫음 ($n/3)"); buyCrop = cropBuyList(); closeWindows(); continue }
+                RowRes.NOROW -> { closeBuyList(); return false }
+                RowRes.BAD -> { DLog.i("  $name 개수가 안 맞음 → 사지 않고 창을 닫고 처음부터 ($n/$BUY_TRIES)"); buyCrop = cropBuyList(); closeBuyList(); continue }
             }
-            pause(300)
             setStatus("비우스 구매 · $name ${it.need}개 Buy")
-            if (!tapTpl("ARROW_BUY_OK", 2000, 0)) { DLog.i("  구매 버튼이 안 보임 (목록이 닫힘?) → 다시"); closeWindows(); continue }
+            if (!tapTpl("ARROW_BUY_OK", 2000, 0)) { DLog.i("  구매 버튼이 안 보임 (목록이 닫힘?) → 다시"); closeBuyList(); continue }
             // Buy 를 눌렀으면 다시 사지 않음 (두 번 사는 것 방지)
+            it.pressed = true
             val end = now() + 3000
             while (now() < end && find("ARROW_BUY_OK") != null) pause(200)
-            if (find("ARROW_BUY_OK") != null) { DLog.i("  $name Buy를 눌렀는데 구매 목록이 안 닫힘"); DLog.shot("bius_noclose"); closeWindows(); return false }
-            noteBuy("$name ${it.need}개 구매" + if (it.goal == null) "" else " (${it.have?.let { h -> "${h}개 → " } ?: "개수 못 읽음 → "}${it.goal})")
+            if (find("ARROW_BUY_OK") != null) { DLog.i("  $name Buy를 눌렀는데 구매 목록이 안 닫힘"); DLog.shot("bius_noclose"); closeBuyList(); return false }
+            noteBuy("$name ${it.need}개 구매" + if (it.keep == null) "" else " (${it.have?.let { h -> "${h}개 → " } ?: ""}${it.keep}개까지)")
             return true
         }
         return false
@@ -529,27 +610,13 @@ fun qtyFromTotal(total: Int?, price: Int?, cell: Int?): QtyRead = when {
     else -> QtyRead(total / price, true)
 }
 
-/** ▲/▼로 고칠 수 있는 최대 차이 */
-const val QTY_STEP_MAX = 30
+/** 물건 하나를 처음부터 다시 사 보는 횟수 (Doo 12/23 "3번해야지") · 비우스에서 한 번에 사는 최대 개수 */
+const val BUY_TRIES = 3
+const val BIUS_MAX = 999
 
 /**
- * 개수를 [want]에 맞춤. 창을 닫지 않고 그 자리에서:
- *  입력 → 읽음 → 조금 다르면 ▲/▼로 (터치가 빠질 수 있어 누른 뒤 다시 읽고 또 맞춤) → 많이 다르면 ▼로 0까지 내리고 다시 입력 (최대 [types]번).
- * [type] = 입력하고 읽은 개수 (null = 그만), [step] = ▲(+)·▼(−) 누르기, [read] = 다시 읽기. 맞으면 마지막으로 읽은 것, 못 맞추면 null
+ * 입력한 뒤 읽은 개수 [got]로 사도 되는지. [want]와 같을 때만.
+ * [partial] (개인 상점) = 다른 방식으로 다시 넣어도 앞([last])과 똑같이 적게 들어가면 파는 사람이 가진 전부이므로 그만큼만 삼
  */
-suspend fun settleQty(want: Int, types: Int, type: suspend () -> QtyRead?, step: suspend (Int) -> Unit, read: suspend (Int) -> QtyRead): QtyRead? {
-    for (t in 0 until types) {
-        var c = type() ?: return null
-        var n = c.n ?: return null
-        if (n == want) return c
-        val goal = if (kotlin.math.abs(want - n) <= QTY_STEP_MAX) want else if (n <= QTY_STEP_MAX) 0 else return null
-        for (i in 0 until 4) {
-            if (n == goal || kotlin.math.abs(goal - n) > QTY_STEP_MAX) break
-            step(goal - n)
-            c = read(goal); n = c.n ?: return null
-        }
-        if (n == want) return c
-        if (n != 0) return null
-    }
-    return null
-}
+fun qtyAccepted(want: Int, got: Int?, last: Int?, partial: Boolean): Boolean =
+    got == want || (partial && got != null && got in 1 until want && got == last)

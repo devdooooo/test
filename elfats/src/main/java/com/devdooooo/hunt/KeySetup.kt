@@ -288,6 +288,6 @@ class KeySetup(private val svc: TapService) {
 
     private companion object {
         val SOFT = 0xFFC9D3E0.toInt(); val WARN = 0xFFFFD43B.toInt(); val GOOD = 0xFF69DB7C.toInt(); val TIP = 0xFF74C0FC.toInt()
-        val ON_BG = 0xFF1C7ED6.toInt(); val GOOD_BG = 0xFF2B8A3E.toInt(); val GRAY_BG = 0xFF495057.toInt(); val RED_BG = 0xFFC92A2A.toInt()
+        val ON_BG = App.theme.accent; val GOOD_BG = App.theme.accent; val GRAY_BG = 0xFF495057.toInt(); val RED_BG = 0xFFC92A2A.toInt()
     }
 }

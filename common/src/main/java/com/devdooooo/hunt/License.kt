@@ -256,26 +256,26 @@ class LicenseActivity : Activity() {
         super.onCreate(savedInstanceState)
         val dp = resources.displayMetrics.density
         fun px(v: Int) = (v * dp).toInt()
-        val green = 0xFF1E8A4C.toInt()
+        val accent = App.theme.accent
         val code = License.deviceCode(this)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(20), px(18), px(20), px(14)) }
-        root.addView(TextView(this).apply { text = "🔑 정식 인증"; textSize = 19f; typeface = Typeface.DEFAULT_BOLD; setTextColor(green) })
-        val status = TextView(this).apply { textSize = 14f; setTextColor(0xFF13261B.toInt()); setPadding(0, px(8), 0, px(4)) }
+        root.addView(TextView(this).apply { text = "🔑 정식 인증"; textSize = 19f; typeface = Typeface.DEFAULT_BOLD; setTextColor(accent) })
+        val status = TextView(this).apply { textSize = 14f; setTextColor(App.theme.text); setPadding(0, px(8), 0, px(4)) }
         root.addView(status)
         root.addView(TextView(this).apply {
             text = "아래 기기코드를 관리자에게 보내 주세요. 관리자가 등록하면 [다시 확인]으로 바로 쓸 수 있어요. 인증키를 받았다면 붙여넣고 [등록]."
-            textSize = 13f; setTextColor(0xFF5F6F66.toInt()); setLineSpacing(0f, 1.25f)
+            textSize = 13f; setTextColor(App.theme.sub); setLineSpacing(0f, 1.25f)
         })
         root.addView(TextView(this).apply {
-            text = code; textSize = 22f; typeface = Typeface.MONOSPACE; setTextColor(0xFF0E4A28.toInt()); gravity = Gravity.CENTER
-            background = GradientDrawable().apply { setColor(0xFFE4F3EA.toInt()); cornerRadius = 14 * dp }
+            text = code; textSize = 22f; typeface = Typeface.MONOSPACE; setTextColor(App.theme.dark); gravity = Gravity.CENTER
+            background = GradientDrawable().apply { setColor(App.theme.soft); cornerRadius = 14 * dp }
             setPadding(px(10), px(12), px(10), px(12)); setTextIsSelectable(true)
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = px(10) })
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         fun btn(parent: LinearLayout, label: String, filled: Boolean, weight: Boolean, onClick: () -> Unit) = TextView(this).apply {
             text = label; textSize = 14f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
-            setTextColor(if (filled) Color.WHITE else green)
-            background = GradientDrawable().apply { setColor(if (filled) green else 0xFFE4F3EA.toInt()); cornerRadius = 12 * dp }
+            setTextColor(if (filled) Color.WHITE else accent)
+            background = GradientDrawable().apply { setColor(if (filled) accent else App.theme.soft); cornerRadius = 12 * dp }
             setPadding(px(10), px(11), px(10), px(11))
             setOnClickListener { onClick() }
         }.also {
@@ -294,7 +294,7 @@ class LicenseActivity : Activity() {
         root.addView(row)
         val et = EditText(this).apply {
             hint = "받은 인증키 붙여넣기"; textSize = 13f; minLines = 2; maxLines = 4
-            background = GradientDrawable().apply { setColor(0xFFF3F7F4.toInt()); cornerRadius = 12 * dp; setStroke(px(1), 0xFFE3EBE6.toInt()) }
+            background = GradientDrawable().apply { setColor(App.theme.field); cornerRadius = 12 * dp; setStroke(px(1), App.theme.line) }
             setPadding(px(12), px(10), px(12), px(10))
         }
         root.addView(et, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = px(14) })

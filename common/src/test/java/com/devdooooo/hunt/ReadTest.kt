@@ -155,25 +155,11 @@ class ReadTest {
         assertEquals(null to false, q(640, null, null))
     }
 
-    /** 가짜 구매 창: [typed] = 입력할 때마다 칸에 들어가는 수, [lose] = 빠지는 ▲▼ 터치 수 */
-    private class FakeShop(private val typed: List<Int?>, private var lose: Int = 0) {
-        var n = 0; var types = 0
-        fun settle(want: Int) = runBlocking {
-            settleQty(want, 3, type = { typed.getOrNull(types++).let { v -> if (v != null) n += v; QtyRead(if (v == null) null else n, true) } },
-                step = { d -> val k = Math.abs(d) - lose.coerceAtMost(Math.abs(d)); lose = 0; n = (n + if (d > 0) k else -k).coerceAtLeast(0) },
-                read = { QtyRead(n, true) })?.n
-        }
-    }
-    @Test fun wrongQtyIsFixedInPlace() {
-        FakeShop(listOf(16)).let { assertEquals(16, it.settle(16)); assertEquals(1, it.types) }
-        FakeShop(listOf(0)).let { assertEquals(16, it.settle(16)); assertEquals(1, it.types) }              // 안 들어감 → ▲ 16번
-        FakeShop(listOf(2), lose = 1).let { assertEquals(20, it.settle(20)); assertEquals(1, it.types) }     // ▲ 하나가 빠져도 다시 맞춤 (19 → 20)
-        FakeShop(listOf(18)).let { assertEquals(16, it.settle(16)) }                                         // ▼
-        FakeShop(listOf(10, 100)).let { assertEquals(100, it.settle(100)); assertEquals(2, it.types) }       // 멀면 0으로 내리고 다시 입력
-    }
-    @Test fun unsureQtyIsNotBought() {
-        assertNull(FakeShop(listOf(999)).settle(100))        // ▼로 못 내리는 큰 수
-        assertNull(FakeShop(listOf(null)).settle(16))        // 못 읽음
-        assertNull(FakeShop(listOf(1, 1, 1)).settle(100))    // 세 번 다 틀림
+    /** 개수가 맞을 때만 삼. 개인 상점은 파는 사람이 가진 만큼 */
+    @Test fun wrongQtyIsNotBought() {
+        assertTrue(qtyAccepted(81, 81, null, false))
+        assertTrue(!qtyAccepted(81, 80, null, false)); assertTrue(!qtyAccepted(81, 80, 80, false)); assertTrue(!qtyAccepted(81, null, null, true))
+        assertTrue(!qtyAccepted(100, 50, null, true)); assertTrue(qtyAccepted(100, 50, 50, true))       // 50개밖에 없는 상점
+        assertTrue(!qtyAccepted(100, 999, 999, true)); assertTrue(!qtyAccepted(100, 0, 0, true)); assertTrue(!qtyAccepted(100, 10, 50, true))
     }
 }

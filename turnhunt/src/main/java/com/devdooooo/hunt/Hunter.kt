@@ -246,7 +246,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         if (running) return
         turn = 0
         manaSet = false; recovering = false; mediOn = false
-        warned.clear(); tpUnreadBought = false
+        warned.clear(); emptyAfterBuy.clear()
         deadSince = 0L; lostSince = 0L; hpSeen = false
         errSince = 0L
         // 녹화 켜 둔 상태면 처음부터 한 사이클 끝날 때까지 녹화
@@ -464,7 +464,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         DLog.i("===== 시작 v${Updater.currentName(svc)} (빌드 ${Updater.currentCode(svc)}) 화면 ${scr.x}x${scr.y} · 키 " +
             Spot.values().filter { it.isAction }.joinToString(" ") { "${it.short}=${pr0.key(it).label}" } +
             " · 탭F${pr0.slotTab} MP귀환${pr0.mpReturn} HP귀환${pr0.hpReturn} 베르HP${pr0.berHp} 가득${pr0.mpFull} 심연${pr0.huntAbyss} 텔포${pr0.teleIdleSec}s/${pr0.teleMaxSec}s HP텔포${pr0.teleHpDrop}%" +
-            " · 주문서구매${if (pr0.supplyOn) "켜짐" else "꺼짐"} 순간이동${if (pr0.tpMagic) "마법" else "주문서 ${pr0.tpMin}미만→${pr0.tpKeep}"} ${if (pr0.retClan) "혈맹귀환" else "귀환"} ${pr0.retMin}미만→${pr0.retKeep}")
+            " · 구매: 축순 ${if (pr0.autoBuy) "${pr0.scrollMin}미만→${pr0.buyCount}" else "끔"} 순간이동 ${if (pr0.tpMagic) "마법" else if (pr0.tpOn) "${pr0.tpMin}미만→${pr0.tpKeep}" else "끔"} ${if (pr0.retClan) "혈맹귀환" else "귀환"} ${if (pr0.retOn) "${pr0.retMin}미만→${pr0.retKeep}" else "끔"}")
         val first = read()
         DLog.i("  첫 판독: ${first.text()}")
         DLog.shot("start", force = true)
@@ -507,7 +507,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 Phase.REST -> {
                     if (turn == 0 && !License.canRun(svc)) throw Stop("🔑 ${License.statusText(svc)}")
                     rest()
-                    // MP 회복 → 순간이동·귀환 주문서 확인·구매(오렌 비우스) → 버프 → 축순
+                    // MP 회복 → 순간이동·귀환 주문서(오렌 비우스)·축순(트리아 시장) 확인·구매 → 버프 → 축순
                     supply()
                     buffs()
                     licJob?.join(); licJob = null
@@ -679,57 +679,69 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     /** 이번 실행에서 이미 남긴 안내 (같은 안내 반복 안 함) */
     private val warned = HashSet<String>()
     private fun warnOnce(key: String, msg: String, crops: List<android.graphics.Bitmap> = emptyList()) { if (warned.add(key)) noteFail(msg, crops) }
-    /** 순간이동 주문서 칸(F11)이 비어 있어서 이미 한 번 사 봤는지 */
-    private var tpUnreadBought = false
-    /** 귀환 칸(F12)도 같음 */
-    private var retEmptyBought = false
 
     /** 주문서 구매 중이고 비우스 앞에 있음 */
     private var nearBius = false
 
+    /** 그 칸의 개수를 읽어 살 개수를 정함 ([less]개 미만이면 [keep]개까지). 못 읽었거나 충분하면 0 */
+    private fun buyNeed(name: String, slot: Int, have: SlotNum.Range, less: Int, keep: Int): Int {
+        if (!have.empty) emptyAfterBuy -= name
+        val n = buyCount(have, less - 1, keep)
+        return when {
+            n == null -> { noteUnread(name, have); 0 }
+            n > 0 && have.empty && name in emptyAfterBuy -> { warnOnce("empty$name", "$name 구매 뒤에도 F$slot 칸이 비어 있었어요 → 안 삼. 퀵슬롯 F$slot 칸을 확인해 주세요", listOfNotNull(Vision.cropSlots())); 0 }
+            n == 0 -> { DLog.i("  $name ${have}장 (${less}장 미만이면 구매) → 안 삼"); 0 }
+            else -> n
+        }
+    }
+
+    /** 다시 읽기: 다른 탭이 열려 있어도 맞게 탭부터 누름 */
+    private suspend fun readSlotAgain(slot: Int, what: String): SlotNum.Range { openTab(); pause(300); return readSlotRange(slot, what) }
+
     private suspend fun supply() {
         nearBius = false
         val pr = p
-        if (!pr.supplyOn) return
+        // 사냥터를 PC방으로 가면 축순은 안 씀
+        val scrollSlot = pr.key(Spot.TELEPORT).slot.takeIf { pr.autoBuy && !pr.pcRoom }
+        val tpOn = pr.tpOn && !pr.tpMagic
+        if (!tpOn && !pr.retOn && scrollSlot == null) return
         val items = ArrayList<BiusItem>()
-        // 순간이동 (F11): 마법이면 확인도 구매도 안 함
         // 쓰는 키와 같은 칸에서 개수 확인 (퀵슬롯 칸이 아니면 예전처럼 F11·F12)
         val tpSlot = pr.key(Spot.TELE).slot ?: 11; val retSlot = pr.key(Spot.BER).slot ?: pr.key(Spot.RETURN).slot ?: 12
         openTab(); pause(300)   // [시간 필요] 다른 탭이었으면 칸이 바뀌는 시간
-        val tp = readSlotRange(tpSlot, "순간이동")
-        val tpBuy = buyCount(tp, pr.tpMin - 1, pr.tpKeep)
-        if (pr.tpMagic) {
-            if (tp.lo > 0) warnOnce("tpMagic", "설정은 '순간이동 마법'인데 F${tpSlot} 칸에 숫자(${tp})가 보여요 — 주문서라면 설정에서 '순간이동 주문서'로 바꿔 주세요")
-        } else if (tpBuy == null) {
-            // 아이콘은 있는데 숫자가 없음 → 0장이 아니라 못 읽었거나 마법 → 사지 않음 (Doo 12/23)
-            if (!tp.known) warnOnce("tpNoNum", "F${tpSlot} 칸에 순간이동 주문서 숫자가 안 보여서 안 샀어요 — 순간이동 마법이라면 설정에서 '순간이동 마법'으로 바꿔 주세요", listOfNotNull(Vision.cropSlots()))
-            else noteUnread("순간이동 주문서", tp)
-        } else if (tpBuy > 0) {
-            if (tp.empty && tpUnreadBought) warnOnce("tpEmpty", "순간이동 주문서를 샀는데도 F${tpSlot} 칸이 비어 있어요 — 퀵슬롯 F${tpSlot} 칸을 확인해 주세요", listOfNotNull(Vision.cropSlots()))
-            else {
-                tpUnreadBought = tp.empty
-                items += BiusItem("${tp}장 → ${pr.tpKeep}장", Goods.TP, tp.exact, tpBuy.coerceIn(1, 999))
+        // 순간이동 (F11): 마법이면 확인도 구매도 안 함
+        if (pr.tpOn) {
+            val tp = readSlotRange(tpSlot, "순간이동")
+            if (pr.tpMagic) {
+                if (tp.lo > 0) warnOnce("tpMagic", "설정은 '순간이동 마법'인데 F${tpSlot} 칸에 숫자(${tp})가 보여요 — 주문서라면 설정에서 '순간이동 주문서'로 바꿔 주세요")
+            } else if (!tp.known) {
+                // 아이콘은 있는데 숫자가 없음 → 0장이 아니라 못 읽었거나 마법 → 사지 않음 (Doo 12/23)
+                warnOnce("tpNoNum", "F${tpSlot} 칸에 순간이동 주문서 숫자가 안 보여서 안 샀어요 — 순간이동 마법이라면 설정에서 '순간이동 마법'으로 바꿔 주세요", listOfNotNull(Vision.cropSlots()))
+            } else {
+                val n = buyNeed(Goods.TP.label, tpSlot, tp, pr.tpMin, pr.tpKeep)
+                if (n > 0) items += BiusItem(pr.tpKeep, Goods.TP, tp.exact, n.coerceAtMost(BIUS_MAX)) { readSlotAgain(tpSlot, "순간이동") }
             }
-        } else { tpUnreadBought = false; DLog.i("  순간이동 주문서 ${tp}장 ≥ ${pr.tpMin}장 → 안 삼") }
+        }
         // 귀환 (F12 = 베르)
-        val ret = readSlotRange(retSlot, "귀환")
-        val retBuy = buyCount(ret, pr.retMin - 1, pr.retKeep)
-        val retName = if (pr.retClan) "혈맹 귀환 주문서" else "귀환 주문서"
-        if (retBuy == null) noteUnread("F${retSlot}(베르) $retName", ret)
-        else if (retBuy > 0) {
-            if (ret.empty && retEmptyBought) warnOnce("retEmpty", "${retName}를 샀는데도 F${retSlot}(베르) 칸이 비어 있어요 — 퀵슬롯 F${retSlot} 칸을 확인해 주세요", listOfNotNull(Vision.cropSlots()))
+        if (pr.retOn) {
+            val ret = readSlotRange(retSlot, "귀환"); val goods = if (pr.retClan) Goods.CRET else Goods.RET
+            val n = buyNeed(goods.label, retSlot, ret, pr.retMin, pr.retKeep)
+            if (n > 0) items += BiusItem(pr.retKeep, goods, ret.exact, n.coerceAtMost(BIUS_MAX)) { readSlotAgain(retSlot, "귀환") }
+        }
+        // 축순: 떨어지기 전에 미리 (Doo 12/23)
+        val scroll = scrollSlot?.let { readSlotRange(it, "축순") }
+        val scrollNeed = if (scroll == null) 0 else buyNeed("축순", scrollSlot, scroll, pr.scrollMin, pr.buyCount)
+        if (items.isNotEmpty()) {
+            setStatus("턴 ${turn + 1} · 주문서 구매 (${items.joinToString(" · ") { it.goods.label }})")
+            if (!openBius("주문서 구매")) { noteFail("주문서 구매 실패 — 비우스에 못 감 → 이번에는 안 삼"); closeWindows() }
             else {
-                retEmptyBought = ret.empty
-                items += BiusItem("${ret}장 → ${pr.retKeep}장", if (pr.retClan) Goods.CRET else Goods.RET, ret.exact, retBuy.coerceIn(1, 999))
+                nearBius = true
+                buyAllAtBius(items)
+                nearBius = false
+                closeWindows()
             }
-        } else { retEmptyBought = false; DLog.i("  $retName ${ret}장 ≥ ${pr.retMin}장 → 안 삼") }
-        if (items.isEmpty()) return
-        setStatus("턴 ${turn + 1} · 주문서 구매 (${items.joinToString(" · ") { it.goods.label }})")
-        if (!openBius("주문서 구매")) { noteFail("주문서 구매 실패 — 비우스에 못 감 → 그대로 출발"); closeWindows(); return }
-        nearBius = true
-        buyAllAtBius(items)
-        nearBius = false
-        closeWindows()
+        }
+        if (scrollNeed > 0) buyScrollsOrStop(scroll?.exact, scrollNeed, must = scroll?.empty == true)
     }
 
     /** 말하는 두루마리 › [오렌] 텔레포터 → 잡화상 비우스 대화창이 열리면 true. [nearBius]면 이동은 건너뜀 (날빠 판매·주문서 구매 같이 씀) */
@@ -778,8 +790,13 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 // 축순을 눌러도 기억 목록이 2번 안 뜸 → 축순이 없는 것 → 구매 (한 번만)
                 if (noList >= 2 && p.autoBuy && !bought) {
                     bought = true
-                    DLog.i("  축순 기억 목록이 2번 안 열림 → 축순이 없는 것 같음 → 구매")
-                    buyScrollsOrStop()
+                    closeWindows()
+                    // 축순 칸에 남아 있거나 못 읽으면 사지 않음 (칸을 모르는 키면 예전처럼 없는 것으로 봄)
+                    val have = p.key(Spot.TELEPORT).slot?.let { readSlotAgain(it, "축순") }
+                    if (have == null || have.empty) {
+                        DLog.i("  축순 기억 목록이 2번 안 열림 → 축순이 없음 → 구매")
+                        buyScrollsOrStop(have?.let { 0 }, p.buyCount, must = true)
+                    } else noteFail("축순이 ${have}장인데 기억 목록이 안 열림 → 안 삼", listOfNotNull(Vision.cropSlots()))
                     return@repeat
                 }
                 if (bought || !p.autoBuy) svc.doubleTapSpot(Spot.BOOKMARK) else return@repeat
@@ -827,12 +844,18 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         keys[Key.ESC]?.let { svc.tap(it.x, it.y); pause(400); svc.tap(it.x, it.y); pause(400) }
     }
 
-    /** 한 번 구매 시도. 성공하면 true */
-    private suspend fun buyScrolls(): Boolean {
+    /** 축순 [want]개 한 번 사 보기: 두루마리 → 트리아 시장 검색 → 가장 싼 상점 → 개수·합계가 맞을 때만 Buy */
+    private suspend fun buyScrolls(want: Int, tries: QtyTry): Bought {
+        val row = openScrollShop() ?: return Bought.RETRY
+        setStatus("축순 구매 · ${want}개 입력")
+        return buyMarketRow(row, want, tries)
+    }
+
+    /** 가장 싼 축순을 파는 개인 상점을 열고 축순 줄을 찾음. 안 되면 null */
+    private suspend fun openScrollShop(): Hit? {
         val pr = p
-        val cnt = pr.buyCount
         setStatus("축순 구매 · 말하는 두루마리 → 트리아 중앙 시장")
-        val tria = openTalk("TALK_TRIA") ?: return false
+        val tria = openTalk("TALK_TRIA") ?: return null
         svc.tap(tria.x, tria.y)
         // [시간 필요] 트리아 도착 대기: 상점 검색 여는 곳은 좌표로 누르고, 안전존→안전존 이동이라 존 글자로도 도착을 모름 (캡처 필요: 트리아 시장 도착 화면)
         pause(pr.talkWait.toLong())
@@ -843,22 +866,22 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             svc.tapSpot(Spot.SHOP_NPC)
             opened = waitTpl("SHOP_SEARCH", 3000)
         }
-        if (!opened) { DLog.i("  상점 검색 창이 안 열림 (위치 › 여관 가기 › '상점검색' 마커 확인)"); DLog.shot("buy_nosearch"); return false }
+        if (!opened) { DLog.i("  상점 검색 창이 안 열림 (위치 › 여관 가기 › '상점검색' 마커 확인)"); DLog.shot("buy_nosearch"); return null }
         setStatus("축순 구매 · '순간이동' 검색")
-        if (!tapTpl("SHOP_SEARCH", 3000, 0)) return false   // 다음 typeText가 입력칸을 확인 (예전: 0.5초 고정)
-        if (!typeText("순간이동")) return false
-        if (!tapTpl("SUG_SCROLL", 5000, 0)) return false   // 다음 단계가 '축복전체 ▾'를 확인 (예전: 0.9초 고정)
+        if (!tapTpl("SHOP_SEARCH", 3000, 0)) return null   // 다음 typeText가 입력칸을 확인 (예전: 0.5초 고정)
+        if (!typeText("순간이동")) return null
+        if (!tapTpl("SUG_SCROLL", 5000, 0)) return null   // 다음 단계가 '축복전체 ▾'를 확인 (예전: 0.9초 고정)
         setStatus("축순 구매 · 축복만 보기")
         // '축복전체 ▾' 는 한 번 눌러서는 목록이 안 펼쳐질 때가 있음 → 펼쳐질 때까지 최대 3번
         var opened2 = false
         repeat(3) {
             if (opened2) return@repeat
-            if (!tapTpl("FILT_BLESS", 5000, 0)) return false
+            if (!tapTpl("FILT_BLESS", 5000, 0)) return null
             opened2 = waitTpl("FILT_OPT", 2500)
         }
-        if (!opened2) { DLog.i("  '축복' 목록이 안 펼쳐짐"); DLog.shot("buy_nofilter"); return false }
+        if (!opened2) { DLog.i("  '축복' 목록이 안 펼쳐짐"); DLog.shot("buy_nofilter"); return null }
         // [시간 필요] 1.2초: '축복'으로 거른 목록이 다시 그려지는 시간. 걸러지기 전 목록에도 같은 축순 줄이 보여서 화면으로 구분 못 함 (캡처 필요: 거른 뒤 목록)
-        if (!tapTpl("FILT_OPT", 3000, 1200)) return false
+        if (!tapTpl("FILT_OPT", 3000, 1200)) return null
         setStatus("축순 구매 · 가장 싼 축순 더블클릭 → 이동")
         // 맨 위(가장 싼) 축순 줄을 더블클릭 2번 → '이동하시겠습니까? (y/n)' → Yes
         var asked = false
@@ -871,26 +894,13 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             if (!waitTpl("YES_NO", 1200)) svc.doubleTap(row.x, row.y)
             asked = waitTpl("YES_NO", 4000)
         }
-        if (!asked) { DLog.i("  '이동하시겠습니까' 가 안 뜸"); DLog.shot("buy_noyes"); return false }
-        if (!tapTpl("YES_NO", 3000, 0)) return false
-        if (!waitTpl("BUY_BTN", 12_000)) { DLog.i("  상점 창이 안 열림"); DLog.shot("buy_noshop"); return false }
+        if (!asked) { DLog.i("  '이동하시겠습니까' 가 안 뜸"); DLog.shot("buy_noyes"); return null }
+        if (!tapTpl("YES_NO", 3000, 0)) return null
+        if (!waitTpl("BUY_BTN", 12_000)) { DLog.i("  상점 창이 안 열림"); DLog.shot("buy_noshop"); return null }
         // 상점 물건 줄이 그려질 때까지 (예전: 0.6초 고정) — 안 보여도 아래에서 목록을 넘기며 찾음
         if (waitHit("SHOP_ROW", 3000) == null) DLog.i("  상점 물건 줄이 3초 안에 안 보임 → 그대로 찾기")
-        setStatus("축순 구매 · ${cnt}개 입력")
         // 판매자 상점에서 축순이 어디 있는지 모르므로 이미지로 찾음 (없으면 목록을 넘기며 찾기)
-        val row = findScrollInShop() ?: run { DLog.i("  상점에서 축순 모양 물건을 못 찾음 → 안 삼"); DLog.shot("buy_norow"); return false }
-        // 줄을 누르면 개수 입력칸이 열림 → 열리면 바로 (예전: 0.5초 고정). 안 열리면 다시 눌러 봄 (최대 3번)
-        if (!retryUntil("축순 줄 → 개수 입력칸", 2500, act = { svc.tap(row.x, row.y) }) { svc.editField() != null }) {
-            DLog.i("  개수 입력칸이 안 열림 → 안 삼"); return false
-        }
-        if (!typeText(cnt.toString())) return false
-        setStatus("축순 구매 · Buy")
-        if (!tapTpl("BUY_BTN", 3000, 0)) return false   // Buy는 다시 누르면 두 번 살 수 있어서 재시도 안 함
-        if (!waitTpl("BUY_OK", 6000)) { DLog.i("  '구매에 성공하였습니다'가 안 보임"); DLog.shot("buy_nook"); return false }
-        DLog.i("  🛒 축순 ${cnt}개 구매 성공")
-        setStatus("축순 ${cnt}개 구매 완료")
-        pause(800)   // [시간 필요] '구매 성공' 알림이 사라질 시간 (닫힘을 알 화면 기준 없음 — 캡처 필요: 구매 후 상점 창)
-        return true
+        return findScrollInShop() ?: run { DLog.i("  상점에서 축순 모양 물건을 못 찾음 → 안 삼"); DLog.shot("buy_norow"); null }
     }
 
     /** 상점 창에서 축순 줄 찾기: 줄(그림+이름) 일치 + 축순 그림 한 번 더 확인. 안 보이면 목록을 위로 넘김 */
@@ -902,11 +912,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 // 같은 줄(세로 위치)에 축순 그림이 있어야 인정
                 val ok = icons.any { abs(it.y - (r.top + r.h / 2)) < r.h && it.x < r.left + r.w / 3 }
                 DLog.i("  상점 축순 줄 후보 %.2f (그림 확인 %s)".format(r.score, if (ok) "✓" else "✗"))
-                if (ok) {
-                    // 누를 곳: 줄 안 (템플릿 기준 67,28 — 이름 아래 가격 줄 근처)
-                    val (sx, sy) = r.left + r.w * 67f / 242f to r.top + r.h * 28f / 30f
-                    return Hit(sx, sy, r.score)
-                }
+                // 개수 칸(이름 두 줄 아래)이 목록 끝에 잘리면 더 넘김
+                if (ok && Vision.toCanon(r.left, r.top + r.h * 58f / 30f).second <= BIUS_QTY_MAX_Y) return r
             }
             if (n == 7) return null
             setStatus("축순 구매 · 상점 목록 넘겨서 찾는 중 (${n + 1})")
@@ -917,14 +924,11 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         return null
     }
 
-    /** 구매 2번까지 시도, 그래도 안 되면 말하는 섬 여관으로 가서 멈춤 */
-    private suspend fun buyScrollsOrStop() {
-        repeat(2) { n ->
-            if (buyScrolls()) return
-            noteFail("축순 구매 실패 ${n + 1}/2")
-            if (svc.editField() != null) { svc.hideKeyboard(); waitUntil(2000, 100) { svc.editField() == null } }
-            closeWindows()
-        }
+    /** 축순 [need]개 사기. 3번 해도 안 되면: 축순이 없을 때([must])만 말하는 섬 여관으로 가서 멈추고, 남아 있으면 그대로 계속 */
+    private suspend fun buyScrollsOrStop(have: Int?, need: Int, must: Boolean) {
+        val slot = p.key(Spot.TELEPORT).slot
+        val ok = buyUntilKept("축순", have, need.coerceIn(1, 9999), p.buyCount, slot?.let { k -> { readSlotAgain(k, "축순") } }) { n, t -> buyScrolls(n, t) }
+        if (ok || !must) { closeWindows(); return }
         setStatus("축순 구매 실패 → 말하는 섬 여관으로 이동")
         openTalk("TALK_INN", required = false)?.let { svc.tap(it.x, it.y); waitFor(10_000) { it.zone == Zone.SAFE } }
         throw Stop("🛒 축순 구매에 실패해서 말하는 섬 여관으로 이동하고 멈췄어요 — 아데나·시장 화면을 확인하세요", fatal = true)

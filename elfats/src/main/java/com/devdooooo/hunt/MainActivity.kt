@@ -80,12 +80,12 @@ class MainActivity : SettingsActivity() {
         // ===== 탭 3: 턴 설정 =====
         root = pages[2]
         huntPlaceCard()
+        stockCard()
         // ---- 턴 설정 ----
         val cfg = card("사냥 설정")
         num(cfg, "HP 위험: 이 % 이하면 바로 귀환 (기본 30)", p.hpReturn) { p.hpReturn = it.coerceIn(0, 95) }
         num(cfg, "말하는 두루마리 후 대기 (ms)", p.talkWait) { p.talkWait = it.coerceIn(500, 20000) }
         num(cfg, "최대 사이클 수 (0 = 무제한)", p.maxTurns) { p.maxTurns = it.coerceIn(0, 999) }
-        toggle(cfg, "축순이 없으면 자동 구매 (트리아 중앙 시장)", p.autoBuy) { p.autoBuy = it }
         num(cfg, "사냥 중 화살이 몇 발 이하면 귀환 (0 = 개수 안 봄)", p.arrowMin) { p.arrowMin = it.coerceIn(0, 99999) }
         num(cfg, "화살이 몇 초 동안 안 줄면 텔레포트 (0 = 안 함)", p.arrowIdleSec) { p.arrowIdleSec = it.coerceIn(0, 120) }
         num(cfg, "죽으면 리스타트 후 몇 분 기다렸다가 처음부터 (기본 15)", p.deathWaitMin) { p.deathWaitMin = it.coerceIn(0, 120) }
@@ -134,32 +134,11 @@ class MainActivity : SettingsActivity() {
 
         // ---- 요정: 마을 정리 ----
         val shop = card("요정 · 마을 정리 (판매·구매)")
-        shop.addView(sub("마을에 오면: ① 오렌 잡화상(비우스)에서 날빠·마물 판매, 뚱빨·순간이동·귀환(또는 혈맹 귀환) 주문서 채우기 → ② [하이네] 시반에서 화살(5발 단위, 999개씩) → ③ 축순 10장 이하면 트리아 시장 최저가 → ④ 켄트 어스 → 사냥터로.\n말하는 두루마리 즐겨찾기에 '[오렌] 텔레포터'·'[하이네] 무기 방어구 상인'·'[트리아] 중앙 시장'·'[켄트] 잡화 상인'이 있어야 해요. 켜고 끄기는 [위치] › 상점에서 '날빠판매'·'화살구매' 마커를 탭."))
+        shop.addView(sub("마을에 오면: ① 오렌 잡화상(비우스)에서 날빠·마물 판매, 뚱빨·순간이동·귀환(또는 혈맹 귀환) 주문서 채우기 → ② [하이네] 시반에서 화살(5발 단위, 999개씩) → ③ 트리아 시장 최저가로 축순 → ④ 켄트 어스 → 사냥터로.\n말하는 두루마리 즐겨찾기에 '[오렌] 텔레포터'·'[하이네] 무기 방어구 상인'·'[트리아] 중앙 시장'·'[켄트] 잡화 상인'이 있어야 해요. 몇 개 미만이면 몇 개까지 살지는 위의 '물건 개수 유지'에서 정해요. 판매를 켜고 끄기는 [위치] › 상점에서 '날빠판매'·'마물판매' 마커를 탭."))
         toggle(shop, "마을 정리 켜기", p.townOn) { p.townOn = it }
         toggle(shop, "은 화살로 사기 (끄면 그냥 화살)", p.silverArrow) { p.silverArrow = it }
-        num(shop, "축순 구매 개수", p.buyTeleCnt) { p.buyTeleCnt = it.coerceIn(1, 9999) }
         num(shop, "와퍼 구매 개수", p.buyWaferCnt) { p.buyWaferCnt = it.coerceIn(1, 9999) }
 
-        // ---- 물건 개수 유지 (모두 같은 방식) ----
-        val stc = card("물건 개수 유지 (화살·뚱빨·축순·순간이동·귀환)")
-        stc.addView(sub("모두 같은 방식: 퀵슬롯 [탭]의 [칸] 숫자를 읽고 → F1 탭으로 돌아옴 → '이 개수 이하'면 '유지 개수'까지 모자란 만큼만 사요. 평소엔 늘 F1 탭, 확인할 때만 F2·F3 탭으로 가요. 축순은 트리아 시장 최저가."))
-        for (st in Stock.values()) {
-            stc.addView(sub("■ ${st.label}"))
-            if (st == Stock.RET) {
-                val kinds = arrayOf("귀환 주문서", "혈맹 귀환 주문서")
-                lateinit var kb: TextView
-                kb = button(stc, "이 칸에 둔 주문서: " + kinds[if (p.retClan) 1 else 0]) {
-                    android.app.AlertDialog.Builder(this).setTitle("F${p.stSlot(st)} 칸에 둔 귀환 주문서").setItems(kinds) { _, i -> p.retClan = i == 1; kb.text = "이 칸에 둔 주문서: " + kinds[i] }.show()
-                }
-            }
-            lateinit var pb: TextView
-            pb = button(stc, "개수를 읽는 칸: ${p.stPlace(st)} (바꾸기)") {
-                pickPlace(st.label) { t, k -> p.setStPlace(st, t, k); pb.text = "개수를 읽는 칸: ${p.stPlace(st)} (바꾸기)"; refresh() }
-            }
-            if (st == Stock.ARROW) stc.addView(sub("화살은 유지 개수보다 5% 넘게 모자라면 사요. 개수 1 = ${p.arrowPerUnit}발, 한 번에 최대 ${p.arrowMaxUnits}개씩 나눠서 사고, 살 때마다 개수를 다시 읽어요."))
-            else num(stc, "${st.label}: 이 개수 이하면 사기", p.stMin(st)) { p.setStMin(st, it) }
-            num(stc, "${st.label}: 유지 개수", p.stKeep(st)) { p.setStKeep(st, it) }
-        }
         shop.addView(sub("개수 입력 방식: " + listOf("백스페이스 + 숫자 + 엔터", "숫자만 + 엔터", "0 앞 커서: 끝 0 빼고 + 엔터", "백스페이스 + 한 글자씩 + 엔터", "백스페이스 + 숫자 + 보내기 버튼").getOrElse(p.qtyMode) { "?" } + " (개수 칸이 맞게 들어간 방식을 자동으로 기억해요)"))
         num(shop, "상점 터치 간격 (ms)", p.shopGap) { p.shopGap = it.coerceIn(300, 10000) }
 
@@ -244,6 +223,10 @@ class MainActivity : SettingsActivity() {
         sp.addView(spotText)
 
         selectTab(p.lastTab.coerceIn(0, tabs.size - 1))
+
+        if (p.fieldNotice) android.app.AlertDialog.Builder(this).setTitle("'필드' 사냥이 없어졌어요")
+            .setMessage("이제 '일반'은 축순으로 던전 입구에 가서 사냥해요.\n\n1. 축순 기억 목록 첫 줄을 던전 입구(공간의 일그러짐 앞)로 바꿔 주세요.\n2. '사냥 설정' 탭에서 ATS 장소를 확인해 주세요.")
+            .setPositiveButton("확인") { _, _ -> p.fieldNotice = false; selectTab(2) }.show()
     }
 
     override val subtitle = "리니지 클래식 요정 ATS 완전 자동"
@@ -255,53 +238,108 @@ class MainActivity : SettingsActivity() {
     override fun onPause() { super.onPause(); Front.mainOpen = false }
     override fun onResume() { Front.mainOpen = true; super.onResume() }
 
-    /** 사냥터 설정: ① 사냥터 (일반 / PC방 중 하나만 켜짐) ② ATS 장소 (고른 사냥터에서 갈 수 있는 곳만) */
+    /** 사냥터 설정: 사냥터 (일반 / PC방) → ATS 장소 (고른 사냥터에서 갈 수 있는 곳만) */
     private fun huntPlaceCard() {
         val c = card("사냥터 설정")
-        fun title(s: String) = c.addView(TextView(this).apply {
-            text = s; textSize = 14.5f; setTextColor(ACCENT_DARK); typeface = Typeface.DEFAULT_BOLD; setPadding(0, px(12), 0, px(2))
-        })
-        title("1. 사냥터")
-        val areas = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        c.addView(areas)
-        title("2. ATS 장소")
-        val places = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        c.addView(places)
-
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        c.addView(box)
         val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
         fun place(label: String, on: Boolean, pick: () -> Unit) {
-            if (places.childCount > 0) divider(places)
-            places.addView(android.widget.RadioButton(this).apply {
-                text = label; textSize = 14f; isChecked = on
+            box.addView(android.widget.RadioButton(this).apply {
+                text = label; textSize = 16f; isChecked = on
                 setTextColor(if (on) ACCENT_DARK else TEXT); typeface = if (on) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
                 buttonTintList = android.content.res.ColorStateList(states, intArrayOf(ACCENT, 0xFF9AA8A0.toInt()))
                 setPadding(px(8), px(11), 0, px(11))
                 setOnClickListener { pick() }
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            divider(box)
         }
         fun render() {
-            areas.removeAllViews(); places.removeAllViews()
-            // 하나를 켜면 다른 하나가 꺼지고, 켜진 것을 끄면 다른 쪽이 켜짐
-            fun setPc(pc: Boolean) {
-                if (pc == p.pcRoom) return
-                if (pc) { p.generalField = p.field; p.huntMode = 2 } else p.huntMode = if (p.generalField) 1 else 0
-                areas.post { render() }
-            }
-            toggle(areas, "일반 (축순으로 이동)", !p.pcRoom) { setPc(!it) }
-            toggle(areas, "PC방 (말섬 여관 앞 오라클로 입장)", p.pcRoom) { setPc(it) }
+            box.removeAllViews()
+            title(box, "사냥터")
+            segment(box, AREAS, if (p.pcRoom) 1 else 0) { i -> p.pcRoom = i == 1; render() }
+            title(box, "ATS 장소")
             if (p.pcRoom) {
                 val cur = p.pcDungeon.coerceIn(0, Prefs.PC_DUNGEONS.size - 1)
                 Prefs.PC_DUNGEONS.forEachIndexed { i, d -> place(d.name, i == cur) { p.pcDungeon = i; render() } }
             } else {
                 val cur = p.portalDungeon.coerceIn(0, Prefs.PORTAL_DUNGEONS.size - 1)
                 Prefs.PORTAL_DUNGEONS.forEachIndexed { i, name ->
-                    place(name, !p.field && i == cur) {
+                    place(name, i == cur) {
                         p.pcDungeon = p.pcDungeon   // 아직 안 고른 PC방 장소는 예전 '심연' 값을 따라가므로 먼저 고정
-                        p.portalDungeon = i; p.huntAbyss = i == 1; p.huntMode = 0
+                        p.portalDungeon = i; p.huntAbyss = i == 1
                         render()
                     }
                 }
-                place("필드 (축순 위치에서 바로 ATS)", p.field) { p.huntMode = 1; render() }
+            }
+        }
+        render()
+    }
+
+    /** 물건 개수 유지 (Doo 12/23): 물건 줄을 누르면 펼쳐져서 칸(큰 버튼)·미만·채울 개수를 고침. 바꾸면 바로 저장 */
+    private fun stockCard() {
+        val c = card("물건 개수 유지")
+        c.addView(sub("모자라면 마을에서 모자란 만큼만 사요. 물건을 누르면 고칠 수 있고, 바꾸면 바로 저장돼요."))
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        c.addView(list)
+        var open: Stock? = Stock.ARROW
+        /** 다른 물건이 쓰는 칸을 골라서 아직 저장하지 않은 것 */
+        var pending: SlotPick? = null
+        fun summary(st: Stock) = if (!p.buyOn(st)) "사지 않음" else "${p.stPlace(st)} · ${p.stLess(st)}개 미만이면 ${p.stKeep(st)}개까지"
+        fun render() {
+            list.removeAllViews()
+            for (st in Stock.values()) {
+                val item = KeyItem.values().first { it.stock == st }
+                val isOpen = st == open
+                val box = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL; setPadding(px(12), px(10), px(12), px(12))
+                    background = GradientDrawable().apply { setColor(if (isOpen) ACCENT_SOFT else CARD); cornerRadius = 14 * dp; setStroke(px(if (isOpen) 2 else 1), if (isOpen) ACCENT else LINE) }
+                }
+                list.addView(box, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = px(8) })
+                // 제목 줄: 그림 · 이름 · 지금 설정
+                val sum = TextView(this).apply { text = summary(st); textSize = 14f; setTextColor(if (p.buyOn(st)) SUB else DANGER) }
+                box.addView(LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; contentDescription = "물건 ${st.name}"
+                    item.pic?.let { n -> runCatching { assets.open("items/$n.png").use { android.graphics.BitmapFactory.decodeStream(it) } }.getOrNull() }
+                        ?.let { b -> addView(android.widget.ImageView(this@MainActivity).apply { setImageBitmap(b) }, LinearLayout.LayoutParams(px(40), px(40)).apply { rightMargin = px(10) }) }
+                    addView(LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        addView(TextView(this@MainActivity).apply { text = item.label; textSize = 18f; setTextColor(TEXT); typeface = Typeface.DEFAULT_BOLD })
+                        addView(sum)
+                    }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(TextView(this@MainActivity).apply { text = if (isOpen) "접기 ▲" else "고치기 ▼"; textSize = 14f; setTextColor(ACCENT); typeface = Typeface.DEFAULT_BOLD })
+                    setOnClickListener { open = if (isOpen) null else st; pending = null; render() }
+                })
+                if (!isOpen) continue
+                toggle(box, "모자라면 사기", p.buyOn(st)) { on -> p.setBuyOn(st, on); box.post { render() } }
+                if (st == Stock.RET) {
+                    title(box, "칸에 둔 주문서")
+                    segment(box, listOf("귀환", "혈맹 귀환"), if (p.retClan) 1 else 0) { i -> p.retClan = i == 1; render() }
+                }
+                // 칸: [키설정] 팝업과 같은 모양의 큰 버튼
+                val cur = pending ?: SlotPick(p.stTab(st), p.stSlot(st))
+                fun save(k: SlotPick) { if (item.spot != null) p.setPlace(item.spot, k.tab, fKey(k.slot!!)) else p.setStPlace(st, k.tab, k.slot!!) }
+                fun choose(k: SlotPick) {
+                    pending = if (item.clash(p, k) == null) { save(k); null } else k
+                    render(); refresh()
+                }
+                title(box, "퀵슬롯 탭")
+                segment(box, listOf("F1", "F2", "F3"), cur.tab - 1, top = 2) { choose(cur.copy(tab = it + 1)) }
+                title(box, "단축키 (게임과 같은 자리예요)")
+                for (r in 0..1) segment(box, List(4) { "F${5 + r * 4 + it}" }, cur.slot!! - 5 - r * 4, top = if (r == 0) 2 else 6) { choose(cur.copy(slot = 5 + r * 4 + it)) }
+                pending?.let { k ->
+                    box.addView(TextView(this).apply {
+                        text = "$k 은 이미 '${item.clash(p, k)}'가 쓰는 칸이라 아직 저장하지 않았어요. 다른 칸을 골라 주세요."
+                        textSize = 15f; setTextColor(DANGER); typeface = Typeface.DEFAULT_BOLD; setPadding(0, px(8), 0, 0)
+                    })
+                    button(box, "그래도 $k 으로 저장") { save(k); pending = null; render(); refresh() }
+                }
+                title(box, "개수")
+                val per = if (st == Stock.ARROW) p.arrowPerUnit.coerceAtLeast(1) else 1
+                keepNums(box, p.stLess(st), p.stKeep(st), if (st == Stock.ARROW) 99999 else BIUS_MAX, floor = if (st == Stock.ARROW) p.arrowMin + 1 else 0, unit = per) { less, keep ->
+                    p.setStLess(st, less); p.setStKeep(st, keep); sum.text = summary(st)
+                }
+                if (st == Stock.TELE) box.addView(sub("트리아 시장에서 가장 싼 축순을 사요."))
             }
         }
         render()
@@ -314,13 +352,6 @@ class MainActivity : SettingsActivity() {
         if (sp !in Spot.SLOT_TAB) return super.pickKey(sp)
         android.app.AlertDialog.Builder(this).setTitle("${sp.label} — 넣어 둔 퀵슬롯 탭").setItems(arrayOf("F1 탭", "F2 탭", "F3 탭")) { _, t ->
             pickKeyFrom(sp) { k -> p.setPlace(sp, t + 1, k) }
-        }.show()
-    }
-
-    /** 퀵슬롯 탭 → 칸 고르기 */
-    private fun pickPlace(title: String, save: (Int, Int) -> Unit) {
-        android.app.AlertDialog.Builder(this).setTitle("$title — 넣어 둔 퀵슬롯 탭").setItems(arrayOf("F1 탭", "F2 탭", "F3 탭")) { _, t ->
-            android.app.AlertDialog.Builder(this).setTitle("$title — 칸").setItems(Array(8) { "F${it + 5}" }) { _, k -> save(t + 1, k + 5) }.show()
         }.show()
     }
 }

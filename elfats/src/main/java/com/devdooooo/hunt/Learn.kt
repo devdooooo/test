@@ -242,7 +242,7 @@ class LearnOverlay(private val svc: TapService) {
 
     private fun paint() {
         val dp = svc.resources.displayMetrics.density
-        fun bg(on: Boolean) = GradientDrawable().apply { setColor(if (on) 0xFF1E8A4C.toInt() else 0x33FFFFFF); cornerRadius = 12 * dp }
+        fun bg(on: Boolean) = GradientDrawable().apply { setColor(if (on) App.theme.accent else 0x33FFFFFF); cornerRadius = 12 * dp }
         monChips.forEach { (m, v) -> v.background = bg(m == mon) }
         moChips.forEach { (mo, v) -> v.background = bg(mo == motion); v.alpha = if (mon == Learn.Mon.NONE) 0.35f else 1f }
         refreshInfo()

@@ -359,9 +359,6 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     /** 마지막으로 개수를 못 읽었을 때의 퀵슬롯 그림 */
     private var unreadCrop: List<android.graphics.Bitmap> = emptyList()
 
-    /** '이 개수 이하'면 삼 — 화살은 사냥 중 귀환 기준(arrowMin)보다 낮지 않게 (귀환해 놓고 안 사는 일 없게) */
-    private fun buyMin(st: Stock): Int = if (st == Stock.ARROW) maxOf(p.stMin(st), p.arrowMin) else p.stMin(st)
-
     /** 퀵슬롯 탭 되돌리기 (F1) */
     private suspend fun tabReset() { if (tabDirty) openTab(1, 300) }
 
@@ -463,10 +460,14 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         DLog.i("===== 시작 v${Updater.currentName(svc)} (빌드 ${Updater.currentCode(svc)}) 화면 ${scr.x}x${scr.y} · 키 " +
             Spot.values().filter { it.isAction }.joinToString(" ") { "${it.short}=${pr0.placeText(it)}" } +
             " · HP귀환${pr0.hpReturn} 화살귀환${pr0.arrowMin} 심연${pr0.huntAbyss} 디버프${pr0.debuffMode}")
+        if (pr0.fieldNotice) {
+            p.fieldNotice = false
+            throw Stop("이제 '필드' 사냥은 없어요 — 축순 기억 목록 첫 줄을 던전 입구로 바꾸고, 앱의 사냥 설정에서 ATS 장소를 확인한 뒤 다시 시작해 주세요")
+        }
         var first = read()
         DLog.i("  첫 판독: ${first.text()} [${ZoneReader.last}]")
         DLog.shot("start", force = true)
-        turnStartAt = now(); expStart = null
+        turnStartAt = now(); expStart = null; emptyAfterBuy.clear()
         locateKeys()
         // 쓰는 단축키 + 그 단축키가 든 퀵슬롯 탭 버튼(F1~F3)
         val used = Spot.values().filter { it.isAction && it != Spot.INVEN && it !in Spot.TABS && p.key(it) != Key.NONE }
@@ -480,7 +481,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         resumeHunt = false
         // 지난 실행에서 남은 '오렌 도착' 표시는 믿지 않음 (멈춘 뒤 캐릭터를 움직였을 수 있음) — v0.32.0 녹화: 오렌 마을 다른 자리에서 비우스 좌표만 누름
         atOren = false
-        fun hunting(r: Reading) = r.ats && (r.zone == Zone.COMBAT || r.zone == Zone.UNKNOWN || r.atsTime || (pr0.field && r.zone == Zone.NORMAL))
+        fun hunting(r: Reading) = r.ats && (r.zone == Zone.COMBAT || r.zone == Zone.UNKNOWN || r.atsTime)
         var resume = hunting(first)
         // 처음에 떠 있는 창(인벤토리·상점·대화창 등)을 ESC 3번으로 닫고 시작 — 창이 가리면 개수·NPC를 못 찾음 (v0.32.3 녹화: 인벤토리 열린 채 시작)
         if (!resume) {
@@ -501,7 +502,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         var fromInn = false
         var phase = if (resume) Phase.HUNT else when (first.zone) {
             Zone.COMBAT -> Phase.HUNT
-            Zone.NORMAL -> if (pr0.field) Phase.HUNT else Phase.ENTER
+            Zone.NORMAL -> Phase.ENTER
             Zone.SAFE -> Phase.REST
             // 세이프티존을 못 찾음 → 말하는 두루마리로 말하는 섬 여관 → 바로 평소 순서대로 시작 (Doo 12/22)
             Zone.UNKNOWN -> { innThenStart(); fromInn = true; Phase.REST }
@@ -527,7 +528,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     try {
                         val inside = phase == Phase.GO && p.pcRoom && pcGo()
                         if (phase == Phase.GO && !p.pcRoom) teleport()
-                        if (!inside && !p.field) enter()
+                        if (!inside) enter()
                         entryFails = 0
                         EventLog.add(svc, EventLog.Kind.ENTER, "사냥터 입장 (${turn + 1}번째 사이클${if (p.pcRoom) " · PC방" else ""})")
                         Phase.HUNT
@@ -748,17 +749,17 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             if (!listed) {
                 noList++
                 // 축순을 눌러도 기억 목록이 2번 안 뜸 → 축순이 없는 것 → 구매 (한 번만)
-                if (noList >= 2 && p.autoBuy && !bought) {
+                if (noList >= 2 && p.buyOn(Stock.TELE) && !bought) {
                     closeWindows()
                     val have = readStock(Stock.TELE)
                     if (have.lo > 0) throw Stop("축순이 ${have}장 있는데 기억 목록이 안 열려요 — 플로팅 바 [키설정]의 축순 칸(${p.placeText(Spot.TELEPORT)})·기억 목록 첫 줄을 확인하세요")
                     bought = true
                     DLog.i("  축순 기억 목록이 2번 안 열림 + 개수 $have → 구매")
                     if (!have.empty) throw Stop("축순 기억 목록이 안 열리고 축순 개수도 못 읽었어요 — 플로팅 바 [키설정]의 축순 칸(${p.placeText(Spot.TELEPORT)})를 확인하세요")
-                    buyScrollsOrStop(p.stKeep(Stock.TELE))
+                    buyScrollsOrStop(0, p.stKeep(Stock.TELE), must = true)
                     return@repeat
                 }
-                if (bought || !p.autoBuy) { svc.doubleTapSpot(Spot.BOOKMARK); pause(300) } else return@repeat
+                if (bought || !p.buyOn(Stock.TELE)) { svc.doubleTapSpot(Spot.BOOKMARK); pause(300) } else return@repeat
             }
             if (waitFor(10_000) { it.zone == Zone.NORMAL || it.zone == Zone.COMBAT }) { pause(150); return }
         }
@@ -801,12 +802,17 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         tabReset()
     }
 
-    /** 한 번 구매 시도. 성공하면 true */
-    private suspend fun buyScrolls(want: Int): Boolean {
-        val pr = p
-        val cnt = want.coerceIn(1, 9999)
+    /** 축순 [want]개 한 번 사 보기: 두루마리 → 트리아 시장 검색 → 가장 싼 상점 → 개수·합계가 맞을 때만 Buy */
+    private suspend fun buyScrolls(want: Int, tries: QtyTry): Bought {
+        val row = openScrollShop() ?: return Bought.RETRY
+        setStatus("축순 구매 · ${want}개 입력")
+        return buyMarketRow(row, want, tries)
+    }
+
+    /** 가장 싼 축순을 파는 개인 상점을 열고 축순 줄을 찾음. 안 되면 null */
+    private suspend fun openScrollShop(): Hit? {
         setStatus("축순 구매 · 말하는 두루마리 → 트리아 중앙 시장")
-        if (!openTalk("TALK_TRIA") || !tapTpl("TALK_TRIA", 1500, 300)) return false
+        if (!openTalk("TALK_TRIA") || !tapTpl("TALK_TRIA", 1500, 300)) return null
         arrive()
         setStatus("축순 구매 · 상점 검색 열기")
         var opened = false
@@ -815,21 +821,21 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             svc.tapSpot(Spot.SHOP_NPC)
             opened = waitTpl("SHOP_SEARCH", 3000)
         }
-        if (!opened) { DLog.i("  상점 검색 창이 안 열림 (위치 › 여관 가기 › '상점검색' 마커 확인)"); DLog.shot("buy_nosearch"); return false }
+        if (!opened) { DLog.i("  상점 검색 창이 안 열림 (위치 › 여관 가기 › '상점검색' 마커 확인)"); DLog.shot("buy_nosearch"); return null }
         setStatus("축순 구매 · '순간이동' 검색")
-        if (!tapTpl("SHOP_SEARCH", 2000, 500)) return false
-        if (!typeText("순간이동")) return false
-        if (!tapTpl("SUG_SCROLL", 4000, 900)) return false
+        if (!tapTpl("SHOP_SEARCH", 2000, 500)) return null
+        if (!typeText("순간이동")) return null
+        if (!tapTpl("SUG_SCROLL", 4000, 900)) return null
         setStatus("축순 구매 · 축복만 보기")
         // '축복전체 ▾' 는 한 번 눌러서는 목록이 안 펼쳐질 때가 있음 → 펼쳐질 때까지 최대 3번
         var opened2 = false
         repeat(3) {
             if (opened2) return@repeat
-            if (!tapTpl("FILT_BLESS", 3000, 300)) return false
+            if (!tapTpl("FILT_BLESS", 3000, 300)) return null
             opened2 = waitTpl("FILT_OPT", 1500)
         }
-        if (!opened2) { DLog.i("  '축복' 목록이 안 펼쳐짐"); DLog.shot("buy_nofilter"); return false }
-        if (!tapTpl("FILT_OPT", 2000, 1200)) return false
+        if (!opened2) { DLog.i("  '축복' 목록이 안 펼쳐짐"); DLog.shot("buy_nofilter"); return null }
+        if (!tapTpl("FILT_OPT", 2000, 1200)) return null
         setStatus("축순 구매 · 가장 싼 축순 더블클릭 → 이동")
         // 맨 위(가장 싼) 축순 줄을 더블클릭 2번 → '이동하시겠습니까? (y/n)' → Yes
         var asked = false
@@ -841,24 +847,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             svc.doubleTap(row.x, row.y)
             asked = waitTpl("YES_NO", 3000)
         }
-        if (!asked) { DLog.i("  '이동하시겠습니까' 가 안 뜸"); DLog.shot("buy_noyes"); return false }
-        if (!tapTpl("YES_NO", 2000, 500)) return false
-        if (!waitTpl("BUY_BTN", 10_000)) { DLog.i("  상점 창이 안 열림"); DLog.shot("buy_noshop"); return false }
+        if (!asked) { DLog.i("  '이동하시겠습니까' 가 안 뜸"); DLog.shot("buy_noyes"); return null }
+        if (!tapTpl("YES_NO", 2000, 500)) return null
+        if (!waitTpl("BUY_BTN", 10_000)) { DLog.i("  상점 창이 안 열림"); DLog.shot("buy_noshop"); return null }
         waitTpl("SHOP_ROW", 2000)   // 목록 줄이 그려질 때까지 (예전 0.6초 고정)
-        setStatus("축순 구매 · ${cnt}개 입력")
         // 판매자 상점에서 축순이 어디 있는지 모르므로 이미지로 찾음 (없으면 목록을 넘기며 찾기)
-        val row = findScrollInShop() ?: run { DLog.i("  상점에서 축순 모양 물건을 못 찾음 → 안 삼"); DLog.shot("buy_norow"); return false }
-        svc.tap(row.x, row.y)   // 입력칸은 typeWith가 뜰 때까지 기다림 (예전 0.5초 고정)
-        if (!typeWith(cnt.toString(), p.qtyMode.coerceIn(0, QTY_MODES.size - 1))) return false
-        setStatus("축순 구매 · Buy")
-        if (!tapTpl("BUY_BTN", 3000, 300)) return false
-        if (!waitTpl("BUY_OK", 5000)) { DLog.i("  '구매에 성공하였습니다'가 안 보임"); DLog.shot("buy_nook"); return false }
-        DLog.i("  🛒 축순 ${cnt}개 구매 성공")
-        EventLog.add(svc, EventLog.Kind.BUY, "축순 ${cnt}개 구매 (트리아 중앙 시장)")
-        setStatus("축순 ${cnt}개 구매 완료")
-        val okEnd = now() + 2500
-        while (now() < okEnd && find("BUY_OK") != null) pause(POLL)   // 완료 글이 사라질 때까지 (예전 0.8초 고정)
-        return true
+        return findScrollInShop() ?: run { DLog.i("  상점에서 축순 모양 물건을 못 찾음 → 안 삼"); DLog.shot("buy_norow"); null }
     }
 
     /** 상점 창에서 축순 줄 찾기: 줄(그림+이름) 일치 + 축순 그림 한 번 더 확인. 안 보이면 목록을 위로 넘김 */
@@ -870,11 +864,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 // 같은 줄(세로 위치)에 축순 그림이 있어야 인정
                 val ok = icons.any { abs(it.y - (r.top + r.h / 2)) < r.h && it.x < r.left + r.w / 3 }
                 DLog.i("  상점 축순 줄 후보 %.2f (그림 확인 %s)".format(r.score, if (ok) "✓" else "✗"))
-                if (ok) {
-                    // 누를 곳: 줄 안 (템플릿 기준 67,28 — 이름 아래 가격 줄 근처)
-                    val (sx, sy) = r.left + r.w * 67f / 242f to r.top + r.h * 28f / 30f
-                    return Hit(sx, sy, r.score)
-                }
+                // 개수 칸(이름 두 줄 아래)이 목록 끝에 잘리면 더 넘김
+                if (ok && Vision.toCanon(r.left, r.top + r.h * 58f / 30f).second <= BIUS_QTY_MAX_Y) return r
             }
             if (n == 7) return null
             setStatus("축순 구매 · 상점 목록 넘겨서 찾는 중 (${n + 1})")
@@ -885,15 +876,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         return null
     }
 
-    /** 구매 2번까지 시도, 그래도 안 되면 말하는 섬 여관으로 가서 멈춤 */
-    private suspend fun buyScrollsOrStop(want: Int) {
-        repeat(2) { n ->
-            if (buyScrolls(want)) return
-            DLog.i("  축순 구매 실패 ${n + 1}/2")
-            EventLog.add(svc, EventLog.Kind.FAIL, "축순 구매 실패 ${n + 1}/2")
-            if (svc.editField() != null) { svc.hideKeyboard(); pause(500) }
-            closeWindows()
-        }
+    /** 축순 [need]개 사기. 3번 해도 안 되면: 축순이 없을 때([must])만 말하는 섬 여관으로 가서 멈추고, 남아 있으면 그대로 계속 */
+    private suspend fun buyScrollsOrStop(have: Int?, need: Int, must: Boolean) {
+        val ok = buyUntilKept("축순", have, need.coerceIn(1, 9999), p.stKeep(Stock.TELE), { readStock(Stock.TELE) }) { n, t -> buyScrolls(n, t) }
+        if (ok || !must) { closeWindows(); return }
         setStatus("축순 구매 실패 → 말하는 섬 여관으로 이동")
         if (openTalk("TALK_INN") && click(Spot.TALK_INN, 1500, 300, fallback = false)) arrive()
         throw Stop("🛒 축순 구매에 실패해서 말하는 섬 여관으로 이동하고 멈췄어요 — 아데나·시장 화면을 확인하세요", fatal = true)
@@ -1218,7 +1204,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     internal suspend fun ensureAts() {
         if (read().ats) return
         // 던전(컴뱃존)에 들어온 게 확인됐는데 2번 눌러도 안 켜지면 ATS 시간이 끝난 것 → 말하는 섬 여관에서 멈춤 (Doo 12/23)
-        val inside = !p.field && waitFor(2000) { it.zone == Zone.COMBAT }
+        val inside = waitFor(2000) { it.zone == Zone.COMBAT }
         for (n in 1..(if (inside) 2 else 3)) {
             if (read().ats) return
             setStatus("${turn + 1}사이클 · ATS 켜기 $n")
@@ -1316,7 +1302,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             lastMp = r.mp
 
             // ATS 사냥터 안 = 전투존 글자 또는 ATS 남은시간 글자 (존 글자를 못 읽으면 일단 안으로 봄)
-            val inAts = r.zone == Zone.COMBAT || (r.ats && r.atsTime) || r.zone == Zone.UNKNOWN || (pr.field && r.zone == Zone.NORMAL)
+            val inAts = r.zone == Zone.COMBAT || (r.ats && r.atsTime) || r.zone == Zone.UNKNOWN
             if (inAts) outSince = 0
             else if (outSince == 0L) outSince = now()
             else if (now() - outSince > 5000) throw Stop("사냥터 밖으로 나왔어요 (${r.zone.label}) — 이용 시간 종료·사망 여부를 확인하세요")
@@ -1661,19 +1647,24 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val have = HashMap<Stock, SlotNum.Range>()
         val needs = HashMap<Stock, Int>()
         val unsure = HashSet<Stock>()
-        suspend fun check(on: Boolean, st: Stock) {
-            if (!on) return
+        suspend fun check(st: Stock) {
+            if (!pr.buyOn(st)) return
             val h = readStock(st)
-            val n = buyCount(h, buyMin(st), pr.stKeep(st))
+            val n = buyCount(h, pr.buyLess(st) - 1, pr.stKeep(st))
             have[st] = h; needs[st] = n ?: 0
+            if (!h.empty) emptyAfterBuy -= buyName(st)
+            else if (buyName(st) in emptyAfterBuy) {
+                needs[st] = 0
+                noteFail("${buyName(st)} 칸(${pr.stPlace(st)})이 지난번에 산 뒤에도 비어 있었어요 → 안 삼. [키설정]에서 칸을 확인해 주세요"); return
+            }
             // 못 읽은 걸 0개로 보지 않음 (Doo 12/23). 진짜 0개면 칸이 비어 있어서 구분됨
             if (n == null) { unsure += st; noteFail("${st.label.substringBefore(" (")} 숫자를 못 읽어서 이번엔 안 삼 ($h)", unreadCrop) }
         }
-        check(pr.isOn(Spot.BUY_RED), Stock.RED)
-        check(pr.isOn(Spot.BUY_TP), Stock.TP)
-        check(pr.isOn(Spot.BUY_RET), Stock.RET)
-        check(pr.isOn(Spot.BUY_ARROW), Stock.ARROW)
-        check(pr.isOn(Spot.BUY_TELE) && pr.autoBuy, Stock.TELE)
+        check(Stock.RED)
+        check(Stock.TP)
+        check(Stock.RET)
+        check(Stock.ARROW)
+        check(Stock.TELE)
         val toBuy = needs.filterValues { it > 0 }
         EventLog.add(svc, EventLog.Kind.INFO, "물건 확인: " + have.keys.sortedBy { it.ordinal }.joinToString(" · ") { st ->
             "${st.label.substringBefore(" (")} ${have[st] ?: "?"}/${pr.stKeep(st)}${if ((needs[st] ?: 0) > 0) " → 삼" else if (st in unsure) " → 못 읽어서 안 삼" else " ✓"}"
@@ -1700,12 +1691,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         // 화살: 하이네 무기 방어구 상인(시반)에서 이미지로 — 기준 이하일 때만 유지 개수까지
         arrowKnown = have[Stock.ARROW]?.exact
         if ((needs[Stock.ARROW] ?: 0) > 0) buyArrows(have.getValue(Stock.ARROW))
-        else if (pr.isOn(Spot.BUY_ARROW) && Stock.ARROW !in unsure) DLog.i("  화살 ${have[Stock.ARROW]}발 > 기준 ${buyMin(Stock.ARROW)}발 → 하이네 안 감")
-        // 축순: F2 탭 F11 개수 보고 '이하'면 유지 개수까지 트리아 시장 최저가로
+        else if (pr.buyOn(Stock.ARROW) && Stock.ARROW !in unsure) DLog.i("  화살 ${have[Stock.ARROW]}발 ≥ 기준 ${pr.buyLess(Stock.ARROW)}발 → 하이네 안 감")
+        // 축순: 정한 개수 미만이면 채울 개수까지 트리아 시장 최저가로
         if ((needs[Stock.TELE] ?: 0) > 0) {
             val need = needs[Stock.TELE]!!
             EventLog.add(svc, EventLog.Kind.INFO, "축순 ${have[Stock.TELE] ?: "?"}장 → ${pr.stKeep(Stock.TELE)}장 유지: ${need}장 구매하러")
-            buyScrollsOrStop(need)
+            buyScrollsOrStop(have[Stock.TELE]?.exact, need, must = have[Stock.TELE]?.empty == true)
         }
         for (b in buys.filter { it != Spot.BUY_ARROW && it != Spot.BUY_RED && it != Spot.BUY_TELE && it != Spot.BUY_TP && it != Spot.BUY_RET }) {
             val cnt = pr.buyCnt(b)
@@ -1741,46 +1732,52 @@ class Hunter(svc: TapService) : HunterBase(svc) {
 
     /**
      * 화살 구매: 말하는 두루마리 › [하이네] 무기 방어구 상인 → 시반 → Buy → (은)화살 줄 개수칸 → 개수 입력 → Buy
-     * 개수 1 = 화살 5발, 한 번에 최대 999개(4,995발).
-     * 지금 개수를 읽고 → 유지 개수까지 모자란 만큼 사고 → 다시 읽어서 남은 만큼 또 삼 (±5%는 괜찮음)
-     * 예) 0발 · 유지 10,000발 → 999개 → 999개 → 2개
+     * 개수 1 = 화살 5발, 한 번에 최대 999개(4,995발) → 모자란 만큼 나눠서 삼 (예: 0발 · 10,000발까지 → 999개 → 999개 → 2개).
+     * 다 산 뒤 개수를 다시 읽어 모자란 만큼만 한 번 더. 개수가 틀리면 창을 닫고 처음부터, 3번까지
      */
     private suspend fun buyArrows(have: SlotNum.Range): Boolean {
         val pr = p
         val keep = pr.stKeep(Stock.ARROW)
         val per = pr.arrowPerUnit.coerceIn(1, 1000)
         val maxUnits = pr.arrowMaxUnits.coerceIn(1, 9999)
-        val slack = keep / 20   // ±5%
-        // 정확히 모르면 가장 많을 때 기준으로 (유지 개수를 넘겨 사지 않게)
-        val start = have.hi
-        var need = keep - start
-        if (need <= slack) { DLog.i("  화살 ${have}발 (유지 ${keep}발의 5% 안) → 안 삼"); return true }
+        // 정확히 모르면 가장 많을 때 기준으로 (채울 개수를 넘겨 사지 않게)
+        var left = keep - have.hi
+        if (left < per) { DLog.i("  화살 ${have}발 (${keep}발까지) → 안 삼"); return true }
         val rowName = if (pr.silverArrow) "ROW_SILVER" else "ROW_ARROW"
         val label = if (pr.silverArrow) "은 화살" else "화살"
-        EventLog.add(svc, EventLog.Kind.INFO, "$label ${have}발 → ${keep}발 유지: ${need}발 사러 (개수 1 = ${per}발)")
-        var fails = 0; var buys = 0; var boughtUnits = 0
+        EventLog.add(svc, EventLog.Kind.INFO, "$label ${have}발 → ${keep}발까지: ${left}발 사러 (개수 1 = ${per}발)")
+        var fails = 0; var buys = 0; var boughtUnits = 0; var checked = false
         val modes = QtyTry()
-        while (need > slack && fails < 5 && buys < 10) {
-            val units = ((need + per - 1) / per).coerceIn(1, maxUnits)
-            if (!buyArrowOnce(rowName, label, units, fails, modes)) { fails++; continue }
-            fails = 0
-            buys++; boughtUnits += units
-            pause(800)
-            // 산 뒤 지금 개수를 다시 읽어서 남은 만큼 계산 (못 읽으면 산 만큼 뺌)
-            val cur = readStock(Stock.ARROW).exact
-            need = if (cur != null) keep - cur else need - units * per
+        while (true) {
+            var unsure = false
+            while (left >= per && fails < BUY_TRIES && buys < 10) {
+                val units = (left / per).coerceAtMost(maxUnits)
+                when (buyArrowOnce(rowName, label, units, fails, modes)) {
+                    Bought.RETRY -> { fails++; continue }
+                    Bought.UNSURE -> { unsure = true; break }
+                    Bought.OK -> { fails = 0; modes.last = null; buys++; boughtUnits += units; left -= units * per }
+                }
+            }
+            if (checked) { arrowKnown = null; break }
+            if (buys == 0 && !unsure) break
+            // 산 뒤 지금 개수를 다시 읽음. 못 읽으면 더 사지 않음 (두 번 사지 않게)
+            checked = true
+            val cur = countAfterBuy("화살", have.exact) { readStock(Stock.ARROW) }
             arrowKnown = cur
-            DLog.i("  $label ${units}개(${units * per}발) 샀음 → 지금 ${cur ?: "못 읽음"}발, 남은 ${need.coerceAtLeast(0)}발")
+            if (cur == null) { left = 0; break }
+            left = keep - cur
+            if (left < per || fails >= BUY_TRIES) break
+            DLog.i("  $label ${cur}발 < ${keep}발 → 모자란 ${left}발만 한 번 더")
         }
         closeWindows()
-        if (buys > 0) EventLog.add(svc, EventLog.Kind.BUY, "$label ${boughtUnits}개(${boughtUnits * per}발) 구매 · ${buys}번 (${have}발 → ${keep}발 유지, 하이네 시반)")
-        if (need > slack) { EventLog.add(svc, EventLog.Kind.FAIL, "$label 구매 덜 됨 — 아직 ${need}발 모자람"); return false }
+        if (buys > 0) EventLog.add(svc, EventLog.Kind.BUY, "$label ${boughtUnits}개(${boughtUnits * per}발) 구매 · ${buys}번 (${have}발 → ${keep}발까지, 하이네 시반)")
+        if (left >= per) { EventLog.add(svc, EventLog.Kind.FAIL, "$label 구매 덜 됨 — 아직 ${left}발 모자람"); return false }
         return true
     }
 
     /** 시반 구매 목록에서 화살 [units]개 한 번 사기. 시반 대화창이 없으면 두루마리로 하이네에 감 */
-    private suspend fun buyArrowOnce(rowName: String, label: String, units: Int, tries: Int, modes: QtyTry): Boolean {
-        setStatus("화살 구매 · 하이네 시반 (${tries + 1}/4)")
+    private suspend fun buyArrowOnce(rowName: String, label: String, units: Int, tries: Int, modes: QtyTry): Bought {
+        setStatus("화살 구매 · 하이네 시반 (${tries + 1}/$BUY_TRIES)")
         if (find("ARROW_TITLE") == null) {
             // 이미 하이네면 시반만 다시 누름, 아니면 말하는 두루마리로
             var opened = false
@@ -1788,7 +1785,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             if (near != null) { svc.tap(near.x, near.y); opened = waitTpl("ARROW_TITLE", 3000) }
             if (!opened) {
                 closeWindows()
-                if (!openTalk("TALK_ARROW") || !tapTpl("TALK_ARROW", 1500, 300)) { DLog.i("  두루마리에서 '[하이네] 무기 방어구 상인'을 못 찾음"); closeWindows(); return false }
+                if (!openTalk("TALK_ARROW") || !tapTpl("TALK_ARROW", 1500, 300)) { DLog.i("  두루마리에서 '[하이네] 무기 방어구 상인'을 못 찾음"); closeWindows(); return Bought.RETRY }
                 arrive()
                 for (i in 0 until 3) {
                     val npc = waitHit("ARROW_NPC", 3000) ?: break
@@ -1796,46 +1793,48 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     if (waitTpl("ARROW_TITLE", 3000)) { opened = true; break }
                 }
             }
-            if (!opened) { DLog.i("  시반 대화창 안 열림 — NPC ${Vision.last["ARROW_NPC"]}"); DLog.shot("arrow_nonpc"); closeWindows(); return false }
+            if (!opened) { DLog.i("  시반 대화창 안 열림 — NPC ${Vision.last["ARROW_NPC"]}"); DLog.shot("arrow_nonpc"); closeWindows(); return Bought.RETRY }
         }
         setStatus("화살 구매 · Buy")
         // Buy → 구매 목록 확인 (안 열리면 Buy 다시, 최대 3번). 예전: 누르고 0.8초 고정 → 목록 기다림
         if (!actUntil("시반 구매 목록", 4000, act = { tapTpl("ARROW_BUY_BTN", 3000, 0) }, ok = { find("ARROW_BUY_OK") != null })) {
-            DLog.i("  구매 목록 안 열림"); DLog.shot("arrow_nolist"); closeWindows(); return false }
+            DLog.i("  구매 목록 안 열림"); DLog.shot("arrow_nolist"); closeWindows(); return Bought.RETRY }
         // 줄이 그려질 때까지 (예전 0.3초 고정 후 한 번만 찾음)
         var row: Hit? = null
         val rowEnd = now() + 2000
         while (row == null) { row = withContext(Dispatchers.Default) { Vision.findAll(svc, rowName) }.firstOrNull(); if (row != null || now() >= rowEnd) break; pause(POLL) }
-        if (row == null) { DLog.i("  구매 목록에 $label 줄 없음 — ${Vision.last[rowName]}"); DLog.shot("arrow_norow"); closeWindows(); return false }
+        if (row == null) { DLog.i("  구매 목록에 $label 줄 없음 — ${Vision.last[rowName]}"); DLog.shot("arrow_norow"); closeWindows(); return Bought.RETRY }
         // 개수칸 = 이름 템플릿 왼쪽 위에서 (262, 49) (기준 화면, 템플릿 높이 25)
         val k = row.h / 25f
         setStatus("화살 구매 · $label ${units}개 입력")
         val qx = row.left + 262 * k; val qy = row.top + 49 * k
-        // 비우스와 같은 방식: Total 로 확인하고, 틀리면 창을 닫지 않고 그 자리에서 맞춤 (12/22: 265개가 266·0·27·0 으로 읽혀 실패)
+        // 비우스와 같은 방식: Total 로 확인하고, 틀리면 창을 닫고 처음부터 다시
         if (fillQty(label, units, QtyBox(qx, qy, row.h, 25f), readPrice(qx, qy), modes, trustCell = true) == null) {
-            DLog.i("  $label 개수를 그 자리에서 못 맞춤 → 사지 않고 창 닫음")
-            noteFail("$label ${units}개 입력이 안 맞음 → 창을 닫고 다시", cropBuyList()); closeWindows(); return false
+            noteFail("$label ${units}개 입력이 안 맞음 → 사지 않고 창을 닫고 처음부터 (${tries + 1}/$BUY_TRIES)", cropBuyList()); closeBuyList(); return Bought.RETRY
         }
         setStatus("화살 구매 · Buy")
         // Buy 뒤에는 아래에서 목록이 닫히는지 확인 (예전: 0.5초 + 1.2초 고정)
-        if (!tapTpl("ARROW_BUY_OK", 2000, 0)) { closeWindows(); return false }
+        if (!tapTpl("ARROW_BUY_OK", 2000, 0)) { closeWindows(); return Bought.RETRY }
         val end = now() + 3000
         while (now() < end && find("ARROW_BUY_OK") != null) pause(250)
-        if (find("ARROW_BUY_OK") == null) return true
-        DLog.i("  구매 목록이 안 닫힘 (아데나 부족?)"); DLog.shot("arrow_noclose"); closeWindows()
-        return false
+        if (find("ARROW_BUY_OK") == null) return Bought.OK
+        DLog.i("  구매 목록이 안 닫힘 (아데나 부족?)"); DLog.shot("arrow_noclose"); closeBuyList()
+        return Bought.UNSURE
+    }
+
+    /** 기록에 쓰는 물건 이름 */
+    private fun buyName(st: Stock) = when (st) {
+        Stock.ARROW -> "화살"; Stock.TELE -> "축순"; Stock.RED -> Goods.RED.label; Stock.TP -> Goods.TP.label
+        Stock.RET -> (if (p.retClan) Goods.CRET else Goods.RET).label
     }
 
     private fun biusItem(st: Stock, have: Int?, need: Int): BiusItem? {
-        if (need <= 0) return null
-        val goal = "${p.stKeep(st)}개 유지"
-        return when (st) {
-            Stock.RED -> BiusItem(goal, Goods.RED, have, need)
-            Stock.TP -> BiusItem(goal, Goods.TP, have, need)
-            Stock.RET -> if (p.retClan) BiusItem(goal, Goods.CRET, have, need)
-                         else BiusItem(goal, Goods.RET, have, need)
-            else -> null
+        val goods = when (st) {
+            Stock.RED -> Goods.RED; Stock.TP -> Goods.TP
+            Stock.RET -> if (p.retClan) Goods.CRET else Goods.RET
+            else -> return null
         }
+        return if (need <= 0) null else BiusItem(if (need > BIUS_MAX) (have ?: 0) + BIUS_MAX else p.stKeep(st), goods, have, need.coerceAtMost(BIUS_MAX)) { readStock(st) }
     }
 
     /** 날빠(날이 빠진 무기) 판매 */

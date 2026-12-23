@@ -55,20 +55,20 @@ class SetupGuide(ctx: Context, private val onOpen: (Int) -> Unit) : LinearLayout
         if (noti) done("4번 알림이 허용돼 있어요")
     }
 
-    private fun done(s: String) = addView(text("✓ $s", 15f, GREEN, true), lp(8))
+    private fun done(s: String) = addView(text("✓ $s", 15f, MAIN, true), lp(8))
 
     private fun stepBox(n: Int, on: Boolean) {
         val st = steps[n - 1]
         val box = LinearLayout(context).apply {
             orientation = VERTICAL; setPadding(px(14), px(12), px(14), px(14))
-            background = shape(if (on) SOFT else Color.WHITE, 14).apply { setStroke(px(if (on) 2 else 1), if (on) GREEN else LINE) }
+            background = shape(if (on) SOFT else Color.WHITE, 14).apply { setStroke(px(if (on) 2 else 1), if (on) MAIN else LINE) }
         }
-        box.addView(text(if (on) "${n}번  ◀ 지금 할 차례예요" else "${n}번", if (on) 18f else 15f, if (on) GREEN else DARK, true))
+        box.addView(text(if (on) "${n}번  ◀ 지금 할 차례예요" else "${n}번", if (on) 18f else 15f, if (on) MAIN else DARK, true))
         box.addView(text(st.body, if (on) 16f else 13.5f, if (on) DARK else GRAY, false).apply { setLineSpacing(0f, 1.25f) }, lp(4))
         if (on) box.addView(picture(n), lp(10))
-        box.addView(text("${n}번 ${st.button}", if (on) 17f else 14.5f, if (on) Color.WHITE else GREEN, true).apply {
+        box.addView(text("${n}번 ${st.button}", if (on) 17f else 14.5f, if (on) Color.WHITE else MAIN, true).apply {
             gravity = Gravity.CENTER; setPadding(px(12), px(if (on) 15 else 11), px(12), px(if (on) 15 else 11))
-            background = shape(if (on) GREEN else SOFT, 14)
+            background = shape(if (on) MAIN else SOFT, 14)
             foreground = RippleDrawable(ColorStateList.valueOf(0x22000000), null, shape(Color.BLACK, 14))
             setOnClickListener { onOpen(n) }
         }, lp(10))
@@ -98,7 +98,7 @@ class SetupGuide(ctx: Context, private val onOpen: (Int) -> Unit) : LinearLayout
             }
             3 -> {
                 val sw = LinearLayout(context).apply {
-                    gravity = Gravity.END or Gravity.CENTER_VERTICAL; background = shape(GREEN, 12); setPadding(px(2), px(2), px(2), px(2))
+                    gravity = Gravity.END or Gravity.CENTER_VERTICAL; background = shape(MAIN, 12); setPadding(px(2), px(2), px(2), px(2))
                     addView(View(context).apply { background = shape(Color.WHITE, 10) }, LayoutParams(px(18), px(18)))
                 }
                 pic.addView(appRow("사용 중", LinearLayout(context).apply {
@@ -135,10 +135,10 @@ class SetupGuide(ctx: Context, private val onOpen: (Int) -> Unit) : LinearLayout
     }
     private fun lp(top: Int) = LayoutParams(LayoutParams.MATCH_PARENT, WRAP).apply { topMargin = px(top) }
     private val WRAP get() = LayoutParams.WRAP_CONTENT
-    private val GREEN get() = 0xFF1E8A4C.toInt()
-    private val SOFT get() = 0xFFE4F3EA.toInt()
-    private val DARK get() = 0xFF13261B.toInt()
-    private val GRAY get() = 0xFF5F6F66.toInt()
-    private val LINE get() = 0xFFD5DFD9.toInt()
+    private val MAIN get() = App.theme.accent
+    private val SOFT get() = App.theme.soft
+    private val DARK get() = App.theme.text
+    private val GRAY get() = App.theme.sub
+    private val LINE get() = App.theme.line
     private val RED get() = 0xFFD93636.toInt()
 }

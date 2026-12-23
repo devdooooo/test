@@ -41,18 +41,17 @@ abstract class SettingsActivity : Activity() {
     /** [플로팅 바 다시 띄우기]를 누른 뒤 안내 */
     protected open fun barReopenedText() = "화면 위쪽 가운데에 띄웠어요"
 
-    // ---- 색 (앱 아이콘과 같은 녹색 계열) ----
-    protected val BG = 0xFFF1F5F2.toInt()          // 바탕
-
+    // ---- 색 (앱 아이콘과 같은 계열, AppSpec.theme) ----
+    protected val BG = App.theme.bg                // 바탕
     protected val CARD = Color.WHITE
-    protected val TEXT = 0xFF13261B.toInt()        // 본문
-    protected val SUB = 0xFF5F6F66.toInt()         // 보조 글자
-    protected val LINE = 0xFFE3EBE6.toInt()        // 구분선
-    protected val ACCENT = 0xFF1E8A4C.toInt()      // 주 색 (녹색)
-    protected val ACCENT_DARK = 0xFF0E4A28.toInt()
-    protected val ACCENT_SOFT = 0xFFE4F3EA.toInt() // 연한 녹색
-    protected val FIELD = 0xFFF3F7F4.toInt()       // 입력칸
-    protected val OK = 0xFF1E8A4C.toInt()
+    protected val TEXT = App.theme.text            // 본문
+    protected val SUB = App.theme.sub              // 보조 글자
+    protected val LINE = App.theme.line            // 구분선
+    protected val ACCENT = App.theme.accent        // 주 색
+    protected val ACCENT_DARK = App.theme.dark
+    protected val ACCENT_SOFT = App.theme.soft     // 연한 주 색
+    protected val FIELD = App.theme.field          // 입력칸
+    protected val OK = App.theme.accent
     protected val DANGER = 0xFFD93636.toInt()
     protected lateinit var p: Prefs
     protected val ui = Handler(Looper.getMainLooper())
@@ -308,7 +307,7 @@ abstract class SettingsActivity : Activity() {
             elevation = 2 * dp
             setPadding(px(18), px(16), px(18), px(16))
         }
-        // 제목: 왼쪽 녹색 막대 + 굵은 글자
+        // 제목: 왼쪽 색 막대 + 굵은 글자
         c.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             addView(android.view.View(this@SettingsActivity).apply {
@@ -322,7 +321,7 @@ abstract class SettingsActivity : Activity() {
         return c
     }
 
-    /** 버튼: primary = 녹색 채움(흰 글자), 아니면 연한 녹색 */
+    /** 버튼: primary = 주 색 채움(흰 글자), 아니면 연한 색 */
     protected fun button(parent: LinearLayout, label: String, primary: Boolean = false, onClick: () -> Unit) = TextView(this).apply {
         text = label; textSize = 14.5f; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
         setTextColor(if (primary) Color.WHITE else ACCENT)
@@ -361,6 +360,78 @@ abstract class SettingsActivity : Activity() {
         parent.addView(row)
     }
 
+    /** 큰 버튼을 나란히 놓고 하나 고르기 (고른 것만 색이 채워짐). [selected] = -1 이면 고른 것 없음 */
+    protected fun segment(parent: LinearLayout, labels: List<String>, selected: Int, top: Int = 6, pick: (Int) -> Unit) {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        labels.forEachIndexed { i, label ->
+            val on = i == selected
+            row.addView(TextView(this).apply {
+                text = if (on) "✓ $label" else label; textSize = 16f; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
+                setTextColor(if (on) Color.WHITE else TEXT); minHeight = px(50); setPadding(px(4), px(8), px(4), px(8))
+                background = GradientDrawable().apply { setColor(if (on) ACCENT else FIELD); cornerRadius = 12 * dp; if (!on) setStroke(px(1), LINE) }
+                contentDescription = label.replace('\n', ' '); isSelected = on
+                setOnClickListener { pick(i) }
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply { if (i > 0) leftMargin = px(6) })
+        }
+        parent.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = px(top) })
+    }
+
+    /** [segment] + 누르면 바로 저장하고 다시 그림 */
+    protected fun pickOne(parent: LinearLayout, labels: List<String>, selected: Int, save: (Int) -> Unit) {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun draw(cur: Int) { box.removeAllViews(); segment(box, labels, cur, top = 0) { i -> if (i != cur) { save(i); draw(i) } } }
+        draw(selected)
+        parent.addView(box, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = px(6) })
+    }
+
+    /** 카드 안 작은 제목 */
+    protected fun title(parent: LinearLayout, s: String) = parent.addView(TextView(this).apply {
+        text = s; textSize = 15.5f; setTextColor(ACCENT_DARK); typeface = Typeface.DEFAULT_BOLD; setPadding(0, px(12), 0, px(2))
+    })
+
+    /** 두 앱의 사냥터 고르기 글자 (Doo 12/23) */
+    protected val AREAS = listOf("일반\n(축순이동)", "PC방\n(말섬 NPC)")
+
+    /**
+     * 물건 개수 유지: [less]개 미만이면 [keep]개까지. 아래에 지금 설정이면 몇 개를 사는지 예를 보여 줌.
+     * [floor] = 이 값보다 낮은 '미만'은 이 값으로 봄 (화살: 사냥 중 귀환 기준), [unit] = 한 번에 사는 묶음
+     */
+    protected fun keepNums(parent: LinearLayout, less: Int, keep: Int, keepMax: Int, floor: Int = 0, unit: Int = 1, save: (Int, Int) -> Unit) {
+        var a = less; var b = keep
+        val hint = TextView(this).apply { textSize = 14f; setLineSpacing(0f, 1.2f); setPadding(0, px(8), 0, 0) }
+        fun show() {
+            val lim = maxOf(a, floor)
+            val left = lim - 1
+            val (msg, bad) = when {
+                lim <= 0 -> "'미만' 숫자가 0이면 사지 않아요." to true
+                b < lim -> "채울 개수를 ${lim}개보다 크거나 같게 해 주세요." to true
+                else -> ((if (floor > a) "사냥 중 ${floor - 1}개 이하로 줄면 사러 돌아오기 때문에 ${floor}개 미만으로 봐요.\n" else "") +
+                    "예: ${left}개 남으면 ${(b - left) / unit * unit}개를 사요.") to false
+            }
+            hint.text = msg; hint.setTextColor(if (bad) DANGER else SUB)
+        }
+        fun line(value: Int, tail: String, what: String, set: (Int) -> Unit) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            row.addView(EditText(this).apply {
+                setText(value.toString()); textSize = 20f; inputType = InputType.TYPE_CLASS_NUMBER; gravity = Gravity.CENTER; setSingleLine()
+                filters = arrayOf(android.text.InputFilter.LengthFilter(5)); contentDescription = what
+                setTextColor(ACCENT_DARK); typeface = Typeface.DEFAULT_BOLD
+                background = GradientDrawable().apply { setColor(FIELD); cornerRadius = 12 * dp; setStroke(px(2), ACCENT) }
+                setPadding(px(6), px(10), px(6), px(10))
+                addTextChangedListener(object : TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                    override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                    override fun afterTextChanged(s: Editable?) { s?.toString()?.toIntOrNull()?.let { set(it); save(a, b); show() } }
+                })
+            }, LinearLayout.LayoutParams(px(104), LinearLayout.LayoutParams.WRAP_CONTENT))
+            row.addView(TextView(this).apply { text = tail; textSize = 17f; setTextColor(TEXT); typeface = Typeface.DEFAULT_BOLD; setPadding(px(10), 0, 0, 0) })
+            parent.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = px(8) })
+        }
+        line(less, "개 미만이면", "미만") { a = it.coerceIn(0, 99999) }
+        line(keep, "개까지 채우기", "채울 개수") { b = it.coerceIn(1, keepMax) }
+        show(); parent.addView(hint)
+    }
+
     protected fun toggle(parent: LinearLayout, label: String, value: Boolean, save: (Boolean) -> Unit) {
         if (parent.childCount > 1) divider(parent)
         val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
@@ -368,7 +439,7 @@ abstract class SettingsActivity : Activity() {
             text = label; textSize = 14f; setTextColor(TEXT); isChecked = value
             setPadding(0, px(10), 0, px(10))
             thumbTintList = android.content.res.ColorStateList(states, intArrayOf(ACCENT, 0xFFFFFFFF.toInt()))
-            trackTintList = android.content.res.ColorStateList(states, intArrayOf(0xFF9FD8B5.toInt(), 0xFFC9D3CD.toInt()))
+            trackTintList = android.content.res.ColorStateList(states, intArrayOf(App.theme.track, 0xFFC9D3CD.toInt()))
             setOnCheckedChangeListener { _, on -> save(on) }
         }
         parent.addView(sw)
@@ -413,7 +484,7 @@ abstract class SettingsActivity : Activity() {
                 v.setTextColor(if (on) ACCENT else 0xFF8A9890.toInt())
                 v.typeface = if (on) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
                 v.alpha = if (on) 1f else 0.75f
-                // 고른 탭은 연한 녹색 알약 배경
+                // 고른 탭은 연한 색 알약 배경
                 v.background = if (on) GradientDrawable().apply { setColor(ACCENT_SOFT); cornerRadius = 16 * dp } else null
             }
             p.lastTab = i
@@ -440,7 +511,7 @@ abstract class SettingsActivity : Activity() {
             addView(tabBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
         // 안드로이드 15 화면 끝까지 그리기: 상태바·내비게이션바만큼 띄움 (헤더·탭이 가려지지 않게)
-        // 헤더는 상태바 밑까지 녹색으로 채우고 글자만 아래로, 탭 바는 내비게이션 바 위로
+        // 헤더는 상태바 밑까지 색을 채우고 글자만 아래로, 탭 바는 내비게이션 바 위로
         outer.setOnApplyWindowInsetsListener { v, insets ->
             var l = 0; var t = 0; var r = 0; var b = 0
             if (Build.VERSION.SDK_INT >= 30) {

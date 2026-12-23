@@ -83,15 +83,18 @@ class MainActivity : SettingsActivity() {
         val keyCard = card("퍼플 버튼 (행동마다 누를 키)")
         keyCard.addView(sub("탭해서 바꾸기. '안 씀'이면 그 단계를 건너뛰어요 (축순·ATS·여관열쇠는 꼭 필요)"))
         keyCard.addView(sub("단축키(F5~F12)는 모두 아래에서 고른 퀵슬롯 탭 하나에 넣어 주세요. 기능을 쓸 때마다 그 탭을 먼저 눌러서, 잘못 터치해 다른 탭이 열려 있어도 제대로 동작해요."))
-        choice(keyCard, "단축키를 넣어 둔 퀵슬롯 탭 (기본 F1)", listOf("F1 탭", "F2 탭", "F3 탭"), p.slotTab - 1) { p.slotTab = it + 1 }
+        title(keyCard, "단축키를 넣어 둔 퀵슬롯 탭 (기본 F1)")
+        pickOne(keyCard, listOf("F1", "F2", "F3"), p.slotTab - 1) { p.slotTab = it + 1 }
         for (sp in Spot.values().filter { it.isAction }) keyRow(keyCard, sp)
 
         // ===== 탭 3: 턴 설정 =====
         root = pages[2]
         // ---- 사냥터 설정 (요정사냥과 같은 모양) ----
         val place = card("사냥터 설정")
-        choice(place, "사냥터", listOf("일반 (축순 → 공간의 일그러짐)", "PC방 (말하는 섬 여관 앞 오라클)"), if (p.pcRoom) 1 else 0) { p.pcRoom = it == 1 }
+        title(place, "사냥터")
+        pickOne(place, AREAS, if (p.pcRoom) 1 else 0) { p.pcRoom = it == 1 }
         choice(place, "ATS 장소", listOf("버림받은 자들의 땅", "버림받은 자들의 땅:심연"), if (p.huntAbyss) 1 else 0) { p.huntAbyss = it == 1 }
+        stockCard()
         // ---- 턴 설정 ----
         val cfg = card("턴 설정")
         num(cfg, "MP 귀환 기준 (% 이하)", p.mpReturn) { p.mpReturn = it.coerceIn(0, 90) }
@@ -106,20 +109,7 @@ class MainActivity : SettingsActivity() {
         num(cfg, "텔레포트: 1초 안에 HP가 몇 % 깎이면 바로 (기본 10, 0 = 끔)", p.teleHpDrop) { p.teleHpDrop = it.coerceIn(0, 100) }
         num(cfg, "텔레포트: 마지막 텔포 후 몇 초 지나면 무조건 (기본 15, 0 = 끔)", p.teleMaxSec) { p.teleMaxSec = it.coerceIn(0, 600) }
         num(cfg, "최대 턴 수 (0 = 무제한)", p.maxTurns) { p.maxTurns = it.coerceIn(0, 999) }
-        toggle(cfg, "축순이 없으면 자동 구매 (트리아 중앙 시장)", p.autoBuy) { p.autoBuy = it }
-        num(cfg, "축순 구매 개수", p.buyCount) { p.buyCount = it.coerceIn(1, 9999) }
         toggle(cfg, "장비 세트 번호 바꾸기: 지능 = 2번, 엠틱 = 1번 (끄면 지능 1번 · 엠틱 2번)", p.intSetIs2) { p.intSetIs2 = it }
-        // ---- 순간이동·귀환 주문서 자동 구매 ----
-        val sup = card("순간이동·귀환 주문서 자동 구매")
-        sup.addView(sub("여관에서 MP가 다 차면 퀵슬롯 F11(순간이동)·F12(베르=귀환) 칸 숫자를 보고, 모자라면 오렌 잡화상 비우스에서 한 번에 사요. 그다음 버프 → 축순 순서로 출발해요."))
-        toggle(sup, "주문서 자동 구매 켜기", p.supplyOn) { p.supplyOn = it }
-        toggle(sup, "F11 텔레포트 = 순간이동 마법 (켜면 순간이동 주문서는 확인·구매 안 함, 끄면 순간이동 주문서)", p.tpMagic) { p.tpMagic = it }
-        num(sup, "순간이동 주문서: 이 개수 미만이면 구매", p.tpMin) { p.tpMin = it.coerceIn(0, 9999) }
-        num(sup, "순간이동 주문서: 이 개수까지 채움", p.tpKeep) { p.tpKeep = it.coerceIn(1, 999) }
-        toggle(sup, "F12 귀환 = 혈맹 귀환 주문서 (끄면 귀환 주문서)", p.retClan) { p.retClan = it }
-        num(sup, "귀환 주문서: 이 개수 미만이면 구매", p.retMin) { p.retMin = it.coerceIn(0, 9999) }
-        num(sup, "귀환 주문서: 이 개수까지 채움", p.retKeep) { p.retKeep = it.coerceIn(1, 999) }
-
         toggle(cfg, "턴 언데드 보조 (ATS 중 '선택받지 못한 자' 보이면 F5 → 터치)", p.turnUndead) { p.turnUndead = it }
         num(cfg, "턴 언데드 간격 (ms)", p.tuGapMs) { p.tuGapMs = it.coerceIn(500, 10000) }
         toggle(cfg, "날빠판매 ON (ATS 끝나고 무게 50% 이상이면 오렌 비우스에서 판매 후 여관 — 두루마리 즐겨찾기에 '[오렌] 텔레포터' 필요)", p.sellNalppa) { p.sellNalppa = it }
@@ -206,6 +196,37 @@ class MainActivity : SettingsActivity() {
 
     override fun onStart() { super.onStart(); shown = true }
     override fun onStop() { super.onStop(); shown = false }
+
+    /** 물건 개수 유지 (요정사냥과 같은 모양, Doo 12/23): 몇 개 미만이면 몇 개까지 */
+    private fun stockCard() {
+        val c = card("물건 개수 유지")
+        c.addView(sub("여관에서 MP가 다 차면 퀵슬롯 숫자를 보고, 모자란 만큼만 사서 출발해요. 바꾸면 바로 저장돼요."))
+        fun item(name: String, on: Boolean, setOn: (Boolean) -> Unit, body: (LinearLayout) -> Unit) {
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(px(12), px(8), px(12), px(12))
+                background = GradientDrawable().apply { setColor(CARD); cornerRadius = 14 * dp; setStroke(px(1), LINE) }
+            }
+            c.addView(box, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = px(8) })
+            val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = if (on) android.view.View.VISIBLE else android.view.View.GONE }
+            toggle(box, name, on) { setOn(it); inner.visibility = if (it) android.view.View.VISIBLE else android.view.View.GONE }
+            (box.getChildAt(0) as Switch).apply { textSize = 18f; typeface = Typeface.DEFAULT_BOLD }
+            body(inner); box.addView(inner)
+        }
+        item("축순", p.autoBuy, { p.autoBuy = it }) { b ->
+            keepNums(b, p.scrollMin, p.buyCount, 9999) { less, keep -> p.scrollMin = less; p.buyCount = keep }
+            b.addView(sub("트리아 시장에서 가장 싼 축순을 사요. 1개 미만이면 다 떨어졌을 때만 사요."))
+        }
+        item("순간이동", p.tpOn, { p.tpOn = it }) { b ->
+            val nums = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = if (p.tpMagic) android.view.View.GONE else android.view.View.VISIBLE }
+            pickOne(b, listOf("주문서", "마법\n(안 삼)"), if (p.tpMagic) 1 else 0) { p.tpMagic = it == 1; nums.visibility = if (it == 1) android.view.View.GONE else android.view.View.VISIBLE }
+            keepNums(nums, p.tpMin, p.tpKeep, BIUS_MAX) { less, keep -> p.tpMin = less; p.tpKeep = keep }
+            b.addView(nums)
+        }
+        item("귀환", p.retOn, { p.retOn = it }) { b ->
+            pickOne(b, listOf("귀환\n주문서", "혈맹 귀환\n주문서"), if (p.retClan) 1 else 0) { p.retClan = it == 1 }
+            keepNums(b, p.retMin, p.retKeep, BIUS_MAX) { less, keep -> p.retMin = less; p.retKeep = keep }
+        }
+    }
 
     /** 제목 + 하나만 켜지는 스위치들. 하나를 켜면 나머지는 꺼지고, 켜진 것을 눌러도 꺼지지 않음 */
     private fun choice(parent: LinearLayout, title: String, options: List<String>, selected: Int, save: (Int) -> Unit) {

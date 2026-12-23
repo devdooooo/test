@@ -185,7 +185,7 @@ class ReportActivity : Activity() {
             setPadding(px(18), px(16), px(18), px(12))
         }
         root.addView(TextView(this).apply {
-            text = "📊 사냥 기록"; textSize = 19f; typeface = Typeface.DEFAULT_BOLD; setTextColor(0xFF1E8A4C.toInt())
+            text = "📊 사냥 기록"; textSize = 19f; typeface = Typeface.DEFAULT_BOLD; setTextColor(App.theme.accent)
         })
         val body = TextView(this).apply {
             text = Report.summary(this@ReportActivity); textSize = 14f; setTextColor(0xFF374151.toInt())
@@ -211,7 +211,7 @@ class ReportActivity : Activity() {
             if (f == null) Notice.show(this, "저장된 녹화가 없어요 — 플로팅 바 [녹화]를 켜고 ▶ 실행하면 한 ${App.unit}을 녹화해요", long = true)
             else Recorder.share(this, f)
         }
-        btn("닫기", 0xFF1E8A4C.toInt()) { finish() }
+        btn("닫기", App.theme.accent) { finish() }
         root.addView(row)
         setContentView(root)
         window.setLayout((resources.displayMetrics.widthPixels * if (resources.displayMetrics.widthPixels > resources.displayMetrics.heightPixels) 0.5 else 0.9).toInt(),

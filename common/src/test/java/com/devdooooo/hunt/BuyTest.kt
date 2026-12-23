@@ -1,0 +1,51 @@
+package com.devdooooo.hunt
+
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** 구매: 틀리면 처음부터 3번까지, 사고 나면 모자란 만큼만 한 번 더, 모르면 더 사지 않음 (Doo 12/23) */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w1040dp-h480dp-land-xxhdpi")
+class BuyTest {
+    /** [bag] = 가진 개수 (null = 숫자를 못 읽음). [results] = 살 때마다: 산 비율대로 들어온 개수, -1 = 개수가 틀려서 안 삼, -2 = 눌렀는데 모름 */
+    private class Shop(svc: TapService, var bag: Int?, private val results: List<Int>) : HunterBase(svc) {
+        val asked = ArrayList<Int>(); var fails = 0
+        override suspend fun pause(ms: Long) {}
+        override fun noteQty(failed: Boolean, msg: String) {}
+        override fun noteBuy(msg: String) {}
+        override fun noteFail(msg: String, crops: List<android.graphics.Bitmap>) { fails++ }
+        override suspend fun openBiusTalk() = false
+        override suspend fun tapTpl(name: String, timeout: Long, after: Long, double: Boolean) = false
+        override suspend fun closeWindows() {}
+        fun go(have: Int, keep: Int) = runBlocking {
+            buyUntilKept("축순", have, keep - have, keep, { bag?.let { if (it == 0) SlotNum.merge(listOf(SlotNum.ZERO)) else SlotNum.Range(it, it, "$it") } ?: SlotNum.merge(listOf(SlotNum.NONE)) }) { n, _ ->
+                val r = results[asked.size]; asked += n
+                when (r) { -1 -> Bought.RETRY; -2 -> Bought.UNSURE; else -> { bag = bag?.plus(r); Bought.OK } }
+            }
+        }
+        val stuck get() = "축순" in emptyAfterBuy
+    }
+    private fun shop(bag: Int?, vararg r: Int) = Shop(Robolectric.buildService(App.service).create().get(), bag, r.toList())
+
+    @Test fun nineteenOfHundredBuysEightyOne() = shop(19, 81).let { assertEquals(true, it.go(19, 100)); assertEquals(listOf(81), it.asked); assertEquals(100, it.bag) }
+    @Test fun wrongCountStartsOverThreeTimes() {
+        shop(19, -1, -1, 81).let { assertEquals(true, it.go(19, 100)); assertEquals(listOf(81, 81, 81), it.asked) }
+        shop(19, -1, -1, -1).let { assertEquals(false, it.go(19, 100)); assertEquals(3, it.asked.size); assertEquals(3, it.fails) }
+    }
+    @Test fun shortageIsFilledOnce() {
+        shop(19, 50, 31).let { it.go(19, 100); assertEquals(listOf(81, 31), it.asked) }
+        shop(19, 50, 10).let { it.go(19, 100); assertEquals(listOf(81, 31), it.asked) }
+        shop(19, 50, -1).let { assertEquals(true, it.go(19, 100)); assertEquals(listOf(81, 31), it.asked) }
+    }
+    @Test fun unknownResultIsNotBoughtAgain() {
+        shop(null, -2).let { assertEquals(true, it.go(19, 100)); assertEquals(1, it.asked.size) }
+        shop(null, 81).let { assertEquals(true, it.go(19, 100)); assertEquals(1, it.asked.size) }
+        // 사고 나서도 칸이 비어 있으면 더 안 사고 기억해 둠
+        shop(0, 0).let { it.go(0, 100); assertEquals(1, it.asked.size); assertEquals(true, it.stuck) }
+    }
+}

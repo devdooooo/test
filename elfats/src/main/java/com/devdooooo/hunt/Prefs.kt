@@ -127,14 +127,14 @@ enum class Spot(
 
 /**
  * 사는 물건 (모두 같은 방식): 퀵슬롯 [탭]의 [칸] 개수를 읽고 → F1 탭으로 돌아옴 →
- * '이 개수 이하'면 '유지 개수'까지 모자란 만큼만 삼 (축순은 트리아 시장 최저가)
+ * [defLess]개 '미만'이면 [defKeep]개까지 모자란 만큼만 삼 (축순은 트리아 시장 최저가). [buy] = 구매 켜기
  */
-enum class Stock(val label: String, val defTab: Int, val defSlot: Int, val defKeep: Int, val defMin: Int) {
-    ARROW("화살", 1, 7, 10000, 5000),
-    RED("뚱빨 (체력 회복제)", 1, 5, 100, 99),
-    TELE("축순", 2, 11, 100, 10),
-    TP("순간이동 주문서", 1, 11, 100, 19),
-    RET("귀환 주문서 (또는 혈맹 귀환)", 1, 12, 20, 19)
+enum class Stock(val label: String, val defTab: Int, val defSlot: Int, val defKeep: Int, val defLess: Int, val buy: Spot) {
+    ARROW("화살", 1, 7, 10000, 5001, Spot.BUY_ARROW),
+    RED("뚱빨 (체력 회복제)", 1, 5, 100, 100, Spot.BUY_RED),
+    TELE("축순", 2, 11, 100, 11, Spot.BUY_TELE),
+    TP("순간이동 주문서", 1, 11, 100, 20, Spot.BUY_TP),
+    RET("귀환 주문서 (또는 혈맹 귀환)", 1, 12, 20, 20, Spot.BUY_RET)
 }
 
 class Prefs(ctx: Context) : PrefsBase(ctx) {
@@ -167,7 +167,15 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
     /** 화면에 보일 글: F2 탭 F11 */
     fun placeText(s: Spot): String = key(s).let { k -> if (s in Spot.SLOT_TAB && k.slot != null) "F${tab(s)} 탭 ${k.label}" else k.label }
 
-    init { if (!b("tabsFixed", false)) fixTabs() }
+    init { if (!b("tabsFixed", false)) fixTabs(); dropField() }
+
+    /** '필드' 사냥을 뺌 (Doo 12/23): 골라 둔 사람은 일반 + 전에 고른 ATS 장소로. 축순 첫 줄도 바꿔야 해서 한 번 안내함 */
+    private fun dropField() {
+        if (sp.contains("generalField")) sp.edit().remove("generalField").apply()
+        if (i("huntMode", 0) == 1) sp.edit().putInt("huntMode", 0).putBoolean("fieldNotice", true).apply()
+    }
+    /** 필드가 없어졌다는 안내를 아직 안 봄 */
+    var fieldNotice: Boolean get() = b("fieldNotice", false); set(v) = pb("fieldNotice", v)
 
     /**
      * 처음 한 번: 예전 설정(탭 여는 키를 따로 고르던 방식)을 행동마다의 탭 번호로 옮김 — 쓰던 사람은 누르는 순서가 그대로임.
@@ -192,8 +200,14 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
 
     fun stKeep(s: Stock) = i("st_keep_${s.name}", when (s) { Stock.RED -> i("redKeep", s.defKeep); Stock.TELE -> i("buyCount", s.defKeep); else -> s.defKeep })
     fun setStKeep(s: Stock, v: Int) = pi("st_keep_${s.name}", v.coerceIn(1, 99999))
-    fun stMin(s: Stock) = i("st_min_${s.name}", s.defMin)
-    fun setStMin(s: Stock, v: Int) = pi("st_min_${s.name}", v.coerceIn(0, 99999))
+    /** 이 개수 미만이면 삼. v0.44 까지는 '이하'(st_min)로 저장했음 → 1을 더해 이어받으면 사는 때가 같음 */
+    fun stLess(s: Stock) = i("st_less_${s.name}", i("st_min_${s.name}", s.defLess - 1) + 1)
+    fun setStLess(s: Stock, v: Int) = pi("st_less_${s.name}", v.coerceIn(0, 99999))
+    /** 실제로 사는 기준 — 화살은 사냥 중 귀환 기준(arrowMin)보다 낮지 않게 (귀환해 놓고 안 사는 일 없게) */
+    fun buyLess(s: Stock) = if (s == Stock.ARROW) maxOf(stLess(s), arrowMin + 1) else stLess(s)
+    /** 자동 구매 켜짐. 축순은 예전의 '축순이 없으면 자동 구매' 스위치도 같이 봄 */
+    fun buyOn(s: Stock) = isOn(s.buy) && (s != Stock.TELE || autoBuy)
+    fun setBuyOn(s: Stock, v: Boolean) { setOn(s.buy, v); if (s == Stock.TELE) autoBuy = v }
 
     companion object {
         /** 개수도 세고 누르기도 하는 물건 → 누르는 행동 */
@@ -273,13 +287,12 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
     var buyArrowCnt: Int get() = i("buyArrowCnt", 999); set(v) = pi("buyArrowCnt", v)
     /** 은 화살 (끄면 그냥 화살) */
     var silverArrow: Boolean get() = b("silverArrow", true); set(v) = pb("silverArrow", v)
-    var buyTeleCnt: Int get() = i("buyTeleCnt", 50); set(v) = pi("buyTeleCnt", v)
     var buyWaferCnt: Int get() = i("buyWaferCnt", 10); set(v) = pi("buyWaferCnt", v)
     var buyRedCnt: Int get() = i("buyRedCnt", 50); set(v) = pi("buyRedCnt", v)
     var redKeep: Int get() = i("redKeep", 100); set(v) = pi("redKeep", v)
     var shopGap: Int get() = i("shopGap", 1200); set(v) = pi("shopGap", v)
     fun buyCnt(s: Spot): Int = when (s) {
-        Spot.BUY_ARROW -> buyArrowCnt; Spot.BUY_TELE -> buyTeleCnt
+        Spot.BUY_ARROW -> buyArrowCnt
         Spot.BUY_WAFER -> buyWaferCnt; Spot.BUY_RED -> buyRedCnt; else -> 1
     }
     /** 일그러짐에서 고를 사냥터 (0..4, PORTAL_DUNGEONS). 예전 '심연' 켜기를 이어받음 */
@@ -293,13 +306,9 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
         get() = i("pcPlace", -1).takeIf { it in PC_DUNGEONS.indices }
             ?: i("pcDungeon", if (huntAbyss) 1 else 0).let { if (it == 3) 4 else it }
         set(v) = pi("pcPlace", v)
-    /** PC방: 축순 대신 말하는 섬 여관 앞 '오라클(PC방 던전 안내인)'으로 바로 이동 */
-    /** 사냥 장소: 0 = ATS 던전(축순 → 일그러짐), 1 = 필드(축순 기억 위치에서 바로 ATS), 2 = PC방 던전(오라클) */
-    var huntMode: Int get() = i("huntMode", if (b("pcRoom", false)) 2 else 0); set(v) = pi("huntMode", v)
-    /** PC방으로 바꾸기 전 일반에서 '필드'를 골라 뒀는지 — 일반으로 돌아오면 되살림 */
-    var generalField: Boolean get() = b("generalField", false); set(v) = pb("generalField", v)
-    val pcRoom: Boolean get() = huntMode == 2
-    val field: Boolean get() = huntMode == 1
+    /** 사냥터: 0 = 일반(축순 → 일그러짐), 2 = PC방(말하는 섬 여관 앞 오라클). 1 은 없어진 '필드' */
+    private var huntMode: Int get() = i("huntMode", if (b("pcRoom", false)) 2 else 0); set(v) = pi("huntMode", v)
+    var pcRoom: Boolean get() = huntMode == 2; set(v) { huntMode = if (v) 2 else 0 }
     /** 화살이 이 개수 이하면 보충하러 감 (0 = 개수 안 봄) */
     var arrowMin: Int get() = i("arrowMin", 300); set(v) = pi("arrowMin", v)
     /** 사냥 중 화살이 이 초 동안 안 줄면 텔레포트 (0 = 안 함) */

@@ -118,8 +118,12 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
     /** 입장할 사냥터: false = 버림받은 자들의 땅, true = 버림받은 자들의 땅:심연 */
     /** 장비 세트 번호: false = 지능 1번·엠틱 2번 (기본), true = 지능 2번·엠틱 1번 */
     var intSetIs2: Boolean get() = b("intSetIs2", false); set(v) = pb("intSetIs2", v)
-    // ---- 순간이동·귀환 주문서 자동 구매 (오렌 비우스, 여관 회복 뒤 · 축순 이동 전) ----
-    var supplyOn: Boolean get() = b("supplyOn", true); set(v) = pb("supplyOn", v)
+    // ---- 물건 개수 유지 (여관 회복 뒤 · 축순 이동 전): …Min 개 미만이면 …Keep 개까지 (축순은 [scrollMin] · [buyCount]) ----
+    /** 예전에는 순간이동·귀환을 스위치 하나(supplyOn)로 켜고 껐음 → 그 값을 이어받음 */
+    var tpOn: Boolean get() = b("tpOn", b("supplyOn", true)); set(v) = pb("tpOn", v)
+    var retOn: Boolean get() = b("retOn", b("supplyOn", true)); set(v) = pb("retOn", v)
+    /** 축순: 기본 1 = 다 떨어졌을 때만 */
+    var scrollMin: Int get() = i("scrollMin", 1); set(v) = pi("scrollMin", v)
     /** F11 텔레포트: true = 순간이동 마법 (주문서 확인·구매 안 함), false = 순간이동 주문서 */
     var tpMagic: Boolean get() = b("tpMagic", false); set(v) = pb("tpMagic", v)
     var tpMin: Int get() = i("tpMin", 20); set(v) = pi("tpMin", v)
