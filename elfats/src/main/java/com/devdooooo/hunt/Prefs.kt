@@ -212,6 +212,10 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
         /** 개수도 세고 누르기도 하는 물건 → 누르는 행동 */
         val STOCK_SPOT = mapOf(Stock.TELE to Spot.TELEPORT, Stock.TP to Spot.TELE)
         /** 공간의 일그러짐 대화 › 고를 줄. 그림자 신전은 '그림자 신전' 흰 제목 아래 노란 줄 순서(1·2·3번째)로 고름 */
+        /** 일반 '버림받은 자들의 땅'(0번)은 이 레벨부터 못 들어감 (게임 안내문: 30레벨 이상, 50레벨 이상은 입장 불가) */
+        const val LAND_MAX_LEVEL = 50
+        /** [level] 캐릭터가 일그러짐의 [place]번 사냥터에 못 들어가는지. 레벨을 모르면(0) 막지 않음 */
+        fun placeBlocked(place: Int, level: Int) = place == 0 && level >= LAND_MAX_LEVEL
         val PORTAL_DUNGEONS = listOf(
             "버림받은 자들의 땅",
             "버림받은 자들의 땅:심연",
@@ -292,6 +296,8 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
         Spot.BUY_ARROW -> buyArrowCnt
         Spot.BUY_WAFER -> buyWaferCnt; Spot.BUY_RED -> buyRedCnt; else -> 1
     }
+    /** 마지막으로 읽은 캐릭터 레벨 (0 = 아직 모름) */
+    var lastLevel: Int get() = i("lastLevel", 0); set(v) = pi("lastLevel", v)
     /** 일그러짐에서 고를 사냥터 (0..4, PORTAL_DUNGEONS). 예전 '심연' 켜기를 이어받음 */
     var portalDungeon: Int get() = i("portalDungeon", if (huntAbyss) 1 else 0); set(v) = pi("portalDungeon", v)
     /**

@@ -68,6 +68,17 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     /** 경험치 % 를 3번 읽어 가장 많이 나온 값 */
     private suspend fun readExpStable(): Report.Exp? = withBarHidden { readExpVoted() }
 
+    /** 레벨을 읽어서, 고른 사냥터에 못 들어가는 레벨이면 출발하지 않고 멈춤. 레벨을 못 읽으면 그대로 진행 */
+    private suspend fun checkLevel() {
+        if (p.pcRoom) return
+        val lv = readExpStable()?.level
+        DLog.i("  레벨 확인: ${lv ?: "못 읽음"} · 사냥터 ${p.portalDungeon}")
+        if (lv == null) return
+        p.lastLevel = lv
+        if (Prefs.placeBlocked(p.portalDungeon, lv))
+            throw Stop("지금 ${lv}레벨이라 '${Prefs.PORTAL_DUNGEONS[0]}'에 못 들어가요 (${Prefs.LAND_MAX_LEVEL}레벨부터 입장 불가). 사냥 설정 › 사냥터에서 다른 곳을 골라 주세요")
+    }
+
     /**
      * 플로팅 바를 숨기고 바가 없는 새 화면이 두 장 들어온 뒤 [block] 실행 → 다시 보임 (턴사냥 v0.91.1과 같음).
      * 실행 중 바가 왼쪽 아래에 있어서 화면이 좁은 기기에선 경험치 숫자를 가릴 수 있음
@@ -452,6 +463,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             rereadZone()?.let { first = it }
             resume = hunting(first)
         }
+        if (!resume) checkLevel()   // 못 들어가는 사냥터면 물건을 사거나 이동하기 전에 멈춤 (Doo 12/23)
         openTab(1)   // 지난번에 다른 탭을 연 채 멈췄거나 사용자가 바꿔 뒀어도 F1 탭에서 시작
         if (resume) {
             if (!License.canRun(svc)) throw Stop("🔑 ${License.statusText(svc)}")
@@ -535,6 +547,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                         DLog.i("  리포트 실패 → 기록 없이 계속: $e")
                     }
                     turnStartAt = now(); expStart = null
+                    checkLevel()   // 사냥하다 레벨이 올랐을 수 있음
                     if (p.maxTurns in 1..turn) throw Stop("목표 ${turn}사이클 완료", done = true)
                     Phase.REST
                 }

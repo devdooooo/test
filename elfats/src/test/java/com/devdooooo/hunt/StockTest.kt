@@ -53,6 +53,20 @@ class StockTest {
         g.tap(c, "물건 RET"); g.tap(c, "혈맹 귀환"); check(p.retClan)
     }
 
+    /** 50레벨부터는 일반 '버림받은 자들의 땅'만 막힘. 레벨을 모르면(0) 막지 않음 (Doo 12/23) */
+    @Test fun landBlockedFrom50() {
+        check(!Prefs.placeBlocked(0, 0) && !Prefs.placeBlocked(0, 49) && Prefs.placeBlocked(0, 50) && Prefs.placeBlocked(0, 55))
+        check((1 until Prefs.PORTAL_DUNGEONS.size).none { Prefs.placeBlocked(it, 55) })
+        val p = Prefs(app); p.portalDungeon = 1; p.lastLevel = 55
+        val label = "버림받은 자들의 땅 (50레벨부터 못 들어가요)"
+        val g = SettingsPage(); g.tab(2); val c = g.card("사냥터")
+        fun row(s: SettingsPage, v: android.view.View, t: String) = s.all(v).filterIsInstance<android.widget.RadioButton>().first { it.text.toString() == t }
+        check(!row(g, c, label).isEnabled && row(g, c, "버림받은 자들의 땅:심연").let { it.isEnabled && it.isChecked })
+        p.lastLevel = 49
+        val g2 = SettingsPage(); g2.tab(2); val c2 = g2.card("사냥터")
+        row(g2, c2, "버림받은 자들의 땅").let { check(it.isEnabled); it.performClick() }; check(p.portalDungeon == 0)
+    }
+
     /** 좁은 폰 + 글자를 크게 키운 폰에서도 버튼은 한 줄 */
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(qualifiers = "w320dp-h640dp-port-xhdpi")

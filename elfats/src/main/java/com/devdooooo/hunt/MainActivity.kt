@@ -245,12 +245,13 @@ class MainActivity : SettingsActivity() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         c.addView(box)
         val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
-        fun place(label: String, on: Boolean, pick: () -> Unit) {
+        fun place(label: String, on: Boolean, enabled: Boolean = true, pick: () -> Unit) {
             box.addView(android.widget.RadioButton(this).apply {
                 text = label; textSize = 16f; isChecked = on
                 setTextColor(if (on) ACCENT_DARK else TEXT); typeface = if (on) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
                 buttonTintList = android.content.res.ColorStateList(states, intArrayOf(ACCENT, 0xFF9AA8A0.toInt()))
                 setPadding(px(8), px(11), 0, px(11))
+                isEnabled = enabled; if (!enabled) alpha = 0.45f
                 setOnClickListener { pick() }
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             divider(box)
@@ -265,7 +266,8 @@ class MainActivity : SettingsActivity() {
             } else {
                 val cur = p.portalDungeon.coerceIn(0, Prefs.PORTAL_DUNGEONS.size - 1)
                 Prefs.PORTAL_DUNGEONS.forEachIndexed { i, name ->
-                    place(name, i == cur) {
+                    val blocked = Prefs.placeBlocked(i, p.lastLevel)
+                    place(if (blocked) "$name (${Prefs.LAND_MAX_LEVEL}레벨부터 못 들어가요)" else name, i == cur, !blocked) {
                         p.pcDungeon = p.pcDungeon   // 아직 안 고른 PC방 장소는 예전 '심연' 값을 따라가므로 먼저 고정
                         p.portalDungeon = i; p.huntAbyss = i == 1
                         render()

@@ -24,6 +24,8 @@ class ReadTest {
 
     /** 녹화 30개(폰·태블릿, 조이스틱 원이 레벨을 지나는 것 포함)의 서로 다른 경험치 */
     @Test fun expFromRecordings() = each("exp_real", 42, ::exp)
+    /** 태블릿(2800×1752) 화면 12/23 — 조이스틱 원이 레벨 앞 글자를 지남 */
+    @Test fun expFromTablet() = each("exp_tab", 42, ::exp)
     /** Doo가 알려 준 값(Lv.39 20.9060 · 20.9767 · 21.0483) — 녹화의 글자를 옮겨 붙여 만든 화면 */
     @Test fun expGivenAnswers() = each("exp_made", 42, ::exp)
     @Test fun buyTotal() = each("total", 40) { font.total(it).toString() }
