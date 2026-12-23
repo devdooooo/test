@@ -1,0 +1,25 @@
+# 비밀 값이 제대로 들어갔는지만 봄. 값은 출력하지 않음
+name: Check keys
+on:
+  push:
+    branches: [clan]
+    paths: [".github/workflows/check-keys.yml"]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          CLAN_KEY: ${{ secrets.CLAN_KEY }}
+          CLAN_SERVER: ${{ secrets.CLAN_SERVER }}
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          kind() {
+            V=$(printf %s "$1" | tr -d ' \n\r')
+            if [ -z "$V" ]; then echo "없음"
+            elif printf %s "$V" | grep -qE '^[0-9a-f]{48}\.'; then echo "혈원관리 서명 키 모양 (길이 ${#V})"
+            elif printf %s "$V" | grep -qE '^https://script\.google\.com/macros/s/[A-Za-z0-9_-]+/exec$'; then echo "서버 주소 모양"
+            else printf %s "$V" | base64 -d > /tmp/k 2>/dev/null; if keytool -list -keystore /tmp/k -storepass dudu-sign-key 2>/dev/null | grep -q autotapper; then echo "예전 공용 키 정상"; else echo "알 수 없는 값 (길이 ${#V})"; fi; rm -f /tmp/k; fi
+          }
+          echo "::notice::CLAN_KEY = $(kind "$CLAN_KEY")"
+          echo "::notice::CLAN_SERVER = $(kind "$CLAN_SERVER")"
+          echo "::notice::KEYSTORE_B64 = $(kind "$KEYSTORE_B64")"
