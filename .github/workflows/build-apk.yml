@@ -32,15 +32,25 @@ jobs:
           fi
           echo "$KEYSTORE_B64" | tr -d ' \n\r' | base64 -d > ~/ks/autotapper.jks
           keytool -list -v -keystore ~/ks/autotapper.jks -storepass dudu-sign-key | grep "SHA256:"
-      - name: Build debug APK
+      - name: Build release APK
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-          KS_PATH="$HOME/ks/autotapper.jks" KS_PASS=dudu-sign-key gradle assembleDebug --stacktrace
+          KS_PATH="$HOME/ks/autotapper.jks" KS_PASS=dudu-sign-key gradle assembleRelease --stacktrace
       - name: Rename APK
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk AutoTapper.apk
+          cp app/build/outputs/apk/release/app-release.apk AutoTapper.apk
           echo "APP_VERSION=$(tr -d ' \n\r' < version.txt)" >> "$GITHUB_ENV"
+      # 배포 중인 앱 위에 업데이트가 되는지 (서명·패키지·아이콘·접근성 이름·권한·빌드 번호). 다르면 여기서 멈춰 릴리즈되지 않음
+      - name: Check update over released APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release download autotapper-latest -p AutoTapper.apk -D released 2>/dev/null; then
+            python3 tools/check_update.py released/AutoTapper.apk AutoTapper.apk
+          else
+            echo "배포 중인 AutoTapper.apk 가 없어 비교를 건너뜀 (첫 릴리즈)"
+          fi
       # 릴리즈(다운로드 링크 갱신)는 커밋 메시지에 [release] 가 있을 때만.
       # 평소 커밋은 빌드(컴파일 확인)만 하고 릴리즈하지 않음.
       - name: Publish release

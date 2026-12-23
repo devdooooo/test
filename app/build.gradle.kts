@@ -29,7 +29,12 @@ android {
     }
     buildTypes {
         getByName("debug") { if (ksPath != null) signingConfig = signingConfigs.getByName("fixed") }
-        release { isMinifyEnabled = false }
+        // 배포는 release 로만 (Doo 12/23). 서명 키는 debug 와 같은 고정 키 → 기존 앱 위에 그대로 업데이트.
+        // 난독화(minify)는 끔 — 켜면 OpenCV·접근성 서비스가 깨질 수 있어 따로 확인 전까지 두지 않음
+        getByName("release") {
+            isMinifyEnabled = false
+            if (ksPath != null) signingConfig = signingConfigs.getByName("fixed")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
