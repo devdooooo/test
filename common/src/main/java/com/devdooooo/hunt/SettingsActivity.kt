@@ -159,14 +159,16 @@ abstract class SettingsActivity : Activity() {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(4), 0, px(4)) }
         row.addView(TextView(this).apply { text = sp.label + if (sp.required) " *" else ""; textSize = 14f; setTextColor(TEXT) },
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        // 사냥 설정의 고르기 버튼(segment)과 같은 모양 — 큰 버튼, 둥근 모서리 12, 테두리, 굵은 글씨 (Doo 12/23)
         val tv = TextView(this).apply {
-            text = keyText(sp); textSize = 14f; setTextColor(ACCENT); gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
-            background = GradientDrawable().apply { setColor(ACCENT_SOFT); cornerRadius = 20 * dp }
-            setPadding(px(10), px(6), px(10), px(6))
+            text = keyText(sp); textSize = 15.5f; setTextColor(ACCENT_DARK); gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            background = GradientDrawable().apply { setColor(FIELD); cornerRadius = 12 * dp; setStroke(px(1), LINE) }
+            setPadding(px(10), px(8), px(10), px(8))
             setOnClickListener { pickKey(sp) }
         }
         keyButtons[sp] = tv
-        row.addView(tv, LinearLayout.LayoutParams(px(110), LinearLayout.LayoutParams.WRAP_CONTENT))
+        row.addView(tv, LinearLayout.LayoutParams(px(132), px(46)).apply { leftMargin = px(8) })
         parent.addView(row)
     }
 
