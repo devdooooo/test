@@ -23,7 +23,8 @@ android {
             storeFile = file(ksPath); storePassword = System.getenv("KS_PASS"); keyAlias = "autotapper"; keyPassword = System.getenv("KS_PASS")
         }
     }
-    buildTypes { getByName("debug") { if (ksPath != null) signingConfig = signingConfigs.getByName("fixed") } }
+    // 나눠 주는 것은 배포용(release)만. 예전 개발용과 같은 키라 그대로 업데이트됨
+    buildTypes { getByName("release") { isDebuggable = false; isMinifyEnabled = false; if (ksPath != null) signingConfig = signingConfigs.getByName("fixed") } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     testOptions.unitTests {
@@ -41,4 +42,4 @@ dependencies {
 }
 
 // 시험이 틀리면 APK 도 안 만듦
-tasks.matching { it.name == "assembleDebug" }.configureEach { dependsOn("testDebugUnitTest") }
+tasks.matching { it.name == "assembleRelease" }.configureEach { dependsOn("testDebugUnitTest") }
