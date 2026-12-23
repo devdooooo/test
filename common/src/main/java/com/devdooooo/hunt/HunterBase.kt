@@ -675,8 +675,35 @@ abstract class HunterBase(protected val svc: TapService) {
 
     protected suspend fun waitImage(name: String, ms: Long): Boolean {
         val end = now() + ms
-        while (now() < end) { if (seen(name)) return true; pause(poll) }
+        while (now() < end) {
+            val s = CaptureService.seq
+            if (seen(name)) return true
+            nextFrame(s)
+        }
         return false
+    }
+
+    /** [seq] 다음 새 화면이 들어올 때까지 (최대 [ms]). 같은 화면을 또 뒤지지 않고, 새 화면은 들어오는 대로 봄 (예전: 0.15초 고정) */
+    protected suspend fun nextFrame(seq: Long, ms: Long = 300) {
+        CaptureService.wantAt = realNow()
+        val end = now() + ms
+        do pause(40) while (now() < end && CaptureService.seq == seq)
+    }
+
+    /** '발을 내딛는다'를 누른 직후 부름: 대화창이 닫힌 것을 보고, 안 닫혔으면 한 번 더 누름. [settle] = 누른 뒤 최소 대기 */
+    protected suspend fun confirmStep(settle: Long): Boolean {
+        val w = StepWatch(now())
+        while (true) {
+            val s = CaptureService.seq
+            nextFrame(s)
+            val h = find("OPT_STEP")
+            when (w.feed(now(), h != null)) {
+                StepWatch.Act.WAIT -> {}
+                StepWatch.Act.AGAIN -> if (h != null) { DLog.i("  '발을 내딛는다' 창이 그대로 → 한 번 더 누름"); svc.tap(h.x, h.y) }
+                StepWatch.Act.GONE -> { pause(w.left(now(), settle)); return true }
+                StepWatch.Act.STUCK -> { DLog.i("  '발을 내딛는다'를 두 번 눌러도 창이 안 닫힘"); return false }
+            }
+        }
     }
 
     /** 대화창 닫기 (ESC) */

@@ -352,7 +352,7 @@ abstract class VisionBase {
     protected val PT_SAT = 90           // 채도(HSV S)가 이보다 크면 가림 (보라 소용돌이는 제외)
     protected val PT_MOVE = 35          // 두 화면 밝기 차이가 이보다 크면 움직이는 것 (몬스터·캐릭터)
     protected val PT_GROW = 25.0        // 가린 곳을 이만큼(지름) 넓혀서 뺌
-    protected val PT_AVOID = 24           // 눌렀는데 안 열린 자리 둘레로 이만큼 뺌
+    protected val PT_AVOID = 24         // 눌렀는데 안 열린 자리 둘레로 이만큼(반지름) 뺌
     val PT_MIN_FREE = 14f     // 누를 자리가 가림·가장자리에서 이만큼도 안 떨어지면 '다 가려짐'
 
     /**
@@ -360,7 +360,7 @@ abstract class VisionBase {
      * a, b = 0.15초 이상 간격의 컬러(RGB) 기준 화면 (colorCanon), la, lb = 각 화면의 이름표 왼쪽 위(기준 좌표).
      * 가림 = (밤낮 상관없이) 타원 밝기 중간값보다 많이 어두움 | 채도 높음 (보라색은 제외) | 두 화면 사이 움직임.
      * 남은 곳에서 거리 변환이 가장 큰 점 = 몬스터·가장자리에서 가장 먼 점.
-     * avoid = 눌렀는데 안 열린 자리들 (이름표 기준) — 몹이 덮고 있던 곳이니 빼고 고름
+     * avoid = 눌렀는데 대화창이 안 열린 자리들 (이름표 기준) — 색으로 못 알아본 몹이 덮고 있었을 수 있어 빼고 고름
      */
     fun portalPick(a: Mat, la: Pair<Float, Float>, b: Mat, lb: Pair<Float, Float>, avoid: List<Pair<Float, Float>> = emptyList()): PortalPick? {
         val pad = 22
