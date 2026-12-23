@@ -91,6 +91,7 @@ jobs:
           body: |
             version=${{ steps.ver.outputs.v }}
             versionCode=${{ github.run_number }}
+            배포용(release) APK
           target_commitish: ${{ github.sha }}
           make_latest: false
           files: ClanManager.apk
