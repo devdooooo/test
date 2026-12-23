@@ -54,6 +54,10 @@ jobs:
           name: screens
           path: app/build/shots
           retention-days: 3
+      # 결과 파일을 못 받는 작업 환경에서도 화면 그림을 볼 수 있게 기록에 남김 (시험용 이름만 들어 있음)
+      - name: Print screens
+        if: always()
+        run: for f in app/build/shots/*.jpg; do echo "SHOT $(basename "$f")"; base64 -w 20000 "$f"; done; echo "SHOT end"
       # 릴리즈는 커밋 메시지에 [release clan] 이 있을 때만
       - name: Read version
         id: ver

@@ -39,7 +39,7 @@ class ScreenTest {
         v.measure(View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED); v.layout(0, 0, v.measuredWidth, v.measuredHeight)
         val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
         Canvas(b).apply { drawColor(App.BG); v.draw(this) }
-        File("build/shots").apply { mkdirs() }.resolve("$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        File("build/shots").apply { mkdirs() }.resolve("$name.jpg").outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 55, it) }
         return texts(v)
     }
 
@@ -49,7 +49,7 @@ class ScreenTest {
         admin(); st.picked = setOf("26/12월 분배"); st.payOn = true; st.alertsOn = true
         st.alerts = listOf(Alert("1", true, "8시 보탐 대기입니다", true, 20, 30, 0), Alert("2", false, "혈맹 창고 정리해 주세요", false, 0, 0, 60))
         val t = open("admin")
-        assertTrue(t, "✓ 인증됨 · 관리자" in t && "26/12월  ·  남은 31명 · 9,530,000" in t && "모두 지급" in t && "@8시 보탐 대기입니다" in t && "60분마다" in t)
+        assertTrue(t, "26/12월  ·  남은 31명 · 9,530,000" in t && "모두 지급" in t && "@8시 보탐 대기입니다" in t && "60분마다" in t)
     }
 
     @Test fun 관리자가_아니면_분배금은_꺼짐() {

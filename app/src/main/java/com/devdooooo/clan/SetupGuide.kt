@@ -33,9 +33,9 @@ class SetupGuide(ctx: Context, private val onOpen: (Int) -> Unit) : LinearLayout
     private class Step(val body: String, val button: String)
 
     private val steps = listOf(
-        Step("설치된 앱에서 ${App.TITLE}을 꼭 한 번 눌러 주세요.\n'제한된 설정' 창이 나오면 [확인]을 누르고 돌아오세요.", "접근성 설정 열기"),
+        Step("설치된 앱에서 ${App.TITLE}를 꼭 한 번 눌러 주세요.\n'제한된 설정' 창이 나오면 [확인]을 누르고 돌아오세요.", "접근성 설정 열기"),
         Step("오른쪽 위 ⋮ 에서 [제한된 설정 허용]을 눌러 주세요.\n메뉴가 없으면 1번을 먼저 해 주세요.", "앱 정보 열기"),
-        Step("설치된 앱에서 ${App.TITLE}을 켜고 [허용]을 눌러 주세요.\n켜지지 않으면 2번을 다시 해 주세요.", "접근성 켜기"),
+        Step("설치된 앱에서 ${App.TITLE}를 켜고 [허용]을 눌러 주세요.\n켜지지 않으면 2번을 다시 해 주세요.", "접근성 켜기"),
         Step("[허용]을 눌러 주세요. 앱이 멈추면 알려 드려요.", "알림 허용"),
     )
     private val dp = resources.displayMetrics.density
