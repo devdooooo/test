@@ -67,24 +67,16 @@ class MainActivity : SettingsActivity() {
 
         // ---- 사용 순서 ----
         val guide = fold("사용 순서")
-        guide.addView(sub(
-            "1. 아래 '퍼플 버튼'에서 행동마다 누를 퍼플 키(F1~F12, Alt+G 등)를 고르기 — 버튼은 화면에서 글자로 찾아 눌러요\n" +
-            "2. 축순 기억 목록 이름을 ##버땅12시 로 (다른 이름이면 [위치] › 📷 이미지 등록)\n" +
-            "3. 대화 선택지·두루마리 목록·셀레나·공간의 일그러짐은 이미지로 자동으로 찾아요\n" +
-            "4. 여관·사냥터·오렌 설벽 어디서든 ▶ 실행 — 지금 위치를 보고 이어서 시작\n" +
-            "5. 정지: 플로팅 바 ■ 또는 볼륨 다운 키. 문제가 생기면 스스로 멈추고 알림\n\n" +
-            "턴: MP 가득 → 축순(##버땅12시) → 일그러짐 입장 → ATS 사냥 → MP 부족·HP 위험 → 여관열쇠 → 메디 → 반복\n" +
-            "여관열쇠로 안 들어가지면: 귀환 → 말하는 두루마리 › 말하는 섬 여관 → 셀레나 › 방을 대여한다 (이미 빌렸으면 건너뜀) → 셀레나 › 방 또는 홀로 들어간다"
-        ))
+        guide.addView(sub("1. '퍼플 버튼' 탭에서 버튼을 정해요.\n2. 축순 기억 목록 첫 줄에 사냥터를 저장해요.\n   이름이 '##버땅12시'가 아니면 [위치] › 📷 로 등록해요.\n3. 퍼플 게임 화면에서 ▶ 를 눌러요.\n4. 멈출 때는 ■ 또는 볼륨 다운 키를 눌러요.\n\n사냥 순서\nMP 회복 → 축순 이동 → 입장 → ATS 사냥 → 여관 귀환 → 반복"))
         addLicenseCard()
 
         // ===== 탭 2: 퍼플 버튼 =====
         root = pages[1]
         // ---- 퍼플 버튼 ----
-        val keyCard = fold("퍼플 버튼 (행동마다 누를 키)", open = true)
-        keyCard.addView(sub("탭해서 바꾸기. '안 씀'이면 그 단계를 건너뛰어요 (축순·ATS·여관열쇠는 꼭 필요)"))
-        keyCard.addView(sub("단축키(F5~F12)는 모두 아래에서 고른 퀵슬롯 탭 하나에 넣어 주세요. 기능을 쓸 때마다 그 탭을 먼저 눌러서, 잘못 터치해 다른 탭이 열려 있어도 제대로 동작해요."))
-        title(keyCard, "단축키를 넣어 둔 퀵슬롯 탭 (기본 F1)")
+        val keyCard = fold("퍼플 버튼", open = true)
+        keyCard.addView(sub("버튼을 눌러 바꿔요. 쓰지 않으면 '안 씀'을 골라 주세요.\n* 표시는 꼭 필요한 버튼이에요."))
+        keyCard.addView(sub("F5~F12 단축키는 퀵슬롯 탭 하나에 모아 주세요."))
+        title(keyCard, "퀵슬롯 탭")
         pickOne(keyCard, listOf("F1", "F2", "F3"), p.slotTab - 1) { p.slotTab = it + 1 }
         for (sp in Spot.values().filter { it.isAction }) keyRow(keyCard, sp)
 
@@ -92,54 +84,56 @@ class MainActivity : SettingsActivity() {
         root = pages[2]
         // ---- 사냥터 설정 (요정사냥과 같은 모양) ----
         val dungeons = listOf("버림받은 자들의 땅", "버림받은 자들의 땅:심연")
-        val place = fold("사냥터 설정", open = true) { AREAS[if (p.pcRoom) 1 else 0] + " · " + dungeons[if (p.huntAbyss) 1 else 0] }
-        title(place, "사냥터")
+        val place = fold("사냥터", open = true) { AREAS[if (p.pcRoom) 1 else 0] + " · " + dungeons[if (p.huntAbyss) 1 else 0] }
         pickOne(place, AREAS, if (p.pcRoom) 1 else 0) { p.pcRoom = it == 1 }
         choice(place, "ATS 장소", dungeons, if (p.huntAbyss) 1 else 0) { p.huntAbyss = it == 1 }
         stockCard()
         // ---- 기능별로 접고 펼치는 칸 (Doo 12/23) ----
         val back = fold("귀환 · MP 회복") { "MP ${p.mpReturn}% · HP ${p.hpReturn}% 이하면 귀환" }
-        num(back, "MP 귀환 기준 (% 이하)", p.mpReturn) { p.mpReturn = it.coerceIn(0, 90) }
-        num(back, "HP 위험 귀환 (% 이하)", p.hpReturn) { p.hpReturn = it.coerceIn(0, 95) }
-        num(back, "오렌 설벽에서 베르 (HP % 이하)", p.berHp) { p.berHp = it.coerceIn(10, 99) }
-        num(back, "MP 가득 기준 (% 이상)", p.mpFull) { p.mpFull = it.coerceIn(50, 100) }
-        num(back, "MP 회복 최대 대기 (분)", p.restMaxMin) { p.restMaxMin = it.coerceIn(1, 120) }
-        toggle(back, "여관열쇠 쓰기 전에 ATS 끄기", p.atsOffBeforeReturn) { p.atsOffBeforeReturn = it }
+        num(back, "귀환 MP (% 이하)", p.mpReturn) { p.mpReturn = it.coerceIn(0, 90) }
+        num(back, "귀환 HP (% 이하)", p.hpReturn) { p.hpReturn = it.coerceIn(0, 95) }
+        num(back, "오렌 설벽 귀환 HP (% 이하)", p.berHp) { p.berHp = it.coerceIn(10, 99) }
+        num(back, "출발 MP (% 이상)", p.mpFull) { p.mpFull = it.coerceIn(50, 100) }
+        num(back, "MP 회복 제한 시간 (분)", p.restMaxMin) { p.restMaxMin = it.coerceIn(1, 120) }
+        toggle(back, "여관열쇠 쓰기 전 ATS 끄기", p.atsOffBeforeReturn) { p.atsOffBeforeReturn = it }
 
-        val tele = fold("텔레포트") { "MP ${p.teleIdleSec}초 그대로 · HP ${p.teleHpDrop}% 감소 · ${p.teleMaxSec}초마다" }
-        num(tele, "텔레포트: MP가 안 줄면 몇 초 뒤 (적 찾기, 기본 5)", p.teleIdleSec) { p.teleIdleSec = it.coerceIn(1, 60) }
-        num(tele, "텔레포트: 1초 안에 HP가 몇 % 깎이면 바로 (기본 10, 0 = 끔)", p.teleHpDrop) { p.teleHpDrop = it.coerceIn(0, 100) }
-        num(tele, "텔레포트: 마지막 텔포 후 몇 초 지나면 무조건 (기본 15, 0 = 끔)", p.teleMaxSec) { p.teleMaxSec = it.coerceIn(0, 600) }
+        val tele = fold("텔레포트") { "MP 유지 ${p.teleIdleSec}초 · HP 감소 ${p.teleHpDrop}% · 최대 ${p.teleMaxSec}초" }
+        num(tele, "MP가 줄지 않을 때 (초)", p.teleIdleSec) { p.teleIdleSec = it.coerceIn(1, 60) }
+        num(tele, "1초 안에 HP가 줄 때 (%, 0 = 끔)", p.teleHpDrop) { p.teleHpDrop = it.coerceIn(0, 100) }
+        num(tele, "최대 간격 (초, 0 = 끔)", p.teleMaxSec) { p.teleMaxSec = it.coerceIn(0, 600) }
 
-        val undead = fold("턴 언데드 보조") { onOff(p.turnUndead) }
-        toggle(undead, "턴 언데드 보조 (ATS 중 '선택받지 못한 자' 보이면 F5 → 터치)", p.turnUndead) { p.turnUndead = it }
-        num(undead, "턴 언데드 간격 (ms)", p.tuGapMs) { p.tuGapMs = it.coerceIn(500, 10000) }
+        val undead = fold("턴 언데드") { onOff(p.turnUndead) }
+        toggle(undead, "'선택받지 못한 자'에게 사용", p.turnUndead) { p.turnUndead = it }
+        num(undead, "사용 간격 (1000 = 1초)", p.tuGapMs) { p.tuGapMs = it.coerceIn(500, 10000) }
 
-        val sell = fold("날빠 · 마물 판매") { if (!p.sellNalppa) "꺼짐" else if (p.sellMamul) "날빠 · 마물 같이 판매" else "날빠만 판매" }
-        toggle(sell, "날빠판매 ON (ATS 끝나고 무게 50% 이상이면 오렌 비우스에서 판매 후 여관 — 두루마리 즐겨찾기에 '[오렌] 텔레포터' 필요)", p.sellNalppa) { p.sellNalppa = it }
-        toggle(sell, "날빠 팔 때 마물의 기운도 같이 판매", p.sellMamul) { p.sellMamul = it }
+        val sell = fold("자동 판매") { if (!p.sellNalppa) "꺼짐" else if (p.sellMamul) "날빠 · 마물의 기운" else "날빠" }
+        toggle(sell, "날빠 판매", p.sellNalppa) { p.sellNalppa = it }
+        sell.addView(sub("사냥 후 무게가 50% 이상이면 오렌 비우스에게 판매해요.\n두루마리 즐겨찾기에 '[오렌] 텔레포터'가 필요해요."))
+        toggle(sell, "마물의 기운도 판매", p.sellMamul) { p.sellMamul = it }
 
-        val gear = fold("장비 세트 · 버프") { if (p.intSetIs2) "지능 2번 · 엠틱 1번" else "지능 1번 · 엠틱 2번" }
-        toggle(gear, "장비 세트 번호 바꾸기: 지능 = 2번, 엠틱 = 1번 (끄면 지능 1번 · 엠틱 2번)", p.intSetIs2) { p.intSetIs2 = it }
-        num(gear, "세트·버프 사이 간격 (ms)", p.buffGap) { p.buffGap = it.coerceIn(300, 10000) }
+        val gear = fold("장비 세트 · 버프") { if (p.intSetIs2) "지능 2번 · MP 회복 1번" else "지능 1번 · MP 회복 2번" }
+        title(gear, "지능 세트 번호")
+        pickOne(gear, listOf("1번", "2번"), if (p.intSetIs2) 1 else 0) { p.intSetIs2 = it == 1 }
+        gear.addView(sub("MP 회복 세트는 나머지 번호를 써요."))
+        num(gear, "세트·버프 간격 (1000 = 1초)", p.buffGap) { p.buffGap = it.coerceIn(300, 10000) }
 
         val etc = fold("실행 · 알림") { "최대 ${if (p.maxTurns == 0) "무제한" else "${p.maxTurns}턴"} · 진동 ${onOff(p.vibrate)} · 소리 ${onOff(p.sound)}" }
-        num(etc, "최대 턴 수 (0 = 무제한)", p.maxTurns) { p.maxTurns = it.coerceIn(0, 999) }
-        num(etc, "말하는 두루마리 후 대기 (ms)", p.talkWait) { p.talkWait = it.coerceIn(1000, 20000) }
-        num(etc, "대여 후 추가 터치 간격 (ms)", p.buyGap) { p.buyGap = it.coerceIn(300, 10000) }
-        toggle(etc, "퍼플 화면에서만 플로팅 바 보이기 (사냥 중 다른 앱으로 가면 일시정지, 돌아오면 이어서)", p.purpleOnly) { p.purpleOnly = it }
-        toggle(etc, "멈추면 진동", p.vibrate) { p.vibrate = it }
-        toggle(etc, "멈추면 알림 소리", p.sound) { p.sound = it }
+        num(etc, "최대 턴 (0 = 무제한)", p.maxTurns) { p.maxTurns = it.coerceIn(0, 999) }
+        num(etc, "두루마리 이동 대기 (1000 = 1초)", p.talkWait) { p.talkWait = it.coerceIn(1000, 20000) }
+        num(etc, "방 대여 후 터치 간격 (1000 = 1초)", p.buyGap) { p.buyGap = it.coerceIn(300, 10000) }
+        toggle(etc, "퍼플에서만 플로팅 바 표시 (벗어나면 일시정지)", p.purpleOnly) { p.purpleOnly = it }
+        toggle(etc, "정지 시 진동", p.vibrate) { p.vibrate = it }
+        toggle(etc, "정지 시 알림음", p.sound) { p.sound = it }
 
         // ===== 탭 4: 기록 =====
         // 권한 (세 앱 공통): 사용자 = 사냥 기록 · 문제 신고 / 관리자 = 전체 기록 (위 두 개 + 디버그 기록·녹화·개선용 자동 보내기)
         root = pages[3]
         // ---- 사냥 기록 ----
         val rep = fold("사냥 기록", open = true)
-        rep.addView(sub("턴마다 화면 왼쪽 아래 레벨·경험치 %(예: Lv.56 45.2323%)를 읽어서 1회당 · 시간당 · 일간 · 주간으로 보여줘요. 플로팅 바 [사냥 기록]으로도 열 수 있어요."))
+        rep.addView(sub("경험치를 1회·시간·일·주 단위로 보여 줘요."))
         button(rep, "📊 사냥 기록 보기", primary = true) { startActivity(Intent(this, ReportActivity::class.java)) }
 
-        addReportCard(okLabel = "신고하기")
+        addReportCard(okLabel = "보내기")
 
         // ---- 디버그 기록 (관리자만) ----
         logText = sub("")
@@ -193,40 +187,43 @@ class MainActivity : SettingsActivity() {
         // ===== 탭 5: 이미지 =====
         root = pages[4]
         // ---- 위치 상태 ----
-        val sp = fold("이미지로 찾는 것 (등록은 플로팅 바 [위치] › 📷)", open = true)
+        val sp = fold("이미지 등록 상태", open = true)
         spotText = sub("")
+        sp.addView(sub("등록은 게임 화면의 [위치] › 📷 에서 해요."))
         sp.addView(spotText)
 
         selectTab(p.lastTab.coerceIn(0, tabs.size - 1))
     }
 
-    override val subtitle = "리니지 클래식 ATS 자동 턴사냥"
-    override fun barShownText() = if (p.purpleOnly) "✓ 플로팅 바 켜짐 (퍼플 화면에서만 보여요)" else "✓ 플로팅 바 표시 중"
+    override val subtitle = "리니지 클래식 ATS 턴사냥"
+    override fun barShownText() = if (p.purpleOnly) "✓ 플로팅 바 켜짐 (퍼플에서만 표시)" else "✓ 플로팅 바 켜짐"
     override val barHiddenText = "플로팅 바 꺼짐 — '플로팅 바 다시 띄우기'"
     override fun barReopenedText() = if (p.purpleOnly) "퍼플을 열면 화면 위쪽 가운데에 나와요" else super.barReopenedText()
-    override val tabs = listOf("🏠" to "홈", "🎮" to "퍼플 버튼", "⚙️" to "턴 설정", "📊" to "기록", "🖼️" to "이미지")
+    override val tabs = listOf("🏠" to "홈", "🎮" to "퍼플 버튼", "⚙️" to "사냥 설정", "📊" to "기록", "🖼️" to "이미지")
 
     override fun onStart() { super.onStart(); shown = true }
     override fun onStop() { super.onStop(); shown = false }
 
     /** 물건 개수 유지 (요정사냥과 같은 모양, Doo 12/23): 몇 개 미만이면 몇 개까지 */
     private fun stockCard() {
-        fun tele() = if (p.tpMagic) "마법이라 안 삼" else keepText(p.tpOn, p.tpMin, p.tpKeep)
-        val c = fold("물건 개수 유지") { "축순 ${keepText(p.autoBuy, p.scrollMin, p.buyCount)} · 순간이동 ${tele()} · 귀환 ${keepText(p.retOn, p.retMin, p.retKeep)}" }
-        c.addView(sub("여관에서 MP가 다 차면 퀵슬롯 숫자를 보고, 모자란 만큼만 사서 출발해요. 바꾸면 바로 저장돼요."))
+        fun tele() = if (p.tpMagic) "마법 사용" else keepText(p.tpOn, p.tpMin, p.tpKeep)
+        val c = fold("자동 구매") {
+            keepShort("축순", p.autoBuy, p.scrollMin, p.buyCount) + " · " + (if (p.tpMagic) "순간이동 마법" else keepShort("순간이동", p.tpOn, p.tpMin, p.tpKeep)) + " · " + keepShort("귀환", p.retOn, p.retMin, p.retKeep)
+        }
+        c.addView(sub("출발 전에 개수를 확인하고 부족한 만큼 구매해요."))
         fun item(name: String, on: Boolean, setOn: (Boolean) -> Unit, summary: () -> String, body: (LinearLayout) -> Unit) {
             val box = foldItem(c, name, "물건_$name", summary)
             val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = if (on) android.view.View.VISIBLE else android.view.View.GONE }
-            toggle(box, "모자라면 사기", on) { setOn(it); inner.visibility = if (it) android.view.View.VISIBLE else android.view.View.GONE }
+            toggle(box, "자동 구매", on) { setOn(it); inner.visibility = if (it) android.view.View.VISIBLE else android.view.View.GONE }
             body(inner); box.addView(inner)
         }
         item("축순", p.autoBuy, { p.autoBuy = it }, { keepText(p.autoBuy, p.scrollMin, p.buyCount) }) { b ->
             keepNums(b, p.scrollMin, p.buyCount, 9999) { less, keep -> p.scrollMin = less; p.buyCount = keep }
-            b.addView(sub("트리아 시장에서 가장 싼 축순을 사요. 1개 미만이면 다 떨어졌을 때만 사요."))
+            b.addView(sub("트리아 시장 최저가로 구매해요."))
         }
         item("순간이동", p.tpOn, { p.tpOn = it }, { tele() }) { b ->
             val nums = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = if (p.tpMagic) android.view.View.GONE else android.view.View.VISIBLE }
-            pickOne(b, listOf("주문서", "마법 (안 삼)"), if (p.tpMagic) 1 else 0) { p.tpMagic = it == 1; nums.visibility = if (it == 1) android.view.View.GONE else android.view.View.VISIBLE }
+            pickOne(b, listOf("주문서", "마법"), if (p.tpMagic) 1 else 0) { p.tpMagic = it == 1; nums.visibility = if (it == 1) android.view.View.GONE else android.view.View.VISIBLE }
             keepNums(nums, p.tpMin, p.tpKeep, BIUS_MAX) { less, keep -> p.tpMin = less; p.tpKeep = keep }
             b.addView(nums)
         }

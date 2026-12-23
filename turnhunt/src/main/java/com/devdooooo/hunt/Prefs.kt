@@ -44,45 +44,45 @@ enum class Spot(
     val optional: Boolean = false
 ) {
     // 입장·사냥
-    TELEPORT("축순 (축복받은 순간이동 주문서)", "축순", Group.ENTER, 2087, 446, key = Key.F6, required = true),
-    BOOKMARK("축순 기억 목록 첫 줄 (##버땅12시)", "기억목록", Group.ENTER, 542, 56, tpl = "BOOKMARK"),
+    TELEPORT("축순", "축순", Group.ENTER, 2087, 446, key = Key.F6, required = true),
+    BOOKMARK("축순 기억 목록 첫 줄", "기억목록", Group.ENTER, 542, 56, tpl = "BOOKMARK"),
     PORTAL("공간의 일그러짐", "일그러짐", Group.ENTER, 1250, 540, tpl = "PORTAL"),
-    OPT_LAND("대화: 버림받은 자들의 땅 (노란 줄)", "버땅선택", Group.ENTER, 590, 518, tpl = "OPT_LAND"),
+    OPT_LAND("대화: 버림받은 자들의 땅", "땅선택", Group.ENTER, 590, 518, tpl = "OPT_LAND"),
     OPT_ABYSS("대화: 버림받은 자들의 땅:심연", "심연선택", Group.ENTER, 620, 544, tpl = "OPT_ABYSS"),
     OPT_STEP("대화: 발을 내딛는다", "발을내딛음", Group.ENTER, 559, 363, tpl = "OPT_STEP"),
     ATS("ATS 켜기/끄기", "ATS", Group.ENTER, 2266, 626, key = Key.ALTG, required = true),
-    TELE("텔레포트 (적 찾기)", "텔포", Group.ENTER, 2042, 874, key = Key.F11),
-    TURN_UNDEAD("턴 언데드 (선택받지 못한 자)", "턴언데드", Group.ENTER, 1985, 446, key = Key.F5),
-    BER("오렌 대기 중 맞으면 바로 누를 키 (베르)", "베르", Group.ENTER, 2160, 874, key = Key.F12),
+    TELE("텔레포트", "텔레포트", Group.ENTER, 2042, 874, key = Key.F11),
+    TURN_UNDEAD("턴 언데드", "턴언데드", Group.ENTER, 1985, 446, key = Key.F5),
+    BER("긴급 귀환 (오렌 설벽)", "긴급귀환", Group.ENTER, 2160, 874, key = Key.F12),
 
     // 여관·정비
     INN_KEY("여관열쇠", "여관열쇠", Group.TOWN, 2229, 637, key = Key.F10, required = true),
-    MANA_SET("장비 → 마나회복 세트 (여관 도착 즉시)", "마나세트", Group.TOWN, 2089, 638, key = Key.F9),
+    MANA_SET("MP 회복 세트", "MP세트", Group.TOWN, 2089, 638, key = Key.F9),
     MEDITATE("메디테이션", "메디", Group.TOWN, 1760, 902, key = Key.F7, required = true),
-    INT_SET("장비 → 지능 세트 (ATS 켤 때)", "지능세트", Group.TOWN, 2089, 638, key = Key.F9),
+    INT_SET("지능 세트", "지능세트", Group.TOWN, 2089, 638, key = Key.F9),
     BUFF1("버프 1", "버프1", Group.TOWN, 1620, 902, key = Key.NONE),
     BUFF2("버프 2", "버프2", Group.TOWN, 1690, 902, key = Key.NONE),
     BUFF3("버프 3", "버프3", Group.TOWN, 1690, 978, key = Key.NONE),
 
     // 여관 가기 (여관열쇠가 안 될 때: 귀환 → 말하는 두루마리 → 말섬 여관 → 셀레나)
     RETURN("귀환 주문서", "귀환", Group.INN, 1620, 978, key = Key.F12),
-    TALK_SCROLL("말하는 두루마리", "말두", Group.INN, 1961, 641, key = Key.F8),
-    TALK_INN("두루마리 목록: 말하는 섬 여관", "말섬여관", Group.INN, 507, 316, tpl = "TALK_INN"),
+    TALK_SCROLL("말하는 두루마리", "두루마리", Group.INN, 1961, 641, key = Key.F8),
+    TALK_INN("두루마리 목록: 말하는 섬 여관", "여관", Group.INN, 507, 316, tpl = "TALK_INN"),
     INNKEEPER("여관 주인 셀레나", "셀레나", Group.INN, 721, 476, tpl = "INNKEEPER"),
     RENT("대화: 방을 대여한다", "방대여", Group.INN, 569, 259, tpl = "RENT"),
     BUY1("대여 후 추가 터치 1", "추가1", Group.INN, 600, 420, optional = true),
     BUY2("대여 후 추가 터치 2", "추가2", Group.INN, 600, 480, optional = true),
     BUY3("대여 후 추가 터치 3", "추가3", Group.INN, 600, 540, optional = true),
     ENTER_ROOM("대화: 방 또는 홀로 들어간다", "방입장", Group.INN, 614, 336, tpl = "ENTER_ROOM"),
-    SHOP_NPC("축순 구매: 트리아 시장에서 상점 검색 여는 곳", "상점검색", Group.INN, 566, 147),
-    BIUS("날빠 판매: 오렌 잡화상 비우스 (좌표로 누름)", "비우스", Group.INN, 1753, 468),
+    SHOP_NPC("트리아 시장 상점 검색", "상점검색", Group.INN, 566, 147),
+    BIUS("오렌 잡화상 비우스", "비우스", Group.INN, 1753, 468),
 
     // 감지 (화면 색을 읽는 곳)
     MP_L("MP바 왼쪽 끝", "MP◀", Group.SENSE, 1200, 880),
     MP_R("MP바 오른쪽 끝", "MP▶", Group.SENSE, 1500, 880),
     HP_L("HP바 왼쪽 끝", "HP◀", Group.SENSE, 765, 878),
     HP_R("HP바 오른쪽 끝", "HP▶", Group.SENSE, 1077, 878),
-    ZONE("존 글자 (Safety zone)", "존", Group.SENSE, 1792, 826),
+    ZONE("존 표시 (Safety zone)", "존", Group.SENSE, 1792, 826),
     ATS_ICON("ATS 빨간 아이콘", "ATS표시", Group.SENSE, 1140, 740);
 
     val fx = px / 2340f

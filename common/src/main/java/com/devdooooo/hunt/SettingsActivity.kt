@@ -89,10 +89,10 @@ abstract class SettingsActivity : Activity() {
         // 설정 화면에서 돌아왔으면 다음에 할 단계가 보이게
         if (setupOpened) { setupOpened = false; setupGuide.post { setupGuide.current?.let { it.requestRectangleOnScreen(android.graphics.Rect(0, 0, it.width, it.height)) } } }
         val lines = mutableListOf<String>()
-        lines += if (a11y) "✓ 접근성 켜짐" else "✗ 접근성 꺼짐 — 아래 '처음 설정' ${SetupGuide.step(false, false, p.setupStep)}번을 해 주세요"
+        lines += if (a11y) "✓ 접근성 켜짐" else "✗ 접근성 꺼짐 — 처음 설정 ${SetupGuide.step(false, false, p.setupStep)}번을 해 주세요"
         if (a11y) lines += if (TapService.instance?.overlayShown == true) barShownText() else barHiddenText
         val miss = p.missing()
-        lines += if (miss.isEmpty()) "✓ 필요한 버튼 모두 설정됨" else "✗ 정해 주세요: " + miss.joinToString(", ")
+        lines += if (miss.isEmpty()) "✓ 버튼 설정 완료" else "✗ 버튼 설정 필요: " + miss.joinToString(", ")
         if (p.lastStop.isNotEmpty()) lines += "마지막 정지: ${p.lastStop}"
         statusText.text = lines.joinToString("\n")
         statusText.setTextColor(if (a11y && miss.isEmpty()) OK else DANGER)
@@ -100,7 +100,7 @@ abstract class SettingsActivity : Activity() {
         spotText.text = Spot.values().filter { it.tpl != null || it.optional }.joinToString("\n") { s ->
             val st = when {
                 s.optional -> if (p.isOn(s)) "켜짐" else "꺼짐"
-                Vision.hasUser(this, s.tpl!!) -> "★ 내가 등록한 이미지"
+                Vision.hasUser(this, s.tpl!!) -> "★ 등록한 이미지"
                 else -> "기본 이미지"
             }
             "  ${s.label} — $st"
@@ -127,7 +127,7 @@ abstract class SettingsActivity : Activity() {
         licText.text = License.statusText(this) + "\n기기코드 " + License.deviceCode(this)
         licText.setTextColor(if (ok) OK else if (can) SUB else DANGER)
         licTop.visibility = if (ok) android.view.View.GONE else android.view.View.VISIBLE
-        licTop.text = License.statusText(this) + "\n눌러서 인증하러 가기 ▼"
+        licTop.text = License.statusText(this) + "\n인증하러 가기 ▼"
         licTop.setTextColor(if (can) ACCENT_DARK else DANGER)
         licFold.update()
     }
@@ -188,7 +188,7 @@ abstract class SettingsActivity : Activity() {
         runCatching {
             startActivity(if (n == 2) Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
                 else Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        }.onFailure { Notice.show(this, "그 화면을 열 수 없어요 — 설정에서 직접 찾아 주세요", long = true) }
+        }.onFailure { Notice.show(this, "그 화면을 열 수 없어요. 설정에서 직접 찾아 주세요", long = true) }
     }
 
     protected fun askNotification() {
@@ -234,7 +234,7 @@ abstract class SettingsActivity : Activity() {
                     3 -> startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Updater.APK)))
                     else -> { newCode = 0; checkUpdate(install = true) }
                 }
-            }.onFailure { Notice.show(this, "그 화면을 열 수 없어요 — 설정에서 직접 찾아 주세요", long = true) } }
+            }.onFailure { Notice.show(this, "그 화면을 열 수 없어요. 설정에서 직접 찾아 주세요", long = true) } }
             .setNegativeButton("닫기", null)
             .show()
     }
@@ -243,13 +243,13 @@ abstract class SettingsActivity : Activity() {
 
     protected fun showNew(code: Long) {
         newCode = code
-        updateBtn.text = "⬆ 새 버전 v${Updater.nameOf(this, code)} — 눌러서 업데이트"
+        updateBtn.text = "⬆ v${Updater.nameOf(this, code)} 업데이트"
         updateBtn.setTextColor(Color.WHITE)
         updateBtn.background = GradientDrawable().apply { setColor(DANGER); cornerRadius = 14 * dp }
     }
 
     protected fun showLatest(cur: Long) {
-        updateBtn.text = "✓ 최신 버전 v${Updater.currentName(this)} (눌러서 다시 확인)"
+        updateBtn.text = "✓ 최신 버전 v${Updater.currentName(this)} "
         updateBtn.setTextColor(ACCENT)
         updateBtn.background = GradientDrawable().apply { setColor(ACCENT_SOFT); cornerRadius = 14 * dp }
     }
@@ -271,7 +271,7 @@ abstract class SettingsActivity : Activity() {
             val cur = Updater.currentCode(this)
             ui.post {
                 when {
-                    latest == null -> { updating = false; updateBtn.text = "업데이트 확인 실패 — 눌러서 다시 시도" }
+                    latest == null -> { updating = false; updateBtn.text = "확인 실패 · 다시 시도" }
                     latest <= cur -> { updating = false; showLatest(cur) }
                     !install -> { updating = false; showNew(latest) }
                     !Updater.canInstall(this) -> {
@@ -291,7 +291,7 @@ abstract class SettingsActivity : Activity() {
             val f = Updater.download(this) { pct -> ui.post { updateBtn.text = "v${Updater.nameOf(this, code)} 받는 중… $pct%" } }
             ui.post {
                 updating = false
-                if (f == null) { updateBtn.text = "받기 실패 — 눌러서 다시 시도"; installHelp("새 버전을 받지 못했어요") }
+                if (f == null) { updateBtn.text = "받기 실패 · 다시 시도"; installHelp("새 버전을 받지 못했어요") }
                 else {
                     showNew(code)
                     try { Updater.install(this, f); installAt = System.currentTimeMillis(); installCode = code }
@@ -397,7 +397,9 @@ abstract class SettingsActivity : Activity() {
 
     protected fun onOff(v: Boolean) = if (v) "켜짐" else "꺼짐"
     /** 접힌 줄에 보이는 개수 유지 값 */
-    protected fun keepText(on: Boolean, less: Int, keep: Int) = if (on && less > 0) "$less 미만 → $keep" else "안 삼"
+    protected fun keepText(on: Boolean, less: Int, keep: Int) = if (on && less > 0) "${less}개 미만 → ${keep}개" else "꺼짐"
+    /** 여러 물건을 한 줄로 줄여 보일 때: 이름과 채울 개수 */
+    protected fun keepShort(name: String, on: Boolean, less: Int, keep: Int) = if (on && less > 0) "$name $keep" else "$name 꺼짐"
 
     /** 버튼: primary = 주 색 채움(흰 글자), 아니면 연한 색 */
     protected fun button(parent: LinearLayout, label: String, primary: Boolean = false, onClick: () -> Unit) = TextView(this).apply {
@@ -471,7 +473,7 @@ abstract class SettingsActivity : Activity() {
     })
 
     /** 두 앱의 사냥터 고르기 글자 (Doo 12/23) */
-    protected val AREAS = listOf("일반 (축순이동)", "PC방 (말섬 NPC)")
+    protected val AREAS = listOf("일반 · 축순", "PC방 · 오라클")
 
     /**
      * 물건 개수 유지: [less]개 미만이면 [keep]개까지. 아래에 지금 설정이면 몇 개를 사는지 예를 보여 줌.
@@ -484,15 +486,16 @@ abstract class SettingsActivity : Activity() {
             val lim = maxOf(a, floor)
             val left = lim - 1
             val (msg, bad) = when {
-                lim <= 0 -> "'미만' 숫자가 0이면 사지 않아요." to true
-                b < lim -> "채울 개수를 ${lim}개보다 크거나 같게 해 주세요." to true
-                else -> ((if (floor > a) "사냥 중 ${floor - 1}개 이하로 줄면 사러 돌아오기 때문에 ${floor}개 미만으로 봐요.\n" else "") +
-                    "예: ${left}개 남으면 ${(b - left) / unit * unit}개를 사요.") to false
+                lim <= 0 -> "구매 기준이 0이면 구매하지 않아요." to true
+                b < lim -> "채울 개수를 ${lim}개 이상으로 정해 주세요." to true
+                else -> ((if (floor > a) "사냥 중 귀환 기준에 맞춰 ${floor}개 미만이면 구매해요.\n" else "") +
+                    "${left}개 남으면 ${(b - left) / unit * unit}개 구매") to false
             }
             hint.text = msg; hint.setTextColor(if (bad) DANGER else SUB)
         }
-        fun line(value: Int, tail: String, what: String, set: (Int) -> Unit) {
+        fun line(what: String, value: Int, tail: String, set: (Int) -> Unit) {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            row.addView(TextView(this).apply { text = what; textSize = 15.5f; setTextColor(TEXT) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             row.addView(EditText(this).apply {
                 setText(value.toString()); textSize = 20f; inputType = InputType.TYPE_CLASS_NUMBER; gravity = Gravity.CENTER; setSingleLine()
                 filters = arrayOf(android.text.InputFilter.LengthFilter(5)); contentDescription = what
@@ -505,11 +508,11 @@ abstract class SettingsActivity : Activity() {
                     override fun afterTextChanged(s: Editable?) { s?.toString()?.toIntOrNull()?.let { set(it); save(a, b); show() } }
                 })
             }, LinearLayout.LayoutParams(px(104), LinearLayout.LayoutParams.WRAP_CONTENT))
-            row.addView(TextView(this).apply { text = tail; textSize = 17f; setTextColor(TEXT); typeface = Typeface.DEFAULT_BOLD; setPadding(px(10), 0, 0, 0) })
+            row.addView(TextView(this).apply { text = tail; textSize = 15.5f; setTextColor(TEXT); setPadding(px(8), 0, 0, 0); minWidth = (60 * resources.displayMetrics.scaledDensity).toInt() })
             parent.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = px(8) })
         }
-        line(less, "개 미만이면", "미만") { a = it.coerceIn(0, 99999) }
-        line(keep, "개까지 채우기", "채울 개수") { b = it.coerceIn(1, keepMax) }
+        line("구매 기준", less, "개 미만") { a = it.coerceIn(0, 99999) }
+        line("채울 개수", keep, "개") { b = it.coerceIn(1, keepMax) }
         show(); parent.addView(hint)
     }
 
@@ -618,11 +621,11 @@ abstract class SettingsActivity : Activity() {
 
     /** 홈 탭 맨 아래: 정식 인증. 홈의 다른 카드를 다 넣은 뒤 부름 */
     protected fun addLicenseCard() {
-        val body = fold("정식 인증") { License.statusText(this) }
+        val body = fold("인증") { License.statusText(this) }
         licFold = lastFold; licCard = body.parent as LinearLayout
         licText = sub("")
         body.addView(licText)
-        button(body, "🔑 인증하기 · 기기코드 보기", primary = true) { startActivity(Intent(this, LicenseActivity::class.java)) }
+        button(body, "🔑 인증하기", primary = true) { startActivity(Intent(this, LicenseActivity::class.java)) }
     }
 
     /** 홈 탭의 공통 카드: 지금 상태(업데이트) · 처음 설정 */
@@ -631,20 +634,20 @@ abstract class SettingsActivity : Activity() {
         licTop = button(root, "") { licFold.show(true); licCard.post { (pages[0].parent as ScrollView).smoothScrollTo(0, licCard.top) } }
         licTop.setLineSpacing(0f, 1.2f)
 
-        val stCard = card("지금 상태")
+        val stCard = card("상태")
         statusText = sub("")
         stCard.addView(statusText)
 
         // ---- 자동 업데이트 (화면 열 때 새 버전 확인 → 누르면 받아서 바로 설치) ----
         updateBtn = button(stCard, "업데이트 확인 중…") { checkUpdate(install = true) }
-        button(stCard, "🔧 업데이트 설치가 안 될 때 (권한 바로가기)") { installHelp(null) }
+        button(stCard, "🔧 설치가 안 될 때") { installHelp(null) }
 
         // ---- 처음 설정 ----
-        val setup = fold("처음 설정 (한 번만)", open = !(isA11yOn() && notiOn())) { if (isA11yOn()) (if (notiOn()) "✓ 다 됐어요" else "✓ 접근성 켜짐 · 알림을 켜 주세요") else "아직 할 일이 남았어요" }
+        val setup = fold("처음 설정", open = !(isA11yOn() && notiOn())) { if (isA11yOn()) (if (notiOn()) "✓ 완료" else "알림 허용이 남았어요") else "설정이 남았어요" }
         setupFold = lastFold
         setupGuide = SetupGuide(this) { openSetup(it) }
         setup.addView(setupGuide)
-        setup.addView(sub("게임 화면에서 ▶ 를 눌렀을 때 화면 녹화 창이 나오면 '전체 화면'으로 허용해 주세요."))
+        setup.addView(sub("▶ 를 누르고 화면 녹화 창이 나오면 '전체 화면'을 허용해 주세요."))
         button(setup, "플로팅 바 다시 띄우기") {
             val svc = TapService.instance
             if (svc == null) Notice.show(this, "접근성을 먼저 켜 주세요")
@@ -657,9 +660,9 @@ abstract class SettingsActivity : Activity() {
         // ---- 문제 신고 (모두) — 로그 관리 서버로 글자 로그만 (이미지·영상 X, 7일 보관) ----
         run {
             val fb = fold("문제 신고", open = true)
-            fb.addView(sub("이상하게 움직였다면 [문제 신고]를 눌러 주세요. 최근 동작 기록(글자)만 관리자에게 가요 — 화면·영상은 안 보내고, 7일 뒤 자동으로 지워져요."))
+            fb.addView(sub("최근 기록(글자)만 관리자에게 보내요. 화면·영상은 보내지 않고, 7일 뒤 지워져요."))
             button(fb, "📤 문제 신고", primary = true) {
-                val et = android.widget.EditText(this).apply { hint = "무슨 일이 있었는지 (선택)"; val d = resources.displayMetrics.density; setPadding((16 * d).toInt(), (12 * d).toInt(), (16 * d).toInt(), (12 * d).toInt()) }
+                val et = android.widget.EditText(this).apply { hint = "어떤 문제였나요? (선택)"; val d = resources.displayMetrics.density; setPadding((16 * d).toInt(), (12 * d).toInt(), (16 * d).toInt(), (12 * d).toInt()) }
                 android.app.AlertDialog.Builder(this).setTitle("문제 신고").setView(et)
                     .setPositiveButton(okLabel) { _, _ ->
                         Notice.show(this, "보내는 중…")

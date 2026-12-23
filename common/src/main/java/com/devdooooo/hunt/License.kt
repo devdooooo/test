@@ -164,7 +164,7 @@ object License {
     fun register(ctx: Context, key: String): String? {
         val info = parse(ctx, key) ?: return "인증키가 맞지 않아요 (다른 기기 코드이거나 잘못 복사됨)"
         if (expiryEnd(info.expiry) <= trustedNow(ctx)) return "이미 만료된 인증키예요 (${fmt(info.expiry)})"
-        if (isBlocked(ctx)) return "이 기기는 사용이 중지됐어요 — 관리자에게 문의하세요"
+        if (isBlocked(ctx)) return "이 기기는 사용이 중지됐어요. 관리자에게 문의해 주세요"
         sp(ctx).edit().putString("key", key.trim()).apply()
         return null
     }
@@ -204,12 +204,12 @@ object License {
     }
 
     fun statusText(ctx: Context): String = when {
-        isBlocked(ctx) -> "⛔ 사용 중지된 기기예요 — 관리자에게 문의하세요"
-        isLicensed(ctx) -> "✓ 정식 인증 · ${fmt(bestExpiry(ctx) ?: "")}까지 (${daysLeft(ctx)}일 남음)"
-        hasServer(ctx) && !serverFresh(ctx) -> "📡 인증 서버 확인이 필요해요 — 인터넷 연결 후 [다시 확인]"
-        savedInfo(ctx) != null -> "⌛ 인증 만료 (${fmt(savedInfo(ctx)!!.expiry)}) — 새 인증키가 필요해요"
+        isBlocked(ctx) -> "⛔ 사용 중지된 기기예요. 관리자에게 문의해 주세요"
+        isLicensed(ctx) -> "✓ 인증됨 · ${fmt(bestExpiry(ctx) ?: "")}까지 (${daysLeft(ctx)}일 남음)"
+        hasServer(ctx) && !serverFresh(ctx) -> "📡 인터넷 연결 후 [다시 확인]을 눌러 주세요"
+        savedInfo(ctx) != null -> "⌛ 인증 만료 (${fmt(savedInfo(ctx)!!.expiry)})"
         trialLeft(ctx) > 0 -> "체험 중 · ${trialLeft(ctx)}${App.unit} 남음 (전체 ${TRIAL_TURNS}${App.unit})"
-        else -> "체험 ${TRIAL_TURNS}${App.unit}이 끝났어요 — 정식 인증이 필요해요"
+        else -> "체험 ${TRIAL_TURNS}${App.unit}이 끝났어요. 인증이 필요해요"
     }
 
     /** 하루 한 번 차단 명단·서버 시각 확인 (백그라운드에서 호출) */
@@ -259,11 +259,11 @@ class LicenseActivity : Activity() {
         val accent = App.theme.accent
         val code = License.deviceCode(this)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(20), px(18), px(20), px(14)) }
-        root.addView(TextView(this).apply { text = "🔑 정식 인증"; textSize = 19f; typeface = Typeface.DEFAULT_BOLD; setTextColor(accent) })
+        root.addView(TextView(this).apply { text = "🔑 인증"; textSize = 19f; typeface = Typeface.DEFAULT_BOLD; setTextColor(accent) })
         val status = TextView(this).apply { textSize = 14f; setTextColor(App.theme.text); setPadding(0, px(8), 0, px(4)) }
         root.addView(status)
         root.addView(TextView(this).apply {
-            text = "아래 기기코드를 관리자에게 보내 주세요. 관리자가 등록하면 [다시 확인]으로 바로 쓸 수 있어요. 인증키를 받았다면 맨 아래 [받은 인증키 넣기]를 눌러 주세요."
+            text = "기기코드를 관리자에게 보내 주세요.\n등록되면 [다시 확인]을 눌러 주세요."
             textSize = 13f; setTextColor(App.theme.sub); setLineSpacing(0f, 1.25f)
         })
         root.addView(TextView(this).apply {
@@ -302,11 +302,11 @@ class LicenseActivity : Activity() {
         lateinit var keyBtn: TextView
         fun openKey(on: Boolean) {
             keyBox.visibility = if (on) android.view.View.VISIBLE else android.view.View.GONE
-            keyBtn.text = if (on) "받은 인증키 넣기 ▲" else "받은 인증키 넣기 ▼"
+            keyBtn.text = if (on) "인증키 입력 ▲" else "인증키 입력 ▼"
         }
-        keyBtn = btn(root, "받은 인증키 넣기 ▼", false, false) { openKey(keyBox.visibility != android.view.View.VISIBLE) }
+        keyBtn = btn(root, "인증키 입력 ▼", false, false) { openKey(keyBox.visibility != android.view.View.VISIBLE) }
         val et = EditText(this).apply {
-            hint = "받은 인증키 붙여넣기"; textSize = 13f; minLines = 2; maxLines = 4
+            hint = "인증키 붙여넣기"; textSize = 13f; minLines = 2; maxLines = 4
             background = GradientDrawable().apply { setColor(App.theme.field); cornerRadius = 12 * dp; setStroke(px(1), App.theme.line) }
             setPadding(px(12), px(10), px(12), px(10))
         }

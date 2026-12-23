@@ -237,7 +237,7 @@ class LearnOverlay(private val svc: TapService) {
         panel = p
         paint()
         h.post(keepFresh)
-        Notice.show(svc, "몬스터를 고르고 화면에서 그 몬스터를 탭하세요 (탭할 때마다 1장)", long = true)
+        Notice.show(svc, "몬스터를 고르고 화면에서 그 몬스터를 탭해 주세요 (탭할 때마다 1장)", long = true)
     }
 
     private fun paint() {
@@ -269,7 +269,7 @@ class LearnOverlay(private val svc: TapService) {
         }
         runCatching { wm.addView(v, lp) }
         h.postDelayed({ runCatching { wm.removeView(v) } }, 450)
-        if (!ok) Notice.show(svc, "저장 실패 — 화면 녹화가 켜져 있는지 확인하세요")
+        if (!ok) Notice.show(svc, "저장 실패 — 화면 녹화가 켜져 있는지 확인해 주세요")
     }
 
     fun close() {

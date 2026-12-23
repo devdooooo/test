@@ -36,4 +36,14 @@ class SettingsPage {
         check(it.lineCount == 1 && it.layout.getLineEnd(0) == it.text.length && it.layout.getLineWidth(0) <= it.width - it.paddingLeft - it.paddingRight + 1) { "${it.text}: ${it.lineCount}줄 ${it.layout.getLineWidth(0)} / ${it.width}" }
     }
 
+    fun picture(v: View, name: String) { // TEMP
+        v.viewTreeObserver.dispatchOnPreDraw() // TEMP
+        val b = android.graphics.Bitmap.createBitmap(v.width, v.height, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(App.theme.bg) } // TEMP
+        v.draw(android.graphics.Canvas(b)); val o = java.io.ByteArrayOutputStream() // TEMP
+        android.graphics.Bitmap.createScaledBitmap(b, 576, v.height * 576 / v.width, true).compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, o) // TEMP
+        java.util.Base64.getEncoder().encodeToString(o.toByteArray()).chunked(3000).forEach { println("IMG|$name|$it") } // TEMP
+    } // TEMP
+    fun every(v: View): List<View> = all(v) // TEMP
+    fun openAll(v: View) { for (n in 1..3) all(v).filter { it.contentDescription?.endsWith(", 접힘") == true }.forEach { it.performClick() }; org.robolectric.shadows.ShadowLooper.idleMainLooper() } // TEMP
+    fun pages() { for ((i, n) in listOf("1홈", "2버튼", "3사냥", "4기록", "5이미지").withIndex()) { tab(i); val v = card(listOf("상태", "퍼플 버튼", "사냥터", "문제 신고", "이미지 등록 상태")[i]).parent as View; picture(v, "${n}a"); openAll(v); picture(v, "${n}b") } } // TEMP
 }

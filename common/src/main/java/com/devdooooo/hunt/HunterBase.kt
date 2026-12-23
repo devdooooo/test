@@ -64,7 +64,7 @@ abstract class HunterBase(protected val svc: TapService) {
             CaptureService.reading?.let { return it }
             pause(200)
         }
-        throw Stop("화면을 읽지 못했어요 — 퍼플 게임 화면(가로)에서 실행하세요")
+        throw Stop("화면을 읽지 못했어요. 퍼플 게임 화면(가로)에서 실행해 주세요")
     }
 
     protected suspend fun find(name: String): Hit? = withContext(Dispatchers.Default) { Vision.find(svc, name) }
@@ -89,7 +89,7 @@ abstract class HunterBase(protected val svc: TapService) {
 
     /** 끝까지 못 읽어서 사지 않음 */
     protected fun noteUnread(what: String, r: SlotNum.Range) =
-        noteFail("$what 숫자를 못 읽어서 이번엔 안 삼 ($r)", listOfNotNull(Vision.cropSlots()))
+        noteFail("$what 개수를 못 읽어 이번 구매 건너뜀 ($r)", listOfNotNull(Vision.cropSlots()))
 
     // ---------- 텔레포트 확인 ----------
     /** [act] 로 텔레포트를 누르고 됐는지 봄. [k] = 순간이동 주문서 칸, [before] = 누르기 전 개수. 결과 = (됐는지, 지금 개수) */
@@ -213,7 +213,7 @@ abstract class HunterBase(protected val svc: TapService) {
     /** 비우스 물건: 줄 이미지 · 개수 칸 위치 비율 · 이름 · 나오는 화면 */
     protected enum class Goods(val tpl: String, val qx: Float, val qy: Float, val label: String, val page: BiusPage, val thr: Double? = null) {
         /** 뚱빨 = '체력 회복제' (Doo). 이미지에 빨간 물약 그림이 들어 있어 아래 '고급'·'강력 체력 회복제'와 구분됨 */
-        RED("ROW_RED", 334f / 162f, 52f / 32f, "뚱빨", BiusPage.POTION),
+        RED("ROW_RED", 334f / 162f, 52f / 32f, "체력 회복제", BiusPage.POTION),
         WHET("ROW_WHET", 278f / 100f, 51f / 29f, "숫돌", BiusPage.POTION),
         TP("ROW_TP", 263f / 172f, 50f / 29f, "순간이동 주문서", BiusPage.SCROLL),
         /** 이 화면에서 0.953 (녹화) → 기준 0.95 는 아슬아슬해 0.92. '혈맹 귀환' 줄(0.91)은 [biusRow]가 자리로 거르고 '변신'은 0.87 */
@@ -270,7 +270,7 @@ abstract class HunterBase(protected val svc: TapService) {
     private suspend fun showRow(g: Goods): Hit? {
         stableRow(g, 300)?.let { return it }   // 이미 그 화면
         for (n in 1..2) {
-            setStatus("${g.label} · 목록의 ${g.page.label} 자리로")
+            setStatus("${g.label} · 목록 이동")
             val (x, y) = Vision.toDev(BIUS_BAR_X, g.page.barY)
             svc.tap(x, y)
             stableRow(g, 2500)?.let { return it }
@@ -329,7 +329,7 @@ abstract class HunterBase(protected val svc: TapService) {
         if (svc.editField() != null) { svc.hideKeyboard(); pause(400) }
         if (!sent) return null
         val r = readCount(box.x, box.y, price, want, label, trustCell)
-        if (r.n == want && p.qtyMode != mode) { p.qtyMode = mode; tries.modeIdx = 0; noteQty(false, "개수 입력은 '${QTY_MODES[mode]}' 방식이 맞음 → 앞으로 이 방식") }
+        if (r.n == want && p.qtyMode != mode) { p.qtyMode = mode; tries.modeIdx = 0; noteQty(false, "개수 입력 방식 변경: ${QTY_MODES[mode]}") }
         if (qtyAccepted(want, r.n, tries.last, partial)) return r
         DLog.shot("qty_wrong", force = true)
         // 입력 방식 탓(틀린 숫자)일 때만 다음엔 다른 방식 — 못 읽은 건 방식 탓이 아님
@@ -362,7 +362,7 @@ abstract class HunterBase(protected val svc: TapService) {
         if (have != null && r.exact.let { it != null && it <= have }) { pause(1500); r = read() }   // 아직 안 바뀐 것일 수 있음
         if (r.empty) {
             emptyAfterBuy += label
-            noteFail("$label 구매 뒤에도 퀵슬롯 칸이 비어 있어요 → 칸을 확인해 주세요 (이번에는 더 안 삼)", listOfNotNull(Vision.cropSlots()))
+            noteFail("$label 구매 뒤에도 퀵슬롯 칸이 비어 있어요 → 칸을 확인해 주세요 (추가 구매 안 함)", listOfNotNull(Vision.cropSlots()))
             return null
         }
         emptyAfterBuy -= label
@@ -379,7 +379,7 @@ abstract class HunterBase(protected val svc: TapService) {
         while (n < BUY_TRIES) {
             n++
             if (buy(want, tries) == Bought.RETRY) {
-                noteFail("$label 구매 실패 $n/$BUY_TRIES → ${if (n < BUY_TRIES) "창을 닫고 처음부터" else "안 삼"}", cropBuyList())
+                noteFail("$label 구매 실패 $n/$BUY_TRIES → ${if (n < BUY_TRIES) "다시 시도" else "구매 안 함"}", cropBuyList())
                 if (svc.editField() != null) { svc.hideKeyboard(); pause(500) }
                 closeBuyList(); continue
             }
@@ -400,7 +400,7 @@ abstract class HunterBase(protected val svc: TapService) {
         val box = QtyBox(row.left + 334 * k, row.top + 58 * k, row.h, 30f)
         val price = readPrice(box.x, box.y)
         val q = fillQty("축순", want, box, price, tries, trustCell = true, partial = true) ?: return Bought.RETRY
-        setStatus("축순 구매 · ${q.n}개 Buy")
+        setStatus("축순 구매 · ${q.n}개")
         if (!tapTpl("BUY_BTN", 3000, 0)) return Bought.RETRY   // Buy는 다시 누르면 두 번 살 수 있어서 한 번만
         if (!waitTpl("BUY_OK", 6000)) { DLog.i("  '구매에 성공하였습니다'가 안 보임"); DLog.shot("buy_nook"); return Bought.UNSURE }
         noteBuy("축순 ${q.n}개 구매 (트리아 중앙 시장)")
@@ -452,13 +452,13 @@ abstract class HunterBase(protected val svc: TapService) {
     protected suspend fun buyAllAtBius(items: List<BiusItem>) {
         buyCrop = emptyList()
         val list = items.sortedBy { i -> i.goods.page }
-        for (it in list) if (!buyAtBius(it)) noteFail("${it.goods.label} 구매 실패 → 이 물건만 건너뜀", buyCrop)
+        for (it in list) if (!buyAtBius(it)) noteFail("${it.goods.label} 구매 실패 → 건너뜀", buyCrop)
         for (it in list) {
             if (!it.pressed || it.keep == null || it.read == null) continue
             val cur = countAfterBuy(it.goods.label, it.have, it.read) ?: continue
             if (cur >= it.keep) continue
             DLog.i("  ${it.goods.label} ${cur}개 < ${it.keep}개 → 모자란 ${it.keep - cur}개만 한 번 더")
-            if (!buyAtBius(BiusItem(it.keep, it.goods, cur, (it.keep - cur).coerceAtMost(BIUS_MAX)))) noteFail("${it.goods.label} 모자란 만큼 더 사기 실패", buyCrop)
+            if (!buyAtBius(BiusItem(it.keep, it.goods, cur, (it.keep - cur).coerceAtMost(BIUS_MAX)))) noteFail("${it.goods.label} 추가 구매 실패", buyCrop)
         }
     }
 
@@ -480,7 +480,7 @@ abstract class HunterBase(protected val svc: TapService) {
                 RowRes.NOROW -> { closeBuyList(); return false }
                 RowRes.BAD -> { DLog.i("  $name 개수가 안 맞음 → 사지 않고 창을 닫고 처음부터 ($n/$BUY_TRIES)"); buyCrop = cropBuyList(); closeBuyList(); continue }
             }
-            setStatus("비우스 구매 · $name ${it.need}개 Buy")
+            setStatus("비우스 구매 · $name ${it.need}개")
             if (!tapTpl("ARROW_BUY_OK", 2000, 0)) { DLog.i("  구매 버튼이 안 보임 (목록이 닫힘?) → 다시"); closeBuyList(); continue }
             // Buy 를 눌렀으면 다시 사지 않음 (두 번 사는 것 방지)
             it.pressed = true

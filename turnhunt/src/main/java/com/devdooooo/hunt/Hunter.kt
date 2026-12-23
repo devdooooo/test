@@ -54,7 +54,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     /** 세트 바꾸기 + 아이콘으로 확인 (안 바뀌었으면 한 번 더) */
     private suspend fun switchSet(want: Int) {
         val spot = if (want == 2) Spot.MANA_SET else Spot.INT_SET
-        val name = if (want == 2) "마나회복(엠틱) 세트" else "지능 세트"
+        val name = if (want == 2) "MP 회복 세트" else "지능 세트"
         repeat(2) { n ->
             if (!press(spot, 0)) return
             val cur = readSet(3500)   // 장비 아이콘으로 바뀐 걸 확인 (예전: 0.6초 고정 대기 후 2.5초)
@@ -96,7 +96,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             else { svc.tap(inn.x, inn.y); waitFor(10_000) { it.zone == Zone.SAFE } }
         }.getOrElse { DLog.i("  피신 중 오류: $it"); false }
         svc.onHuntEnded((if (moved) "30초 동안 오류가 계속돼서 말하는 섬 여관으로 이동하고 멈췄어요"
-            else "30초 동안 오류가 계속돼서 멈췄어요 (여관 이동도 실패 — 캐릭터 위치를 확인하세요)") + "\n마지막 오류: $msg", false)
+            else "30초 동안 오류가 계속돼서 멈췄어요 (여관 이동도 실패. 캐릭터 위치를 확인해 주세요)") + "\n마지막 오류: $msg", false)
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -124,7 +124,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     /** delay 대신: 기다리는 동안 오렌 설벽에서 HP가 떨어지면 Danger */
     override suspend fun pause(ms: Long) {
         // 화면 녹화가 꺼지면(알림에서 녹화 중지 등) 아무것도 못 보므로 바로 멈춤
-        if (!CaptureService.active) throw Stop("화면 녹화가 꺼졌어요 — ▶ 를 다시 눌러 녹화를 허용해 주세요")
+        if (!CaptureService.active) throw Stop("화면 녹화가 꺼졌어요. ▶ 를 다시 눌러 녹화를 허용해 주세요")
         waitGame()
         watchdog()
         if (!guardOn) { delay(ms); waitGame(); return }
@@ -159,7 +159,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     private fun tapTab(): Boolean {
         val k = fKey(p.slotTab)
         val h = keyHit(k)
-        if (h == null) { warnOnce("noTab", "퍼플에서 ${k.label} 버튼을 못 찾아 퀵슬롯 탭을 못 맞춰요 — 퍼플 버튼 배치에 ${k.label}를 넣어 주세요"); return false }
+        if (h == null) { warnOnce("noTab", "퍼플에서 ${k.label} 버튼을 못 찾아 퀵슬롯 탭을 못 맞춰요. 퍼플 버튼 배치에 ${k.label}를 넣어 주세요"); return false }
         svc.tap(h.x, h.y)
         return true
     }
@@ -195,7 +195,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val pm = svc.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
         if (!pm.isInteractive) {
             if (offSince == 0L) offSince = t
-            else if (t - offSince > 10_000) throw Stop("📴 폰 화면이 꺼졌어요 — 화면을 켜고 ▶ 를 다시 눌러 주세요", fatal = true)
+            else if (t - offSince > 10_000) throw Stop("📴 폰 화면이 꺼졌어요. 화면을 켜고 ▶ 를 다시 눌러 주세요", fatal = true)
             deadSince = 0L; return
         } else offSince = 0L
         val stale = CaptureService.frameAt > 0 && realNow() - CaptureService.frameAt > 3000
@@ -206,7 +206,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             if (deadSince == 0L) deadSince = t
             else if (t - deadSince > limit) {
                 DLog.shot("dead", force = true)
-                throw Stop("💀 캐릭터가 죽은 것 같아요 (HP 0) — 매크로를 멈췄어요", fatal = true)
+                throw Stop("💀 캐릭터가 죽은 것 같아요 (HP 0). 사냥을 멈췄어요", fatal = true)
             }
         } else deadSince = 0L
         // 연결 끊김: 화면이 30초 넘게 안 바뀜(게임은 계속 움직임) 또는 25초 넘게 게임 화면이 아님
@@ -217,8 +217,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             if (lostSince == 0L) lostSince = t
             else if (frozen || t - lostSince > 25_000) {
                 DLog.shot("lost", force = true)
-                throw Stop(if (frozen) "📡 화면이 30초 동안 멈춰 있어요 — 퍼플 연결이 끊겼는지 확인하세요"
-                    else "📡 25초 동안 게임 화면이 아니에요 — 퍼플 연결·재접속 창을 확인하세요", fatal = true)
+                throw Stop(if (frozen) "📡 화면이 30초 동안 멈춰 있어요. 퍼플 연결이 끊겼는지 확인해 주세요"
+                    else "📡 25초 동안 게임 화면이 아니에요. 퍼플 연결·재접속 창을 확인해 주세요", fatal = true)
             }
         } else lostSince = 0L
     }
@@ -230,7 +230,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         var shown = false
         try {
             while (svc.front.leftGame) {
-                if (!CaptureService.active) throw Stop("화면 녹화가 꺼졌어요 — ▶ 를 다시 눌러 녹화를 허용해 주세요")
+                if (!CaptureService.active) throw Stop("화면 녹화가 꺼졌어요. ▶ 를 다시 눌러 녹화를 허용해 주세요")
                 if (svc.front.away && !shown) { shown = true; setStatus("⏸ 일시정지 — 퍼플로 돌아오면 이어서 해요") }
                 delay(200)
             }
@@ -392,7 +392,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 var h = keys[k]
                 if (h == null) { locateKeys(); h = keys[k] }
                 if (h == null && s == Spot.RETURN) return false   // 귀환 버튼이 없으면 여관열쇠로 (부른 쪽에서)
-                if (h == null) throw Stop("퍼플 '${k.label}' 버튼을 화면에서 못 찾았어요 — 퍼플 버튼 배치에 ${k.label}가 있는지, 설정의 ${s.label} 버튼을 확인하세요")
+                if (h == null) throw Stop("퍼플 '${k.label}' 버튼을 화면에서 못 찾았어요. 퍼플 버튼 배치에 ${k.label}가 있는지, 설정의 ${s.label} 버튼을 확인해 주세요")
                 if (inSlot(s, k)) openTab()
                 DLog.i("  [${s.short}] 퍼플 ${k.label}")
                 svc.tap(h.x, h.y)
@@ -446,15 +446,15 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     private suspend fun waitIfBlack(): Boolean {
         if (!screenBlack()) return false
         DLog.i("  화면이 통째로 검게 나옴 → 돌아올 때까지 기다림 (최대 1분)")
-        val st = status; setStatus("화면이 검게 나와요 — 돌아오길 기다리는 중")
+        val st = status; setStatus("화면이 검게 나와요. 대기 중")
         val end = now() + 60_000
         while (now() < end) {
             delay(500)
-            if (!CaptureService.active) throw Stop("화면 녹화가 꺼졌어요 — ▶ 를 다시 눌러 녹화를 허용해 주세요")
+            if (!CaptureService.active) throw Stop("화면 녹화가 꺼졌어요. ▶ 를 다시 눌러 녹화를 허용해 주세요")
             if (!screenBlack()) { DLog.i("  화면 돌아옴 → 다시 찾기"); setStatus(st); delay(1500); return true }   // [시간 필요] 화면이 막 돌아오면 덜 그려진 화면이 1~2장 옴
         }
         DLog.shot("black", force = true)
-        throw Stop("화면이 1분 넘게 검게 나와요 — 퍼플 화면이 꺼졌거나 다른 앱이 가렸어요")
+        throw Stop("화면이 1분 넘게 검게 나와요. 퍼플 화면이 꺼졌거나 다른 앱이 가렸어요")
     }
 
     // ---------- 전체 흐름 ----------
@@ -476,7 +476,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val needKeys = Spot.values().filter { it.isAction && it != Spot.BER && it != Spot.RETURN }.map { p.key(it) }.filter { it.tpl != null }.toSet()
         val lost = needKeys.filter { it !in keys }
         if (lost.isNotEmpty()) {
-            throw Stop("퍼플 버튼을 못 찾았어요: ${lost.joinToString(", ") { it.label }} — 퍼플 버튼 배치를 확인하거나 설정에서 다른 키를 고르세요")
+            throw Stop("퍼플 버튼을 못 찾았어요: ${lost.joinToString(", ") { it.label }}. 퍼플 버튼 배치를 확인하거나 설정에서 다른 키를 골라 주세요")
         }
         openTab()   // 다른 퀵슬롯 탭이 열려 있어도 맞춰 놓고 시작
         // 출발점 세트: '장비 1/2' 아이콘을 찾아서 (1 = 지능, 2 = 엠틱)
@@ -631,7 +631,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 if (r.mp >= pr.mpFull - 4 && now() - bestAt > 12_000) { DLog.i("  MP ${r.mp}%에서 멈춤 → 가득으로 보고 출발"); break }
                 // 90초 동안 MP가 안 오르면 메디테이션 다시
                 if (medi && now() - bestAt > 90_000) {
-                    if (++recast > 3) throw Stop("MP가 오르지 않아요 — 메디테이션 버튼을 확인하세요")
+                    if (++recast > 3) throw Stop("MP가 오르지 않아요. 메디테이션 버튼을 확인해 주세요")
                     press(Spot.MEDITATE, 1500)   // [시간 필요] 메디테이션 다시 시전
                     bestAt = now()
                 }
@@ -663,7 +663,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val sold = markSellRows(if (p.sellMamul) listOf("SELL_ROW", "SELL_ROW2") else listOf("SELL_ROW"), t)
         val rows = sold["SELL_ROW"] ?: 0; val mamul = sold["SELL_ROW2"] ?: 0
         if (rows + mamul == 0) { DLog.i("  날빠·마물 없음 — 판매 안 함"); closeWindows(); return }
-        setStatus("$t · 날빠 $rows · 마물 $mamul Sell")
+        setStatus("$t · 날빠 $rows · 마물의 기운 $mamul")
         val ok = find("SELL_OK")
         if (ok == null) { noteFail("날빠 판매 실패 — 목록 아래 'Sell' 못 찾음"); closeWindows(); return }
         svc.tap(ok.x, ok.y)
@@ -689,7 +689,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val n = buyCount(have, less - 1, keep)
         return when {
             n == null -> { noteUnread(name, have); 0 }
-            n > 0 && have.empty && name in emptyAfterBuy -> { warnOnce("empty$name", "$name 구매 뒤에도 F$slot 칸이 비어 있었어요 → 안 삼. 퀵슬롯 F$slot 칸을 확인해 주세요", listOfNotNull(Vision.cropSlots())); 0 }
+            n > 0 && have.empty && name in emptyAfterBuy -> { warnOnce("empty$name", "$name 구매 뒤에도 F$slot 칸이 비어 있었어요 → 구매 안 함. 퀵슬롯 F$slot 칸을 확인해 주세요", listOfNotNull(Vision.cropSlots())); 0 }
             n == 0 -> { DLog.i("  $name ${have}장 (${less}장 미만이면 구매) → 안 삼"); 0 }
             else -> n
         }
@@ -713,10 +713,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         if (pr.tpOn) {
             val tp = readSlotRange(tpSlot, "순간이동")
             if (pr.tpMagic) {
-                if (tp.lo > 0) warnOnce("tpMagic", "설정은 '순간이동 마법'인데 F${tpSlot} 칸에 숫자(${tp})가 보여요 — 주문서라면 설정에서 '순간이동 주문서'로 바꿔 주세요")
+                if (tp.lo > 0) warnOnce("tpMagic", "설정은 '순간이동 마법'인데 F${tpSlot} 칸에 숫자(${tp})가 보여요. 주문서라면 설정에서 '순간이동 주문서'로 바꿔 주세요")
             } else if (!tp.known) {
                 // 아이콘은 있는데 숫자가 없음 → 0장이 아니라 못 읽었거나 마법 → 사지 않음 (Doo 12/23)
-                warnOnce("tpNoNum", "F${tpSlot} 칸에 순간이동 주문서 숫자가 안 보여서 안 샀어요 — 순간이동 마법이라면 설정에서 '순간이동 마법'으로 바꿔 주세요", listOfNotNull(Vision.cropSlots()))
+                warnOnce("tpNoNum", "F${tpSlot} 칸에 순간이동 주문서 숫자가 안 보여서 안 샀어요. 순간이동 마법이라면 설정에서 '순간이동 마법'으로 바꿔 주세요", listOfNotNull(Vision.cropSlots()))
             } else {
                 val n = buyNeed(Goods.TP.label, tpSlot, tp, pr.tpMin, pr.tpKeep)
                 if (n > 0) items += BiusItem(pr.tpKeep, Goods.TP, tp.exact, n.coerceAtMost(BIUS_MAX)) { readSlotAgain(tpSlot, "순간이동") }
@@ -733,7 +733,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val scrollNeed = if (scroll == null) 0 else buyNeed("축순", scrollSlot, scroll, pr.scrollMin, pr.buyCount)
         if (items.isNotEmpty()) {
             setStatus("턴 ${turn + 1} · 주문서 구매 (${items.joinToString(" · ") { it.goods.label }})")
-            if (!openBius("주문서 구매")) { noteFail("주문서 구매 실패 — 비우스에 못 감 → 이번에는 안 삼"); closeWindows() }
+            if (!openBius("주문서 구매")) { noteFail("주문서 구매 실패 — 비우스에 이동 실패 → 이번 구매 건너뜀"); closeWindows() }
             else {
                 nearBius = true
                 buyAllAtBius(items)
@@ -764,7 +764,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             if (waitFor(10_000) { it.zone == Zone.SAFE }) { pause(p.talkWait.toLong()); arrived = true; break }
             closeWindows()
         }
-        if (!arrived) { noteFail("$t 실패 — 오렌에 못 감"); return false }
+        if (!arrived) { noteFail("$t 실패 — 오렌에 이동 실패"); return false }
         for (n in 0 until 3) {
             setStatus("$t · 잡화상 비우스 대화 (${n + 1}/3)")
             // 오렌 텔레포터 도착 위치가 늘 같아서 비우스는 좌표로 누름 ([위치] › '비우스'로 조정)
@@ -781,7 +781,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         var noList = 0
         var bought = false
         repeat(4) {
-            setStatus("턴 ${turn + 1} · 축순 → ##버땅12시")
+            setStatus("턴 ${turn + 1} · 축순 이동")
             press(Spot.TELEPORT, 0)
             // 기억 목록 줄은 더블 터치해야 이동함 (목록이 뜨는 즉시 찾음 — 예전: 0.4초 고정 후 3초)
             val listed = click(Spot.BOOKMARK, 4500, 0, fallback = false, double = true)
@@ -796,7 +796,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     if (have == null || have.empty) {
                         DLog.i("  축순 기억 목록이 2번 안 열림 → 축순이 없음 → 구매")
                         buyScrollsOrStop(have?.let { 0 }, p.buyCount, must = true)
-                    } else noteFail("축순이 ${have}장인데 기억 목록이 안 열림 → 안 삼", listOfNotNull(Vision.cropSlots()))
+                    } else noteFail("축순이 ${have}장인데 기억 목록이 안 열림 → 구매 안 함", listOfNotNull(Vision.cropSlots()))
                     return@repeat
                 }
                 if (bought || !p.autoBuy) svc.doubleTapSpot(Spot.BOOKMARK) else return@repeat
@@ -804,7 +804,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             // 존 글자가 바뀌면 이동 끝 (pause 400: 도착 직후 화면이 한두 장 늦게 오는 퍼플 지연 — 바로 일그러짐을 찾으면 이전 화면을 봄)
             if (waitFor(10_000) { it.zone == Zone.NORMAL || it.zone == Zone.COMBAT }) { pause(400); return }
         }
-        throw Stop("축순 이동이 안 돼요 — 축순 버튼(F6)·기억 목록 이름(##버땅12시)을 확인하세요")
+        throw Stop("축순 이동이 안 돼요. 축순 버튼(F6)·기억 목록 첫 줄을 확인해 주세요")
     }
 
     // ---------- 축순 구매 (트리아 중앙 시장 → 상점 검색 → 가장 싼 축순 → 개인 상점에서 구매) ----------
@@ -931,7 +931,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         if (ok || !must) { closeWindows(); return }
         setStatus("축순 구매 실패 → 말하는 섬 여관으로 이동")
         openTalk("TALK_INN", required = false)?.let { svc.tap(it.x, it.y); waitFor(10_000) { it.zone == Zone.SAFE } }
-        throw Stop("🛒 축순 구매에 실패해서 말하는 섬 여관으로 이동하고 멈췄어요 — 아데나·시장 화면을 확인하세요", fatal = true)
+        throw Stop("🛒 축순 구매에 실패해서 말하는 섬 여관으로 이동하고 멈췄어요. 아데나·시장 화면을 확인해 주세요", fatal = true)
     }
 
     // ---------- PC방: 오라클로 이동 ----------
@@ -979,7 +979,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             if (waitFor(6000) { it.zone == Zone.COMBAT || (it.ats && (it.atsTime || it.zone == Zone.UNKNOWN)) }) return true
             return false   // 노멀존 등에 내림 → 원래 입장 과정(일그러짐)으로
         }
-        throw Stop("PC방 오라클로 이동이 안 돼요 — 여관 앞 오라클이 보이는지, PC방 혜택이 켜져 있는지 확인하세요")
+        throw Stop("PC방 오라클로 이동이 안 돼요. 여관 앞 오라클이 보이는지, PC방 혜택이 켜져 있는지 확인해 주세요")
     }
 
     // ---------- 입장 ----------
@@ -992,7 +992,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 // 포탈 앞엔 적이 늘 기다림 → 그 자리에서 헤매지 않고 바로 빠른 귀환 → 축순으로 다시 (Doo 12/22, 최대 3번)
                 portalFails++
                 quickReturn("포탈 실패 ${portalFails}/3")
-                if (portalFails >= 3) throw Stop("🌀 공간의 일그러짐을 3번 못 열어서 마을로 귀환하고 멈췄어요 — 포탈 주변·이미지를 확인하세요", fatal = true)
+                if (portalFails >= 3) throw Stop("🌀 공간의 일그러짐을 3번 못 열어서 마을로 귀환하고 멈췄어요. 포탈 주변·이미지를 확인해 주세요", fatal = true)
                 setStatus("턴 ${turn + 1} · 귀환 → 축순으로 다시 (${portalFails + 1}/3)")
                 teleport()
                 guardOn = true; guardHp = -1   // 다시 오렌 설벽 → HP 감시 켜기
@@ -1049,7 +1049,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 if (waitFor(8000) { it.zone == Zone.COMBAT || (it.ats && (it.atsTime || it.zone == Zone.UNKNOWN)) }) return
             }
         }
-        throw Stop("입장이 안 돼요 — 공간의 일그러짐 대화가 안 열리거나, 오늘 이용 시간이 끝났을 수 있어요")
+        throw Stop("입장이 안 돼요. 공간의 일그러짐 대화가 안 열리거나, 오늘 이용 시간이 끝났을 수 있어요")
     }
 
     /** 입장하자마자 텔레포트한 시각 (사냥 시작 때 또 하지 않게) */
@@ -1116,7 +1116,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
      */
     private suspend fun openPortal(): Boolean {
         if (seen("PORTAL_TITLE")) return true
-        setStatus("턴 ${turn + 1} · 공간의 일그러짐 누를 자리 찾는 중")
+        setStatus("턴 ${turn + 1} · 공간의 일그러짐 찾는 중")
         if (tapPortal()) return true
         if (!portalLabelSeen) {
             // 이름표를 한 번도 못 찾음 → 예전 방식(보라 덩어리·일그러짐 이미지)으로 한 번만
@@ -1169,7 +1169,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 DLog.i("  누를 자리 ${Vision.last["PICK"]}")
                 if (pk == null || pk.free < Vision.PT_MIN_FREE) {
                     okBefore = false
-                    setStatus("턴 ${turn + 1} · 일그러짐이 가려짐 → 다시 봄")
+                    setStatus("턴 ${turn + 1} · 일그러짐 다시 찾는 중")
                     continue
                 }
                 // 누르기 직전 재확인: 바로 앞 화면에서도 비어 있었어야 누름 (지나가는 몬스터 피하기)
@@ -1178,7 +1178,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 DLog.i("  일그러짐 누름 ${taps}번째 (%.0f,%.0f · 여유 %.0f · 보임 %.0f%%)".format(pk.x, pk.y, pk.free, pk.vis * 100))
                 svc.tap(pk.x, pk.y)
                 if (waitImage("PORTAL_TITLE", if (taps == 1) 1200 else 1000)) { DLog.i("  일그러짐 대화창 열림 (${taps}번째)"); return true }
-                if (taps == 1) setStatus("턴 ${turn + 1} · 대화창 안 뜸 → 다시 찾아 누름")
+                if (taps == 1) setStatus("턴 ${turn + 1} · 다시 누르는 중")
                 // 캐릭터가 움직였을 수 있음 → 처음부터 두 장 다시
                 prev?.img?.release(); prev = null; okBefore = false
             }
@@ -1196,7 +1196,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             val r = read()
             DLog.i("  축순 후 노멀존 아님(${r.zone.label}) → 다시"); DLog.shot("retele_${r.zone.name}")
         }
-        throw Stop("축순으로 오렌 설벽에 못 갔어요 — 기억 목록(##버땅12시)을 확인하세요")
+        throw Stop("축순으로 오렌 설벽에 못 갔어요. 기억 목록 첫 줄을 확인해 주세요")
     }
 
     /** 화면 3장에서 일그러짐 후보: 보라 소용돌이 덩어리 (+ 근처에 일그러짐 이미지가 맞으면 가산점). 확실한 것만 점수순 */
@@ -1272,7 +1272,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             press(Spot.ATS, 0)
             if (waitFor(6000) { it.ats }) return
         }
-        throw Stop("ATS가 켜지지 않아요 — ATS 버튼, 남은 ATS 시간을 확인하세요")
+        throw Stop("ATS가 켜지지 않아요. ATS 버튼, 남은 ATS 시간을 확인해 주세요")
     }
 
     private suspend fun hunt() {
@@ -1317,13 +1317,13 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             // 게임 화면을 계속 못 읽음 (세로 화면·다른 앱·퍼플 끊김) → 60초면 멈춤
             if (r0 == null || (r0.zone == Zone.UNKNOWN && !(r0.ats && r0.atsTime) && r0.hp == 0)) {
                 if (unknownSince == 0L) unknownSince = now()
-                else if (now() - unknownSince > 60_000) throw Stop("1분 동안 게임 화면을 못 읽었어요 — 퍼플 연결·화면을 확인하세요")
+                else if (now() - unknownSince > 60_000) throw Stop("1분 동안 게임 화면을 못 읽었어요. 퍼플 연결·화면을 확인해 주세요")
             } else unknownSince = 0L
             val r = r0 ?: continue
             if (r === last) continue
             last = r
             if (now() - lastLog > 3000) { lastLog = now(); DLog.i("  사냥 판독 ${r.text()} 텔포$teles") }
-            setStatus("턴 ${turn + 1} · 사냥 · MP ${r.mp}% HP ${r.hp}%${if (r.ats) "" else " · ATS 꺼짐"}${if (teleOn) " · 텔포 $teles" else ""}",
+            setStatus("턴 ${turn + 1} · 사냥 · MP ${r.mp}% HP ${r.hp}%${if (r.ats) "" else " · ATS 꺼짐"}${if (teleOn) " · 텔레포트 $teles" else ""}",
                 liveRow(r, if (teleOn) " 텔포$teles" else ""))
 
             // MP가 줄었으면 싸우는 중
@@ -1334,9 +1334,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             val inAts = r.zone == Zone.COMBAT || (r.ats && r.atsTime) || r.zone == Zone.UNKNOWN
             if (inAts) outSince = 0
             else if (outSince == 0L) outSince = now()
-            else if (now() - outSince > 5000) throw Stop("사냥터 밖으로 나왔어요 (${r.zone.label}) — 이용 시간 종료·사망 여부를 확인하세요")
+            else if (now() - outSince > 5000) throw Stop("사냥터 밖으로 나왔어요 (${r.zone.label}). 이용 시간 종료·사망 여부를 확인해 주세요")
 
-            if (r.hp <= 3) { if (++dead >= 6) throw Stop("HP가 0이에요 — 사망한 것 같아요") } else dead = 0
+            if (r.hp <= 3) { if (++dead >= 6) throw Stop("HP가 0이에요. 사망한 것 같아요") } else dead = 0
             if (r.hp in 4..pr.hpReturn) { if (++lowHp >= 2) { setStatus("HP 위험 → 귀환"); return } } else lowHp = 0
             if (r.mp <= pr.mpReturn) { if (++lowMp >= 3) { setStatus("MP 부족 → 귀환"); return } } else lowMp = 0
 
@@ -1386,7 +1386,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             if (!r.ats && now() - lastDrop > 6000) {
                 if (atsOffSince == 0L) atsOffSince = now()
                 else if (now() - atsOffSince > 6000) {
-                    if (++atsRetry > 3) throw Stop("ATS가 자꾸 꺼져요 — 남은 ATS 시간을 확인하세요")
+                    if (++atsRetry > 3) throw Stop("ATS가 자꾸 꺼져요. 남은 ATS 시간을 확인해 주세요")
                     press(Spot.ATS, 1500)   // [시간 필요] ATS 켜짐이 아이콘에 반영될 시간 (같은 키라 연달아 누르면 꺼짐 — 6초 뒤 다시 판단)
                     atsOffSince = 0
                 }
@@ -1433,7 +1433,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             val inn = openTalk("TALK_INN") ?: throw Stop("두루마리 목록에서 '말하는 섬 › 여관'을 못 찾았어요")
             svc.tap(inn.x, inn.y)
         }) { find("TALK_INN") == null }
-        if (!gone) throw Stop("말하는 섬 여관으로 이동하지 못했어요 — 말하는 두루마리를 확인하세요")
+        if (!gone) throw Stop("말하는 섬 여관으로 이동하지 못했어요. 말하는 두루마리를 확인해 주세요")
         // 화면이 바뀔 때까지만 기다림: 여관 주인이나 안전존이 보이면 바로, 안 보여도 10초 뒤 진행
         val seen = waitUntil(10_000, 300) { CaptureService.reading?.zone == Zone.SAFE || find(Spot.INNKEEPER.tpl!!) != null }
         DLog.i("  말섬 여관 ${if (seen) "도착" else "도착 표시를 못 봤지만 진행"} (존 점수 ${ZoneReader.last})")
@@ -1498,7 +1498,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         if (waitFor(5000) { it.zone == Zone.SAFE } && inRoomCheck()) { DLog.i("  산 여관열쇠로 방 이동"); return }
         setStatus("셀레나 대화 → 방 또는 홀로 들어간다")
         if (!retryUntil("셀레나 → 대화창", 4000, act = { click(Spot.INNKEEPER, 4000, 0) }) { find(Spot.ENTER_ROOM.tpl!!) != null })
-            throw Stop("'방 또는 홀로 들어간다'를 못 찾았어요 — 셀레나 위치를 확인하세요")
+            throw Stop("'방 또는 홀로 들어간다'를 못 찾았어요. 셀레나 위치를 확인해 주세요")
         click(Spot.ENTER_ROOM, 3000, 0, fallback = false)
         // 방으로 이동하면(셀레나가 안 보이면) 바로 (예전: 2.5초 고정)
         if (!inRoomCheck()) DLog.i("  '방 또는 홀로 들어간다' 뒤에도 셀레나가 보임 — 방 이동 확인 못 함")

@@ -71,14 +71,14 @@ class KeySetupTest {
     private fun walk(size: String = "") {
         val s = Robolectric.buildService(App.service).create().get()
         val k = KeySetup(s); val p = Prefs(s)
-        k.open(); seen("축순  (1 / 12)"); seen("지금 저장된 칸: F2 탭 F11"); picture("${size}1_축순")
+        k.open(); seen("축순  (1 / 12)"); seen("현재 설정: F2 탭 F11"); picture("${size}1_축순")
         check(texts().none { it == "안 씀" }) { "축순은 꼭 필요" }
         // 이미 쓰는 칸 → 알려 주고, 한 번 더 눌러야 저장
-        tap("F9"); seen("이미 '말하는 두루마리'가 쓰는 칸"); tap("저장"); seen("그래도 저장"); picture("${size}2_겹침")
+        tap("F9"); seen("'말하는 두루마리'와 겹치는 칸"); tap("저장"); seen("그대로 저장"); picture("${size}2_겹침")
         check(p.placeText(Spot.TELEPORT) == "F2 탭 F11")
         tap("F1"); tap("F10"); tap("저장")
         check(p.placeText(Spot.TELEPORT) == "F1 탭 F10" && p.stPlace(Stock.TELE) == "F1 탭 F10")
-        seen("말하는 두루마리  (2 / 12)"); seen("✓ 축순 저장했어요: F1 탭 F10")
+        seen("말하는 두루마리  (2 / 12)"); seen("✓ 저장 완료: 축순 F1 탭 F10")
         tap("F3"); tap("건너뛰기"); check(p.placeText(Spot.TALK_SCROLL) == "F2 탭 F9")
         seen("귀환 주문서  (3 / 12)"); tap("안 씀"); tap("저장"); check(!p.isOn(Spot.BUY_RET))
         seen("순간이동  (4 / 12)"); tap("F2"); tap("F7"); seen("F1 탭에 두면 더 빨라요"); tap("저장")
@@ -86,11 +86,11 @@ class KeySetupTest {
         seen("화살  (5 / 12)"); picture("${size}3_화살"); tap("F2"); tap("F8"); tap("저장"); check(p.stPlace(Stock.ARROW) == "F2 탭 F8")
         repeat(4) { tap("건너뛰기") }
         seen("소울  (10 / 12)"); tap("저장"); check(p.key(Spot.SOUL) == Key.NONE)
-        tap("F3"); tap("저장"); seen("단축키를 먼저 눌러 주세요"); tap("F5"); tap("저장"); check(p.placeText(Spot.GHEAL) == "F3 탭 F5")
+        tap("F3"); tap("저장"); seen("단축키를 골라 주세요."); tap("F5"); tap("저장"); check(p.placeText(Spot.GHEAL) == "F3 탭 F5")
         tap("건너뛰기")
         // 마지막 목록 → 틀린 줄을 눌러 고치면 다시 목록으로
-        seen("다 됐어요"); seen("F3 탭 F5"); picture("${size}4_목록")
-        tap("고치기 귀환 주문서"); tap("F12"); tap("저장"); check(p.isOn(Spot.BUY_RET)); seen("다 됐어요")
+        seen("설정 완료"); seen("F3 탭 F5"); picture("${size}4_목록")
+        tap("고치기 귀환 주문서"); tap("F12"); tap("저장"); check(p.isOn(Spot.BUY_RET)); seen("설정 완료")
         tap("완료"); check(!k.isOpen)
         // [종료]: 닫고, 저장한 것은 남음
         k.open(); tap("F1"); tap("F9"); tap("저장"); tap("F2"); tap("종료")
@@ -109,6 +109,7 @@ class KeySetupTest {
         val b = android.graphics.Bitmap.createBitmap(lp.width, lp.height, android.graphics.Bitmap.Config.ARGB_8888)
         v.draw(android.graphics.Canvas(b))
         java.io.File("build/keysetup").apply { mkdirs() }.resolve("$name.png").outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        java.io.ByteArrayOutputStream().also { o -> android.graphics.Bitmap.createScaledBitmap(b, 900, 900 * lp.height / lp.width, true).compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, o) }.toByteArray().let { java.util.Base64.getEncoder().encodeToString(it) }.chunked(3000).forEach { println("IMG|K$name|$it") } // TEMP
         check(body.getChildAt(0).height <= body.height) { "한 화면에 안 들어감" }
     }
 }

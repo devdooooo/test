@@ -43,7 +43,7 @@ class Editor(private val ctx: Context) {
     fun toggle() { if (isOpen) close() else open() }
 
     fun open() {
-        if (!Util.isLandscape(ctx)) { Notice.show(ctx, "가로 화면(게임)에서 편집하세요"); return }
+        if (!Util.isLandscape(ctx)) { Notice.show(ctx, "가로 화면(게임)에서 편집해 주세요"); return }
         if (isOpen) return
         showPanel()
         showMarkers()
@@ -224,13 +224,13 @@ class Editor(private val ctx: Context) {
     private fun updateInfo() {
         val v = info ?: return
         val p = Prefs(ctx)
-        val lines = mutableListOf(if (capture) "📷 켬: 대상이 화면에 보일 때 마커를 그 위에 두고 탭 → 그 자리 이미지 저장(★)" else "끌기 = 옮기기")
-        if (Spot.values().any { it.group == group && it.optional }) lines += "탭 = 켜기/끄기 (흐린 것 = 꺼짐)"
-        lines += "글자·NPC는 이미지로 자동으로 찾아 누르고, 마커는 못 찾았을 때만 씀. 퍼플 버튼은 설정에서 키(F1~F12 등)를 고르면 자동"
+        val lines = mutableListOf(if (capture) "📷 등록할 그림 위에 마커를 두고 탭해 주세요 (등록되면 ★)" else "끌어서 옮기기")
+        if (Spot.values().any { it.group == group && it.optional }) lines += "탭해서 켜기·끄기 (흐리면 꺼짐)"
+        lines += "글자·NPC는 자동으로 찾고, 못 찾을 때만 마커 위치를 눌러요"
         when (group) {
-            Group.ENTER -> lines += "기억 목록 이름이 ##버땅12시와 다르면: 축순으로 목록을 열고 📷 켜고 기억목록 마커를 그 줄에 두고 탭"
-            Group.TOWN -> lines += "여기 마커는 설정에서 키를 '위치 마커'로 고른 것만 보여요"
-            Group.INN -> lines += "추가 1~3: 방을 대여할 때 확인 창 등이 더 뜨면 누를 곳 (탭해서 켜기)"
+            Group.ENTER -> lines += "기억 목록 이름이 '##버땅12시'가 아니면: 축순 목록을 열고 📷 를 켠 뒤, 마커를 첫 줄에 두고 탭해 주세요"
+            Group.TOWN -> lines += "설정에서 '위치 마커'로 고른 버튼만 보여요"
+            Group.INN -> lines += "추가 1~3: 방 대여 때 확인 창이 더 뜨면 누를 곳"
             Group.SENSE -> {
                 lines += "MP·HP바 양 끝, 존 글자, ATS 아이콘 위에 맞추기"
                 lines += "지금: " + (CaptureService.reading?.text() ?: if (CaptureService.active) "읽는 중…" else "▶ 실행 전엔 화면 녹화가 꺼져 있어요")

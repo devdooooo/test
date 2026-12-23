@@ -32,7 +32,7 @@ object App : AppSpec {
     override fun activityCounts(ctx: Context, from: Long): String {
         val c = EventLog.counts(ctx, from)
         fun n(vararg k: EventLog.Kind) = k.sumOf { c[it] ?: 0 }
-        return "회피 ${n(EventLog.Kind.AVOID)} · 맞고 텔포 ${n(EventLog.Kind.HIT)} · 구매 ${n(EventLog.Kind.BUY)} · 판매 ${n(EventLog.Kind.SELL)} · 실패 ${n(EventLog.Kind.FAIL)}"
+        return "회피 ${n(EventLog.Kind.AVOID)} · 피격 텔레포트 ${n(EventLog.Kind.HIT)} · 구매 ${n(EventLog.Kind.BUY)} · 판매 ${n(EventLog.Kind.SELL)} · 실패 ${n(EventLog.Kind.FAIL)}"
     }
 
     /** 녹화 한 편에 맞는 기록 조각: 그 시간의 활동 기록 + 디버그 로그 + 저장된 화면 jpg */
@@ -61,5 +61,5 @@ object App : AppSpec {
     }
 
     override fun groupHelp(g: Group) = if (g == Group.SHOP)
-        "마을 정리(판매·구매): 상점 NPC → 판매/구매 탭 → 물건 줄 → 확인 순서로 눌러요. 물건 줄은 탭해서 켜기 (켠 것만 사고 팔아요)" else null
+        "판매·구매할 물건을 탭해서 켜 주세요" else null
 }

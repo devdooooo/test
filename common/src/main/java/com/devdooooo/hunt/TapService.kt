@@ -693,7 +693,7 @@ abstract class TapService : AccessibilityService() {
             val g = Recorder.galleryOk
             if (recSaving && g != null) {
                 recSaving = false
-                Notice.show(this, if (g) "🎥 녹화를 갤러리에 저장했어요 (동영상 › ${App.folder})" else "갤러리에 저장하지 못했어요 — 설정 › 기록 탭에서 보내기를 써 주세요", long = true)
+                Notice.show(this, if (g) "🎥 녹화를 갤러리에 저장했어요 (동영상 › ${App.folder})" else "갤러리에 저장하지 못했어요. 설정 › 기록 탭에서 보내기를 써 주세요", long = true)
             }
         }
     }
@@ -737,7 +737,7 @@ abstract class TapService : AccessibilityService() {
     fun warnOtherBar() {
         val on = android.provider.Settings.Secure.getString(contentResolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)?.contains("com.devdooooo.${App.otherId}/") == true
         DLog.i("플로팅 바: ${App.hunt} 창 ${barViews.size}개 (동작 중 $compact) · ${App.otherHunt} 접근성 ${if (on) "켜짐" else "꺼짐"}")
-        if (on && !other.otherSupports()) Notice.show(this, "위에 바가 남아 있으면 ${App.otherHunt} 앱의 바예요 — ${App.otherHunt} 앱도 업데이트하면 하나만 보여요", long = true)
+        if (on && !other.otherSupports()) Notice.show(this, "위에 바가 남아 있으면 ${App.otherHunt} 앱의 바예요. ${App.otherHunt} 앱도 업데이트하면 하나만 보여요", long = true)
     }
 
     fun resetOverlay() {

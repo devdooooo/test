@@ -33,10 +33,10 @@ class SetupGuide(ctx: Context, private val onOpen: (Int) -> Unit) : LinearLayout
     private class Step(val body: String, val button: String)
 
     private val steps = listOf(
-        Step("설치된 앱 → ${App.title}을 반드시 한 번 눌러 주세요.\n\"제한된 설정\" 창이 나오면 정상이에요. [확인]을 누르고 돌아오세요.", "접근성 설정 열기"),
-        Step("오른쪽 위 ⋮ → 제한된 설정 허용\n⋮ 안에 이 메뉴가 안 보이면 1번을 먼저 해 주세요.", "앱 정보 열기"),
-        Step("설치된 앱 → ${App.title} → 스위치를 켜고 [허용]\n스위치가 안 켜지면 2번을 다시 해 주세요.", "접근성 설정 다시 열기"),
-        Step("알림을 [허용]해 주세요. 사냥이 멈추면 알려 드려요.", "알림 권한 허용하기"),
+        Step("설치된 앱에서 ${App.title}을 꼭 한 번 눌러 주세요.\n'제한된 설정' 창이 나오면 [확인]을 누르고 돌아오세요.", "접근성 설정 열기"),
+        Step("오른쪽 위 ⋮ 에서 [제한된 설정 허용]을 눌러 주세요.\n메뉴가 없으면 1번을 먼저 해 주세요.", "앱 정보 열기"),
+        Step("설치된 앱에서 ${App.title}을 켜고 [허용]을 눌러 주세요.\n켜지지 않으면 2번을 다시 해 주세요.", "접근성 켜기"),
+        Step("[허용]을 눌러 주세요. 사냥이 멈추면 알려 드려요.", "알림 허용"),
     )
     private val dp = resources.displayMetrics.density
     private fun px(v: Int) = (v * dp).toInt()
@@ -49,10 +49,10 @@ class SetupGuide(ctx: Context, private val onOpen: (Int) -> Unit) : LinearLayout
     fun show(a11y: Boolean, noti: Boolean, saved: Int) {
         removeAllViews(); current = null
         val now = step(a11y, noti, saved)
-        if (now == 0) { done("처음 설정이 모두 끝났어요"); return }
-        if (a11y) done("1~3번 접근성이 켜졌어요")
+        if (now == 0) { done("처음 설정 완료"); return }
+        if (a11y) done("1~3번 완료 · 접근성 켜짐")
         for (n in (if (a11y) 4 else 1)..4) if (n < 4 || !noti) stepBox(n, n == now)
-        if (noti) done("4번 알림이 허용돼 있어요")
+        if (noti) done("4번 완료 · 알림 허용됨")
     }
 
     private fun done(s: String) = addView(text("✓ $s", 15f, MAIN, true), lp(8))
@@ -63,7 +63,7 @@ class SetupGuide(ctx: Context, private val onOpen: (Int) -> Unit) : LinearLayout
             orientation = VERTICAL; setPadding(px(14), px(12), px(14), px(14))
             background = shape(if (on) SOFT else Color.WHITE, 14).apply { setStroke(px(if (on) 2 else 1), if (on) MAIN else LINE) }
         }
-        box.addView(text(if (on) "${n}번  ◀ 지금 할 차례예요" else "${n}번", if (on) 18f else 15f, if (on) MAIN else DARK, true))
+        box.addView(text(if (on) "${n}번  ◀ 지금 하기" else "${n}번", if (on) 18f else 15f, if (on) MAIN else DARK, true))
         box.addView(text(st.body, if (on) 16f else 13.5f, if (on) DARK else GRAY, false).apply { setLineSpacing(0f, 1.25f) }, lp(4))
         if (on) box.addView(picture(n), lp(10))
         box.addView(text("${n}번 ${st.button}", if (on) 17f else 14.5f, if (on) Color.WHITE else MAIN, true).apply {
@@ -82,7 +82,7 @@ class SetupGuide(ctx: Context, private val onOpen: (Int) -> Unit) : LinearLayout
             orientation = VERTICAL; background = shape(0xFFE9ECEA.toInt(), 12); setPadding(px(10), px(8), px(10), px(10))
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
-        pic.addView(text("예시 그림 · 빨간 칸을 누르세요", 12f, RED, true))
+        pic.addView(text("예시 · 빨간 칸을 눌러 주세요", 12f, RED, true))
         when (n) {
             1 -> {
                 pic.addView(text("설치된 앱", 13f, GRAY, true), lp(6))

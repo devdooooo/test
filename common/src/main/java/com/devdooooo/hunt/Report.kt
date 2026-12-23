@@ -208,7 +208,7 @@ class ReportActivity : Activity() {
         }
         if (App.reportSendsVideo && Prefs(this).admin) btn("🎥 최근 녹화 보내기", 0xFF2563EB.toInt()) {
             val f = Recorder.files(this).firstOrNull()
-            if (f == null) Notice.show(this, "저장된 녹화가 없어요 — 플로팅 바 [녹화]를 켜고 ▶ 실행하면 한 ${App.unit}을 녹화해요", long = true)
+            if (f == null) Notice.show(this, "저장된 녹화가 없어요. 플로팅 바 [녹화]를 켜고 ▶ 실행하면 한 ${App.unit}을 녹화해요", long = true)
             else Recorder.share(this, f)
         }
         btn("닫기", App.theme.accent) { finish() }

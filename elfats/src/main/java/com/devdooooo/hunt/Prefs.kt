@@ -46,65 +46,65 @@ enum class Spot(
     val optional: Boolean = false
 ) {
     // 입장·사냥
-    TELEPORT("축순 (사냥터로 가는 주문서)", "축순", Group.ENTER, 2087, 446, key = Key.F11, required = true),
-    BOOKMARK("축순 기억 목록 첫 줄 (##버땅12시)", "기억목록", Group.ENTER, 542, 56, tpl = "BOOKMARK"),
+    TELEPORT("축순", "축순", Group.ENTER, 2087, 446, key = Key.F11, required = true),
+    BOOKMARK("축순 기억 목록 첫 줄", "기억목록", Group.ENTER, 542, 56, tpl = "BOOKMARK"),
     PORTAL("공간의 일그러짐", "일그러짐", Group.ENTER, 1250, 540, tpl = "PORTAL"),
-    OPT_LAND("대화: 버림받은 자들의 땅 (노란 줄)", "버땅선택", Group.ENTER, 590, 518, tpl = "OPT_LAND"),
+    OPT_LAND("대화: 버림받은 자들의 땅", "땅선택", Group.ENTER, 590, 518, tpl = "OPT_LAND"),
     OPT_ABYSS("대화: 버림받은 자들의 땅:심연", "심연선택", Group.ENTER, 620, 544, tpl = "OPT_ABYSS"),
     OPT_STEP("대화: 발을 내딛는다", "발을내딛음", Group.ENTER, 559, 363, tpl = "OPT_STEP"),
     ATS("ATS 켜기/끄기", "ATS", Group.ENTER, 2266, 626, key = Key.ALTG, required = true),
-    TELE("텔레포트 (적 회피·적 찾기)", "텔포", Group.ENTER, 2042, 874, key = Key.F11),
+    TELE("텔레포트", "텔레포트", Group.ENTER, 2042, 874, key = Key.F11),
     // 요정: MP 관리 · 디버프
-    SOUL("소울 (HP → MP)", "소울", Group.ENTER, 1620, 826, key = Key.NONE),
-    HEAL("힐 (0.1초 간격으로 2번)", "힐", Group.ENTER, 1690, 826, key = Key.F6),
+    SOUL("소울", "소울", Group.ENTER, 1620, 826, key = Key.NONE),
+    HEAL("힐", "힐", Group.ENTER, 1690, 826, key = Key.F6),
     GHEAL("익힐", "익힐", Group.ENTER, 1690, 902, key = Key.NONE),
-    DEBUFF_FIX("디버프 해결 (리무브 커스 등)", "디버프해결", Group.ENTER, 1760, 826, key = Key.NONE),
-    INVEN("인벤토리 열기 (Tab — 무기 손상도 확인·숫돌 수리)", "인벤", Group.ENTER, 2120, 72, key = Key.TAB),
-    WHET("숫돌 (무기 수리)", "숫돌", Group.ENTER, 2229, 902, key = Key.F12),
-    RESTART("죽었을 때 리스타트 버튼 (📷 등록하면 이미지로 찾음)", "리스타트", Group.ENTER, 1170, 600, tpl = "RESTART"),
+    DEBUFF_FIX("디버프 해제", "디버프해제", Group.ENTER, 1760, 826, key = Key.NONE),
+    INVEN("인벤토리 (Tab)", "인벤토리", Group.ENTER, 2120, 72, key = Key.TAB),
+    WHET("숫돌", "숫돌", Group.ENTER, 2229, 902, key = Key.F12),
+    RESTART("리스타트 버튼 (사망 시)", "리스타트", Group.ENTER, 1170, 600, tpl = "RESTART"),
 
     // 여관·정비
-    INN_KEY("여관열쇠 (안 써도 됨)", "여관열쇠", Group.TOWN, 2229, 637, key = Key.NONE),
+    INN_KEY("여관열쇠 (선택)", "여관열쇠", Group.TOWN, 2229, 637, key = Key.NONE),
 
     // 여관 가기 (여관열쇠가 안 될 때: 말하는 두루마리 → 말섬 여관 → 셀레나)
     // 퀵슬롯 탭 열기는 F1~F3 고정 (Doo 12/23). 예전에 탭 버튼을 위치 마커로 정해 둔 사람만 그 마커를 씀
-    TALK_TAB("퀵슬롯 F2 탭 열기", "F2탭", Group.INN, 1700, 826, key = Key.F2),
-    TALK_SCROLL("말하는 두루마리", "말두", Group.INN, 1961, 641, key = Key.F9, required = true),
-    TAB_RESET("퀵슬롯 F1 탭 열기", "탭초기화", Group.INN, 1620, 826, key = Key.F1),
-    TAB3("퀵슬롯 F3 탭 열기", "F3탭", Group.INN, 1780, 826, key = Key.F3),
-    TALK_TOWN("두루마리 목록: [오렌] 텔레포터 (보충 마을)", "보충마을", Group.INN, 570, 133, tpl = "TALK_TOWN"),
-    TALK_KENT("두루마리 목록: [켄트] 잡화 상인 (어스 받는 곳)", "켄트", Group.INN, 590, 161, tpl = "TALK_KENT"),
+    TALK_TAB("퀵슬롯 F2 탭", "F2탭", Group.INN, 1700, 826, key = Key.F2),
+    TALK_SCROLL("말하는 두루마리", "두루마리", Group.INN, 1961, 641, key = Key.F9, required = true),
+    TAB_RESET("퀵슬롯 F1 탭", "F1탭", Group.INN, 1620, 826, key = Key.F1),
+    TAB3("퀵슬롯 F3 탭", "F3탭", Group.INN, 1780, 826, key = Key.F3),
+    TALK_TOWN("두루마리 목록: [오렌] 텔레포터", "오렌", Group.INN, 570, 133, tpl = "TALK_TOWN"),
+    TALK_KENT("두루마리 목록: [켄트] 잡화 상인", "켄트", Group.INN, 590, 161, tpl = "TALK_KENT"),
     PARTY("파티 초대", "파티초대", Group.TOWN, 1700, 902, key = Key.F5),
-    PARTY_TARGET("파티 초대: 어스 요정 누르기 (켄트)", "어스요정", Group.TOWN, 1438, 360, tpl = "PARTY_ELF"),
-    TALK_INN("두루마리 목록: 말하는 섬 여관", "말섬여관", Group.INN, 507, 316, tpl = "TALK_INN"),
+    PARTY_TARGET("어스 요정 (켄트)", "어스요정", Group.TOWN, 1438, 360, tpl = "PARTY_ELF"),
+    TALK_INN("두루마리 목록: 말하는 섬 여관", "여관", Group.INN, 507, 316, tpl = "TALK_INN"),
     INNKEEPER("여관 주인 셀레나", "셀레나", Group.INN, 721, 476, tpl = "INNKEEPER"),
     RENT("대화: 방을 대여한다", "방대여", Group.INN, 569, 259, tpl = "RENT"),
     BUY1("대여 후 추가 터치 1", "추가1", Group.INN, 600, 420, optional = true),
     BUY2("대여 후 추가 터치 2", "추가2", Group.INN, 600, 480, optional = true),
     BUY3("대여 후 추가 터치 3", "추가3", Group.INN, 600, 540, optional = true),
     ENTER_ROOM("대화: 방 또는 홀로 들어간다", "방입장", Group.INN, 614, 336, tpl = "ENTER_ROOM"),
-    SHOP_NPC("축순 구매: 트리아 시장에서 상점 검색 여는 곳", "상점검색", Group.INN, 566, 147),
+    SHOP_NPC("트리아 시장 상점 검색", "상점검색", Group.INN, 566, 147),
 
     // 상점 (마을 정리) — 위치는 [위치] › 상점에서 맞춤. 켠 것만 실행
-    SHOP_NPC_E("오렌 잡화상 비우스 (좌표로 누름 — 오렌 텔레포터 도착 자리가 늘 같음)", "비우스", Group.SHOP, 1753, 468),
+    SHOP_NPC_E("오렌 잡화상 비우스", "비우스", Group.SHOP, 1753, 468),
     SHOP_SELL_TAB("상점 대화: Sell", "판매탭", Group.SHOP, 745, 464, tpl = "SELL_BTN"),
     SELL_NALPPA("판매: 날빠", "날빠판매", Group.SHOP, 620, 360, optional = true),
     SELL_MAMUL("판매: 마물의 기운", "마물판매", Group.SHOP, 620, 420, tpl = "SELL_ROW2", optional = true),
     SHOP_BUY_TAB("상점 대화: Buy", "구매탭", Group.SHOP, 595, 464),
-    BUY_ARROW("구매: 화살 (하이네 시반, 이미지로 자동)", "화살구매", Group.SHOP, 620, 360, optional = true),
+    BUY_ARROW("구매: 화살", "화살구매", Group.SHOP, 620, 360, optional = true),
     BUY_TELE("구매: 축순", "축순구매", Group.SHOP, 620, 420, optional = true),
     BUY_WAFER("구매: 와퍼", "와퍼구매", Group.SHOP, 620, 480, optional = true),
-    BUY_RED("구매: 뚱빨 (오렌 비우스, F5 개수 유지)", "뚱빨구매", Group.SHOP, 620, 540, optional = true),
-    BUY_TP("구매: 순간이동 주문서 (오렌 비우스, F11 개수 유지)", "순간이동구매", Group.SHOP, 620, 600, optional = true),
-    BUY_RET("구매: 귀환 주문서·혈맹 귀환 주문서 (오렌 비우스, F12 개수 유지)", "귀환구매", Group.SHOP, 620, 660, optional = true),
-    SHOP_OK("상점 목록: Sell·Buy 확인 버튼", "상점확인", Group.SHOP, 782, 621, tpl = "SELL_OK"),
+    BUY_RED("구매: 체력 회복제", "회복제구매", Group.SHOP, 620, 540, optional = true),
+    BUY_TP("구매: 순간이동 주문서", "순간이동구매", Group.SHOP, 620, 600, optional = true),
+    BUY_RET("구매: 귀환 주문서", "귀환구매", Group.SHOP, 620, 660, optional = true),
+    SHOP_OK("상점 확인 버튼 (Sell·Buy)", "상점확인", Group.SHOP, 782, 621, tpl = "SELL_OK"),
 
     // 감지 (화면 색을 읽는 곳)
     MP_L("MP바 왼쪽 끝", "MP◀", Group.SENSE, 1200, 880),
     MP_R("MP바 오른쪽 끝", "MP▶", Group.SENSE, 1500, 880),
     HP_L("HP바 왼쪽 끝", "HP◀", Group.SENSE, 765, 878),
     HP_R("HP바 오른쪽 끝", "HP▶", Group.SENSE, 1077, 878),
-    ZONE("존 글자 (Safety zone)", "존", Group.SENSE, 1792, 826),
+    ZONE("존 표시 (Safety zone)", "존", Group.SENSE, 1792, 826),
     ATS_ICON("ATS 빨간 아이콘", "ATS표시", Group.SENSE, 1140, 740),
     ARROW_CNT("화살 개수 숫자", "화살수", Group.SENSE, 1700, 980);
 
@@ -131,10 +131,10 @@ enum class Spot(
  */
 enum class Stock(val label: String, val defTab: Int, val defSlot: Int, val defKeep: Int, val defLess: Int, val buy: Spot) {
     ARROW("화살", 1, 7, 10000, 5001, Spot.BUY_ARROW),
-    RED("뚱빨 (체력 회복제)", 1, 5, 100, 100, Spot.BUY_RED),
+    RED("체력 회복제", 1, 5, 100, 100, Spot.BUY_RED),
     TELE("축순", 2, 11, 100, 11, Spot.BUY_TELE),
     TP("순간이동 주문서", 1, 11, 100, 20, Spot.BUY_TP),
-    RET("귀환 주문서 (또는 혈맹 귀환)", 1, 12, 20, 20, Spot.BUY_RET)
+    RET("귀환 주문서", 1, 12, 20, 20, Spot.BUY_RET)
 }
 
 class Prefs(ctx: Context) : PrefsBase(ctx) {

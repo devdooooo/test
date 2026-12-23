@@ -19,7 +19,7 @@ import android.widget.TextView
 
 /** 고른 칸: 퀵슬롯 탭 1~3, 칸 5~12 (null = 아직 모름), [off] = 안 씀 */
 data class SlotPick(val tab: Int, val slot: Int?, val off: Boolean = false) {
-    override fun toString() = if (off) "안 씀" else if (slot == null) "정하지 않음" else "F$tab 탭 F$slot"
+    override fun toString() = if (off) "안 씀" else if (slot == null) "미설정" else "F$tab 탭 F$slot"
 }
 
 /**
@@ -27,18 +27,18 @@ data class SlotPick(val tab: Int, val slot: Int?, val off: Boolean = false) {
  * [spot] = 누르는 행동 (null = 누르지 않고 개수만 셈), [stock] = 개수를 세는 물건, [buy] = '안 씀'이면 같이 끌 구매, [pic] = assets/items 그림
  */
 enum class KeyItem(val label: String, val spot: Spot?, val stock: Stock?, val buy: Spot?, val pic: String?, val help: String, val canOff: Boolean = true, val often: Boolean = false) {
-    TELE("축순", Spot.TELEPORT, Stock.TELE, null, "TELE", "사냥터로 갈 때 써요. 남은 개수도 확인해요.", canOff = false),
-    TALK("말하는 두루마리", Spot.TALK_SCROLL, null, null, "TALK", "마을과 상점으로 갈 때 써요.", canOff = false),
-    RET("귀환 주문서", null, Stock.RET, Spot.BUY_RET, "RET", "남은 개수를 확인해서 모자라면 채워요."),
-    TP("순간이동", Spot.TELE, Stock.TP, Spot.BUY_TP, "TP", "사냥 중에 자리를 옮길 때 써요. 남은 개수도 확인해요.", often = true),
-    ARROW("화살", null, Stock.ARROW, null, "ARROW", "누르지 않고 남은 개수만 확인해요.", canOff = false, often = true),
-    RED("뚱빨 (체력 회복제)", null, Stock.RED, Spot.BUY_RED, "RED", "누르지 않고 남은 개수만 확인해서 모자라면 채워요."),
-    HEAL("힐", Spot.HEAL, null, null, null, "체력이 줄면 써요.", often = true),
-    WHET("숫돌", Spot.WHET, null, null, "WHET", "무기가 손상되면 고칠 때 써요."),
-    PARTY("파티 초대", Spot.PARTY, null, null, "PARTY", "출발 전에 어스를 받으려고 써요."),
-    SOUL("소울", Spot.SOUL, null, null, null, "마나를 채울 때 써요. 없으면 [안 씀]을 눌러 주세요."),
-    GHEAL("익힐", Spot.GHEAL, null, null, null, "소울과 같이 쓰는 힐이에요. 없으면 [안 씀]을 눌러 주세요."),
-    DEBUFF("디버프 해결", Spot.DEBUFF_FIX, null, null, null, "나쁜 마법에 걸리면 풀 때 써요. 없으면 [안 씀]을 눌러 주세요.");
+    TELE("축순", Spot.TELEPORT, Stock.TELE, null, "TELE", "사냥터로 이동해요. 개수도 확인해요.", canOff = false),
+    TALK("말하는 두루마리", Spot.TALK_SCROLL, null, null, "TALK", "마을과 상점으로 이동해요.", canOff = false),
+    RET("귀환 주문서", null, Stock.RET, Spot.BUY_RET, "RET", "개수를 확인하고 자동으로 구매해요."),
+    TP("순간이동", Spot.TELE, Stock.TP, Spot.BUY_TP, "TP", "사냥 중 자리를 옮겨요. 개수도 확인해요.", often = true),
+    ARROW("화살", null, Stock.ARROW, null, "ARROW", "개수만 확인해요.", canOff = false, often = true),
+    RED("체력 회복제", null, Stock.RED, Spot.BUY_RED, "RED", "개수를 확인하고 자동으로 구매해요. 누르지는 않아요."),
+    HEAL("힐", Spot.HEAL, null, null, null, "HP가 줄면 써요.", often = true),
+    WHET("숫돌", Spot.WHET, null, null, "WHET", "손상된 무기를 수리해요."),
+    PARTY("파티 초대", Spot.PARTY, null, null, "PARTY", "출발 전 어스를 받을 때 써요."),
+    SOUL("소울", Spot.SOUL, null, null, null, "MP를 회복해요. 없으면 [안 씀]을 골라 주세요."),
+    GHEAL("익힐", Spot.GHEAL, null, null, null, "소울과 함께 쓰는 힐이에요. 없으면 [안 씀]을 골라 주세요."),
+    DEBUFF("디버프 해제", Spot.DEBUFF_FIX, null, null, null, "나쁜 마법을 풀어요. 없으면 [안 씀]을 골라 주세요.");
 
     /** 지금 저장된 칸 */
     fun saved(p: Prefs): SlotPick = when {
@@ -150,22 +150,22 @@ class KeySetup(private val svc: TapService) {
         val clash = item.clash(p, pick)
         val changed = pick != item.saved(p)
         val (msg, color) = when {
-            warned && pick.slot == null && !pick.off -> "단축키를 먼저 눌러 주세요." to WARN
-            clash != null -> "이미 '$clash'가 쓰는 칸이에요. 다른 칸이면 다시 골라 주세요." to WARN
+            warned && pick.slot == null && !pick.off -> "단축키를 골라 주세요." to WARN
+            clash != null -> "'$clash'${withMark(clash)} 겹치는 칸이에요. 다시 골라 주세요." to WARN
             !changed && done.isNotEmpty() -> "✓ $done" to GOOD
-            changed && item.often && !pick.off && pick.tab != 1 -> "자주 쓰는 것이라 F1 탭에 두면 더 빨라요." to TIP
-            item.spot != null && p.key(item.spot).let { it != Key.NONE && it.slot == null } -> "지금 저장된 키: ${p.key(item.spot).label}" to SOFT
-            else -> "지금 저장된 칸: ${item.saved(p)}" to SOFT
+            changed && item.often && !pick.off && pick.tab != 1 -> "자주 쓰니 F1 탭에 두면 더 빨라요." to TIP
+            item.spot != null && p.key(item.spot).let { it != Key.NONE && it.slot == null } -> "현재 설정: ${p.key(item.spot).label}" to SOFT
+            else -> "현재 설정: ${item.saved(p)}" to SOFT
         }
         col.addView(text(msg, 16f, color, bold = color != SOFT), gap(4))
         // ① 탭
-        col.addView(text("① 게임에서 ${item.label}${objectMark(item.label)} 넣어 둔 퀵슬롯 탭을 눌러 주세요", 16f, Color.WHITE), gap(6))
+        col.addView(text("① ${item.label}${objectMark(item.label)} 넣어 둔 퀵슬롯 탭을 골라 주세요", 16f, Color.WHITE), gap(6))
         val tabs = row()
         for (t in 1..3) tabs.addView(choice("F$t", !pick.off && pick.tab == t) { choose(SlotPick(t, pick.slot)); openGameTab(t, root) }, cell())
         if (item.canOff) tabs.addView(choice("안 씀", pick.off) { choose(pick.copy(off = true)) }, cell())
         col.addView(tabs, gap(3))
         // ② 칸 — 게임 퀵슬롯과 같은 모양 (위 F5~F8, 아래 F9~F12)
-        col.addView(text("② 그 칸의 단축키를 눌러 주세요 (게임과 같은 자리예요)", 16f, Color.WHITE), gap(6))
+        col.addView(text("② 단축키를 골라 주세요 (게임 퀵슬롯과 같은 자리)", 16f, Color.WHITE), gap(6))
         slotViews.clear()
         for (r in 0..1) {
             val line = row()
@@ -173,7 +173,7 @@ class KeySetup(private val svc: TapService) {
             col.addView(line, gap(3))
         }
         show(col, listOf(
-            Btn(if (clash != null && warned) "그래도 저장" else "저장", GOOD_BG) { save(item) },
+            Btn(if (clash != null && warned) "그대로 저장" else "저장", GOOD_BG) { save(item) },
             Btn("건너뛰기", GRAY_BG) { done = ""; next() },
             Btn("종료", RED_BG) { close() }))
         shootSoon(0)
@@ -187,7 +187,7 @@ class KeySetup(private val svc: TapService) {
         if (item.clash(p, pick) != null && !warned) { warned = true; showItem(); return }
         item.save(p, pick)
         DLog.i("[키설정] ${item.label} = $pick")
-        done = "${item.label} 저장했어요: $pick"
+        done = "저장 완료: ${item.label} $pick"
         next()
     }
 
@@ -195,7 +195,7 @@ class KeySetup(private val svc: TapService) {
     private fun showList() {
         val p = Prefs(svc)
         val col = column()
-        col.addView(text("다 됐어요! 틀린 것은 눌러서 고쳐 주세요", 21f, Color.WHITE, bold = true))
+        col.addView(text("설정 완료! 고칠 항목을 눌러 주세요", 21f, Color.WHITE, bold = true))
         for (pair in KeyItem.values().toList().chunked(3)) {
             val line = row()
             for (item in pair) line.addView(LinearLayout(svc).apply {
@@ -211,7 +211,7 @@ class KeySetup(private val svc: TapService) {
             col.addView(line, gap(5))
         }
         if (KeyItem.values().any { it.clash(p, it.saved(p)) != null })
-            col.addView(text("노란색은 같은 칸을 두 가지가 쓰고 있어요.", 15f, WARN), gap(4))
+            col.addView(text("노란색은 칸이 겹친 항목이에요.", 15f, WARN), gap(4))
         show(col, listOf(Btn("처음부터 다시", GRAY_BG) { done = ""; go(0) }, Btn("완료", GOOD_BG) { close() }))
     }
 
@@ -291,3 +291,6 @@ class KeySetup(private val svc: TapService) {
         val ON_BG = App.theme.accent; val GOOD_BG = App.theme.accent; val GRAY_BG = 0xFF495057.toInt(); val RED_BG = 0xFFC92A2A.toInt()
     }
 }
+
+/** 와/과 (앞말의 받침으로) */
+fun withMark(s: String?): String = s?.lastOrNull().let { if (it != null && it in '가'..'힣' && (it - '가') % 28 != 0) "과" else "와" }
