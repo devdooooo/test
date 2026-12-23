@@ -15,11 +15,12 @@ enum class Group(val label: String) {
 }
 
 /** 퍼플 화면 버튼 (이미지로 찾아서 누름). POS = 직접 정한 위치, NONE = 안 씀 */
-enum class Key(val label: String, val tpl: String?) {
+enum class Key(val label: String, val tpl: String?, val minScore: Double = 0.86) {
     NONE("안 씀", null),
     POS("위치 마커", null),
-    ALTG("Alt+G", "KEY_ALTG"),
-    ATS("ATS", "KEY_ATS"),
+    // Alt+G·ATS 글자 버튼은 다른 키보다 그림 일치율이 낮게 나와(글자가 길고 '+'가 섞임) 더 느슨하게 찾음 (Doo 12/23)
+    ALTG("Alt+G", "KEY_ALTG", 0.78),
+    ATS("ATS", "KEY_ATS", 0.78),
     ESC("ESC", "KEY_ESC"),
     F1("F1", "KEY_F1"), F2("F2", "KEY_F2"), F3("F3", "KEY_F3"),
     F5("F5", "KEY_F5"), F6("F6", "KEY_F6"), F7("F7", "KEY_F7"), F8("F8", "KEY_F8"),

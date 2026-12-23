@@ -16,11 +16,12 @@ enum class Group(val label: String) {
 }
 
 /** 퍼플 화면 버튼 (이미지로 찾아서 누름). POS = 직접 정한 위치, NONE = 안 씀 */
-enum class Key(val label: String, val tpl: String?) {
+enum class Key(val label: String, val tpl: String?, val minScore: Double = 0.86) {
     NONE("안 씀", null),
     POS("위치 마커", null),
-    ALTG("Alt+G", "KEY_ALTG"),
-    ATS("ATS", "KEY_ATS"),
+    // Alt+G·ATS 글자 버튼은 다른 키보다 그림 일치율이 낮게 나와(글자가 길고 '+'가 섞임) 더 느슨하게 찾음 (Doo 12/23)
+    ALTG("Alt+G", "KEY_ALTG", 0.78),
+    ATS("ATS", "KEY_ATS", 0.78),
     ESC("ESC", "KEY_ESC"),
     TAB("Tab", "KEY_TAB"),
     F1("F1", "KEY_F1"), F2("F2", "KEY_F2"), F3("F3", "KEY_F3"),
@@ -138,7 +139,8 @@ enum class Stock(val label: String, val defTab: Int, val defSlot: Int, val defKe
 
 class Prefs(ctx: Context) : PrefsBase(ctx) {
     override fun onByDefault(s: Spot) = s == Spot.BUY_ARROW || s == Spot.SELL_NALPPA || s == Spot.SELL_MAMUL || s == Spot.BUY_RED || s == Spot.BUY_TELE || s == Spot.BUY_TP || s == Spot.BUY_RET
-    override val forgetMissingKeys get() = true
+    // 이번 [키찾기]에서 못 찾아도 전에 저장한 위치는 지우지 않음 (Alt+G를 한 번 놓쳐 멈추던 문제, Doo 12/23)
+    override val forgetMissingKeys get() = false
 
     fun stTab(s: Stock) = i("st_tab_${s.name}", s.defTab).coerceIn(1, 3)
     fun setStTab(s: Stock, v: Int) = pi("st_tab_${s.name}", v.coerceIn(1, 3))

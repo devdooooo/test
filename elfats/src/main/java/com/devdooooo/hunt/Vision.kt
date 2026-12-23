@@ -265,7 +265,7 @@ object Vision : VisionBase() {
         val out = LinkedHashMap<Key, Hit>()
         val near = 30 * bestSc * m.s
         for ((k, s, h) in all) {
-            if (s < 0.86) continue
+            if (s < k.minScore) continue
             if (out.values.none { abs(it.x - h.x) < near && abs(it.y - h.y) < near }) out[k] = h
         }
         return out
