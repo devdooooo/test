@@ -231,7 +231,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         try {
             while (svc.front.leftGame) {
                 if (!CaptureService.active) throw Stop("화면 녹화가 꺼졌어요. ▶ 를 다시 눌러 녹화를 허용해 주세요")
-                if (svc.front.away && !shown) { shown = true; setStatus("⏸ 일시정지 — 퍼플로 돌아오면 이어서 해요") }
+                if (svc.front.away && !shown) { shown = true; setStatus("⏸ 일시정지 · 퍼플로 돌아오면 이어서 해요") }
                 delay(200)
             }
             // 다른 앱 화면의 판독이 남아 있지 않게 새 게임 화면이 두 장 들어올 때까지 (최대 1.5초)
@@ -659,13 +659,13 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val listed = retryUntil("Sell → 판매 목록", 5000, act = {
             waitHit("SELL_BTN", 4000)?.let { svc.tap(it.x, it.y) }
         }) { find("SELL_OK") != null }
-        if (!listed) { noteFail("날빠 판매 실패 — 판매 목록이 안 열림 (Sell 버튼 ${Vision.last["SELL_BTN"]})"); DLog.shot("sell_nolist"); closeWindows(); return }
+        if (!listed) { noteFail("날빠 판매 실패 · 판매 목록이 안 열림 (Sell 버튼 ${Vision.last["SELL_BTN"]})"); DLog.shot("sell_nolist"); closeWindows(); return }
         val sold = markSellRows(if (p.sellMamul) listOf("SELL_ROW", "SELL_ROW2") else listOf("SELL_ROW"), t)
         val rows = sold["SELL_ROW"] ?: 0; val mamul = sold["SELL_ROW2"] ?: 0
         if (rows + mamul == 0) { DLog.i("  날빠·마물 없음 — 판매 안 함"); closeWindows(); return }
         setStatus("$t · 날빠 $rows · 마물의 기운 $mamul")
         val ok = find("SELL_OK")
-        if (ok == null) { noteFail("날빠 판매 실패 — 목록 아래 'Sell' 못 찾음"); closeWindows(); return }
+        if (ok == null) { noteFail("날빠 판매 실패 · 목록 아래 'Sell' 못 찾음"); closeWindows(); return }
         svc.tap(ok.x, ok.y)
         // 판매 목록이 닫히면 바로 (예전: 1.2초 고정 + 3초)
         waitUntil(5000, 250) { find("SELL_OK") == null }
@@ -733,7 +733,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val scrollNeed = if (scroll == null) 0 else buyNeed("축순", scrollSlot, scroll, pr.scrollMin, pr.buyCount)
         if (items.isNotEmpty()) {
             setStatus("턴 ${turn + 1} · 주문서 구매 (${items.joinToString(" · ") { it.goods.label }})")
-            if (!openBius("주문서 구매")) { noteFail("주문서 구매 실패 — 비우스에 이동 실패 → 이번 구매 건너뜀"); closeWindows() }
+            if (!openBius("주문서 구매")) { noteFail("주문서 구매 실패 · 비우스 이동 실패 → 이번 구매 건너뜀"); closeWindows() }
             else {
                 nearBius = true
                 buyAllAtBius(items)
@@ -764,7 +764,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             if (waitFor(10_000) { it.zone == Zone.SAFE }) { pause(p.talkWait.toLong()); arrived = true; break }
             closeWindows()
         }
-        if (!arrived) { noteFail("$t 실패 — 오렌에 이동 실패"); return false }
+        if (!arrived) { noteFail("$t 실패 · 오렌 이동 실패"); return false }
         for (n in 0 until 3) {
             setStatus("$t · 잡화상 비우스 대화 (${n + 1}/3)")
             // 오렌 텔레포터 도착 위치가 늘 같아서 비우스는 좌표로 누름 ([위치] › '비우스'로 조정)
@@ -772,7 +772,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             if (waitHit("BIUS_TITLE", 3000) != null) return true
             closeWindows()
         }
-        noteFail("$t 실패 — 비우스 대화창이 안 열림"); closeWindows()
+        noteFail("$t 실패 · 비우스 대화창이 안 열림"); closeWindows()
         return false
     }
 
@@ -888,7 +888,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         repeat(2) {
             if (asked) return@repeat
             val row = waitHit("RES_ROW", 3000)   // 예전: 바로 한 번 + 0.8초 뒤 한 번
-            if (row == null) { DLog.i("  검색 결과에 축순 줄이 없음 — 최고 ${Vision.last["RES_ROW"]}"); return@repeat }
+            if (row == null) { DLog.i("  검색 결과에 축순 줄이 없음 · 최고 ${Vision.last["RES_ROW"]}"); return@repeat }
             svc.doubleTap(row.x, row.y)
             // 첫 더블클릭에 창이 뜨면 두 번째는 안 누름 (예전: 0.35초 뒤 무조건 한 번 더)
             if (!waitTpl("YES_NO", 1200)) svc.doubleTap(row.x, row.y)
@@ -953,7 +953,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             var opened = false
             for (i in 0 until 3) {
                 val npc = waitHit("ORA_NPC", 3000)
-                if (npc == null) { DLog.i("  오라클 못 찾음 — 최고 ${Vision.last["ORA_NPC"]}"); DLog.shot("notfound_ORA_NPC"); break }
+                if (npc == null) { DLog.i("  오라클 못 찾음 · 최고 ${Vision.last["ORA_NPC"]}"); DLog.shot("notfound_ORA_NPC"); break }
                 svc.tap(npc.x, npc.y)
                 if (waitHit("ORA_TITLE", 2500) != null) { opened = true; break }
             }
@@ -1093,7 +1093,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             safe = waitFor(8000) { it.zone == Zone.SAFE }
         }
         if (!safe) DLog.shot("time_over_noreturn", force = true)
-        throw Stop("오늘 ATS 이용 시간을 다 썼어요 (매일 오전 6시 초기화) — 귀환하고 멈췄어요", done = true)
+        throw Stop("오늘 ATS 이용 시간을 다 썼어요 (매일 오전 6시 초기화) · 귀환하고 멈췄어요", done = true)
     }
 
     /** 발을 내딛은 뒤 ATS 켜기 → 5초 안에 'ATS 남은시간' 글자가 보이면 입장 확인 */

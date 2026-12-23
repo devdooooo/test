@@ -121,7 +121,7 @@ class MainActivity : SettingsActivity() {
         num(etc, "최대 턴 (0 = 무제한)", p.maxTurns) { p.maxTurns = it.coerceIn(0, 999) }
         num(etc, "두루마리 이동 대기 (1000 = 1초)", p.talkWait) { p.talkWait = it.coerceIn(1000, 20000) }
         num(etc, "방 대여 후 터치 간격 (1000 = 1초)", p.buyGap) { p.buyGap = it.coerceIn(300, 10000) }
-        toggle(etc, "퍼플에서만 플로팅 바 표시 (벗어나면 일시정지)", p.purpleOnly) { p.purpleOnly = it }
+        toggle(etc, "퍼플에서만 플로팅 바 표시\n(벗어나면 일시정지)", p.purpleOnly) { p.purpleOnly = it }
         toggle(etc, "정지 시 진동", p.vibrate) { p.vibrate = it }
         toggle(etc, "정지 시 알림음", p.sound) { p.sound = it }
 
@@ -197,7 +197,7 @@ class MainActivity : SettingsActivity() {
 
     override val subtitle = "리니지 클래식 ATS 턴사냥"
     override fun barShownText() = if (p.purpleOnly) "✓ 플로팅 바 켜짐 (퍼플에서만 표시)" else "✓ 플로팅 바 켜짐"
-    override val barHiddenText = "플로팅 바 꺼짐 — '플로팅 바 다시 띄우기'"
+    override val barHiddenText = "플로팅 바 꺼짐 · 아래 [플로팅 바 다시 띄우기]"
     override fun barReopenedText() = if (p.purpleOnly) "퍼플을 열면 화면 위쪽 가운데에 나와요" else super.barReopenedText()
     override val tabs = listOf("🏠" to "홈", "🎮" to "퍼플 버튼", "⚙️" to "사냥 설정", "📊" to "기록", "🖼️" to "이미지")
 

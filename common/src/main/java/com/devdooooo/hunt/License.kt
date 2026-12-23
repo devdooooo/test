@@ -206,7 +206,7 @@ object License {
     fun statusText(ctx: Context): String = when {
         isBlocked(ctx) -> "⛔ 사용 중지된 기기예요. 관리자에게 문의해 주세요"
         isLicensed(ctx) -> "✓ 인증됨 · ${fmt(bestExpiry(ctx) ?: "")}까지 (${daysLeft(ctx)}일 남음)"
-        hasServer(ctx) && !serverFresh(ctx) -> "📡 인터넷 연결 후 [다시 확인]을 눌러 주세요"
+        hasServer(ctx) && !serverFresh(ctx) -> "📡 인터넷을 연결하고 인증을 확인해 주세요"
         savedInfo(ctx) != null -> "⌛ 인증 만료 (${fmt(savedInfo(ctx)!!.expiry)})"
         trialLeft(ctx) > 0 -> "체험 중 · ${trialLeft(ctx)}${App.unit} 남음 (전체 ${TRIAL_TURNS}${App.unit})"
         else -> "체험 ${TRIAL_TURNS}${App.unit}이 끝났어요. 인증이 필요해요"

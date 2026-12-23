@@ -551,7 +551,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 Phase.HUNT -> {
                     debuffBack = false
                     hunt(); huntEndAt = now()
-                    EventLog.add(svc, EventLog.Kind.RETURN, "귀환 — $backReason (사냥 ${(huntEndAt - huntStartAt) / 60_000}분)")
+                    EventLog.add(svc, EventLog.Kind.RETURN, "귀환 · $backReason (사냥 ${(huntEndAt - huntStartAt) / 60_000}분)")
                     Phase.BACK
                 }
                 Phase.BACK -> {
@@ -617,7 +617,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
 
     /** ATS 꺼짐·사냥 시간: ATS 끄기 → 말하는 두루마리 › 말하는 섬 여관 → 멈추고 알림 */
     private suspend fun innAndStop(why: String): Nothing {
-        val msg = "$why — ATS 시간을 확인해주세요"
+        val msg = "$why · ATS 시간을 확인해주세요"
         DLog.i("⛔ $msg → 말하는 섬 여관"); DLog.shot("inn_stop", force = true)
         EventLog.add(svc, EventLog.Kind.FAIL, "$msg (말하는 섬 여관으로 이동 후 멈춤)")
         runCatching { if (read().ats) { setStatus("ATS 끄기"); press(Spot.ATS, 300); waitFor(3000) { !it.ats } } }
@@ -680,7 +680,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         if (!pr.partyOn || !pr.isOn(Spot.PARTY)) return
         setStatus("어스 · 말하는 두루마리 → 켄트")
         if (!openTalk("TALK_KENT") || !tapTpl("TALK_KENT", 1500, 300)) {
-            EventLog.add(svc, EventLog.Kind.FAIL, "어스 건너뜀 — 두루마리 즐겨찾기에서 '[켄트] 잡화 상인'을 못 찾음")
+            EventLog.add(svc, EventLog.Kind.FAIL, "어스 건너뜀 · 두루마리 즐겨찾기에서 '[켄트] 잡화 상인'을 못 찾음")
             closeWindows(); return
         }
         arrive()
@@ -842,7 +842,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         repeat(2) {
             if (asked) return@repeat
             val row = waitHit("RES_ROW", 2500)
-            if (row == null) { DLog.i("  검색 결과에 축순 줄이 없음 — 최고 ${Vision.last["RES_ROW"]}"); return@repeat }
+            if (row == null) { DLog.i("  검색 결과에 축순 줄이 없음 · 최고 ${Vision.last["RES_ROW"]}"); return@repeat }
             svc.doubleTap(row.x, row.y); pause(350)
             svc.doubleTap(row.x, row.y)
             asked = waitTpl("YES_NO", 3000)
@@ -904,7 +904,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             var opened = false
             for (i in 0 until 3) {
                 val npc = waitHit("ORA_NPC", 3000)
-                if (npc == null) { DLog.i("  오라클 못 찾음 — 최고 ${Vision.last["ORA_NPC"]}"); DLog.shot("notfound_ORA_NPC"); break }
+                if (npc == null) { DLog.i("  오라클 못 찾음 · 최고 ${Vision.last["ORA_NPC"]}"); DLog.shot("notfound_ORA_NPC"); break }
                 svc.tap(npc.x, npc.y)
                 if (waitHit("ORA_TITLE", 2500) != null) { opened = true; break }
             }
@@ -1308,7 +1308,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             else if (now() - outSince > 5000) throw Stop("사냥터 밖으로 나왔어요 (${r.zone.label}). 이용 시간 종료·사망 여부를 확인해 주세요")
 
             // ---- 귀환 조건 (귀환 후 마을 준비부터 다시) ----
-            if (r.hp <= 3) { if (++dead >= 6) throw Died("💀 사냥 중 HP 0 — 사망한 것 같아요") } else dead = 0
+            if (r.hp <= 3) { if (++dead >= 6) throw Died("💀 사냥 중 HP 0 · 사망한 것 같아요") } else dead = 0
             // HP 위험: 바로 귀환 (판독 한 번 흔들림만 거름)
             if (r.hp in 4..pr.hpReturn) { backReason = "HP 위험 ${r.hp}%"; setStatus("HP 위험 → 바로 귀환"); return }
             // 화살 개수: 3초마다 읽어서 2번 연속 기준 이하면 보충하러. ATS가 꺼져 보이면 화살이 주는지 보려고 늘 1초마다
@@ -1323,7 +1323,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     if (arrowTab1 && arrowDoubts < 10) openTab(1)   // 다른 탭이 열려 있어서 다른 물건을 읽었을 수 있음
                     DLog.i("  화살 개수가 이상함: $raw (직전 ${if (arrows >= 0) arrows else "?"}) → 다시 읽기 $arrowDoubts")
                     if (!arrowNow && arrowDoubts < 10) lastArrowRead = now() - 27_000L
-                    if (arrowDoubts == 10) EventLog.add(svc, EventLog.Kind.FAIL, "화살 숫자를 계속 못 읽음 ($raw) — 사냥은 계속", listOfNotNull(Vision.cropSlots()))
+                    if (arrowDoubts == 10) EventLog.add(svc, EventLog.Kind.FAIL, "화살 숫자를 계속 못 읽음 ($raw) · 사냥은 계속", listOfNotNull(Vision.cropSlots()))
                 } else arrowDoubts = 0
                 arrowSeen = n != null
                 if (n != null) {
@@ -1580,7 +1580,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     private suspend fun repairWeapon(want: Int) {
         setStatus("숫돌로 무기 수리 (손상도 $want)")
         if (p.key(Spot.WHET) == Key.NONE) { EventLog.add(svc, EventLog.Kind.FAIL, "숫돌 수리: 숫돌 키가 '안 씀'이에요 (설정 › 숫돌)"); return }
-        if (!openInv()) { EventLog.add(svc, EventLog.Kind.FAIL, "숫돌 수리 실패 — 인벤토리가 안 열림"); return }
+        if (!openInv()) { EventLog.add(svc, EventLog.Kind.FAIL, "숫돌 수리 실패 · 인벤토리가 안 열림"); return }
         var cur = readWeaponDamage() ?: want
         val start = cur
         var tries = 0
@@ -1609,7 +1609,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         tabReset()
         closeInv()
         if (cur < start) EventLog.add(svc, EventLog.Kind.INFO, "숫돌 수리: 손상도 $start → $cur (숫돌 ${tries}개)")
-        else EventLog.add(svc, EventLog.Kind.FAIL, "숫돌 수리가 안 됨 (손상도 $start 그대로) — 숫돌 쓰는 순서를 녹화해 주세요")
+        else EventLog.add(svc, EventLog.Kind.FAIL, "숫돌 수리가 안 됨 (손상도 $start 그대로) · 숫돌 쓰는 순서를 녹화해 주세요")
     }
 
     /** 힐 2번: 퀵슬롯 탭 → 힐 → 0.1초 → 힐 */
@@ -1668,7 +1668,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val toBuy = needs.filterValues { it > 0 }
         EventLog.add(svc, EventLog.Kind.INFO, "개수 확인: " + have.keys.sortedBy { it.ordinal }.joinToString(" · ") { st ->
             "${st.label.substringBefore(" (")} ${have[st] ?: "?"}/${pr.stKeep(st)}${if ((needs[st] ?: 0) > 0) " → 구매" else if (st in unsure) " → 개수 확인 실패" else " ✓"}"
-        } + if (toBuy.isEmpty()) " — 살 것 없음" else "")
+        } + if (toBuy.isEmpty()) " · 살 것 없음" else "")
 
         // 판매: 날빠는 이미지로 찾아서 (오렌 잡화상 비우스 › Sell › 목록 맨 밑 › '날이 빠진 무기' 줄마다 ▲ › Sell)
         // 오렌 비우스 한 번에: 날빠·마물 팔기 + 뚱빨·순간이동·귀환 사기 — 팔 것(켜짐)이나 살 게 있을 때만
@@ -1702,7 +1702,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             val cnt = pr.buyCnt(b)
             val name = b.label.removePrefix("구매: ")
             setStatus("마을 정리 · $name ${cnt}개 구매")
-            if (!openShop()) { EventLog.add(svc, EventLog.Kind.FAIL, "$name 구매 실패 — 잡화상 대화창이 안 열림"); continue }
+            if (!openShop()) { EventLog.add(svc, EventLog.Kind.FAIL, "$name 구매 실패 · 잡화상 대화창이 안 열림"); continue }
             svc.tapSpot(Spot.SHOP_BUY_TAB); pause(gap)
             svc.tapSpot(b); pause(gap / 2)
             // 개수 입력칸이 뜨면 바로 입력
@@ -1771,7 +1771,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         }
         closeWindows()
         if (buys > 0) EventLog.add(svc, EventLog.Kind.BUY, "$label ${boughtUnits}개(${boughtUnits * per}발) 구매 · ${buys}번 (${have}발 → ${keep}발까지, 하이네 시반)")
-        if (left >= per) { EventLog.add(svc, EventLog.Kind.FAIL, "$label 구매 덜 됨 — 아직 ${left}발 모자람"); return false }
+        if (left >= per) { EventLog.add(svc, EventLog.Kind.FAIL, "$label 구매 덜 됨 · 아직 ${left}발 모자람"); return false }
         return true
     }
 
@@ -1793,7 +1793,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     if (waitTpl("ARROW_TITLE", 3000)) { opened = true; break }
                 }
             }
-            if (!opened) { DLog.i("  시반 대화창 안 열림 — NPC ${Vision.last["ARROW_NPC"]}"); DLog.shot("arrow_nonpc"); closeWindows(); return Bought.RETRY }
+            if (!opened) { DLog.i("  시반 대화창 안 열림 · NPC ${Vision.last["ARROW_NPC"]}"); DLog.shot("arrow_nonpc"); closeWindows(); return Bought.RETRY }
         }
         setStatus("화살 구매")
         // Buy → 구매 목록 확인 (안 열리면 Buy 다시, 최대 3번). 예전: 누르고 0.8초 고정 → 목록 기다림
@@ -1839,21 +1839,21 @@ class Hunter(svc: TapService) : HunterBase(svc) {
 
     /** 날빠(날이 빠진 무기) 판매 */
     private suspend fun sellNalppa() {
-        if (!openShop()) { EventLog.add(svc, EventLog.Kind.FAIL, "날빠 판매 실패 — 잡화상 대화창이 안 열려요 ([위치] › 상점 › 상점NPC 마커 확인)"); return }
+        if (!openShop()) { EventLog.add(svc, EventLog.Kind.FAIL, "날빠 판매 실패 · 잡화상 대화창이 안 열려요 ([위치] › 상점 › 상점NPC 마커 확인)"); return }
         setStatus("판매")
         // Sell → 판매 목록 확인 (안 열리면 다시, 최대 3번). 예전: 0.8초 고정 → 목록 기다림 → 0.4초 고정
-        if (find("SELL_BTN") == null && !waitTpl("SELL_BTN", 3000)) { EventLog.add(svc, EventLog.Kind.FAIL, "날빠 판매 실패 — 'Sell' 버튼을 못 찾음"); closeWindows(); return }
+        if (find("SELL_BTN") == null && !waitTpl("SELL_BTN", 3000)) { EventLog.add(svc, EventLog.Kind.FAIL, "날빠 판매 실패 · 'Sell' 버튼을 못 찾음"); closeWindows(); return }
         if (!actUntil("판매 목록", 4000, act = { tapTpl("SELL_BTN", 1500, 0) }, ok = { find("SELL_OK") != null })) {
-            EventLog.add(svc, EventLog.Kind.FAIL, "날빠 판매 실패 — 판매 목록이 안 열림"); DLog.shot("sell_nolist"); closeWindows(); return }
+            EventLog.add(svc, EventLog.Kind.FAIL, "날빠 판매 실패 · 판매 목록이 안 열림"); DLog.shot("sell_nolist"); closeWindows(); return }
         val pr = p
         val sold = markSellRows(listOfNotNull("SELL_ROW".takeIf { pr.isOn(Spot.SELL_NALPPA) }, "SELL_ROW2".takeIf { pr.isOn(Spot.SELL_MAMUL) }), "판매")
         val rows = sold["SELL_ROW"] ?: 0; val mamul = sold["SELL_ROW2"] ?: 0
         if (rows + mamul == 0) {
-            EventLog.add(svc, EventLog.Kind.INFO, "팔 날빠·마물 없음 — 판매 안 함")
+            EventLog.add(svc, EventLog.Kind.INFO, "팔 날빠·마물 없음 · 판매 안 함")
             closeWindows(); return
         }
         setStatus("판매 · 날빠 $rows · 마물의 기운 $mamul")
-        if (!tapTpl("SELL_OK", 2000, 0)) { EventLog.add(svc, EventLog.Kind.FAIL, "날빠 판매 실패 — 목록 아래 'Sell'을 못 찾음"); closeWindows(); return }
+        if (!tapTpl("SELL_OK", 2000, 0)) { EventLog.add(svc, EventLog.Kind.FAIL, "날빠 판매 실패 · 목록 아래 'Sell'을 못 찾음"); closeWindows(); return }
         // 목록이 닫히면 판매 완료
         val end = now() + 3000
         while (now() < end && find("SELL_OK") != null) pause(250)

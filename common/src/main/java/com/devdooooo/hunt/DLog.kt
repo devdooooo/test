@@ -194,7 +194,7 @@ object DLog {
         val i = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
             type = "*/*"
             putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-            putExtra(Intent.EXTRA_TEXT, "${App.title} 디버그 기록 — 실패 원인 찾아줘")
+            putExtra(Intent.EXTRA_TEXT, "${App.title} 디버그 기록 · 실패 원인 찾아줘")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         ctx.startActivity(Intent.createChooser(i, "디버그 기록 보내기").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

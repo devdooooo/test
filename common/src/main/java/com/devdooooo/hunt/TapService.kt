@@ -675,8 +675,8 @@ abstract class TapService : AccessibilityService() {
         Recorder.armed = !Recorder.armed
         if (Recorder.armed && hunter.running) Recorder.start(this)   // 이미 실행 중이면 지금부터 이번 사이클 끝까지
         Notice.show(this, if (!Recorder.armed) "녹화 꺼짐"
-            else if (Recorder.on) "녹화 시작 — 이번 사이클이 끝나면 자동으로 멈춰요"
-            else "녹화 켜짐 — ▶ 실행하면 처음부터 한 사이클 끝날 때까지 녹화해요", long = true)
+            else if (Recorder.on) "녹화 시작 · 이번 사이클이 끝나면 자동으로 멈춰요"
+            else "녹화 켜짐 · ▶ 실행하면 처음부터 한 사이클 끝날 때까지 녹화해요", long = true)
         refreshRec()
     }
 

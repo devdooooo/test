@@ -18,7 +18,7 @@ class SettingsPage {
     /** 사냥(턴) 설정 탭의 카드 */
     fun card(title: String): ViewGroup {
         fun every(v: View): List<View> = listOf(v) + if (v is ViewGroup) (0 until v.childCount).flatMap { every(v.getChildAt(it)) } else emptyList()
-        val t = every(a.window.decorView).filterIsInstance<TextView>().first { it.text.toString() == title }
+        val t = every(a.window.decorView).filterIsInstance<TextView>().filter { it.text.toString() == title }.let { l -> l.firstOrNull { (it.parent as View).contentDescription?.startsWith("$title, ") == true } ?: l.first() }
         return t.parent.parent as ViewGroup
     }
     fun texts(v: View) = all(v).filterIsInstance<TextView>().map { it.text.toString() }

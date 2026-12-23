@@ -16,7 +16,7 @@ object MonsterEye {
     }.getOrDefault(false).also { checked = it }
 
     fun statusText(ctx: Context): String =
-        if (ready(ctx)) "✓ 몬스터 학습 모델 있음" else "학습 모델 아직 없음 — [학습]으로 사진을 모아 보내 주세요 (그 전엔 맞으면 텔레포트만 동작)"
+        if (ready(ctx)) "✓ 몬스터 학습 모델 있음" else "지금은 공격받으면 텔레포트만 해요."
 
     /** 지금 화면에 적 몬스터가 보이면 이름, 없으면 null */
     fun detect(ctx: Context): String? {

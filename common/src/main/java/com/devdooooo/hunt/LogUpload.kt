@@ -73,7 +73,7 @@ object LogUpload {
                 rc == 200 || rc == 302
             }.getOrDefault(false)
             DLog.i(if (ok) "📤 최근 기록 서버로 보냄 (${body.size / 1024}KB)" else "📤 최근 기록 보내기 실패")
-            done(ok, if (ok) "보냈어요. 관리자가 확인할게요 (7일 보관)" else "보내기 실패 — 인터넷 연결을 확인해 주세요")
+            done(ok, if (ok) "보냈어요. 관리자가 확인할게요 (7일 보관)" else "보내기 실패 · 인터넷 연결을 확인해 주세요")
         }.start()
     }
 }

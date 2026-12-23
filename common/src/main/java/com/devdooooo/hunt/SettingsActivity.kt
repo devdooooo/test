@@ -89,7 +89,7 @@ abstract class SettingsActivity : Activity() {
         // 설정 화면에서 돌아왔으면 다음에 할 단계가 보이게
         if (setupOpened) { setupOpened = false; setupGuide.post { setupGuide.current?.let { it.requestRectangleOnScreen(android.graphics.Rect(0, 0, it.width, it.height)) } } }
         val lines = mutableListOf<String>()
-        lines += if (a11y) "✓ 접근성 켜짐" else "✗ 접근성 꺼짐 — 처음 설정 ${SetupGuide.step(false, false, p.setupStep)}번을 해 주세요"
+        lines += if (a11y) "✓ 접근성 켜짐" else "✗ 접근성 꺼짐 · 처음 설정 ${SetupGuide.step(false, false, p.setupStep)}번을 해 주세요"
         if (a11y) lines += if (TapService.instance?.overlayShown == true) barShownText() else barHiddenText
         val miss = p.missing()
         lines += if (miss.isEmpty()) "✓ 버튼 설정 완료" else "✗ 버튼 설정 필요: " + miss.joinToString(", ")
@@ -103,7 +103,7 @@ abstract class SettingsActivity : Activity() {
                 Vision.hasUser(this, s.tpl!!) -> "★ 등록한 이미지"
                 else -> "기본 이미지"
             }
-            "  ${s.label} — $st"
+            "  ${s.label} · $st"
         }
         keyButtons.forEach { (sp, tv) -> tv.text = keyText(sp) }
         logText.text = DLog.sizeText()
@@ -397,7 +397,7 @@ abstract class SettingsActivity : Activity() {
 
     protected fun onOff(v: Boolean) = if (v) "켜짐" else "꺼짐"
     /** 접힌 줄에 보이는 개수 유지 값 */
-    protected fun keepText(on: Boolean, less: Int, keep: Int) = if (on && less > 0) "${less}개 미만 → ${keep}개" else "꺼짐"
+    protected fun keepText(on: Boolean, less: Int, keep: Int) = if (on && less > 0) "$less 미만 → $keep" else "꺼짐"
     /** 여러 물건을 한 줄로 줄여 보일 때: 이름과 채울 개수 */
     protected fun keepShort(name: String, on: Boolean, less: Int, keep: Int) = if (on && less > 0) "$name $keep" else "$name 꺼짐"
 

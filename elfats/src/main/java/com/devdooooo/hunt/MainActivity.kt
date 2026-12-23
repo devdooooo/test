@@ -76,7 +76,7 @@ class MainActivity : SettingsActivity() {
         val back = fold("귀환 · 사냥 시간") { "HP ${p.hpReturn}% 이하" + (if (p.arrowMin > 0) " · 화살 ${p.arrowMin}발 이하" else "") + "면 귀환" }
         num(back, "귀환 HP (% 이하)", p.hpReturn) { p.hpReturn = it.coerceIn(0, 95) }
         num(back, "귀환 화살 (발 이하, 0 = 끔)", p.arrowMin) { p.arrowMin = it.coerceIn(0, 99999) }
-        num(back, "화살이 줄지 않으면 텔레포트 (초, 0 = 끔)", p.arrowIdleSec) { p.arrowIdleSec = it.coerceIn(0, 120) }
+        num(back, "화살이 줄지 않으면 텔레포트\n(초, 0 = 끔)", p.arrowIdleSec) { p.arrowIdleSec = it.coerceIn(0, 120) }
         num(back, "최대 사냥 시간 (분, 0 = 끔)", p.huntMaxMin) { p.huntMaxMin = it.coerceIn(0, 600) }
         num(back, "사망 후 대기 (분)", p.deathWaitMin) { p.deathWaitMin = it.coerceIn(0, 120) }
         toggle(back, "여관열쇠 쓰기 전 ATS 끄기", p.atsOffBeforeReturn) { p.atsOffBeforeReturn = it }
@@ -102,7 +102,7 @@ class MainActivity : SettingsActivity() {
         debuff.addView(sub("사일런스 · 커스 패럴라이즈 · 디케이 포션"))
         title(debuff, "감지하면")
         pickOne(debuff, listOf("바로 귀환", "텔레포트 후 해제"), p.debuffMode.coerceIn(0, 1)) { p.debuffMode = it }
-        debuff.addView(sub("해제되지 않으면 귀환해요."))
+        debuff.addView(sub("텔레포트 후에도 해제되지 않으면 귀환해요."))
         num(debuff, "마을 최대 대기 (분)", p.debuffWaitMin) { p.debuffWaitMin = it.coerceIn(1, 60) }
 
         val dmg = fold("무기 수리") { if (p.dmgOn) "손상도 ${p.dmgMin} 이상 · ${p.dmgSec}초마다 확인" else "꺼짐" }
@@ -135,7 +135,7 @@ class MainActivity : SettingsActivity() {
         val etc = fold("실행 · 알림") { "최대 ${if (p.maxTurns == 0) "무제한" else "${p.maxTurns}사이클"} · 진동 ${onOff(p.vibrate)} · 소리 ${onOff(p.sound)}" }
         num(etc, "최대 사이클 (0 = 무제한)", p.maxTurns) { p.maxTurns = it.coerceIn(0, 999) }
         num(etc, "두루마리 이동 대기 (1000 = 1초)", p.talkWait) { p.talkWait = it.coerceIn(500, 20000) }
-        toggle(etc, "퍼플에서만 플로팅 바 표시 (벗어나면 일시정지)", p.purpleOnly) { p.purpleOnly = it }
+        toggle(etc, "퍼플에서만 플로팅 바 표시\n(벗어나면 일시정지)", p.purpleOnly) { p.purpleOnly = it }
         toggle(etc, "정지 시 진동", p.vibrate) { p.vibrate = it }
         toggle(etc, "정지 시 알림음", p.sound) { p.sound = it }
 
@@ -156,7 +156,7 @@ class MainActivity : SettingsActivity() {
         // ---- 녹화 (문제 확인용) ----
         val recCard = fold("🎥 녹화 (문제 확인용)")
         val recs = Recorder.files(this)
-        recCard.addView(sub("🎥 녹화: 플로팅 바 [녹화]를 켜 두면(녹화대기) ▶ 실행부터 한 사이클(귀환)까지 자동 녹화 — 한 번에 최대 20분, 최근 5개 보관. 사냥 기록 창에서도 보낼 수 있어요\n" +
+        recCard.addView(sub("🎥 녹화: 플로팅 바 [녹화]를 켜 두면(녹화대기) ▶ 실행부터 한 사이클(귀환)까지 자동 녹화 · 한 번에 최대 20분, 최근 5개 보관. 사냥 기록 창에서도 보낼 수 있어요\n" +
             if (recs.isEmpty()) "저장된 녹화 없음" else recs.joinToString("\n") { "· ${it.name} (${it.length() / 1024 / 1024}MB)" }))
         button(recCard, "최근 녹화 + 기록 Claude에게 보내기 (공유)") {
             val f = Recorder.files(this).firstOrNull()
@@ -229,7 +229,7 @@ class MainActivity : SettingsActivity() {
 
     override val subtitle = "리니지 클래식 요정 ATS 사냥"
     override fun barShownText() = "✓ 플로팅 바 켜짐 (퍼플에서만 표시)"
-    override val barHiddenText = "플로팅 바 숨김 — '플로팅 바 다시 띄우기'"
+    override val barHiddenText = "플로팅 바 꺼짐 · 아래 [플로팅 바 다시 띄우기]"
     override fun onRefresh() { learnText.text = Learn.summary(this) }
     override val tabs = listOf("🏠" to "홈", "🎮" to "퍼플 버튼", "⚙️" to "사냥 설정", "📊" to "기록", "🖼️" to "이미지")
 
@@ -351,7 +351,7 @@ class MainActivity : SettingsActivity() {
 
     override fun pickKey(sp: Spot) {
         if (sp !in Spot.SLOT_TAB) return super.pickKey(sp)
-        android.app.AlertDialog.Builder(this).setTitle("${sp.label} — 넣어 둔 퀵슬롯 탭").setItems(arrayOf("F1 탭", "F2 탭", "F3 탭")) { _, t ->
+        android.app.AlertDialog.Builder(this).setTitle("${sp.label} · 넣어 둔 퀵슬롯 탭").setItems(arrayOf("F1 탭", "F2 탭", "F3 탭")) { _, t ->
             pickKeyFrom(sp) { k -> p.setPlace(sp, t + 1, k) }
         }.show()
     }

@@ -102,7 +102,7 @@ object LiveLog {
         for (f in list) {
             val r = if (url.isEmpty()) null else LogUpload.post(url, f.readBytes())
             if (r == null) {
-                note(ctx, "보내기 실패 — 인터넷이 되면 다시 보내요 (${waiting(ctx).size}개 기다리는 중)")
+                note(ctx, "보내기 실패 · 인터넷이 되면 다시 보내요 (${waiting(ctx).size}개 기다리는 중)")
                 if (!retrying) {
                     retrying = true
                     io.schedule({ retrying = false; runCatching { flush(ctx) } }, retryMs, TimeUnit.MILLISECONDS)
@@ -113,7 +113,7 @@ object LiveLog {
             f.delete(); retryMs = 60_000L
             note(ctx, when {
                 !r.optBoolean("ok") -> "서버가 받지 않았어요 (${r.optString("msg")})"
-                !r.has("images") -> "글자만 보냄 — 서버를 새 코드로 다시 배포하면 이미지도 가요"
+                !r.has("images") -> "글자만 보냄 · 서버를 새 코드로 다시 배포하면 이미지도 가요"
                 else -> "보냄 · 이미지 ${r.optInt("images")}장" + when (r.optString("why")) {
                     "admin" -> " (인증 시트에서 이 기기의 '관리자'가 꺼져 있어요)"; "day" -> " (오늘 이미지 한도)"; "full" -> " (서버 폴더 1GB 넘음)"; "save" -> " (이미지 저장 실패)"; else -> "" }
             })

@@ -103,7 +103,7 @@ class Front(svc: TapService) : PurpleFront(svc) {
         DLog.i(if (away) "퍼플을 벗어남 → 바 숨김" else "퍼플로 돌아옴 → 바 보임")
         if (away) {
             svc.closePanels()
-            if (svc.hunter.running) svc.logRow("⏸ 일시정지 — 퍼플로 돌아오면 이어서 해요")
+            if (svc.hunter.running) svc.logRow("⏸ 일시정지 · 퍼플로 돌아오면 이어서 해요")
         }
         svc.applyVisible()
     }

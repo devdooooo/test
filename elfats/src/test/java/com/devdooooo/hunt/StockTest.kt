@@ -43,7 +43,7 @@ class StockTest {
         val c = g.card("자동 구매")
         check(g.texts(c).contains("화살 10000 · 회복제 100 · 축순 100 · 순간이동 100 · 귀환 20")) { "${g.texts(c)}" }
         g.fold(c, "자동 구매")
-        check(g.texts(c).any { it.contains("F1 탭 F7 · 5001개 미만 → 10000개") })
+        check(g.texts(c).any { it.contains("F1 탭 F7 · 5001 미만 → 10000") })
         g.tap(c, "물건 TP"); check(g.texts(c).any { it.contains("19개 남으면 81개") })
         g.type(c, "구매 기준", "50"); g.type(c, "채울 개수", "200"); check(p.stLess(Stock.TP) == 50 && p.stKeep(Stock.TP) == 200 && g.texts(c).any { it.contains("49개 남으면 151개") })
         g.tap(c, "F3"); g.tap(c, "F6"); check(p.stPlace(Stock.TP) == "F3 탭 F6" && p.placeText(Spot.TELE) == "F3 탭 F6")

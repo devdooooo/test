@@ -226,7 +226,7 @@ object Recorder {
         val i = Intent(if (logs == null) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE).apply {
             if (logs == null) { type = "video/mp4"; putExtra(Intent.EXTRA_STREAM, uris[0]) }
             else { type = "*/*"; putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris) }
-            putExtra(Intent.EXTRA_TEXT, "${App.title} $what — 확인해줘")
+            putExtra(Intent.EXTRA_TEXT, "${App.title} $what · 확인해줘")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         ctx.startActivity(Intent.createChooser(i, "$what 보내기").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

@@ -47,7 +47,7 @@ object App : AppSpec {
         val from = start - 30_000; val to = end + 5_000
         return runCatching {
             val out = StringBuilder()
-            out.append("$title 녹화 기록 — ${video.name}\n")
+            out.append("$title 녹화 기록 · ${video.name}\n")
             out.append("앱 ${runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull()} · 녹화 ${DLog.stamp(from)} ~ ${DLog.stamp(to)}\n")
             out.append("화면 ${Util.screenSize(ctx).let { "${it.x}x${it.y}" }}\n\n")
             out.append("===== 활동 기록 =====\n")

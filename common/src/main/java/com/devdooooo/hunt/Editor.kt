@@ -135,7 +135,7 @@ class Editor(private val ctx: Context) {
                         mv.on = on; mv.invalidate()
                         Notice.show(ctx, "${s.label} ${if (on) "켜짐" else "꺼짐"}")
                     } else {
-                        Notice.show(ctx, s.label + if (s.tpl != null) " — 화면에서 이미지로 찾고, 못 찾으면 이 위치" else "")
+                        Notice.show(ctx, s.label + if (s.tpl != null) " · 화면에서 이미지로 찾고, 못 찾으면 이 위치" else "")
                     }
                     updateInfo()
                 }
