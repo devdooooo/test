@@ -780,6 +780,8 @@ abstract class TapService : AccessibilityService() {
 
 /** 실행 / 정지 / 종료 — 앱 화면, 플로팅 바, 볼륨키, 알림에서 공통으로 사용 */
 object Controller {
+    /** 와이파이가 아닐 때 '그래도 시작?'을 물어본 시각 (8초 안에 ▶ 다시 누르면 시작) */
+    private var wifiAskedAt = 0L
 
     @Volatile private var checkedAt = 0L
 
@@ -814,6 +816,13 @@ object Controller {
             Notice.show(ctx, "퍼플 게임 화면(가로)에서 실행해 주세요")
             return false
         }
+        // 와이파이가 아니면 막지는 않고 한 번만 물어봄 → 8초 안에 ▶ 를 다시 누르면 그대로 시작
+        if (!Net.onWifi(ctx) && android.os.SystemClock.uptimeMillis() - wifiAskedAt > 8000) {
+            wifiAskedAt = android.os.SystemClock.uptimeMillis()
+            Notice.show(ctx, "📶 지금 와이파이가 아니에요. 인터넷이 느리면 화면을 잘못 읽을 수 있어요.\n그래도 시작하려면 ▶ 를 한 번 더 눌러 주세요.", long = true)
+            return false
+        }
+        wifiAskedAt = 0L
         // 화면 캡처가 없으면 녹화 허용 창 → 허용되면 자동 시작
         if (!CaptureService.active) {
             CaptureService.startAfterReady = true

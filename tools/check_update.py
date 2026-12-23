@@ -45,8 +45,10 @@ for k in old:
     elif k == "빌드 번호":
         ok = new[k] > old[k]
     elif k == "권한":
-        # 없어지면 안 되고, 새로 생기는 것은 우리 앱끼리 쓰는 권한만
-        ok = not set(old[k]) - set(new[k]) and all(p.startswith("com.devdooooo.") for p in set(new[k]) - set(old[k]))
+        # 없어지면 안 되고, 새로 생기는 것은 우리 앱끼리 쓰는 권한이나 아래 '안전한 표준 권한'만
+        #  (ACCESS_NETWORK_STATE: 와이파이 연결 여부 확인용. 설치 때 자동 허용되고 사용자에게 묻지 않음, 2026-12-23 추가)
+        SAFE_NEW = {"android.permission.ACCESS_NETWORK_STATE"}
+        ok = not set(old[k]) - set(new[k]) and all(p.startswith("com.devdooooo.") or p in SAFE_NEW for p in set(new[k]) - set(old[k]))
     else:
         ok = bool(old[k]) and new[k] == old[k]
     bad += not ok
