@@ -450,7 +450,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         setStatus("시작 · 세이프티존 못 찾음 → 말하는 섬 여관")
         EventLog.add(svc, EventLog.Kind.INFO, "시작: 세이프티존을 못 찾음 → 말하는 섬 여관으로 가서 시작")
         if (!openTalk("TALK_INN") || !click(Spot.TALK_INN, 1500, 300, fallback = false))
-            throw Stop("세이프티존을 못 찾았고, 두루마리 목록에서 '말하는 섬 › 여관'도 못 찾았어요")
+            throw Stop("세이프티존을 못 찾았고, 말하는 두루마리 목록에서 '말하는 섬 › 여관'도 못 찾았어요")
         waitFor(5000) { it.zone == Zone.SAFE }   // 화면이 바뀌는 동안만 — 못 읽어도 멈추지 않고 시작
     }
 
@@ -680,7 +680,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         if (!pr.partyOn || !pr.isOn(Spot.PARTY)) return
         setStatus("어스 · 말하는 두루마리 → 켄트")
         if (!openTalk("TALK_KENT") || !tapTpl("TALK_KENT", 1500, 300)) {
-            EventLog.add(svc, EventLog.Kind.FAIL, "어스 건너뜀 · 두루마리 즐겨찾기에서 '[켄트] 잡화 상인'을 못 찾음")
+            EventLog.add(svc, EventLog.Kind.FAIL, "어스 건너뜀 · 말하는 두루마리 즐겨찾기에서 '[켄트] 잡화 상인'을 못 찾음")
             closeWindows(); return
         }
         arrive()
@@ -734,7 +734,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             closeWindows()
         }
         EventLog.add(svc, EventLog.Kind.FAIL, "말하는 두루마리로 마을 이동 실패")
-        throw Stop("말하는 두루마리로 마을에 못 갔어요. [위치] › 여관 가기 › '오렌' 마커를 두루마리 목록의 마을 줄에 맞춰 주세요")
+        throw Stop("말하는 두루마리로 마을에 못 갔어요. [위치] › 여관 가기 › '오렌' 마커를 말하는 두루마리 목록의 마을 줄에 맞춰 주세요")
     }
 
     // ---------- 이동 ----------
@@ -1725,7 +1725,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             closeWindows()
             // 한 번 안 열리면 텔레포터 도착 자리가 아닐 가능성이 큼 (좌표로 누르면 캐릭터가 엉뚱한 데로 걸어감)
             // → 말하는 두루마리로 오렌 텔레포터에 다시 날아가서 그 자리에서 다시 누름 (한 번만)
-            if (n == 0) { DLog.i("  비우스 자리가 아닌 것 같음 → 두루마리로 오렌 텔레포터에 다시 감"); goTown() }
+            if (n == 0) { DLog.i("  비우스 자리가 아닌 것 같음 → 말하는 두루마리로 오렌 텔레포터에 다시 감"); goTown() }
         }
         return false
     }
@@ -1785,7 +1785,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             if (near != null) { svc.tap(near.x, near.y); opened = waitTpl("ARROW_TITLE", 3000) }
             if (!opened) {
                 closeWindows()
-                if (!openTalk("TALK_ARROW") || !tapTpl("TALK_ARROW", 1500, 300)) { DLog.i("  두루마리에서 '[하이네] 무기 방어구 상인'을 못 찾음"); closeWindows(); return Bought.RETRY }
+                if (!openTalk("TALK_ARROW") || !tapTpl("TALK_ARROW", 1500, 300)) { DLog.i("  말하는 두루마리에서 '[하이네] 무기 방어구 상인'을 못 찾음"); closeWindows(); return Bought.RETRY }
                 arrive()
                 for (i in 0 until 3) {
                     val npc = waitHit("ARROW_NPC", 3000) ?: break
@@ -1883,7 +1883,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         // 사냥터에서도 말하는 두루마리로 바로 (귀환 주문서 안 씀)
         if (read().ats) { press(Spot.ATS, 300); waitFor(3000) { !it.ats } }
         setStatus("여관열쇠 없음 → 말하는 두루마리 → 말하는 섬 여관")
-        if (!openTalk("TALK_INN") || !click(Spot.TALK_INN, 1500, 300, fallback = false)) throw Stop("두루마리 목록에서 '말하는 섬 › 여관'을 못 찾았어요")
+        if (!openTalk("TALK_INN") || !click(Spot.TALK_INN, 1500, 300, fallback = false)) throw Stop("말하는 두루마리 목록에서 '말하는 섬 › 여관'을 못 찾았어요")
         arrive()
 
         setStatus("셀레나 대화 → 방을 대여한다")

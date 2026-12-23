@@ -353,7 +353,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         repeat(3) { n ->
             if (!press(Spot.TALK_SCROLL, 0)) { if (required) throw Stop("말하는 두루마리 버튼을 정해 주세요") else return null }
             waitHit(tpl, 5000)?.let { return it }
-            DLog.i("  두루마리 목록에서 [$tpl] 안 보임 (${n + 1}/3) — 최고 ${Vision.last[tpl]}")
+            DLog.i("  말하는 두루마리 목록에서 [$tpl] 안 보임 (${n + 1}/3) — 최고 ${Vision.last[tpl]}")
             if (!waitIfBlack()) closeWindows()
         }
         DLog.shot("notfound_$tpl")
@@ -758,7 +758,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             setStatus("$t · 말하는 두루마리 → [오렌] 텔레포터")
             if (p.key(Spot.TALK_SCROLL) == Key.NONE) { DLog.i("  $t 건너뜀 — 말하는 두루마리 키 없음"); return false }
             val town = openTalk("TALK_TOWN", required = false)
-            if (town == null) { DLog.i("  두루마리에서 '[오렌] 텔레포터'를 못 찾음 → $t 건너뜀"); closeWindows(); return false }
+            if (town == null) { DLog.i("  말하는 두루마리에서 '[오렌] 텔레포터'를 못 찾음 → $t 건너뜀"); closeWindows(); return false }
             svc.tap(town.x, town.y)
             // [시간 필요] 도착 후 talkWait: 비우스는 좌표로 누르고 확인할 NPC 이미지가 없어서 그대로 (캡처 필요: 오렌 텔레포터 도착 화면의 비우스)
             if (waitFor(10_000) { it.zone == Zone.SAFE }) { pause(p.talkWait.toLong()); arrived = true; break }
@@ -1430,7 +1430,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         setStatus("존을 못 찾음 → 말하는 두루마리 → 말하는 섬 여관")
         // 목록이 닫힐 때까지 = 눌림 (안 눌렸으면 다시, 최대 3번)
         val gone = retryUntil("말하는 섬 여관 이동", 4000, act = {
-            val inn = openTalk("TALK_INN") ?: throw Stop("두루마리 목록에서 '말하는 섬 › 여관'을 못 찾았어요")
+            val inn = openTalk("TALK_INN") ?: throw Stop("말하는 두루마리 목록에서 '말하는 섬 › 여관'을 못 찾았어요")
             svc.tap(inn.x, inn.y)
         }) { find("TALK_INN") == null }
         if (!gone) throw Stop("말하는 섬 여관으로 이동하지 못했어요. 말하는 두루마리를 확인해 주세요")
@@ -1454,7 +1454,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         // 사냥터에서도 말하는 두루마리로 바로 (귀환 주문서 안 씀)
         if (read().ats) { press(Spot.ATS, 0); waitFor(4000) { !it.ats } }
         setStatus("여관열쇠 없음 → 말하는 두루마리 → 말하는 섬 여관")
-        val inn = openTalk("TALK_INN") ?: throw Stop("두루마리 목록에서 '말하는 섬 › 여관'을 못 찾았어요")
+        val inn = openTalk("TALK_INN") ?: throw Stop("말하는 두루마리 목록에서 '말하는 섬 › 여관'을 못 찾았어요")
         svc.tap(inn.x, inn.y)
         waitFor(10_000) { it.zone == Zone.SAFE }
         rentAndEnter()

@@ -108,7 +108,7 @@ class MainActivity : SettingsActivity() {
 
         val sell = fold("자동 판매") { if (!p.sellNalppa) "꺼짐" else if (p.sellMamul) "날빠 · 마물의 기운" else "날빠" }
         toggle(sell, "날빠 판매", p.sellNalppa) { p.sellNalppa = it }
-        sell.addView(sub("사냥 후 무게가 50% 이상이면 오렌 비우스에게 판매해요.\n두루마리 즐겨찾기에 '[오렌] 텔레포터'가 필요해요."))
+        sell.addView(sub("사냥 후 무게가 50% 이상이면 오렌 비우스에게 판매해요.\n말하는 두루마리 즐겨찾기에 '[오렌] 텔레포터'가 필요해요."))
         toggle(sell, "마물의 기운도 판매", p.sellMamul) { p.sellMamul = it }
 
         val gear = fold("장비 세트 · 버프") { if (p.intSetIs2) "지능 2번 · MP 회복 1번" else "지능 1번 · MP 회복 2번" }
@@ -119,7 +119,7 @@ class MainActivity : SettingsActivity() {
 
         val etc = fold("실행 · 알림") { "최대 ${if (p.maxTurns == 0) "무제한" else "${p.maxTurns}턴"} · 진동 ${onOff(p.vibrate)} · 소리 ${onOff(p.sound)}" }
         num(etc, "최대 턴 (0 = 무제한)", p.maxTurns) { p.maxTurns = it.coerceIn(0, 999) }
-        num(etc, "두루마리 이동 대기 (1000 = 1초)", p.talkWait) { p.talkWait = it.coerceIn(1000, 20000) }
+        num(etc, "말하는 두루마리 이동 대기\n(1000 = 1초)", p.talkWait) { p.talkWait = it.coerceIn(1000, 20000) }
         num(etc, "방 대여 후 터치 간격 (1000 = 1초)", p.buyGap) { p.buyGap = it.coerceIn(300, 10000) }
         toggle(etc, "퍼플에서만 플로팅 바 표시\n(벗어나면 일시정지)", p.purpleOnly) { p.purpleOnly = it }
         toggle(etc, "정지 시 진동", p.vibrate) { p.vibrate = it }

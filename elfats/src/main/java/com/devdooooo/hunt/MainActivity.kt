@@ -123,7 +123,7 @@ class MainActivity : SettingsActivity() {
 
         // ---- 요정: 마을 정리 ----
         val shop = fold("마을 정리") { "${onOff(p.townOn)} · ${if (p.silverArrow) "은 화살" else "화살"}" }
-        shop.addView(sub("귀환하면 판매 → 구매 → 어스 순서로 진행해요.\n판매할 물건은 [위치] › 상점에서 켜고 꺼요.\n\n두루마리 즐겨찾기에 필요한 곳\n· [오렌] 텔레포터\n· [하이네] 무기 방어구 상인\n· [트리아] 중앙 시장\n· [켄트] 잡화 상인"))
+        shop.addView(sub("귀환하면 판매 → 구매 → 어스 순서로 진행해요.\n판매할 물건은 [위치] › 상점에서 켜고 꺼요.\n\n말하는 두루마리 즐겨찾기에 필요한 곳\n· [오렌] 텔레포터\n· [하이네] 무기 방어구 상인\n· [트리아] 중앙 시장\n· [켄트] 잡화 상인"))
         toggle(shop, "마을 정리", p.townOn) { p.townOn = it }
         title(shop, "화살 종류")
         pickOne(shop, listOf("은 화살", "화살"), if (p.silverArrow) 0 else 1) { p.silverArrow = it == 0 }
@@ -134,7 +134,7 @@ class MainActivity : SettingsActivity() {
 
         val etc = fold("실행 · 알림") { "최대 ${if (p.maxTurns == 0) "무제한" else "${p.maxTurns}사이클"} · 진동 ${onOff(p.vibrate)} · 소리 ${onOff(p.sound)}" }
         num(etc, "최대 사이클 (0 = 무제한)", p.maxTurns) { p.maxTurns = it.coerceIn(0, 999) }
-        num(etc, "두루마리 이동 대기 (1000 = 1초)", p.talkWait) { p.talkWait = it.coerceIn(500, 20000) }
+        num(etc, "말하는 두루마리 이동 대기\n(1000 = 1초)", p.talkWait) { p.talkWait = it.coerceIn(500, 20000) }
         toggle(etc, "퍼플에서만 플로팅 바 표시\n(벗어나면 일시정지)", p.purpleOnly) { p.purpleOnly = it }
         toggle(etc, "정지 시 진동", p.vibrate) { p.vibrate = it }
         toggle(etc, "정지 시 알림음", p.sound) { p.sound = it }

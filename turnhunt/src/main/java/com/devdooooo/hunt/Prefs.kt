@@ -66,8 +66,8 @@ enum class Spot(
 
     // 여관 가기 (여관열쇠가 안 될 때: 귀환 → 말하는 두루마리 → 말섬 여관 → 셀레나)
     RETURN("귀환 주문서", "귀환", Group.INN, 1620, 978, key = Key.F12),
-    TALK_SCROLL("말하는 두루마리", "두루마리", Group.INN, 1961, 641, key = Key.F8),
-    TALK_INN("두루마리 목록: 말하는 섬 여관", "여관", Group.INN, 507, 316, tpl = "TALK_INN"),
+    TALK_SCROLL("말하는 두루마리", "말하는 두루마리", Group.INN, 1961, 641, key = Key.F8),
+    TALK_INN("말하는 두루마리 목록: 말하는 섬 여관", "여관", Group.INN, 507, 316, tpl = "TALK_INN"),
     INNKEEPER("여관 주인 셀레나", "셀레나", Group.INN, 721, 476, tpl = "INNKEEPER"),
     RENT("대화: 방을 대여한다", "방대여", Group.INN, 569, 259, tpl = "RENT"),
     BUY1("대여 후 추가 터치 1", "추가1", Group.INN, 600, 420, optional = true),
