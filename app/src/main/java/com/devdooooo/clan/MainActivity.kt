@@ -91,7 +91,7 @@ class MainActivity : Activity() {
     }
 
     private fun license(c: LinearLayout) {
-        val ok = st.state == "허용"
+        val ok = st.state == "허용" && st.server.isNotEmpty()
         c.addView(text(when {
             note.isNotEmpty() -> note
             st.server.isEmpty() -> "서버 주소를 넣어 주세요"
@@ -173,7 +173,11 @@ class MainActivity : Activity() {
     }
 
     private fun messages(c: LinearLayout) {
-        fun one(label: String, v: String, save: (String) -> Unit) = c.addView(edit(label, v.ifEmpty { "없음" }) { ask(label, v, "", Alert.MAX) { save(it.trim()); draw() } })
+        fun one(label: String, v: String, save: (String) -> Unit) = c.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(0, px(7), 0, px(7))
+            addView(text(label, 13f, App.SUB)); addView(text("${v.ifEmpty { "없음" }}  ›", 15f, App.TEXT))
+            setOnClickListener { ask(label, v, "", Alert.MAX) { save(it.trim()); draw() } }
+        })
         one("분배금 지급", st.msgPaid) { st.msgPaid = it }
         one("카오개 지급", st.msgKaoga) { st.msgKaoga = it }
         one("이미 받음", st.msgAlready) { st.msgAlready = it }
