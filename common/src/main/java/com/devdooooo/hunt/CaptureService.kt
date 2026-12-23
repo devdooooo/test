@@ -160,12 +160,19 @@ class CaptureService : Service() {
         if (!getSystemService(android.os.PowerManager::class.java).isInteractive) return
         if (!relink.due(SystemClock.uptimeMillis(), frameAt)) return
         DLog.i("📡 새 화면이 안 들어옴 → 화면 다시 연결 (${relink.tries}번째)")
-        val newReader = ImageReader.newInstance(curW, curH, PixelFormat.RGBA_8888, 2)
-        val old = reader
+        // 껐다가 바로 켜면 시스템이 꺼진 걸 모르고 굳은 화면을 그대로 이어 줌 (v0.47.1 태블릿: 0.01초 간격, 4번 다 실패)
+        // → 잠깐 꺼 둔 뒤 켜서 화면 복사를 처음부터 다시 시작하게 함
         v.surface = null
-        v.surface = newReader.surface
-        reader = newReader
-        old?.close()
+        val stuck = reader
+        h.postDelayed({
+            // 그사이 화면이 돌아가 setupDisplay 가 새로 연결했으면 그대로 둠
+            if (vd === v && reader === stuck) {
+                val newReader = ImageReader.newInstance(curW, curH, PixelFormat.RGBA_8888, 2)
+                v.surface = newReader.surface
+                reader = newReader
+                stuck?.close()
+            }
+        }, Relink.OFF)
     }
 
     private val loop = object : Runnable {
@@ -257,5 +264,5 @@ class Relink {
     /** 다시 연결하면 멈춘 화면도 한 장은 들어오므로, 그 직후의 화면은 '움직임'으로 치지 않음 (연결 끊김 30초 감시를 속이지 않게) */
     fun fresh(now: Long) = tries == 0 || now - at > SETTLE
 
-    companion object { const val WAIT = 8_000L; const val SLOW = 30_000L; const val SETTLE = 1_500L }
+    companion object { const val WAIT = 8_000L; const val SLOW = 30_000L; const val OFF = 1_000L; const val SETTLE = OFF + 1_500L }
 }
