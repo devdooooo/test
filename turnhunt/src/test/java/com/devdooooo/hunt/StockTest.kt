@@ -24,11 +24,9 @@ class StockTest {
         val g = SettingsPage(); g.tab(2); val p = Prefs(app)
         val place = g.card("사냥터 설정")
         g.tap(place, "PC방 (말섬 NPC)"); check(p.pcRoom); g.tap(place, "일반 (축순이동)"); check(!p.pcRoom)
-        g.picture(place.parent as android.view.ViewGroup, "1_접힘") // TEMP
         val c = g.card("물건 개수 유지")
         check(g.texts(c).contains("축순 1 미만 → 100 · 순간이동 20 미만 → 100 · 귀환 5 미만 → 20")) { "${g.texts(c)}" }
         g.fold(c, "물건 개수 유지"); for (n in listOf("축순", "순간이동", "귀환")) g.fold(c, n)
-        g.picture(place.parent as android.view.ViewGroup, "2_펼침") // TEMP
         check(g.texts(c).count { it.startsWith("예: ") } == 3 && g.texts(c).any { it == "예: 0개 남으면 100개를 사요." })
         g.type(c, "미만", "10"); check(p.scrollMin == 10 && g.texts(c).any { it == "예: 9개 남으면 91개를 사요." })
         g.type(c, "채울 개수", "5"); check(g.texts(c).any { it.contains("크거나 같게") })
@@ -42,7 +40,6 @@ class StockTest {
     @Test fun buttonsStayOneLine() {
         RuntimeEnvironment.setFontScale(1.5f)
         val g = SettingsPage(); g.tab(2); val c = g.card("사냥터 설정"); g.oneLine(c)
-        g.picture(c, "9_좁은폰") // TEMP
         val s = g.card("물건 개수 유지"); g.fold(s, "물건 개수 유지"); g.fold(s, "귀환"); g.fold(s, "순간이동"); g.oneLine(s)
     }
 

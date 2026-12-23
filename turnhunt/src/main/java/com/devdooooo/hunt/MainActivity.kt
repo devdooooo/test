@@ -115,7 +115,7 @@ class MainActivity : SettingsActivity() {
         toggle(undead, "턴 언데드 보조 (ATS 중 '선택받지 못한 자' 보이면 F5 → 터치)", p.turnUndead) { p.turnUndead = it }
         num(undead, "턴 언데드 간격 (ms)", p.tuGapMs) { p.tuGapMs = it.coerceIn(500, 10000) }
 
-        val sell = fold("날빠 · 마물 판매") { "날빠 ${onOff(p.sellNalppa)} · 마물 ${onOff(p.sellMamul)}" }
+        val sell = fold("날빠 · 마물 판매") { if (!p.sellNalppa) "꺼짐" else if (p.sellMamul) "날빠 · 마물 같이 판매" else "날빠만 판매" }
         toggle(sell, "날빠판매 ON (ATS 끝나고 무게 50% 이상이면 오렌 비우스에서 판매 후 여관 — 두루마리 즐겨찾기에 '[오렌] 텔레포터' 필요)", p.sellNalppa) { p.sellNalppa = it }
         toggle(sell, "날빠 팔 때 마물의 기운도 같이 판매", p.sellMamul) { p.sellMamul = it }
 

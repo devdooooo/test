@@ -127,7 +127,7 @@ class MainActivity : SettingsActivity() {
         num(dmg, "  몇 초에 한 번 확인 (기본 30, 30보다 짧게는 안 됨)", p.dmgSec) { p.dmgSec = it.coerceIn(30, 600) }
         num(dmg, "  손상도가 몇 이상이면 수리하러 (기본 1)", p.dmgMin) { p.dmgMin = it.coerceIn(1, 99) }
 
-        val avoid = fold("몬스터 회피") { onOff(p.avoidOn) }
+        val avoid = fold("몬스터 회피") { "준비 중 (다음 버전)" }
         toggle(avoid, "몬스터 회피 (다음 버전 — 이미지 분석이 들어가야 동작)", p.avoidOn) { p.avoidOn = it }
         avoid.addView(sub(MonsterEye.statusText(this)))
 
