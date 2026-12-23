@@ -184,26 +184,31 @@ object AlertClock {
 
 /** 채팅창에서 새로 올라온 후원 메시지만 골라냄 (새 줄은 아래에 생기고 위로 밀림) */
 class GiveReader {
+    /** [system] = 게임이 띄운 글(연노랑). 사람이 친 글은 흰색·초록색 */
+    class Row(val text: String, val system: Boolean)
+    class Give(val text: String, val sure: Boolean)
+
     private var prev: List<String>? = null
 
     fun reset() { prev = null }
 
     /** [lines] = 지금 보이는 채팅 줄. 처음 본 화면은 예전 기록이므로 저장하지 않음 */
-    fun read(lines: List<String>, words: List<String>): List<String> {
-        val cur = lines.map { it.trim() }.filter { it.isNotEmpty() }
+    fun read(lines: List<Row>, words: List<String>): List<Give> {
+        val rows = lines.filter { it.text.isNotBlank() }
+        val cur = rows.map { it.text.trim() }
         if (cur.isEmpty()) return emptyList()
         val old = prev
         prev = cur
         if (old == null || words.isEmpty()) return emptyList()
         val from = overlap(old, cur)
-        val out = ArrayList<String>()
+        val out = ArrayList<Give>()
         var i = 0
         while (i < cur.size) {
             val one = cur[i]
             val two = if (i + 1 < cur.size) one + " " + cur[i + 1] else null
-            if (hit(one, words)) { if (i >= from) out += one }
+            if (hit(one, words)) { if (i >= from) out += Give(one, rows[i].system) }
             // 길어서 두 줄로 나뉜 메시지. 뒷줄이 새로 보이면 새 것
-            else if (two != null && !hit(cur[i + 1], words) && hit(two, words)) { if (i + 1 >= from) out += two; i++ }
+            else if (two != null && !hit(cur[i + 1], words) && hit(two, words)) { if (i + 1 >= from) out += Give(two, rows[i].system && rows[i + 1].system); i++ }
             i++
         }
         return out
@@ -235,5 +240,26 @@ class GiveReader {
             row = next
         }
         return row[b.length]
+    }
+}
+
+/** 채팅창 네 줄의 글자색 보기. 그림은 채팅 영역을 기준 화면의 [SCALE]배로 자른 것 */
+object ChatRows {
+    const val SCALE = 2
+    private const val TOP = 7; private const val H = 27; private const val COUNT = 4   // 채팅 영역 맨 위에서 첫 줄까지, 줄 높이
+
+    /** 그림의 세로 위치가 몇 번째 줄인지 */
+    fun at(y: Int) = ((y.toFloat() / SCALE - TOP) / H).toInt().coerceIn(0, COUNT - 1)
+
+    /** 줄 맨 앞 글자들이 게임이 띄운 글의 연노랑인지. 예전 녹화: 연노랑 파랑/빨강 0.81~0.93, 흰색 0.99 이상, 혈맹 채팅은 초록이 더 밝음 */
+    fun system(px: IntArray, w: Int, row: Int): Boolean {
+        val y0 = (TOP + row * H + 3) * SCALE; val y1 = minOf((TOP + (row + 1) * H - 3) * SCALE, px.size / w)
+        fun bright(p: Int) = maxOf(p shr 16 and 255, p shr 8 and 255, p and 255) > 170
+        val x0 = (0 until w).firstOrNull { x -> (y0 until y1).any { bright(px[it * w + x]) } } ?: return false
+        val dots = ArrayList<Int>()
+        for (y in y0 until y1) for (x in x0 until minOf(w, x0 + 60 * SCALE)) px[y * w + x].let { if (bright(it)) dots += it }
+        fun mid(shift: Int) = dots.map { it shr shift and 255 }.sorted()[dots.size / 2].toFloat()
+        val r = mid(16); val g = mid(8); val b = mid(0)
+        return r > 150 && g / r in 0.94f..1.03f && b / r in 0.70f..0.945f
     }
 }

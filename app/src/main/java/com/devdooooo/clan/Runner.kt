@@ -76,9 +76,12 @@ class Runner(private val svc: TapService) {
 
     private fun give() {
         val m = Layout.of(Util.screenSize(svc))
-        val b = CaptureService.crop(m.x(Layout.CHAT_L).toInt(), m.y(Layout.CHAT_T).toInt(), m.x(Layout.CHAT_R).toInt(), m.y(Layout.CHAT_B).toInt(), 2f / m.s) ?: return
+        val b = CaptureService.crop(m.x(Layout.CHAT_L).toInt(), m.y(Layout.CHAT_T).toInt(), m.x(Layout.CHAT_R).toInt(), m.y(Layout.CHAT_B).toInt(), ChatRows.SCALE / m.s) ?: return
         val lines = try { Ocr.lines(b) } catch (e: InterruptedException) { throw e } catch (e: Exception) { return }
-        for (s in gives.read(lines, st.giveList())) Outbox.log(svc, "", "후원", "저장", s)
+        val px = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
+        val rows = lines.map { GiveReader.Row(it.text, ChatRows.system(px, b.width, ChatRows.at(it.y))) }
+        // 사람이 똑같이 따라 친 글일 수 있으면 후원 탭에 넣지 않고 로그에만 남김
+        for (g in gives.read(rows, st.giveList())) if (g.sure) Outbox.log(svc, "", "후원", "저장", g.text) else Outbox.log(svc, "", "후원 확인", "확인필요", g.text)
     }
 
     /** 채팅 입력줄을 눌러 글을 넣고 보냄. 보낸 것이 확인되면 true */

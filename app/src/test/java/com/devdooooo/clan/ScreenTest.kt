@@ -3,6 +3,7 @@ package com.devdooooo.clan
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
@@ -16,6 +17,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowDialog
 import java.io.File
 
 /** 설정 화면과 저장·기록을 폰 없이 돌려 봄. 화면 그림은 build/shots 에 남김 */
@@ -50,6 +53,29 @@ class ScreenTest {
         st.alerts = listOf(Alert("1", true, "8시 보탐 대기입니다", true, 20, 30, 0), Alert("2", false, "혈맹 창고 정리해 주세요", false, 0, 0, 60))
         val t = open("admin")
         assertTrue(t, "26/12월  ·  남은 31명 · 9,530,000" in t && "모두 지급" in t && "@8시 보탐 대기입니다" in t && "60분마다" in t)
+    }
+
+    /** 알림 추가 창을 띄워 두 모양(정한 시각, 몇 분마다)을 그림 */
+    private fun dialog(a: MainActivity, name: String, press: (View) -> Unit): String {
+        press(a.window.decorView); shadowOf(Looper.getMainLooper()).idle()
+        val v = ShadowDialog.getLatestDialog().window!!.decorView
+        fun draw(n: String) {
+            v.measure(View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1500, View.MeasureSpec.AT_MOST)); v.layout(0, 0, v.measuredWidth, v.measuredHeight)
+            val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+            Canvas(b).apply { drawColor(App.BG); v.draw(this) }
+            File("build/shots").apply { mkdirs() }.resolve("$n.jpg").outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 55, it) }
+        }
+        draw(name + "_daily"); val t = texts(v)
+        find(v, "매일 정한 시각")!!.performClick(); draw(name + "_every")
+        return t + texts(v)
+    }
+    private fun find(v: View, s: String): View? = when (v) { is TextView -> v.takeIf { it.text.contains(s) }; is ViewGroup -> (0 until v.childCount).firstNotNullOfOrNull { find(v.getChildAt(it), s) }; else -> null }
+
+    @Test fun 알림_추가_창() {
+        admin()
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val t = dialog(a, "alert") { find(it, "+ 추가")!!.performClick() }
+        assertTrue(t, "알림 추가" in t && "매일 정한 시각" in t && "몇 분마다" in t && "분마다" in t)
     }
 
     @Test fun 관리자가_아니면_분배금은_꺼짐() {

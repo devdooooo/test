@@ -107,14 +107,28 @@ class CoreTest {
 
     @Test fun 후원_메시지() {
         val w = listOf("당신에게", "주었습니다"); val r = GiveReader()
+        fun read(vararg s: String) = r.read(s.map { GiveReader.Row(it, true) }, w).map { assertTrue(it.sure); it.text }
         val g1 = "혈맹가람이 당신에게 아데나 (1000)를 주었습니다."; val g2 = g1.replace("1000", "2000")
-        assertTrue(r.read(listOf("a", g1), w).isEmpty())                       // 켜기 전 기록
-        assertTrue(r.read(listOf("a", g1), w).isEmpty())
-        assertEquals(listOf(g2), r.read(listOf(g1, g2), w))
-        assertEquals(listOf(g2), r.read(listOf(g2, g2), w))                    // 같은 사람이 같은 금액을 또 줌
-        assertTrue(r.read(listOf(g2.replace("혈맹", "헐맹"), g2), w).isEmpty())  // 한 글자 다르게 읽음
-        assertEquals(listOf("긴이름이 당신에게 물건을 주었습니다."), r.read(listOf(g2, "긴이름이 당신에게", "물건을 주었습니다."), w))
-        assertTrue(r.read(listOf("긴이름이 당신에게", "물건을 주었습니다.", "잡담"), w).isEmpty())
-        assertTrue(r.read(emptyList(), w).isEmpty())
+        assertTrue(read("a", g1).isEmpty())                       // 켜기 전 기록
+        assertTrue(read("a", g1).isEmpty())
+        assertEquals(listOf(g2), read(g1, g2))
+        assertEquals(listOf(g2), read(g2, g2))                    // 같은 사람이 같은 금액을 또 줌
+        assertTrue(read(g2.replace("혈맹", "헐맹"), g2).isEmpty())  // 한 글자 다르게 읽음
+        assertEquals(listOf("긴이름이 당신에게 물건을 주었습니다."), read(g2, "긴이름이 당신에게", "물건을 주었습니다."))
+        assertTrue(read("긴이름이 당신에게", "물건을 주었습니다.", "잡담").isEmpty())
+        assertTrue(read().isEmpty())
+        // 사람이 똑같이 따라 친 글은 확실하지 않은 것으로
+        val fake = r.read(listOf(GiveReader.Row("잡담", false), GiveReader.Row("나래: $g1", false)), w)
+        assertEquals(listOf(false), fake.map { it.sure })
+    }
+
+    @Test fun 채팅_글자색() {
+        val w = 1652; val h = 232
+        // 기준 화면의 네 줄에 글자 대신 점을 찍음: 연노랑, 흰색, 초록, 빈 줄
+        val colors = listOf(0xBFBCA6, 0xC3C0C3, 0xACB8A7, 0x202020)
+        val px = IntArray(w * h) { 0xFF101010.toInt() }
+        for (row in 0..3) for (y in 0 until 40) for (x in 0 until 600) if ((x / 4 + y / 4) % 2 == 0) px[(20 + row * 54 + y) * w + 10 + x] = 0xFF000000.toInt() or colors[row]
+        assertEquals(listOf(true, false, false, false), (0..3).map { ChatRows.system(px, w, it) })
+        assertEquals(listOf(0, 1, 2, 3), listOf(41, 95, 149, 205).map { ChatRows.at(it) })
     }
 }

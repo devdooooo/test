@@ -136,8 +136,10 @@ class CaptureService : Service() {
 object Ocr {
     private val client: TextRecognizer by lazy { TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build()) }
 
-    /** 위에서 아래로 읽은 줄 */
-    fun lines(b: Bitmap): List<String> = Tasks.await(client.process(InputImage.fromBitmap(b, 0)), 10, TimeUnit.SECONDS)
+    class Line(val text: String, val y: Int)
+
+    /** 위에서 아래로 읽은 줄과 세로 가운데 */
+    fun lines(b: Bitmap): List<Line> = Tasks.await(client.process(InputImage.fromBitmap(b, 0)), 10, TimeUnit.SECONDS)
         .textBlocks.flatMap { it.lines }.filter { it.boundingBox != null }
         .sortedBy { it.boundingBox!!.top }
         .fold(ArrayList<ArrayList<com.google.mlkit.vision.text.Text.Line>>()) { rows, l ->
@@ -145,5 +147,5 @@ object Ocr {
             val last = rows.lastOrNull()
             if (last != null && l.boundingBox!!.centerY() < last[0].boundingBox!!.bottom) last += l else rows += arrayListOf(l)
             rows
-        }.map { r -> r.sortedBy { it.boundingBox!!.left }.joinToString(" ") { it.text } }
+        }.map { r -> Line(r.sortedBy { it.boundingBox!!.left }.joinToString(" ") { it.text }, r[0].boundingBox!!.centerY()) }
 }
