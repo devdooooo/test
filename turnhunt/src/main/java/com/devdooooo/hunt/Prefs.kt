@@ -140,7 +140,8 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
     /** 날빠 팔 때 '마물의 기운'도 같이 판매 */
     var sellMamul: Boolean get() = b("sellMamul", true); set(v) = pb("sellMamul", v)
     var fbOn: Boolean get() = b("fbOn", false); set(v) = pb("fbOn", v)
-    var fbToken: String get() = sp.getString("fbToken", "") ?: ""; set(v) = sp.edit().putString("fbToken", v).apply()
+    /** 예전에 저장했던 GitHub 토큰은 더 쓰지 않음 (녹화를 공개 GitHub에 올리던 기능 제거). 남아 있으면 지움 */
+    fun clearFbToken() { if (sp.contains("fbToken")) sp.edit().remove("fbToken").apply() }
     var fbSent: Int get() = i("fbSent", 0); set(v) = pi("fbSent", v)
     /** 남은 녹화 판 수 (켤 때 5로) */
     var fbLeft: Int get() = i("fbLeft", 0); set(v) = pi("fbLeft", v)

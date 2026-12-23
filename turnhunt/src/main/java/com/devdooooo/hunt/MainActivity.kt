@@ -173,15 +173,10 @@ class MainActivity : SettingsActivity() {
                 ui.post { Notice.show(this, if (ok) "다운로드/TurnHunt 폴더에 저장했어요" else "저장하지 못했어요", long = true) }
             }.start()
         }
-        // ---- 개선용 자동 보내기 ----
-        dbg.addView(sub("📤 개선용 자동 보내기: 켜면 매 판 녹화해서 녹화+기록을 GitHub 릴리즈(turnhunt-latest, fb_ 파일)에 올려요 (최대 5판, 끝나면 저절로 꺼짐) → Claude가 보고 개선. 남은 판 ${p.fbLeft} · 보낸 횟수 ${p.fbSent} · 마지막 ${Feedback.lastResult.ifEmpty { "-" }}"))
-        toggle(dbg, "개선용 자동 보내기 켜기 (5판)", p.fbOn) { p.fbOn = it; p.fbLeft = if (it) 5 else 0 }
-        val tok = EditText(this).apply {
-            hint = "GitHub 토큰 (github_pat_…)"; setText(p.fbToken); textSize = 13f; setTextColor(Color.WHITE); setHintTextColor(0x88FFFFFF.toInt())
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-        }
-        dbg.addView(tok)
-        button(dbg, "토큰 저장") { p.fbToken = tok.text.toString().trim(); Notice.show(this, if (p.fbToken.isEmpty()) "토큰을 지웠어요" else "토큰을 저장했어요") }
+        // ---- 개선용 자동 녹화 (폰에만 저장) ----
+        p.clearFbToken()   // 예전에 공개 GitHub에 올리던 기능 제거 → 남아 있던 토큰 지움
+        dbg.addView(sub("🎥 개선용 자동 녹화: 켜면 매 판 녹화해서 녹화와 기록을 이 폰 안에만 저장해요 (최대 5판, 끝나면 저절로 꺼짐). 밖으로 올리지 않아요. Claude가 보려면 위의 [최근 녹화 보기]·[최근 녹화 다운로드]로 건네주세요. 남은 판 ${p.fbLeft} · 저장 횟수 ${p.fbSent} · 마지막 ${Feedback.lastResult.ifEmpty { "-" }}"))
+        toggle(dbg, "개선용 자동 녹화 켜기 (5판)", p.fbOn) { p.fbOn = it; p.fbLeft = if (it) 5 else 0 }
         button(dbg, "관리자 모드 끄기") { p.admin = false; DLog.init(this); recreate() }
         }
 
