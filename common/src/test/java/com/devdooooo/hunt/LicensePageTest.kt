@@ -39,5 +39,4 @@ class LicensePageTest {
         check(g.all(v).any { it is EditText } && btn("등록") != null)
         btn("인증키 입력")!!.performClick(); check(btn("등록") == null)
     }
-    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE) @Test fun tempPages() = SettingsPage().pages() // TEMP
 }

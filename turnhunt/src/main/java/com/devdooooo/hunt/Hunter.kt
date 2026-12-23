@@ -1324,7 +1324,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             last = r
             if (now() - lastLog > 3000) { lastLog = now(); DLog.i("  사냥 판독 ${r.text()} 텔포$teles") }
             setStatus("턴 ${turn + 1} · 사냥 · MP ${r.mp}% HP ${r.hp}%${if (r.ats) "" else " · ATS 꺼짐"}${if (teleOn) " · 텔레포트 $teles" else ""}",
-                liveRow(r, if (teleOn) " 텔포$teles" else ""))
+                liveRow(r, if (teleOn) " 텔레포트 $teles" else ""))
 
             // MP가 줄었으면 싸우는 중
             if (lastMp >= 0 && r.mp < lastMp) lastDrop = now()

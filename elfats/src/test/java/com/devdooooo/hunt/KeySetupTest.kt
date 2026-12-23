@@ -109,7 +109,6 @@ class KeySetupTest {
         val b = android.graphics.Bitmap.createBitmap(lp.width, lp.height, android.graphics.Bitmap.Config.ARGB_8888)
         v.draw(android.graphics.Canvas(b))
         java.io.File("build/keysetup").apply { mkdirs() }.resolve("$name.png").outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
-        java.io.ByteArrayOutputStream().also { o -> android.graphics.Bitmap.createScaledBitmap(b, 900, 900 * lp.height / lp.width, true).compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, o) }.toByteArray().let { java.util.Base64.getEncoder().encodeToString(it) }.chunked(3000).forEach { println("IMG|K$name|$it") } // TEMP
         check(body.getChildAt(0).height <= body.height) { "한 화면에 안 들어감" }
     }
 }
