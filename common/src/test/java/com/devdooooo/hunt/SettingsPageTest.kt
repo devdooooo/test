@@ -6,9 +6,13 @@ import android.widget.TextView
 import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
 
+/** 시험이 실제 인증 서버(시트)에 접속하지 않게: 없는 주소를 넣고 6시간 동안 다시 받지 않음 */
+fun offline() { RuntimeEnvironment.getApplication().getSharedPreferences("lic", 0).edit().putString("serverUrl", "https://x").putLong("urlAt", System.currentTimeMillis()).commit() }
+
 /** 설정 화면을 열어 글자를 찾고 누르는 시험 도우미 */
 class SettingsPage {
     val app get() = RuntimeEnvironment.getApplication()
+    init { offline() }
     val a = Robolectric.buildActivity(MainActivity::class.java).create().start().resume().visible().get()
     fun all(v: View): List<View> = if (v.visibility != View.VISIBLE) emptyList() else listOf(v) + if (v is ViewGroup) (0 until v.childCount).flatMap { all(v.getChildAt(it)) } else emptyList()
     /** 사냥(턴) 설정 탭의 카드 */
@@ -24,15 +28,4 @@ class SettingsPage {
     /** 아래쪽 탭을 골라 그 화면을 실제로 배치 */
     fun tab(i: Int) { val bar = (a.window.decorView.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup).getChildAt(2) as ViewGroup
         bar.getChildAt(i).performClick(); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
-
-    fun picture(v: View, name: String) {
-        val w = (384 * app.resources.displayMetrics.density).toInt()
-        v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
-        v.layout(0, 0, w, v.measuredHeight)
-        v.viewTreeObserver.dispatchOnPreDraw()   // 가운데 정렬 입력칸의 글자 자리를 맞춤
-        val b = android.graphics.Bitmap.createBitmap(w, v.height, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(App.theme.bg) }
-        v.draw(android.graphics.Canvas(b))
-        java.io.ByteArrayOutputStream().also { o -> android.graphics.Bitmap.createScaledBitmap(b, w / 2, v.height / 2, true).compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, o) } // TEMP
-            .toByteArray().let { java.util.Base64.getEncoder().encodeToString(it) }.chunked(3000).forEach { println("IMG|$name|$it") } // TEMP
-    }
 }

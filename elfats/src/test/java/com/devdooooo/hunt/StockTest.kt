@@ -5,7 +5,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /** 물건 개수 유지 · 사냥터 버튼, 예전 설정이 그대로 이어지는지 (Doo 12/23) */
 @RunWith(RobolectricTestRunner::class)
@@ -34,20 +33,18 @@ class StockTest {
         old("huntMode" to 2, "generalField" to true); check(Prefs(app).let { it.pcRoom && !it.fieldNotice })
     }
 
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test fun cards() {
         val g = SettingsPage(); g.tab(2); val p = Prefs(app)
         val place = g.card("사냥터 설정")
         check(g.texts(place).containsAll(listOf("✓ 일반\n(축순이동)", "PC방\n(말섬 NPC)")) && g.texts(place).none { it.contains("필드") })
-        g.picture(place, "1_사냥터")
         g.tap(place, "PC방 (말섬 NPC)"); check(p.pcRoom && g.texts(place).contains("✓ PC방\n(말섬 NPC)"))
         val c = g.card("물건 개수 유지")
-        check(g.texts(c).any { it.contains("F1 탭 F7\n5001개 미만이면 10000개까지") }); g.picture(c, "2_화살")
+        check(g.texts(c).any { it.contains("F1 탭 F7\n5001개 미만이면 10000개까지") })
         g.tap(c, "물건 TP"); check(g.texts(c).any { it.contains("19개 남으면 81개") })
         g.type(c, "미만", "50"); g.type(c, "채울 개수", "200"); check(p.stLess(Stock.TP) == 50 && p.stKeep(Stock.TP) == 200 && g.texts(c).any { it.contains("49개 남으면 151개") })
         g.tap(c, "F3"); g.tap(c, "F6"); check(p.stPlace(Stock.TP) == "F3 탭 F6" && p.placeText(Spot.TELE) == "F3 탭 F6")
         // 다른 물건이 쓰는 칸은 바로 저장하지 않음
-        g.tap(c, "F2"); g.tap(c, "F11"); check(p.stPlace(Stock.TP) == "F2 탭 F6" && g.texts(c).any { it.contains("이미 '축순'") }); g.picture(c, "3_겹침")
+        g.tap(c, "F2"); g.tap(c, "F11"); check(p.stPlace(Stock.TP) == "F2 탭 F6" && g.texts(c).any { it.contains("이미 '축순'") })
         g.tap(c, "F8"); check(p.stPlace(Stock.TP) == "F2 탭 F8" && g.texts(c).none { it.contains("이미 '") })
         g.tap(c, "물건 RET"); g.tap(c, "혈맹 귀환"); check(p.retClan)
     }

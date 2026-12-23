@@ -25,6 +25,7 @@ class SetupGuideTest {
     @Test fun oneByOne() {
         val nm = shadowOf(app.getSystemService(NotificationManager::class.java))
         nm.setNotificationsEnabled(false); shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        offline()
         val c = Robolectric.buildActivity(MainActivity::class.java).create().start().resume()
         val a = c.get()
         fun guide() = all(a.window.decorView).first { it is SetupGuide } as SetupGuide
