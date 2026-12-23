@@ -2,6 +2,7 @@ package com.devdooooo.hunt
 
 import android.os.SystemClock
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
@@ -105,6 +106,102 @@ abstract class HunterBase(protected val svc: TapService) {
         val r = teleResult(before, n, same)
         DLog.i("  텔포 확인: $r (주문서 ${before ?: "?"} → ${n ?: "?"} · 화면 비슷함 ${same?.let { "%.2f".format(it) } ?: "?"})")
         return r to n
+    }
+
+    // ---------- 사망 확인 · 리스타트 (Doo 12/23) ----------
+    protected val death = DeathWatch()
+    /** 이번 실행에서 HP 바를 제대로 읽은 적 있음 (위치가 틀려 늘 0 으로 읽히는 경우 사망으로 오인 방지) */
+    protected var hpSeen = false
+    /** 이번 실행에서 죽은 횟수 */
+    protected var deaths = 0
+    /** 리스타트 처리 중 → 감시를 쉼 */
+    protected var dying = false
+
+    /** 리스타트 창에서 글자로 확인한 버튼 */
+    protected class Menu(val restart: Hit, val cancel: Hit)
+
+    /** 리스타트 창. 'Restart'와 그 아래 'Cancel' 글자가 둘 다 맞을 때만 (사이의 Quit 은 게임이 꺼지므로 자리만 보고 누르지 않음) */
+    protected open suspend fun findMenu(): Menu? {
+        val r = find("MENU_RESTART") ?: return null
+        val c = find("MENU_CANCEL") ?: return null
+        return if (c.y > r.y) Menu(r, c) else null
+    }
+
+    /** HP 바(빨간 띠)가 화면 어딘가에 보임 */
+    protected open suspend fun hpBarShown() = withContext(Dispatchers.Default) { Vision.findHpBar(svc) != null }
+
+    protected open fun tapHit(h: Hit) = svc.tap(h.x, h.y)
+
+    /** 감시 중에 부름. 죽었으면 Died, HP 0 인데 창이 안 뜨면 Stop, 살아 있는데 창이 열려 있으면 창만 닫음 */
+    protected suspend fun checkDeath(r: Reading?) {
+        if (r == null) return
+        if (r.hp >= 10) hpSeen = true
+        val t = now()
+        if (!hpSeen || !death.due(t, r.hp)) return
+        // 채팅창이 커져 HP 바 자리가 달라졌으면 0 으로 읽혀도 살아 있음 → 창이 있어도 아무것도 누르지 않음
+        val moved = r.hp == 0 && hpBarShown()
+        val menu = if (moved) null else findMenu()
+        val stale = CaptureService.frameAt > 0 && realNow() - CaptureService.frameAt > 3000
+        when (death.feed(t, r.hp, r.mp, menu != null, r.zone != Zone.UNKNOWN && !(stale && r.mp == 0))) {
+            DeathWatch.Act.NONE -> {}
+            DeathWatch.Act.DEAD -> throw Died("💀 캐릭터가 죽었어요")
+            DeathWatch.Act.CLOSE -> if (menu != null) { DLog.i("  HP ${r.hp}%인데 리스타트 창이 열려 있음 → 창만 닫음"); tapHit(menu.cancel) }
+            DeathWatch.Act.NO_WINDOW -> {
+                DLog.shot("dead", force = true)
+                if (moved) throw Stop("HP 바 위치가 달라져 HP를 못 읽어요. 게임 채팅창을 원래 크기로 줄여 주세요", fatal = true)
+                throw Stop("💀 HP가 0인데 리스타트 창이 안 보여서 멈췄어요. 게임 화면을 확인해 주세요", fatal = true)
+            }
+        }
+    }
+
+    /** Restart 를 누르고 창이 사라졌는지 확인 (3번까지). HP가 돌아와 있으면 누르지 않음 */
+    protected suspend fun pressRestart(): Boolean {
+        fun alive() = (CaptureService.reading?.hp ?: 0) > 3
+        var pressed = false
+        repeat(3) { n ->
+            val menu = findMenu()
+            if (menu != null) {
+                if (alive() || hpBarShown()) { DLog.i("  HP가 보여서 Restart 를 누르지 않음"); return true }
+                DLog.i("  Restart 누름 ${n + 1}/3 (일치 %.2f)".format(menu.restart.score))
+                tapHit(menu.restart); pressed = true
+            }
+            val end = now() + 5000
+            // 두 번 이어서 안 보여야 사라진 것
+            var gone = 0
+            while (now() < end) {
+                pause(500)
+                gone = if (findMenu() == null) gone + 1 else 0
+                if (gone >= 2 && (pressed || alive())) return true
+            }
+        }
+        return false
+    }
+
+    /** 사망 처리: 리스타트 → N분 대기. 처음부터 다시 해도 되면 true */
+    protected suspend fun afterDeath(msg: String): Boolean {
+        deaths++
+        DLog.i("$msg (${deaths}번째)"); DLog.shot("dead", force = true)
+        if (deaths >= 3) { noteFail("$msg (${deaths}번째)"); svc.onHuntEnded("💀 이번 실행에서 3번 죽어서 멈췄어요. 사냥터·설정을 확인해 주세요", false); return false }
+        noteFail("$msg → 리스타트 후 ${p.deathWaitMin}분 대기 (${deaths}번째)")
+        dying = true
+        try {
+            setStatus("💀 사망 → 리스타트")
+            if (!pressRestart()) { svc.onHuntEnded("💀 Restart를 3번 눌러도 창이 닫히지 않아 멈췄어요. 게임 화면을 확인해 주세요", false); return false }
+            val back = now() + 30_000
+            while (now() < back && (CaptureService.reading?.hp ?: 0) < 10) pause(500)
+            if ((CaptureService.reading?.hp ?: 0) < 10) DLog.i("  리스타트 후에도 HP가 안 보임 — ${CaptureService.reading?.text()}")
+            // 기다리는 동안 다른 앱을 봐도 시간은 계속 감
+            val end = realNow() + p.deathWaitMin.coerceIn(0, 120) * 60_000L
+            while (realNow() < end) {
+                if (!CaptureService.active) throw Stop("화면 녹화가 꺼졌어요. ▶ 를 다시 눌러 녹화를 허용해 주세요")
+                val left = (end - realNow()) / 1000
+                setStatus("💀 리스타트 후 대기 ${left / 60}분 ${left % 60}초 남음")
+                delay(1000)
+            }
+            return true
+        } catch (e: Stop) {
+            svc.onHuntEnded(e.msg, e.done); return false
+        } finally { dying = false; hpSeen = false; death.reset() }
     }
 
     // ---------- 상점 개수 입력 (비우스) ----------

@@ -95,6 +95,8 @@ abstract class PrefsBase(ctx: Context) {
     var bookmarkTaps: Int get() = i("bookmarkTaps", 1); set(v) = pi("bookmarkTaps", v)
     var restMaxMin: Int get() = i("restMaxMin", 15); set(v) = pi("restMaxMin", v)
     var buyGap: Int get() = i("buyGap", 1500); set(v) = pi("buyGap", v)
+    /** 죽으면 리스타트 후 기다리는 분 */
+    var deathWaitMin: Int get() = i("deathWaitMin", 15); set(v) = pi("deathWaitMin", v)
     var maxTurns: Int get() = i("maxTurns", 0); set(v) = pi("maxTurns", v)
 
     /** F12(베르) 귀환: false = 귀환 주문서, true = 혈맹 귀환 주문서 */

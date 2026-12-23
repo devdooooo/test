@@ -14,9 +14,6 @@ import kotlin.math.abs
 /** 일반 모드 입장 실패 → 헤매지 않고 바로 귀환 */
 class EntryFail(val msg: String) : Exception(msg)
 
-/** 캐릭터 사망 → 리스타트 후 기다렸다가 처음부터 */
-class Died(val msg: String) : Exception(msg)
-
 /**
  * 요정 ATS 사이클 (턴사냥 아님 — 화살을 챙겨 ATS를 계속 돌림)
  *   [마을]  판매(날빠·마물) → 구매(뚱빨·화살·축순) → 어스   (장비 세트·버프 없음 — 버프는 ATS 안에서)
@@ -26,7 +23,7 @@ class Died(val msg: String) : Exception(msg)
  *   [사냥]  ATS 켜기 → 화살·HP 감시, 디버프, 소울·힐
  *   [귀환]  HP 위험·화살 부족·디버프 → 말하는 두루마리 → 오렌 → [마을]
  *   [멈춤]  ATS 꺼짐·사냥 시간 → 말하는 섬 여관 → 'ATS 시간 확인' 알림
- *   [사망]  리스타트 → 15분 대기 → 처음부터
+ *   [사망]  HP 0 + 리스타트 창 → Restart → 15분 대기 → 처음부터
  */
 class Hunter(svc: TapService) : HunterBase(svc) {
     override fun noteQty(failed: Boolean, msg: String) =
@@ -121,27 +118,16 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         }
     }
     // ---------- 감시: 사망 · 퍼플 연결 끊김 ----------
-    private var deadSince = 0L
     private var lostSince = 0L
-    /** 이번 실행에서 HP 바를 제대로 읽은 적 있음 (위치가 틀려 늘 0 으로 읽히는 경우 사망으로 오인 방지) */
-    private var hpSeen = false
 
     /** 기다리는 동안 계속 확인. 사망이나 연결 끊김이면 다시 시도하지 않고 바로 멈춤(fatal) */
-    private fun watchdog() {
+    private suspend fun watchdog() {
+        if (dying) return
         val t = now()
         // 리포트 창이 게임을 가리고 있으면 HP·존을 못 읽음 → 사망·연결 끊김으로 보지 않음
-        if (ReportActivity.covering()) { deadSince = 0L; lostSince = 0L; return }
+        if (ReportActivity.covering()) { death.reset(); lostSince = 0L; return }
         val r = CaptureService.reading
-        // 사망: 게임 화면(존 글자 보임)인데 HP 바가 3초 넘게 비어 있음
-        if (r != null && r.hp >= 10) hpSeen = true
-        if (hpSeen && r != null && r.zone != Zone.UNKNOWN && r.hp == 0) {
-            if (deadSince == 0L) deadSince = t
-            else if (t - deadSince > 3000) {
-                DLog.shot("dead", force = true)
-                deadSince = 0L
-                throw Died("💀 캐릭터가 죽은 것 같아요 (HP 0)")
-            }
-        } else deadSince = 0L
+        checkDeath(r)
         // 연결 끊김: 화면이 30초 넘게 안 바뀜(게임은 계속 움직임) 또는 25초 넘게 게임 화면이 아님
         val frozen = CaptureService.frameAt > 0 && realNow() - CaptureService.frameAt > 30_000
         // 존 글자를 못 읽어도 HP 바가 읽히거나 ATS 남은시간이 보이면 게임 화면임 (밤·눈밭에선 존 글자가 잘 안 읽힘)
@@ -171,7 +157,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         delay(1000)   // 퍼플 화면이 다시 그려지고 새로 판독될 시간
         awayMs += realNow() - t0
         // 다른 앱 화면을 읽은 값으로 사망·끊김·피격을 판단하지 않게
-        deadSince = 0L; lostSince = 0L; lowHits = 0; guardHp = -1
+        death.reset(); lostSince = 0L; lowHits = 0; guardHp = -1
         DLog.i("  퍼플로 돌아옴 (${(realNow() - t0) / 1000}초 만에) → 이어서")
         setStatus(before, "퍼플로 돌아옴 → 이어서")
     }
@@ -179,7 +165,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     fun start() {
         if (running) return
         turn = 0
-        deadSince = 0L; lostSince = 0L; hpSeen = false
+        death.reset(); lostSince = 0L; hpSeen = false
         errSince = 0L; deaths = 0; entryFails = 0
         // 녹화 켜 둔 상태면 처음부터 한 사이클 끝날 때까지 녹화
         if (Recorder.armed && !Recorder.on) Recorder.start(svc)
@@ -196,7 +182,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     // 사망: 리스타트 → N분 대기 → 처음(0번)부터 다시. 3번 죽으면 멈춤
                     guardOn = false
                     if (!afterDeath(e.msg)) return@launch
-                    errSince = 0L
+                    errSince = 0L; lostSince = 0L
+                    EventLog.add(svc, EventLog.Kind.START, "사망 대기 끝 → 처음부터 다시")
                     continue
                 } catch (e: Stop) {
                     // 목표 달성·인증·화면 녹화 꺼짐은 다시 시도하지 않고 바로 멈춤
@@ -220,36 +207,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         }
     }
 
-    /** 이번 실행에서 죽은 횟수 */
-    private var deaths = 0
     /** 일반 모드 입장 연속 실패 횟수 */
     private var entryFails = 0
-
-    /** 사망 처리: 리스타트 누르기 → N분 기다림. 계속해도 되면 true */
-    private suspend fun afterDeath(msg: String): Boolean {
-        deaths++
-        DLog.i("💀 $msg (${deaths}번째)"); DLog.shot("dead", force = true)
-        EventLog.add(svc, EventLog.Kind.FAIL, "$msg → 리스타트 후 ${p.deathWaitMin}분 대기 (${deaths}번째)")
-        if (deaths >= 3) { svc.onHuntEnded("💀 이번 실행에서 3번 죽어서 멈췄어요. 사냥터·설정을 확인해 주세요", false); return false }
-        hpSeen = false; deadSince = 0L; lostSince = 0L
-        setStatus("💀 사망 → 리스타트")
-        runCatching {
-            repeat(3) {
-                click(Spot.RESTART, 3000, 800)
-                if (waitFor(5000) { it.hp >= 10 }) return@runCatching
-            }
-            DLog.i("  리스타트 후에도 HP가 안 보임 — ${CaptureService.reading?.text()}")
-        }
-        val end = now() + p.deathWaitMin.coerceIn(0, 120) * 60_000L
-        while (now() < end) {
-            val left = (end - now()) / 1000
-            setStatus("💀 리스타트 후 대기 ${left / 60}분 ${left % 60}초 남음")
-            delay(1000)
-        }
-        hpSeen = false; deadSince = 0L; lostSince = 0L
-        EventLog.add(svc, EventLog.Kind.START, "사망 대기 끝 → 처음부터 다시")
-        return true
-    }
 
     fun stop() {
         if (running) EventLog.add(svc, EventLog.Kind.STOP, "정지 (사용자)")
@@ -1253,7 +1212,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         expStart = readExpStable()
         DLog.i("  사냥 시작 경험치 ${expStart?.text() ?: "?"}")
         val pr = p
-        var dead = 0
+        var zeroHp = 0; var lowNear = 0
         var outSince = 0L; var atsOffSince = 0L
         var last: Reading? = null
         val teleOn = pr.isOn(Spot.TELE)
@@ -1297,6 +1256,15 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             setStatus("${turn + 1}사이클 · 사냥 · MP ${r.mp}% HP ${r.hp}%${if (arrows >= 0) " · 화살 $arrows" else ""}${if (r.ats) "" else " · ATS 꺼짐"}",
                 liveRow(r, if (arrows >= 0) " 화살$arrows" else ""))
 
+            // HP 0: 사망인지는 pause()의 감시가 리스타트 창과 같이 확인 → 그동안 귀환·텔레포트를 하지 않음
+            if (r.hp <= 3) {
+                if (++zeroHp >= 40) throw Stop("HP를 계속 읽지 못했어요. 게임 화면을 확인해 주세요")
+                // 1~3%로 3초 넘게 읽히면 진짜로 위험한 것 → 귀환
+                if (r.hp == 0) { lowNear = 0; continue }
+                if (++lowNear < 6) continue
+                backReason = "HP 위험 ${r.hp}%"; setStatus("HP 위험 → 바로 귀환"); return
+            } else { zeroHp = 0; lowNear = 0 }
+
             // MP가 줄었으면 싸우는 중
             if (lastMp >= 0 && r.mp < lastMp) lastDrop = now()
             lastMp = r.mp
@@ -1308,7 +1276,6 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             else if (now() - outSince > 5000) throw Stop("사냥터 밖으로 나왔어요 (${r.zone.label}). 이용 시간 종료·사망 여부를 확인해 주세요")
 
             // ---- 귀환 조건 (귀환 후 마을 준비부터 다시) ----
-            if (r.hp <= 3) { if (++dead >= 6) throw Died("💀 사냥 중 HP 0 · 사망한 것 같아요") } else dead = 0
             // HP 위험: 바로 귀환 (판독 한 번 흔들림만 거름)
             if (r.hp in 4..pr.hpReturn) { backReason = "HP 위험 ${r.hp}%"; setStatus("HP 위험 → 바로 귀환"); return }
             // 화살 개수: 3초마다 읽어서 2번 연속 기준 이하면 보충하러. ATS가 꺼져 보이면 화살이 주는지 보려고 늘 1초마다

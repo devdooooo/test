@@ -95,6 +95,7 @@ class MainActivity : SettingsActivity() {
         num(back, "오렌 설벽 귀환 HP (% 이하)", p.berHp) { p.berHp = it.coerceIn(10, 99) }
         num(back, "출발 MP (% 이상)", p.mpFull) { p.mpFull = it.coerceIn(50, 100) }
         num(back, "MP 회복 제한 시간 (분)", p.restMaxMin) { p.restMaxMin = it.coerceIn(1, 120) }
+        num(back, "사망 후 대기 (분)", p.deathWaitMin) { p.deathWaitMin = it.coerceIn(0, 120) }
         toggle(back, "여관열쇠 쓰기 전 ATS 끄기", p.atsOffBeforeReturn) { p.atsOffBeforeReturn = it }
 
         val tele = fold("텔레포트") { "MP 유지 ${p.teleIdleSec}초 · HP 감소 ${p.teleHpDrop}% · 최대 ${p.teleMaxSec}초" }

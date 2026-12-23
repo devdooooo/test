@@ -61,7 +61,6 @@ enum class Spot(
     DEBUFF_FIX("디버프 해제", "디버프해제", Group.ENTER, 1760, 826, key = Key.NONE),
     INVEN("인벤토리 (Tab)", "인벤토리", Group.ENTER, 2120, 72, key = Key.TAB),
     WHET("숫돌", "숫돌", Group.ENTER, 2229, 902, key = Key.F12),
-    RESTART("리스타트 버튼 (사망 시)", "리스타트", Group.ENTER, 1170, 600, tpl = "RESTART"),
 
     // 여관·정비
     INN_KEY("여관열쇠 (선택)", "여관열쇠", Group.TOWN, 2229, 637, key = Key.NONE),
@@ -271,8 +270,6 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
     var debuffMode: Int get() = i("debuffMode", 0); set(v) = pi("debuffMode", v)
     /** 귀환 후 디버프가 풀리기를 기다리는 최대 분 */
     var debuffWaitMin: Int get() = i("debuffWaitMin", 5); set(v) = pi("debuffWaitMin", v)
-    /** 죽으면 리스타트 후 기다리는 분 */
-    var deathWaitMin: Int get() = i("deathWaitMin", 15); set(v) = pi("deathWaitMin", v)
     /** 화살 구매: 개수 1 = 화살 몇 발, 한 번에 살 수 있는 최대 개수 */
     var arrowPerUnit: Int get() = i("arrowPerUnit", 5); set(v) = pi("arrowPerUnit", v)
     var arrowMaxUnits: Int get() = i("arrowMaxUnits", 999); set(v) = pi("arrowMaxUnits", v)

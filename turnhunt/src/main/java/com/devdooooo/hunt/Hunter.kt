@@ -177,38 +177,24 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     private var berAt = 0L
 
     // ---------- 감시: 사망 · 퍼플 연결 끊김 ----------
-    private var deadSince = 0L
     private var lostSince = 0L
     private var offSince = 0L
-    /** 이번 실행에서 HP 바를 제대로 읽은 적 있음 (위치가 틀려 늘 0 으로 읽히는 경우 사망으로 오인 방지) */
-    private var hpSeen = false
 
     /** 기다리는 동안 계속 확인. 사망이나 연결 끊김이면 다시 시도하지 않고 바로 멈춤(fatal) */
-    private fun watchdog() {
+    private suspend fun watchdog() {
+        if (dying) return
         val t = now()
         // 리포트 창이 게임을 가리고 있으면 HP·존을 못 읽음 → 사망·연결 끊김으로 보지 않음
-        if (ReportActivity.covering()) { deadSince = 0L; lostSince = 0L; return }
+        if (ReportActivity.covering()) { death.reset(); lostSince = 0L; return }
         val r = CaptureService.reading
-        // 사망: 게임 화면(존 글자 보임)인데 HP 바가 3초 넘게 비어 있음
-        if (r != null && r.hp >= 10) hpSeen = true
         // 폰 화면이 꺼졌거나 캡처가 검게 멈춘 경우는 사망이 아님 → 따로 알림 (12/22 03:18·03:20: 화면 꺼짐을 사망으로 오인)
         val pm = svc.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
         if (!pm.isInteractive) {
             if (offSince == 0L) offSince = t
             else if (t - offSince > 10_000) throw Stop("📴 폰 화면이 꺼졌어요. 화면을 켜고 ▶ 를 다시 눌러 주세요", fatal = true)
-            deadSince = 0L; return
+            death.reset(); return
         } else offSince = 0L
-        val stale = CaptureService.frameAt > 0 && realNow() - CaptureService.frameAt > 3000
-        if (stale && r != null && r.hp == 0 && r.mp == 0) { deadSince = 0L }
-        else if (hpSeen && r != null && r.zone != Zone.UNKNOWN && r.hp == 0) {
-            // HP·MP가 둘 다 0이면 바가 안 읽히는 화면(던전 시간 끝나 튕김·로딩·창 가림)일 때가 많음 → 15초 더 지켜봄 (fb 4/5)
-            val limit = if (r.mp > 0) 3000L else 15_000L
-            if (deadSince == 0L) deadSince = t
-            else if (t - deadSince > limit) {
-                DLog.shot("dead", force = true)
-                throw Stop("💀 캐릭터가 죽은 것 같아요 (HP 0). 사냥을 멈췄어요", fatal = true)
-            }
-        } else deadSince = 0L
+        checkDeath(r)
         // 연결 끊김: 화면이 30초 넘게 안 바뀜(게임은 계속 움직임) 또는 25초 넘게 게임 화면이 아님
         val frozen = CaptureService.frameAt > 0 && realNow() - CaptureService.frameAt > 30_000
         // 존 글자를 못 읽어도 HP 바가 읽히거나 ATS 남은시간이 보이면 게임 화면임 (밤·눈밭에선 존 글자가 잘 안 읽힘)
@@ -247,7 +233,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         turn = 0
         manaSet = false; recovering = false; mediOn = false
         warned.clear(); emptyAfterBuy.clear()
-        deadSince = 0L; lostSince = 0L; hpSeen = false
+        death.reset(); lostSince = 0L; hpSeen = false; deaths = 0
         errSince = 0L
         // 녹화 켜 둔 상태면 처음부터 한 사이클 끝날 때까지 녹화
         if (!p.admin) Recorder.armed = false   // 녹화는 관리자만 (켜 둔 뒤 권한이 빠진 경우)
@@ -260,6 +246,13 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     return@launch
                 } catch (e: CancellationException) {
                     throw e
+                } catch (e: Died) {
+                    // 사망: 리스타트 → N분 대기 → 처음부터 다시. 3번 죽으면 멈춤 (요정사냥과 같음, Doo 12/23)
+                    guardOn = false
+                    if (!afterDeath(e.msg)) return@launch
+                    errSince = 0L; lostSince = 0L; recovering = false; mediOn = false
+                    svc.logRow("사망 대기 끝 → 처음부터 다시")
+                    continue
                 } catch (e: Stop) {
                     // 목표 달성·인증·화면 녹화 꺼짐은 다시 시도하지 않고 바로 멈춤
                     if (e.done || e.fatal || e.msg.startsWith("🔑") || !CaptureService.active) { svc.onHuntEnded(e.msg, e.done); return@launch }
@@ -1284,7 +1277,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         expStart = readExpStable()
         DLog.i("  사냥 시작 경험치 ${expStart?.text() ?: "?"}")
         val pr = p
-        var lowMp = 0; var lowHp = 0; var dead = 0
+        var lowMp = 0; var lowHp = 0; var zeroHp = 0; var lowNear = 0
         var outSince = 0L; var atsOffSince = 0L; var atsRetry = 0
         var last: Reading? = null
         // 적 찾기 텔레포트: ATS가 켜지면 바로 한 번, 그 뒤 N초 동안 MP가 안 줄면(안 싸우면) 또
@@ -1326,6 +1319,15 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             setStatus("턴 ${turn + 1} · 사냥 · MP ${r.mp}% HP ${r.hp}%${if (r.ats) "" else " · ATS 꺼짐"}${if (teleOn) " · 텔레포트 $teles" else ""}",
                 liveRow(r, if (teleOn) " 텔레포트 $teles" else ""))
 
+            // HP 0: 사망인지는 pause()의 감시가 리스타트 창과 같이 확인 → 그동안 귀환·텔레포트를 하지 않음
+            if (r.hp <= 3) {
+                if (++zeroHp >= 40) throw Stop("HP를 계속 읽지 못했어요. 게임 화면을 확인해 주세요")
+                // 1~3%로 3초 넘게 읽히면 진짜로 위험한 것 → 귀환
+                if (r.hp == 0) { lowNear = 0; continue }
+                if (++lowNear < 6) continue
+                setStatus("HP 위험 → 귀환"); return
+            } else { zeroHp = 0; lowNear = 0 }
+
             // MP가 줄었으면 싸우는 중
             if (lastMp >= 0 && r.mp < lastMp) lastDrop = now()
             lastMp = r.mp
@@ -1336,7 +1338,6 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             else if (outSince == 0L) outSince = now()
             else if (now() - outSince > 5000) throw Stop("사냥터 밖으로 나왔어요 (${r.zone.label}). 이용 시간 종료·사망 여부를 확인해 주세요")
 
-            if (r.hp <= 3) { if (++dead >= 6) throw Stop("HP가 0이에요. 사망한 것 같아요") } else dead = 0
             if (r.hp in 4..pr.hpReturn) { if (++lowHp >= 2) { setStatus("HP 위험 → 귀환"); return } } else lowHp = 0
             if (r.mp <= pr.mpReturn) { if (++lowMp >= 3) { setStatus("MP 부족 → 귀환"); return } } else lowMp = 0
 

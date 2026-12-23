@@ -86,6 +86,9 @@ abstract class VisionBase {
         put("ORA_TITLE", Spec(DIALOG, 0.88))                  // 대화창 제목 '오라클:'
         put("ORA_LAND", Spec(DIALOG, 0.88))                   // '버림받은 자들의 땅 [Lv30~49]'
         put("ORA_ABYSS", Spec(DIALOG, 0.90))                  // '버림받은 자들의 땅:심연' (땅 줄과 0.80 정도라 구분됨)
+        // 리스타트 창 (죽었을 때, 살아서 게임 종료를 눌러도 같은 창). 예전 녹화 23개에서 최고 0.53, Restart·Quit·Cancel 서로 0.47 이하
+        put("MENU_RESTART", Spec(GAME, 0.80))
+        put("MENU_CANCEL", Spec(GAME, 0.80))
         Key.BUTTONS.forEach { put(it.tpl!!, Spec(null, 0.90)) }
     }
 
@@ -167,6 +170,18 @@ abstract class VisionBase {
         rgba.release()
         val rgb = Mat(); Imgproc.cvtColor(img, rgb, Imgproc.COLOR_RGBA2RGB); img.release()
         return rgb
+    }
+
+    /** HP 바가 보이는 높이 (기준 좌표). 채팅창 크기에 따라 자리가 달라짐 */
+    fun findHpBar(ctx: Context): Int? {
+        val m = colorCanon(ctx) ?: return null
+        val x0 = 760; val y0 = 636; val w = 120; val h = 330
+        val buf = ByteArray(w * h * 3)
+        val cut = Mat(m, Rect(x0, y0, w, h)).clone(); cut.get(0, 0, buf); cut.release(); m.release()
+        return redBarAt { x, y ->
+            val o = ((y - y0) * w + (x - x0)) * 3
+            ((buf[o].toInt() and 0xff) shl 16) or ((buf[o + 1].toInt() and 0xff) shl 8) or (buf[o + 2].toInt() and 0xff)
+        }
     }
 
     /** 기준 좌표 → 실제 화면 좌표 (끌기 등) */
