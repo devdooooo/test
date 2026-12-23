@@ -139,6 +139,8 @@ abstract class PrefsBase(ctx: Context) {
 
     var overlayX: Int get() = i("overlayX", 0); set(v) = pi("overlayX", v)
     var overlayY: Int get() = i("overlayY", 0); set(v) = pi("overlayY", v)
+    /** 처음 설정에서 할 차례 (1~3, SetupGuide) */
+    var setupStep: Int get() = i("setupStep", 1); set(v) = pi("setupStep", v)
     var lastTab: Int get() = i("lastTab", 0); set(v) = pi("lastTab", v)
     var lastStop: String get() = sp.getString("lastStop", "") ?: ""; set(v) = sp.edit().putString("lastStop", v).apply()
 

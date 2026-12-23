@@ -83,8 +83,12 @@ abstract class SettingsActivity : Activity() {
 
     protected fun refresh() {
         val a11y = isA11yOn()
+        if (a11y) p.setupStep = 3   // 한 번 켰으면 제한은 풀린 것 → 나중에 꺼져도 다시 켜기만 하면 됨
+        setupGuide.show(a11y, notiOn(), p.setupStep)
+        // 설정 화면에서 돌아왔으면 다음에 할 단계가 보이게
+        if (setupOpened) { setupOpened = false; setupGuide.post { setupGuide.current?.let { it.requestRectangleOnScreen(android.graphics.Rect(0, 0, it.width, it.height)) } } }
         val lines = mutableListOf<String>()
-        lines += if (a11y) "✓ 접근성 켜짐" else "✗ 접근성 꺼짐 — ① 부터 해 주세요"
+        lines += if (a11y) "✓ 접근성 켜짐" else "✗ 접근성 꺼짐 — 아래 '처음 설정' ${SetupGuide.step(false, false, p.setupStep)}번을 해 주세요"
         if (a11y) lines += if (TapService.instance?.overlayShown == true) barShownText() else barHiddenText
         val miss = p.missing()
         lines += if (miss.isEmpty()) "✓ 필요한 버튼 모두 설정됨" else "✗ 정해 주세요: " + miss.joinToString(", ")
@@ -158,6 +162,21 @@ abstract class SettingsActivity : Activity() {
         val want = ComponentName(this, App.service).flattenToString()
         val list = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
         return list.split(':').any { it.equals(want, ignoreCase = true) }
+    }
+
+    protected lateinit var setupGuide: SetupGuide
+    private var setupOpened = false
+
+    private fun notiOn() = getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()
+
+    /** 처음 설정 [n번] 버튼 */
+    private fun openSetup(n: Int) {
+        p.setupStep = SetupGuide.after(p.setupStep, n, Build.VERSION.SDK_INT); setupOpened = true
+        if (n == 4) { askNotification(); return }
+        runCatching {
+            startActivity(if (n == 2) Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+                else Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }.onFailure { Notice.show(this, "그 화면을 열 수 없어요 — 설정에서 직접 찾아 주세요", long = true) }
     }
 
     protected fun askNotification() {
@@ -459,17 +478,9 @@ abstract class SettingsActivity : Activity() {
 
         // ---- 처음 설정 ----
         val setup = card("처음 설정 (한 번만)")
-        setup.addView(sub(
-            "① 접근성 › 설치된 앱 › ${App.title} 켜기 — 막히면 ②를 한 뒤 다시\n" +
-            "② 앱 정보 › 오른쪽 위 ⋮ › 제한된 설정 허용\n" +
-            "③ 알림 권한 허용 (멈췄을 때 알림·진동)\n" +
-            "④ 게임 화면에서 ▶ 실행 시 화면 녹화 허용 (전체 화면)"
-        ))
-        button(setup, "① 접근성 설정 열기") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-        button(setup, "② 앱 정보 열기 (제한된 설정 허용)") {
-            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-        }
-        button(setup, "③ 알림 권한") { askNotification() }
+        setupGuide = SetupGuide(this) { openSetup(it) }
+        setup.addView(setupGuide)
+        setup.addView(sub("게임 화면에서 ▶ 를 눌렀을 때 화면 녹화 창이 나오면 '전체 화면'으로 허용해 주세요."))
         button(setup, "플로팅 바 다시 띄우기") {
             val svc = TapService.instance
             if (svc == null) Notice.show(this, "접근성을 먼저 켜 주세요")
