@@ -104,7 +104,7 @@ jobs:
           body: |
             version=${{ steps.ver.outputs.v }}
             versionCode=${{ github.run_number }}
-            배포용(release) APK
+            배포용(release) APK. v0.2.0 이하를 쓰던 폰은 앱을 지우고 새로 설치 (서명 키가 바뀜)
           target_commitish: ${{ github.sha }}
           make_latest: false
           files: ClanManager.apk
