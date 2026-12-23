@@ -285,7 +285,7 @@ class MainActivity : SettingsActivity() {
         var open: Stock? = Stock.ARROW
         /** 다른 물건이 쓰는 칸을 골라서 아직 저장하지 않은 것 */
         var pending: SlotPick? = null
-        fun summary(st: Stock) = if (!p.buyOn(st)) "사지 않음" else "${p.stPlace(st)} · ${p.stLess(st)}개 미만이면 ${p.stKeep(st)}개까지"
+        fun summary(st: Stock) = if (!p.buyOn(st)) "사지 않음" else "${p.stPlace(st)}\n${p.stLess(st)}개 미만이면 ${p.stKeep(st)}개까지"
         fun render() {
             list.removeAllViews()
             for (st in Stock.values()) {
@@ -332,7 +332,7 @@ class MainActivity : SettingsActivity() {
                         text = "$k 은 이미 '${item.clash(p, k)}'가 쓰는 칸이라 아직 저장하지 않았어요. 다른 칸을 골라 주세요."
                         textSize = 15f; setTextColor(DANGER); typeface = Typeface.DEFAULT_BOLD; setPadding(0, px(8), 0, 0)
                     })
-                    button(box, "그래도 $k 으로 저장") { save(k); pending = null; render(); refresh() }
+                    segment(box, listOf("그래도 $k 으로 저장"), -1) { save(k); pending = null; render(); refresh() }
                 }
                 title(box, "개수")
                 val per = if (st == Stock.ARROW) p.arrowPerUnit.coerceAtLeast(1) else 1

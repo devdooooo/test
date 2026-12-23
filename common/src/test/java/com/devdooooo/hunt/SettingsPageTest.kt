@@ -25,6 +25,7 @@ class SettingsPage {
         val w = (384 * app.resources.displayMetrics.density).toInt()
         v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
         v.layout(0, 0, w, v.measuredHeight)
+        v.viewTreeObserver.dispatchOnPreDraw()   // 가운데 정렬 입력칸의 글자 자리를 맞춤
         val b = android.graphics.Bitmap.createBitmap(w, v.height, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(App.theme.bg) }
         v.draw(android.graphics.Canvas(b))
         java.io.ByteArrayOutputStream().also { o -> android.graphics.Bitmap.createScaledBitmap(b, w / 2, v.height / 2, true).compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, o) } // TEMP
