@@ -120,15 +120,26 @@ abstract class BarTestBase {
         j.cancel()
     }
 
-    /** 동작 중에는 토스트 대신 로그창 한 줄, 멈춰 있으면 토스트 (토스트가 ATS 아이콘을 가림, Doo 12/23) */
+    /** 안내는 로그창 한 줄로만, 토스트는 끝났을 때만 */
     @Test fun noToastWhileRunning() {
         val s = service(); s.onServiceConnected0()
         fun toasts() = org.robolectric.shadows.ShadowToast.shownToastCount()
-        Notice.show(s, "멈춤 안내"); check(toasts() == 1)
+        Notice.show(s, "멈춤 안내"); tick(50)
+        check(toasts() == 0 && DLog.recentSteps().first().endsWith("멈춤 안내"))
         val j = kotlinx.coroutines.Job(); setJob(s.hunter, j); s.refreshPlay()
         Notice.show(s, "동작 안내", long = true); tick(50)
-        check(toasts() == 1 && DLog.recentSteps().first().endsWith("동작 안내"))
+        check(toasts() == 0 && DLog.recentSteps().first().endsWith("동작 안내"))
         j.cancel()
+        Notice.ended(s, "정지"); check(toasts() == 1)   // 토스트는 끝났을 때만
+    }
+
+    /** [실시간 로그 전송]은 처음엔 꺼져 있고, 관리자 기기가 아니면 켜도 동작하지 않음 */
+    @Test fun liveLogIsAdminOnly() {
+        val s = service()
+        check(!Prefs(s).liveLog && !LiveLog.on(s))
+        Prefs(s).liveLog = true
+        check(!LiveLog.on(s))
+        LiveLog.fail(s, "시험"); check(java.io.File(s.filesDir, "live").list().isNullOrEmpty())
     }
 
     protected val P = "com.ncsoft.community"

@@ -398,8 +398,6 @@ abstract class VisionBase {
     }
 
     // ---------- 퀵슬롯 개수 · 상점 개수 칸 읽기 (요정사냥에서 가져옴) ----------
-    protected val qsTpl = LinkedHashMap<Char, Mat>()
-
     protected val sqTpl = LinkedHashMap<Char, Mat>()
 
     fun readShopQty(ctx: Context, devX: Float, devY: Float, thr: Double = 0.75): Int? {
@@ -488,50 +486,37 @@ abstract class VisionBase {
         return intArrayOf(x0, y0, x0 + 65, y0 + 28)
     }
 
-    /**
-     * 퀵슬롯 아이콘 오른쪽 아래 개수 숫자 읽기 (흰 숫자, 템플릿 QS_0..9 — 실제 녹화에서 자름).
-     * box = 기준 좌표 [x0, y0, x1, y1]. 못 읽으면 null
-     */
-    fun readSlotCount(ctx: Context, box: IntArray): Int? {
-        if (!init(ctx)) return null
-        val part: android.graphics.Bitmap
-        val bw = box[2] - box[0]; val bh = box[3] - box[1]
-        CaptureService.wantAt = android.os.SystemClock.uptimeMillis()
-        synchronized(CaptureService.lock) {
-            val b = CaptureService.bmp ?: return null
-            val lm = Layout.of(CaptureService.bmpW, b.height)
-            val x = lm.x(box[0].toFloat()).toInt(); val y = lm.y(box[1].toFloat()).toInt()
-            val w = (bw * lm.s).toInt(); val h = (bh * lm.s).toInt()
-            if (x < 0 || y < 0 || w < 8 || h < 8 || x + w > CaptureService.bmpW.coerceAtMost(b.width) || y + h > b.height) return null
-            part = android.graphics.Bitmap.createBitmap(b, x, y, w, h)
-        }
-        val rgba = Mat(); Utils.bitmapToMat(part, rgba); part.recycle()
-        val small = Mat(); Imgproc.resize(rgba, small, Size(bw.toDouble(), bh.toDouble()), 0.0, 0.0, Imgproc.INTER_AREA); rgba.release()
-        val ch = ArrayList<Mat>(); Core.split(small, ch); small.release()
-        val mn = Mat(); Core.min(ch[0], ch[1], mn); Core.min(mn, ch[2], mn); ch.forEach { it.release() }
-        val wf = Mat(); mn.convertTo(wf, CvType.CV_32F); mn.release()
-        synchronized(qsTpl) {
-            if (qsTpl.isEmpty()) for (c in "0123456789") {
-                val m = tpl(ctx, "QS_$c") ?: continue
-                val f = Mat(); m.convertTo(f, CvType.CV_32F); qsTpl[c] = f
-            }
-        }
-        data class Cand(val sc: Float, val x: Int, val c: Char)
-        val cands = ArrayList<Cand>()
-        val res = Mat()
-        for ((c, t) in qsTpl) {
-            if (t.cols() > wf.cols() || t.rows() > wf.rows()) continue
-            Imgproc.matchTemplate(wf, t, res, Imgproc.TM_CCOEFF_NORMED)
-            val arr = FloatArray(res.rows() * res.cols()); res.get(0, 0, arr)
-            for (i in arr.indices) if (arr[i] >= 0.82f) cands += Cand(arr[i], i % res.cols(), c)
-        }
-        res.release(); wf.release()
-        val pick = ArrayList<Cand>()
-        for (c in cands.sortedByDescending { it.sc }) if (pick.none { abs(it.x - c.x) < 6 }) pick += c
-        val txt = pick.sortedBy { it.x }.joinToString("") { it.c.toString() }
-        last["SLOT"] = txt
-        return txt.takeIf { it.isNotEmpty() && it.length <= 6 }?.toIntOrNull()
+    private var slotFont: SlotFont? = null
+    @Synchronized private fun slotFont(ctx: Context): SlotFont =
+        slotFont ?: SlotFont(PixelFont.pgm(ctx.assets.open("slotfont.pgm").use { it.readBytes() })).also { slotFont = it }
+
+    /** 퀵슬롯 F[k] 칸의 개수 (읽는 방법은 [SlotFont]) */
+    fun readSlot(ctx: Context, k: Int): SlotNum {
+        if (!init(ctx)) return SlotNum.NONE
+        val b = slotBox(k)
+        val num = grayAt(b[0] - SlotFont.PAD.toFloat(), b[1].toFloat(), SlotFont.W, SlotFont.H) ?: return SlotNum.NONE
+        val t = slotFont(ctx).read(num, k)
+        val r = if (t.trimStart('?').isNotEmpty()) SlotNum(t)
+            else if (grayAt(b[0] - 2f, b[1] - 36f, SlotFont.FW, SlotFont.FH, max = true)?.let { SlotFont.isEmpty(it) } == true) SlotNum.ZERO
+            else SlotNum(t)
+        last["SLOT"] = r.toString()
+        return r
     }
+
+    /** 기준 좌표 영역을 원본 화질 그대로 잘라 냄 (숫자를 못 읽었을 때 보내는 그림) */
+    fun crop(x0: Float, y0: Float, x1: Float, y1: Float): android.graphics.Bitmap? = synchronized(CaptureService.lock) {
+        val b = CaptureService.bmp ?: return null
+        val lm = Layout.of(CaptureService.bmpW, b.height)
+        val l = lm.x(x0).toInt().coerceAtLeast(0); val t = lm.y(y0).toInt().coerceAtLeast(0)
+        val r = lm.x(x1).toInt().coerceAtMost(minOf(CaptureService.bmpW, b.width)); val bt = lm.y(y1).toInt().coerceAtMost(b.height)
+        if (r - l < 8 || bt - t < 8) null else android.graphics.Bitmap.createBitmap(b, l, t, r - l, bt - t)
+    }
+
+    /** 퀵슬롯 전체 (F5~F12) 원본 화질 */
+    fun cropSlots() = crop(1580f, 868f, 1892f, 1020f)
+
+    /** 게임 화면 밝기를 44×24 로 줄인 것 — 텔레포트로 화면이 통째로 바뀌었는지 비교용 */
+    fun scene(): FloatArray? = grayAt(510f, 100f, 44, 24, srcW = 1320, srcH = 680)?.v
 
     // ---------- 고정폭 작은 글자 읽기 (경험치·레벨, 구매 목록 값·Total) ----------
     private var font: PixelFont? = null
@@ -539,15 +524,15 @@ abstract class VisionBase {
     @Synchronized private fun font(ctx: Context): PixelFont =
         font ?: PixelFont.load(ctx.assets.open("pixelfont.pgm").use { it.readBytes() }).also { font = it }
 
-    /** 지금 화면에서 기준 좌표 ([cx],[cy]) 부터 [cw]×[ch] 를 기준 크기의 min(R,G,B) 밝기로 */
-    private fun grayAt(cx: Float, cy: Float, cw: Int, ch: Int): PixelFont.Gray? {
+    /** 지금 화면에서 기준 좌표 ([cx],[cy]) 부터 [srcW]×[srcH] 를 [cw]×[ch] 크기의 min(R,G,B) 밝기로 ([max] = max(R,G,B)) */
+    private fun grayAt(cx: Float, cy: Float, cw: Int, ch: Int, srcW: Int = cw, srcH: Int = ch, max: Boolean = false): PixelFont.Gray? {
         val part: android.graphics.Bitmap
         CaptureService.wantAt = android.os.SystemClock.uptimeMillis()
         synchronized(CaptureService.lock) {
             val b = CaptureService.bmp ?: return null
             val lm = Layout.of(CaptureService.bmpW, b.height)
             val x = Math.round(lm.x(cx)); val y = Math.round(lm.y(cy))
-            val w = Math.round(cw * lm.s); val h = Math.round(ch * lm.s)
+            val w = Math.round(srcW * lm.s); val h = Math.round(srcH * lm.s)
             if (x < 0 || y < 0 || w < 8 || h < 8 || x + w > CaptureService.bmpW.coerceAtMost(b.width) || y + h > b.height) return null
             part = android.graphics.Bitmap.createBitmap(b, x, y, w, h)
         }
@@ -557,7 +542,8 @@ abstract class VisionBase {
         val small = Mat(); Imgproc.resize(rgba, small, Size(cw.toDouble(), ch.toDouble()), 0.0, 0.0, how); rgba.release()
         val px = ByteArray(cw * ch * 4); small.get(0, 0, px); small.release()
         return PixelFont.Gray(cw, ch, FloatArray(cw * ch) { i ->
-            minOf(px[i * 4].toInt() and 255, px[i * 4 + 1].toInt() and 255, px[i * 4 + 2].toInt() and 255).toFloat()
+            val r = px[i * 4].toInt() and 255; val g = px[i * 4 + 1].toInt() and 255; val b = px[i * 4 + 2].toInt() and 255
+            (if (max) maxOf(r, g, b) else minOf(r, g, b)).toFloat()
         })
     }
 

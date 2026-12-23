@@ -57,14 +57,93 @@ class ReadTest {
         assertEquals(Report.Exp(null, 20.9060), Report.vote(listOf(a, Report.Exp(30, 20.9060))))
     }
 
-    /** 퀵슬롯: 여관 이동 직후 '숫자 없음' 한 번은 0장으로 보지 않음 */
-    @Test fun slotCountNeedsTwoSame() = runBlocking {
-        suspend fun run(vararg v: Int?): Settled<Int> { var i = 0; return readTwiceSame(8, 500, { ms -> assertEquals(500L, ms) }) { v[i++ % v.size] } }
-        run(null, 87, 87).let { assertTrue(it.sure); assertEquals(87, it.value) }
-        run(null, null).let { assertTrue(it.sure); assertNull(it.value) }
-        run(8, 87, null, 87, 87).let { assertTrue(it.sure); assertEquals(87, it.value) }
-        run(1, 2).let { assertTrue(!it.sure) }
+    // ---------- 퀵슬롯 개수 ----------
+    private val slot = SlotFont(PixelFont.pgm(file("main/assets/slotfont.pgm").readBytes()))
+    private fun parts(name: String, h: Int): List<PixelFont.Gray> =
+        PixelFont.pgm(file("test/resources/$name.pgm").readBytes()).let { g -> (0 until g.h / h).map { i -> PixelFont.Gray(g.w, h, g.v.copyOfRange(i * h * g.w, (i + 1) * h * g.w)) } }
+    private val slotWant = file("test/resources/slot.txt").readLines().filter { it.isNotBlank() }.map { it.split(" ") }
+
+    /** 녹화·캡처에서 자른 F5~F12 칸 (1~4자리) */
+    @Test fun slotFromRecordings() = assertEquals(slotWant.map { it[1] }, parts("slot", SlotFont.H).mapIndexed { i, g -> slot.read(g, slotWant[i][0].toInt()) })
+
+    /** 같은 칸을 절반 아래 화질로 줄인 것: 못 읽은 자리는 있어도 틀린 숫자는 없어야 함 */
+    @Test fun blurredSlotIsNeverWrong() = parts("slot_blur", SlotFont.H).forEachIndexed { i, g ->
+        val want = slotWant[i][1]; val got = SlotNum(slot.read(g, slotWant[i][0].toInt()))
+        assertTrue("$want → $got", want.toInt() in got.lo..got.hi)
+        val t = got.text.trimStart('?')
+        if (t.length == want.length) assertTrue("$want → $got", t.indices.all { t[it] == '*' || t[it] == want[it] })
     }
+
+    /** 다 쓴 칸(F번호만 보임)만 0개. 물건이 있거나 다른 화면이면 아님 */
+    @Test fun emptySlot() {
+        val want = file("test/resources/slot_box.txt").readLines().filter { it.isNotBlank() }
+        assertEquals(want, parts("slot_box", SlotFont.FH).map { if (SlotFont.isEmpty(it)) "빈칸" else "물건" })
+        assertTrue(!SlotFont.isEmpty(PixelFont.Gray(SlotFont.FW, SlotFont.FH, FloatArray(SlotFont.FW * SlotFont.FH))))
+    }
+
+    /** Doo: "**55 → 1055 이상, 1* → 10 이상" */
+    @Test fun unreadDigitsUseMinimum() {
+        fun r(t: String) = SlotNum(t).let { Triple(it.lo, it.hi, it.exact) }
+        assertEquals(Triple(1055, 9955, null), r("**55"))
+        assertEquals(Triple(10, 19, null), r("1*"))
+        assertEquals(Triple(234, 234, 234), r("234"))
+        assertEquals(Triple(34, 934, null), r("?34"))
+        assertEquals(Triple(0, 9, null), r("*"))
+        assertTrue(!SlotNum.NONE.known); assertNull(SlotNum.NONE.exact); assertEquals(0, SlotNum.ZERO.exact)
+    }
+
+    @Test fun slotIsReadAgainWhenUnsure() = runBlocking {
+        suspend fun run(vararg v: String?): Pair<SlotNum.Range, Int> { var i = 0
+            return settleSlot(4, 500, { ms -> assertEquals(500L, ms) }) { v[i++ % v.size]?.let { SlotNum(it) } ?: SlotNum.ZERO } to i }
+        run("87", "87").let { assertEquals(87, it.first.exact); assertEquals(2, it.second) }
+        run(null, null).let { assertTrue(it.first.empty) }
+        run("", "87", "87").let { assertEquals(87, it.first.exact) }                 // 아직 안 그려진 칸
+        run("*34", "2*4", "*34", "*3*").let { assertEquals(234, it.first.exact) }     // 서로 못 읽은 자리를 채움
+        run("234", "**4", "294", "**4").let { assertEquals(204 to 294, it.first.lo to it.first.hi) }   // 서로 다르면 모름
+        run("", "").let { assertTrue(!it.first.known) }
+        run(null, "87", null, "8*").let { assertNull(it.first.exact); assertEquals(0 to 89, it.first.lo to it.first.hi) }
+    }
+
+    @Test fun buyOnlyWhenSure() {
+        fun buy(t: String?, min: Int, keep: Int) = buyCount(SlotNum.merge(listOf(t?.let { SlotNum(it) } ?: SlotNum.ZERO)), min, keep)
+        assertEquals(100, buy(null, 19, 100))       // 진짜 0개
+        assertEquals(87, buy("13", 19, 100))
+        assertEquals(81, buy("1*", 19, 100))        // 10~19 → 많아야 19개 있으니 81개
+        assertEquals(0, buy("**55", 1000, 5000))
+        assertEquals(null, buy("*4", 19, 100))      // 14 일 수도 94 일 수도 → 안 삼
+        assertEquals(null, buy("", 19, 100))        // 못 읽음 ≠ 0개
+        assertEquals(0, buy("20", 19, 100))
+    }
+
+    /** 12/22 22:34: 9122발을 100발로 읽어 바로 귀환했음 */
+    @Test fun arrowDropIsChecked() {
+        val t = ArrowTrack(9122, 0)
+        assertNull(t.feed(SlotNum("100"), 500, 30_000)); assertTrue(t.doubt)
+        assertEquals(9080, t.feed(SlotNum("9080"), 500, 33_000)); assertTrue(!t.doubt)
+        assertNull(t.feed(SlotNum("9**0"), 500, 60_000)); assertTrue(!t.doubt)      // 맞는 범위 → 그대로
+        assertNull(t.feed(SlotNum(""), 500, 63_000)); assertTrue(t.doubt)
+        // 정말 줄었으면 세 번째에 받아들임
+        assertNull(t.feed(SlotNum("300"), 500, 66_000)); assertNull(t.feed(SlotNum("290"), 500, 69_000)); assertEquals(280, t.feed(SlotNum("280"), 500, 72_000))
+        // 천천히 줄어 기준에 닿으면 바로
+        ArrowTrack(520, 0).let { assertEquals(490, it.feed(SlotNum("490"), 500, 3_000)); assertEquals(489, it.feed(SlotNum("4*9"), 500, 6_000)?.coerceAtMost(489)) }
+        // 처음 개수를 모르면 두 번
+        ArrowTrack(null, 0).let { assertNull(it.feed(SlotNum("300"), 500, 0)); assertEquals(300, it.feed(SlotNum("300"), 500, 3_000)) }
+    }
+
+    /** 12/22 22:35: 처음 개수를 10으로 잘못 읽어, 149 → 142 로 줄어드는데도 계속 다시 눌렀음 */
+    @Test fun teleportIsNotPressedAgain() {
+        assertEquals(Tele.OK, teleResult(149, 148, 0.9f))
+        assertEquals(Tele.OK, teleResult(149, 149, 0.1f))        // 화면이 바뀜
+        assertEquals(Tele.RETRY, teleResult(149, 149, 0.9f))
+        assertEquals(Tele.UNKNOWN, teleResult(10, 148, 0.9f))
+        assertEquals(Tele.UNKNOWN, teleResult(null, 148, 0.9f))
+        assertEquals(1f, sameness(floatArrayOf(1f, 50f, 9f), floatArrayOf(11f, 60f, 19f)), 1e-4f)
+        assertTrue(sameness(floatArrayOf(1f, 50f, 9f), floatArrayOf(60f, 5f, 40f)) < 0f)
+    }
+
+    /** 신고 기록에 사용자가 쓴 다른 앱 이름이 남지 않음 */
+    @Test fun otherAppNamesAreHidden() = assertEquals("앞 화면: → 다른 앱\n퍼플을 벗어남 → 바 숨김",
+        DLog.hideAppNames("앞 화면: [com.example.bank, null] → 다른 앱\n퍼플을 벗어남 (com.example.bank) → 바 숨김"))
 
     @Test fun qtyComesFromTotal() {
         fun q(total: Int?, price: Int?, cell: Int?) = qtyFromTotal(total, price, cell).let { it.n to it.byTotal }

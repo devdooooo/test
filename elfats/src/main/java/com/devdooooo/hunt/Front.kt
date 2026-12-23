@@ -56,7 +56,8 @@ class Front(svc: TapService) : PurpleFront(svc) {
             else -> true
         }
         if (now != null && now != away) { away = now; if (now) awayAt = t }
-        val s = "$pk → ${if (away) "다른 앱" else "게임"}"
+        // 다른 앱 이름은 적지 않음 (신고 기록에 사용자가 쓴 앱이 보이지 않게)
+        val s = when { away -> "다른 앱"; top == null -> "게임 (이름 못 읽음)"; top in SYSTEM -> "시스템 창"; top == svc.packageName -> "두두 앱"; else -> "게임" }
         if (s != logged) { logged = s; DLog.i("앞 화면: $s") }
         return away
     }

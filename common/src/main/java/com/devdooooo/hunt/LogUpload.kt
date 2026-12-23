@@ -12,12 +12,34 @@ import java.net.URL
 object LogUpload {
     private const val SERVER_FILE = "https://raw.githubusercontent.com/devdooooo/test/turnhunt/license/logserver.txt"
 
-    private fun serverUrl(): String = runCatching {
+    internal fun serverUrl(): String = runCatching {
         val c = URL(SERVER_FILE).openConnection() as HttpURLConnection
         c.connectTimeout = 8000; c.readTimeout = 8000; c.useCaches = false
         val u = if (c.responseCode == 200) c.inputStream.bufferedReader().readLines().map { it.trim() }.firstOrNull { it.startsWith("https://") } ?: "" else ""
         c.disconnect(); u
     }.getOrDefault("")
+
+    internal fun version(ctx: Context) = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: ""
+
+    /** 보내고 서버의 답을 읽음. 못 보냈으면 null, 서버 오류면 ok = false */
+    internal fun post(url: String, body: ByteArray): org.json.JSONObject? = runCatching {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.requestMethod = "POST"; c.doOutput = true; c.instanceFollowRedirects = false
+        c.connectTimeout = 15000; c.readTimeout = 60000
+        c.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        c.outputStream.use { it.write(body) }
+        // Apps Script 는 처리한 뒤 302 로 답이 있는 주소를 알려 줌
+        val rc = c.responseCode
+        val to = if (rc == 302) c.getHeaderField("Location") else null
+        val direct = if (rc == 200) c.inputStream.bufferedReader().readText() else null
+        c.disconnect()
+        val text = direct ?: to?.let {
+            val g = URL(it).openConnection() as HttpURLConnection
+            g.connectTimeout = 15000; g.readTimeout = 30000
+            try { if (g.responseCode == 200) g.inputStream.bufferedReader().readText() else null } finally { g.disconnect() }
+        }
+        runCatching { org.json.JSONObject(text!!) }.getOrElse { org.json.JSONObject().put("ok", false).put("msg", "서버 오류 $rc") }
+    }.getOrNull()
 
     /** 보낼 글자: 앱·버전·기기 + 활동 기록 + 최근 디버그 로그 */
     fun text(ctx: Context): String {

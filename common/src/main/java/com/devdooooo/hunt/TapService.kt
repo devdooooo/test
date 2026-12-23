@@ -72,7 +72,7 @@ abstract class TapService : AccessibilityService() {
 
     override fun onServiceConnected() {
         instance = this
-        DLog.init(this)
+        DLog.init(this); LiveLog.resume(this)
         Prefs(this).running = false
         showOverlay()
         h.post(statusTick)
@@ -119,7 +119,7 @@ abstract class TapService : AccessibilityService() {
     override fun onKeyEvent(event: KeyEvent): Boolean {
         if (hunter.running && !front.blocksVolumeKey() && event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && event.action == KeyEvent.ACTION_DOWN) {
             Controller.pause(this)
-            Notice.show(this, "${App.title} 정지")
+            Notice.ended(this, "${App.title} 정지")
             return true
         }
         return false
@@ -277,6 +277,7 @@ abstract class TapService : AccessibilityService() {
         val p = Prefs(this)
         p.running = false
         p.lastStop = msg
+        if (!done && !msg.startsWith("🔑")) LiveLog.fail(this, "멈춤: $msg")
         refreshPlay()
         updateStatusText("${if (done) "완료" else "정지"}: $msg")
         alert(if (done) "${App.hunt} 완료" else "${App.hunt} 정지", msg)
@@ -378,6 +379,14 @@ abstract class TapService : AccessibilityService() {
     /** 로그창 맨 위에 한 줄 추가 */
     fun logRow(msg: String) { DLog.i("  안내: ${msg.replace('\n', ' ')}"); DLog.step(msg); updateStatusText() }
 
+    /** 안내 한 줄: 동작 중이면 로그창, 멈춰 있으면 상태 글에 [ms] 동안 */
+    fun notice(msg: String, ms: Long) {
+        noticeText = msg; noticeUntil = android.os.SystemClock.uptimeMillis() + ms
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) logRow(msg) else h.post { logRow(msg) }
+    }
+    private var noticeText = ""
+    private var noticeUntil = 0L
+
     /** 폭 [w]에 안 들어가면 끝을 …로 줄임 */
     private fun oneLine(t: String, paint: android.graphics.Paint, w: Float) =
         if (paint.measureText(t) <= w) t
@@ -394,6 +403,7 @@ abstract class TapService : AccessibilityService() {
         }
         val r = CaptureService.reading
         val now = when {
+            android.os.SystemClock.uptimeMillis() < noticeUntil -> noticeText
             hunter.running -> "${hunter.status}\n${r?.text() ?: "화면 읽는 중…"}"
             fixedStatus != null -> "$fixedStatus\n${r?.text() ?: "▶ 를 누르면 시작"}"
             CaptureService.active -> r?.text() ?: "화면 읽는 중…"
@@ -744,7 +754,6 @@ abstract class TapService : AccessibilityService() {
 
     /** 숨길지 보일지 다시 정함 (접힘 상태 포함) */
     internal fun applyVisible() {
-        if (hunter.running && !front.hidesBar) Notice.clear()   // 퍼플로 돌아옴 → 남은 토스트가 화면을 가리지 않게
         bar?.visibility = if (hideNow) View.INVISIBLE else View.VISIBLE
         applyFold()
     }
@@ -812,7 +821,7 @@ object Controller {
             return false
         }
         svc.editor.close()
-        Notice.clear()   // 떠 있는 안내가 ATS 아이콘을 가린 채로 시작하지 않게
+        Notice.clear()   // 떠 있는 종료 토스트가 ATS 아이콘을 가린 채로 시작하지 않게
         p.running = true
         svc.hunter.start()
         svc.refreshPlay()

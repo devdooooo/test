@@ -100,6 +100,12 @@ abstract class PrefsBase(ctx: Context) {
     /** 디버그 기록 (로그 + 실패 화면) */
     var debugLog: Boolean get() = b("debugLog", true); set(v) = pb("debugLog", v)
 
+    /** [실시간 로그 전송] (관리자만, 기본 꺼짐) · 오늘 보낸 이미지 수 · 마지막 결과 */
+    var liveLog: Boolean get() = b("liveLog", false); set(v) = pb("liveLog", v)
+    var liveDay: Int get() = i("liveDay", 0); set(v) = pi("liveDay", v)
+    var liveImages: Int get() = i("liveImages", 0); set(v) = pi("liveImages", v)
+    var liveLast: String get() = sp.getString("liveLast", "") ?: ""; set(v) = sp.edit().putString("liveLast", v).apply()
+
     /** 관리자 모드. 켜 둔 값만으로는 안 되고 서버(시트 '관리자' 체크)가 허락한 기기여야 함 — 모든 관리자 기능이 이 값을 씀 */
     var admin: Boolean get() = b("admin", false) && License.isAdmin(app); set(v) = pb("admin", v)
 

@@ -43,10 +43,11 @@ object EventLog {
 
     private fun f(ctx: Context): File = file ?: File(ctx.applicationContext.filesDir, "events.jsonl").also { file = it }
 
-    fun add(ctx: Context, k: Kind, m: String) {
+    fun add(ctx: Context, k: Kind, m: String, crops: List<android.graphics.Bitmap> = emptyList()) {
         val line = JSONObject().put("t", System.currentTimeMillis()).put("k", k.name).put("m", m).toString() + "\n"
         val ff = f(ctx)
         DLog.i("📝 ${k.icon} $m")
+        if (k == Kind.FAIL) LiveLog.fail(ctx, m, crops)   // [실시간 로그 전송]을 켠 관리자만
         io.execute {
             runCatching {
                 ff.appendText(line)

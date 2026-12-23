@@ -29,6 +29,8 @@ import android.widget.TextView
  * 위치는 게임 화면에서 플로팅 바 [위치] 로 정함.
  */
 class MainActivity : SettingsActivity() {
+    /** 관리자 카드의 실시간 로그 전송 상태 */
+    private lateinit var liveText: TextView
     private lateinit var learnText: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -213,6 +215,8 @@ class MainActivity : SettingsActivity() {
         val dbg = card("전체 기록 (관리자)")
         dbg.addView(sub("사이클마다 단계·터치 좌표·이미지 일치율·MP/HP/존/ATS 판독을 기록하고(녹화를 보낼 때 그 시간 기록이 자동으로 같이 가요), 이미지를 못 찾거나 멈출 때 화면을 저장해요. 문제가 생기면 [Claude에게 보내기]로 공유 → Claude 앱을 골라 보내 주세요."))
         toggle(dbg, "기록 켜기", p.debugLog) { p.debugLog = it; DLog.init(this) }
+        toggle(dbg, "실시간 로그 전송", p.liveLog) { LiveLog.turned(this, it); liveText.text = LiveLog.statusText(this) }
+        liveText = sub(LiveLog.statusText(this)); dbg.addView(liveText)
         dbg.addView(logText)
         button(dbg, "Claude에게 보내기 (공유)") { DLog.share(this) }
         button(dbg, "기록 다운로드 (다운로드/ElfATS 폴더)") {

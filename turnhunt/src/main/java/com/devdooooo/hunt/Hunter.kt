@@ -23,7 +23,8 @@ import kotlin.math.abs
  */
 class Hunter(svc: TapService) : HunterBase(svc) {
     override fun noteQty(failed: Boolean, msg: String) = DLog.i("  $msg" + if (failed) " → 이 물건만 취소하고 다시" else "")
-    override fun noteBuy(ok: Boolean, msg: String) = DLog.i("  $msg")
+    override fun noteBuy(msg: String) = DLog.i("  $msg")
+    override fun noteFail(msg: String, crops: List<android.graphics.Bitmap>) { svc.logRow("⚠ $msg"); LiveLog.fail(svc, msg, crops) }
     override suspend fun openBiusTalk() = openBius("비우스 구매")
 
     private enum class Phase { REST, GO, ENTER, HUNT, BACK }
@@ -257,7 +258,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 guardOn = false
                 if (errSince == 0L) errSince = now()
                 val sec = (now() - errSince) / 1000
-                DLog.i("⚠ 오류 (${sec}초째): $msg"); DLog.shot("error")
+                DLog.i("⚠ 오류 (${sec}초째): $msg"); DLog.shot("error"); LiveLog.fail(svc, msg)
                 if (now() - errSince >= ERR_LIMIT_MS) {
                     safeExit(msg)
                     return@launch
@@ -642,46 +643,30 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val listed = retryUntil("Sell → 판매 목록", 5000, act = {
             waitHit("SELL_BTN", 4000)?.let { svc.tap(it.x, it.y) }
         }) { find("SELL_OK") != null }
-        if (!listed) { DLog.i("  날빠 판매 실패 — 판매 목록이 안 열림 (Sell 버튼 ${Vision.last["SELL_BTN"]})"); DLog.shot("sell_nolist"); closeWindows(); return }
+        if (!listed) { noteFail("날빠 판매 실패 — 판매 목록이 안 열림 (Sell 버튼 ${Vision.last["SELL_BTN"]})"); DLog.shot("sell_nolist"); closeWindows(); return }
         val sold = markSellRows(if (p.sellMamul) listOf("SELL_ROW", "SELL_ROW2") else listOf("SELL_ROW"), t)
         val rows = sold["SELL_ROW"] ?: 0; val mamul = sold["SELL_ROW2"] ?: 0
         if (rows + mamul == 0) { DLog.i("  날빠·마물 없음 — 판매 안 함"); closeWindows(); return }
         setStatus("$t · 날빠 $rows · 마물 $mamul Sell")
         val ok = find("SELL_OK")
-        if (ok == null) { DLog.i("  날빠 판매 실패 — 목록 아래 'Sell' 못 찾음"); closeWindows(); return }
+        if (ok == null) { noteFail("날빠 판매 실패 — 목록 아래 'Sell' 못 찾음"); closeWindows(); return }
         svc.tap(ok.x, ok.y)
         // 판매 목록이 닫히면 바로 (예전: 1.2초 고정 + 3초)
         waitUntil(5000, 250) { find("SELL_OK") == null }
         if (find("SELL_OK") == null) DLog.i("  날빠 ${rows}개 · 마물의 기운 ${mamul}줄 판매 완료")
-        else { DLog.i("  날빠 판매 확인 안 됨 (목록이 안 닫힘)"); DLog.shot("sell_noclose"); closeWindows() }
+        else { noteFail("날빠 판매 확인 안 됨 (목록이 안 닫힘)"); DLog.shot("sell_noclose"); closeWindows() }
     }
 
     // ---------- 순간이동·귀환 주문서 자동 구매 (턴사냥 전용, Doo 12/22) ----------
     // 여관 MP 회복 → 개수 확인 → 모자란 것만 오렌 비우스에서 한 번에 구매 → 버프 → 축순 이동
 
-    /** 이번 실행에서 이미 띄운 알림 (같은 알림 반복 안 함) */
+    /** 이번 실행에서 이미 남긴 안내 (같은 안내 반복 안 함) */
     private val warned = HashSet<String>()
-    private fun warnOnce(key: String, msg: String) {
-        if (!warned.add(key)) return
-        DLog.i("  ⚠ $msg")
-        svc.alert("턴사냥 알림", msg)
-    }
-    /** 순간이동 주문서 칸(F11) 숫자를 못 읽었는데 이미 한 번 사 봤는지 */
+    private fun warnOnce(key: String, msg: String, crops: List<android.graphics.Bitmap> = emptyList()) { if (warned.add(key)) noteFail(msg, crops) }
+    /** 순간이동 주문서 칸(F11)이 비어 있어서 이미 한 번 사 봤는지 */
     private var tpUnreadBought = false
-
-    /**
-     * 퀵슬롯 F[k] 칸 개수. 0.5초 간격으로 읽어 두 번 이어서 같을 때만 확정 ('숫자 없음'도 두 번 같아야 0장으로 봄).
-     * 여관열쇠로 막 옮긴 직후엔 칸이 아직 안 그려져 '숫자 없음'으로 읽힘 (12/22). 게임 화면(HP)이 안 보이는 동안은 읽지 않음
-     */
-    private suspend fun readSlot(k: Int): Settled<Int> {
-        waitUntil(5000, 250) { (CaptureService.reading?.hp ?: 0) > 0 }
-        CaptureService.wantAt = realNow(); pause(250)   // [시간 필요] 새 화면 캡처가 들어올 간격
-        val r = readTwiceSame(8, 500, { ms -> CaptureService.wantAt = realNow(); pause(ms) }) {
-            withContext(Dispatchers.Default) { Vision.readSlotCount(svc, Vision.slotBox(k)) }
-        }
-        DLog.i("  퀵슬롯 F$k 개수: ${if (!r.sure) "확정 못 함" else r.value ?: "숫자 없음"} (읽은 값 ${r.seen.joinToString(",") { it?.toString() ?: "없음" }})")
-        return r
-    }
+    /** 귀환 칸(F12)도 같음 */
+    private var retEmptyBought = false
 
     /** 주문서 구매 중이고 비우스 앞에 있음 */
     private var nearBius = false
@@ -692,34 +677,36 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         if (!pr.supplyOn) return
         val items = ArrayList<BiusItem>()
         // 순간이동 (F11): 마법이면 확인도 구매도 안 함
-        val tpRead = readSlot(11); val tp = tpRead.value
-        if (!tpRead.sure) DLog.i("  F11 개수가 읽을 때마다 달라서 이번엔 안 삼")
-        else if (pr.tpMagic) {
-            if (tp != null) warnOnce("tpMagic", "설정은 '순간이동 마법'인데 F11 칸에 숫자(${tp})가 보여요 — 주문서라면 설정에서 '순간이동 주문서'로 바꿔 주세요")
-        } else if (tp == null) {
-            // 0장이라 칸이 비었을 수도, 마법이라 숫자가 없을 수도 있음 → 한 번만 사 보고, 그래도 숫자가 없으면 알림
-            if (!tpUnreadBought) {
-                tpUnreadBought = true
-                DLog.i("  F11 순간이동 주문서 숫자 없음 → 0장으로 보고 한 번 구매")
-                items += BiusItem("0장 → ${pr.tpKeep}장", Goods.TP, 0, pr.tpKeep.coerceIn(1, 999))
-            } else warnOnce("tpNoNum", "설정은 '순간이동 주문서'인데 F11 칸에 숫자가 안 보여요 — 순간이동 마법이라면 설정에서 '순간이동 마법'으로 바꿔 주세요")
-        } else if (tp < pr.tpMin) {
-            items += BiusItem("${tp}장 → ${pr.tpKeep}장", Goods.TP, tp, (pr.tpKeep - tp).coerceIn(1, 999))
-        } else DLog.i("  순간이동 주문서 ${tp}장 ≥ ${pr.tpMin}장 → 안 삼")
+        val tp = readSlotRange(11, "순간이동")
+        val tpBuy = buyCount(tp, pr.tpMin - 1, pr.tpKeep)
+        if (pr.tpMagic) {
+            if (tp.lo > 0) warnOnce("tpMagic", "설정은 '순간이동 마법'인데 F11 칸에 숫자(${tp})가 보여요 — 주문서라면 설정에서 '순간이동 주문서'로 바꿔 주세요")
+        } else if (tpBuy == null) {
+            // 아이콘은 있는데 숫자가 없음 → 0장이 아니라 못 읽었거나 마법 → 사지 않음 (Doo 12/23)
+            if (!tp.known) warnOnce("tpNoNum", "F11 칸에 순간이동 주문서 숫자가 안 보여서 안 샀어요 — 순간이동 마법이라면 설정에서 '순간이동 마법'으로 바꿔 주세요", listOfNotNull(Vision.cropSlots()))
+            else noteUnread("순간이동 주문서", tp)
+        } else if (tpBuy > 0) {
+            if (tp.empty && tpUnreadBought) warnOnce("tpEmpty", "순간이동 주문서를 샀는데도 F11 칸이 비어 있어요 — 퀵슬롯 F11 칸을 확인해 주세요", listOfNotNull(Vision.cropSlots()))
+            else {
+                tpUnreadBought = tp.empty
+                items += BiusItem("${tp}장 → ${pr.tpKeep}장", Goods.TP, tp.exact, tpBuy.coerceIn(1, 999))
+            }
+        } else { tpUnreadBought = false; DLog.i("  순간이동 주문서 ${tp}장 ≥ ${pr.tpMin}장 → 안 삼") }
         // 귀환 (F12 = 베르)
-        val retRead = readSlot(12); val ret = retRead.value
+        val ret = readSlotRange(12, "귀환")
+        val retBuy = buyCount(ret, pr.retMin - 1, pr.retKeep)
         val retName = if (pr.retClan) "혈맹 귀환 주문서" else "귀환 주문서"
-        if (retRead.sure && ret == null) {
-            warnOnce("retNoNum", "F12(베르) 칸에 $retName 숫자가 안 보여요 — 다 썼으면 한 번 사 둘게요. 계속 이러면 F12 칸을 확인해 주세요")
-        }
-        val retHave = ret ?: 0
-        if (!retRead.sure) DLog.i("  F12 개수가 읽을 때마다 달라서 이번엔 안 삼")
-        else if (retHave < pr.retMin) {
-            items += BiusItem("${retHave}장 → ${pr.retKeep}장", if (pr.retClan) Goods.CRET else Goods.RET, ret, (pr.retKeep - retHave).coerceIn(1, 999))
-        } else DLog.i("  $retName ${retHave}장 ≥ ${pr.retMin}장 → 안 삼")
+        if (retBuy == null) noteUnread("F12(베르) $retName", ret)
+        else if (retBuy > 0) {
+            if (ret.empty && retEmptyBought) warnOnce("retEmpty", "${retName}를 샀는데도 F12(베르) 칸이 비어 있어요 — 퀵슬롯 F12 칸을 확인해 주세요", listOfNotNull(Vision.cropSlots()))
+            else {
+                retEmptyBought = ret.empty
+                items += BiusItem("${ret}장 → ${pr.retKeep}장", if (pr.retClan) Goods.CRET else Goods.RET, ret.exact, retBuy.coerceIn(1, 999))
+            }
+        } else { retEmptyBought = false; DLog.i("  $retName ${ret}장 ≥ ${pr.retMin}장 → 안 삼") }
         if (items.isEmpty()) return
         setStatus("턴 ${turn + 1} · 주문서 구매 (${items.joinToString(" · ") { it.goods.label }})")
-        if (!openBius("주문서 구매")) { DLog.i("  주문서 구매 실패 — 비우스에 못 감 → 그대로 출발"); closeWindows(); return }
+        if (!openBius("주문서 구매")) { noteFail("주문서 구매 실패 — 비우스에 못 감 → 그대로 출발"); closeWindows(); return }
         nearBius = true
         buyAllAtBius(items)
         nearBius = false
@@ -746,7 +733,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             if (waitFor(10_000) { it.zone == Zone.SAFE }) { pause(p.talkWait.toLong()); arrived = true; break }
             closeWindows()
         }
-        if (!arrived) { DLog.i("  $t 실패 — 오렌에 못 감"); return false }
+        if (!arrived) { noteFail("$t 실패 — 오렌에 못 감"); return false }
         for (n in 0 until 3) {
             setStatus("$t · 잡화상 비우스 대화 (${n + 1}/3)")
             // 오렌 텔레포터 도착 위치가 늘 같아서 비우스는 좌표로 누름 ([위치] › '비우스'로 조정)
@@ -754,7 +741,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             if (waitHit("BIUS_TITLE", 3000) != null) return true
             closeWindows()
         }
-        DLog.i("  $t 실패 — 비우스 대화창이 안 열림"); closeWindows()
+        noteFail("$t 실패 — 비우스 대화창이 안 열림"); closeWindows()
         return false
     }
 
@@ -915,7 +902,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     private suspend fun buyScrollsOrStop() {
         repeat(2) { n ->
             if (buyScrolls()) return
-            DLog.i("  축순 구매 실패 ${n + 1}/2")
+            noteFail("축순 구매 실패 ${n + 1}/2")
             if (svc.editField() != null) { svc.hideKeyboard(); waitUntil(2000, 100) { svc.editField() == null } }
             closeWindows()
         }
@@ -1056,7 +1043,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         if (p.key(Spot.BER) != Key.NONE) { berNow(); if (waitFor(6000) { it.zone == Zone.SAFE }) return }
         if (press(Spot.RETURN, 0) && waitFor(6000) { it.zone == Zone.SAFE }) return
         if (press(Spot.INN_KEY, 0) && waitFor(6000) { it.zone == Zone.SAFE }) return
-        DLog.i("  빠른 귀환 실패 → 말하는 두루마리로 여관")
+        noteFail("빠른 귀환 실패 → 말하는 두루마리로 여관")
         goInnByScroll()
     }
 

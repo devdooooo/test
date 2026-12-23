@@ -33,8 +33,24 @@ object DLog {
     fun init(ctx: Context) {
         if (dir == null) dir = File(ctx.applicationContext.filesDir, "log").apply { mkdirs() }
         // 일반 사용자도 [최근 기록 보내기]로 보낼 수 있게 항상 쌓음 (관리자는 설정에서 끌 수 있음)
-        enabled = Prefs(ctx).let { !it.admin || it.debugLog }
+        enabled = Prefs(ctx).let { !it.admin || it.debugLog || it.liveLog }
+        if (!scrubbed) { scrubbed = true; io.execute { runCatching { scrubAppNames() } } }
     }
+
+    private var scrubbed = false
+    /** 예전 버전이 남긴 다른 앱 이름을 지움 (신고 기록에 사용자가 쓴 앱이 보이지 않게, Doo 12/23) */
+    private fun scrubAppNames() {
+        val f = logFile()?.takeIf { it.exists() } ?: return
+        val old = f.readText(); val new = hideAppNames(old)
+        if (new != old) f.writeText(new)
+    }
+
+    internal fun hideAppNames(s: String) = s
+        .replace(Regex("앞 화면: \\[[^\\]\n]*\\]"), "앞 화면:")
+        .replace(Regex("퍼플을 벗어남 \\([^)\n]*\\)"), "퍼플을 벗어남")
+
+    /** 지금까지의 기록이 파일에 적힌 뒤 실행 */
+    fun afterWrite(run: () -> Unit) = io.execute { runCatching(run) }
 
     private fun logFile() = dir?.let { File(it, "log.txt") }
 

@@ -23,13 +23,14 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
-import android.widget.Toast
 
 /**
  * 설정 화면: 처음 설정(권한) · 사용 순서 · 턴 설정 숫자 · 위치 상태 · 업데이트
  * 위치는 게임 화면에서 플로팅 바 [위치] 로 정함.
  */
 class MainActivity : SettingsActivity() {
+    /** 관리자 카드의 실시간 로그 전송 상태 */
+    private lateinit var liveText: TextView
     companion object {
         /** 설정 화면이 떠 있음 (팝업 창과 구분 — 설정 화면은 퍼플을 다 가림) */
         @Volatile var shown = false
@@ -54,7 +55,7 @@ class MainActivity : SettingsActivity() {
                         if (isFinishing) return@post
                         if (License.isAdmin(this)) {
                             p.admin = !was
-                            Toast.makeText(this, if (p.admin) "관리자 모드 켜짐" else "관리자 모드 꺼짐", Toast.LENGTH_SHORT).show()
+                            Notice.show(this, if (p.admin) "관리자 모드 켜짐" else "관리자 모드 꺼짐")
                         }
                         DLog.init(this)
                         if (p.admin != was) recreate()
@@ -143,12 +144,14 @@ class MainActivity : SettingsActivity() {
         val dbg = card("전체 기록 (관리자)")
         dbg.addView(sub("턴마다 단계·터치 좌표·이미지 일치율·MP/HP/존/ATS 판독을 기록하고, 이미지를 못 찾거나 멈출 때 화면을 저장해요. 문제가 생기면 [Claude에게 보내기]로 공유 → Claude 앱을 골라 보내 주세요."))
         toggle(dbg, "기록 켜기", p.debugLog) { p.debugLog = it; DLog.init(this) }
+        toggle(dbg, "실시간 로그 전송", p.liveLog) { LiveLog.turned(this, it); liveText.text = LiveLog.statusText(this) }
+        liveText = sub(LiveLog.statusText(this)); dbg.addView(liveText)
         dbg.addView(logText)
         button(dbg, "Claude에게 보내기 (공유)") { DLog.share(this) }
         button(dbg, "기록 다운로드 (다운로드/TurnHunt 폴더)") {
             Thread {
                 val n = DLog.download(this)
-                ui.post { Toast.makeText(this, if (n > 0) "다운로드/TurnHunt 폴더에 ${n}개 저장했어요" else "저장할 기록이 없어요", Toast.LENGTH_LONG).show() }
+                ui.post { Notice.show(this, if (n > 0) "다운로드/TurnHunt 폴더에 ${n}개 저장했어요" else "저장할 기록이 없어요", long = true) }
             }.start()
         }
         button(dbg, "기록 지우기") {
@@ -161,14 +164,14 @@ class MainActivity : SettingsActivity() {
             if (recs.isEmpty()) "저장된 녹화 없음" else recs.joinToString("\n") { "· ${it.name} (${it.length() / 1024 / 1024}MB)" }))
         button(dbg, "최근 녹화 Claude에게 보내기 (공유)") {
             val f = Recorder.files(this).firstOrNull()
-            if (f == null) Toast.makeText(this, "저장된 녹화가 없어요", Toast.LENGTH_SHORT).show() else Recorder.share(this, f)
+            if (f == null) Notice.show(this, "저장된 녹화가 없어요") else Recorder.share(this, f)
         }
         button(dbg, "최근 녹화 다운로드 (다운로드/TurnHunt 폴더)") {
             val f = Recorder.files(this).firstOrNull()
-            if (f == null) Toast.makeText(this, "저장된 녹화가 없어요", Toast.LENGTH_SHORT).show()
+            if (f == null) Notice.show(this, "저장된 녹화가 없어요")
             else Thread {
                 val ok = Recorder.download(this, f)
-                ui.post { Toast.makeText(this, if (ok) "다운로드/TurnHunt 폴더에 저장했어요" else "저장하지 못했어요", Toast.LENGTH_LONG).show() }
+                ui.post { Notice.show(this, if (ok) "다운로드/TurnHunt 폴더에 저장했어요" else "저장하지 못했어요", long = true) }
             }.start()
         }
         // ---- 개선용 자동 보내기 ----
@@ -179,7 +182,7 @@ class MainActivity : SettingsActivity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
         dbg.addView(tok)
-        button(dbg, "토큰 저장") { p.fbToken = tok.text.toString().trim(); Toast.makeText(this, if (p.fbToken.isEmpty()) "토큰을 지웠어요" else "토큰을 저장했어요", Toast.LENGTH_SHORT).show() }
+        button(dbg, "토큰 저장") { p.fbToken = tok.text.toString().trim(); Notice.show(this, if (p.fbToken.isEmpty()) "토큰을 지웠어요" else "토큰을 저장했어요") }
         button(dbg, "관리자 모드 끄기") { p.admin = false; DLog.init(this); recreate() }
         }
 
