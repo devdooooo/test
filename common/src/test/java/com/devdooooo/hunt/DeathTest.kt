@@ -3,6 +3,7 @@ package com.devdooooo.hunt
 import android.os.SystemClock
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -42,6 +43,7 @@ class DeathTest {
         fun die() = runBlocking { show(); afterDeath("💀 시험") }
     }
     private fun game(hp: Int, open: Boolean, closesAfter: Int = 1, mp: Int = 50) = Game(Robolectric.buildService(App.service).create().get(), hp, open, closesAfter, mp)
+    @Before fun fresh() { CaptureService.frameAt = 0L }
     @After fun clear() { CaptureService.reading = null; CaptureService.active = false }
 
     @Test fun deadNeedsBoth() {
@@ -60,7 +62,7 @@ class DeathTest {
     @Test fun movedBarIsNotDeath() {
         game(0, true).let { it.moved = true; assertEquals("계속", it.watch(9)); assertEquals("멈춤", it.watch(3)); assertTrue(it.taps.isEmpty()) }
         // Doo 캡처의 HP 바 부분 (기준 좌표 760,736 에서 120x60)
-        val raw = javaClass.classLoader!!.getResourceAsStream("hp_moved.ppm")!!.readBytes(); val img = raw.copyOfRange(raw.size - 120 * 60 * 3, raw.size)
+        val raw = listOf("../common/src/test/resources/hp_moved.ppm", "common/src/test/resources/hp_moved.ppm").map { java.io.File(it) }.first { it.exists() }.readBytes(); val img = raw.copyOfRange(raw.size - 120 * 60 * 3, raw.size)
         val real = { x: Int, y: Int -> val cx = x - 760; val cy = y - 736
             if (cx !in 0 until 120 || cy !in 0 until 60) 0x404048 else { val o = (cy * 120 + cx) * 3; ((img[o].toInt() and 0xff) shl 16) or ((img[o + 1].toInt() and 0xff) shl 8) or (img[o + 2].toInt() and 0xff) } }
         assertTrue(redBarAt(real)!! in 755..770)
