@@ -54,7 +54,7 @@ class ChipEdit(ctx: Context, private val onChange: () -> Unit) : EditText(ctx) {
     private var fixing = false
 
     init {
-        textSize = 17f; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        textSize = 17f; setLineSpacing(4 * dp, 1f); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_FLAG_MULTI_LINE
         filters = arrayOf(InputFilter.LengthFilter(Alert.MAX))
         addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}

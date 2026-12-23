@@ -100,7 +100,11 @@ class MainActivity : Activity() {
 
     private fun block(title: String, body: String, code: Boolean) {
         root.removeAllViews()
-        val d = AlertDialog.Builder(this).setTitle(title).setMessage(body).setCancelable(false).setPositiveButton("종료") { _, _ -> finishAndRemoveTask() }
+        val d = AlertDialog.Builder(this).setTitle(title).setMessage(android.text.SpannableString(body).apply {
+            // 기기코드는 크고 굵게
+            val at = body.indexOf(Util.code(this@MainActivity))
+            if (at >= 0) for (s in listOf(android.text.style.RelativeSizeSpan(1.5f), android.text.style.StyleSpan(Typeface.BOLD))) setSpan(s, at, at + Util.code(this@MainActivity).length, 0)
+        }).setCancelable(false).setPositiveButton("종료") { _, _ -> finishAndRemoveTask() }
         if (code) d.setNeutralButton("코드 복사", null)
         gate = d.show().apply {
             // 복사는 창을 닫지 않음

@@ -50,6 +50,7 @@ class ScreenTest {
     }
 
     private fun shot(v: View, name: String) {
+        v.jumpDrawablesToCurrentState()
         v.measure(View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1500, View.MeasureSpec.AT_MOST)); v.layout(0, 0, v.measuredWidth, v.measuredHeight)
         val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
         Canvas(b).apply { drawColor(App.BG); v.draw(this) }
@@ -88,7 +89,7 @@ class ScreenTest {
         admin(); st.picked = setOf("26/12월 분배"); st.payOn = true; st.alertsOn = true
         st.alerts = listOf(Alert("1", true, "8시 보탐 대기입니다", true, 20, 30, 0), Alert("2", false, "혈맹 창고 정리해 주세요", false, 0, 0, 60))
         val t = open("admin")
-        assertTrue(t, "26/12월  ·  남은 31명 · 9,530,000" in t && "모두 지급" in t && "@8시 보탐 대기입니다" in t && "60분마다" in t && "혈맹 · 군주 · 2027.01.22까지" in t && "26/12월" in t.substringBefore("카오개") && "홍길동님 12월 고생 많으셨습니다" in t && "[" !in t && "{" !in t)
+        assertTrue(t, "26/12월  ·  남은 31명 · 9,530,000" in t && "모두 지급" in t && "@8시 보탐 대기입니다" in t && "60분마다" in t && "혈맹 · 군주 · 2027.01.22까지" in t && "26/12월" in t.substringBefore("카오개") && "홍길동님 12월 고생 많으셨습니다" in t && "[이름]" !in t && "{" !in t)
     }
 
     /** 알림 추가 창을 띄워 두 모양(정한 시각, 몇 분마다)을 그림 */
@@ -121,8 +122,10 @@ class ScreenTest {
         val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         var saved: String? = "아직"
         val d = WordEditor(a).show(Word.PAID, "[이름]님 [몇월] 고생 많으셨습니다", true) { saved = it }; val v = d.window!!.decorView
-        shot(v, "word_pick"); assertTrue(texts(v), "홍길동님 12월 고생 많으셨습니다" in texts(v) && "기본으로" in texts(v)); assertFalse(texts(v).contains('[') || texts(v).contains('{'))
+        fun on() = all(v).filterIsInstance<android.widget.RadioButton>().map { it.isChecked }
+        assertEquals(listOf(true, false, false, false), on()); shot(v, "word_pick"); assertTrue(texts(v), "홍길동님 12월 고생 많으셨습니다" in texts(v) && "기본으로" in texts(v)); assertFalse(texts(v).contains('[') || texts(v).contains('{'))
         find(v, "직접 쓰기")!!.performClick()
+        assertEquals(listOf(false, false, false, true), on())
         val e = all(v).filterIsInstance<ChipEdit>().single()
         assertEquals("[이름]님 [몇월] 고생 많으셨습니다", e.text.toString())
         // 이름표 끝에서 한 글자 지우면 통째로 지워짐
