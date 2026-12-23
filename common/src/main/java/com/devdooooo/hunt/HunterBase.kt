@@ -670,9 +670,12 @@ abstract class HunterBase(protected val svc: TapService) {
 
     protected suspend fun seen(name: String) = find(name) != null
 
+    /** 화면 확인 간격: 급할 때(CaptureService.fast)는 짧게 */
+    protected val poll get() = if (CaptureService.fast()) 50L else 150L
+
     protected suspend fun waitImage(name: String, ms: Long): Boolean {
         val end = now() + ms
-        while (now() < end) { if (seen(name)) return true; pause(150) }
+        while (now() < end) { if (seen(name)) return true; pause(poll) }
         return false
     }
 

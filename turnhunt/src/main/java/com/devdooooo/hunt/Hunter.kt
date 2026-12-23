@@ -410,7 +410,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 return true
             }
             if (now() >= end) break
-            pause(150)
+            pause(poll)
         }
         DLog.i("  [${s.short}] 이미지 못 찾음 ${timeout}ms — 최고 ${Vision.last[name]}")
         DLog.shot("notfound_$name")
@@ -794,8 +794,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 }
                 if (bought || !p.autoBuy) svc.doubleTapSpot(Spot.BOOKMARK) else return@repeat
             }
-            // 존 글자가 바뀌면 이동 끝 (pause 400: 도착 직후 화면이 한두 장 늦게 오는 퍼플 지연 — 바로 일그러짐을 찾으면 이전 화면을 봄)
-            if (waitFor(10_000) { it.zone == Zone.NORMAL || it.zone == Zone.COMBAT }) { pause(400); return }
+            // 포탈 앞엔 적이 기다림 → 도착부터 입장까지는 화면을 자주 읽고 바로 움직임 (Doo 12/23)
+            // 존 글자가 바뀌면 이동 끝. 이전 화면이 한두 장 남아 있어도 openPortal 이 이름표를 두 장에서 확인하고 누름 (예전: 0.4초 확인 + 0.4초 고정)
+            CaptureService.fastUntil = realNow() + 20_000
+            if (waitFor(10_000, 150) { it.zone == Zone.NORMAL || it.zone == Zone.COMBAT }) return
         }
         throw Stop("축순 이동이 안 돼요. 축순 버튼(F6)·기억 목록 첫 줄을 확인해 주세요")
     }
@@ -995,10 +997,11 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             setStatus("턴 ${turn + 1} · ${if (abyss) "버림받은 자들의 땅:심연" else "버림받은 자들의 땅"} 선택")
             if (pickOption(abyss)) {
                 setStatus("턴 ${turn + 1} · 발을 내딛는다")
-                // 채팅에 이미 있던 '이용시간 초과' 줄 (예전 것) — 새로 뜬 것만 봄
-                val baseTO = withContext(Dispatchers.Default) { Vision.findAll(svc, "TIME_OVER") }.map { it.y }
-                click(Spot.OPT_STEP, 5000, 200)   // [시간 필요] 0.2초: 누른 터치가 들어갈 시간
+                click(Spot.OPT_STEP, 5000, 0)
                 stepAt = now()
+                // 채팅에 이미 있던 '이용시간 초과' 줄 (예전 것) — 새로 뜬 것만 봄. 누른 직후 화면으로 읽음 (누르기 전에 읽느라 포탈 앞에 더 서 있지 않게)
+                val baseTO = withContext(Dispatchers.Default) { Vision.findAll(svc, "TIME_OVER") }.map { it.y }
+                pause((200 - (now() - stepAt)).coerceAtLeast(0))   // [시간 필요] 0.2초: 누른 터치가 들어갈 시간
                 // 요정사냥 방식 (12/22): 존 글자를 기다리지 않음 — 입장 직후엔 존이 몇 초 동안 '존?'이라 예전엔 5초 넘게 허비함
                 //  0.35초 뒤 바로 ATS 켜기 → 'ATS 남은시간' 글자가 보이면 ATS 사냥터 입장 확인 → 곧바로 텔레포트
                 // [시간 필요] 0.35초: 이동 직전에 누르면 씹힘. 아래에서 2.5초 지나도 안 켜지면 한 번 더 누름 (같은 키라 연달아 누르면 꺼짐)
@@ -1143,7 +1146,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     /** 가린 곳을 뺀 자리를 두 번 연속 확인하고 누름 → 대화창 확인. 최대 3번 누름, 약 4초 */
     private suspend fun tapPortal(): Boolean {
         portalLabelSeen = false
-        val end = now() + 4000
+        val t0 = now(); val end = t0 + 4000
+        val missed = ArrayList<Pair<Float, Float>>()   // 눌렀는데 안 열린 자리 (이름표 기준)
         var taps = 0; var misses = 0; var okBefore = false
         var prev: PFrame? = null
         try {
@@ -1151,13 +1155,16 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 val f = portalFrame(if (prev == null) 0 else 150)
                 if (f == null) {
                     prev?.img?.release(); prev = null; okBefore = false
-                    if (++misses >= 3) { DLog.i("  이름표 못 찾음 (${Vision.last["LABEL"]})"); break }
+                    if (++misses >= 3 && now() - t0 > 1200) { DLog.i("  이름표 못 찾음 (${Vision.last["LABEL"]})"); break }
                     continue
                 }
                 portalLabelSeen = true
                 val p0 = prev; prev = f
                 if (p0 == null) continue
-                val pk = withContext(Dispatchers.Default) { Vision.portalPick(p0.img, p0.lbl, f.img, f.lbl) }
+                val pk = withContext(Dispatchers.Default) {
+                    Vision.portalPick(p0.img, p0.lbl, f.img, f.lbl, missed)?.takeIf { missed.isEmpty() || it.free >= Vision.PT_MIN_FREE }
+                        ?: Vision.portalPick(p0.img, p0.lbl, f.img, f.lbl)
+                }
                 p0.img.release()
                 DLog.i("  누를 자리 ${Vision.last["PICK"]}")
                 if (pk == null || pk.free < Vision.PT_MIN_FREE) {
@@ -1166,11 +1173,13 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     continue
                 }
                 // 누르기 직전 재확인: 바로 앞 화면에서도 비어 있었어야 누름 (지나가는 몬스터 피하기)
-                if (!okBefore) { okBefore = true; continue }
+                // 자리가 넉넉하면 한 번 더 보지 않고 바로 누름
+                if (!portalTapNow(pk.free, pk.vis, okBefore)) { okBefore = true; continue }
                 taps++
                 DLog.i("  일그러짐 누름 ${taps}번째 (%.0f,%.0f · 여유 %.0f · 보임 %.0f%%)".format(pk.x, pk.y, pk.free, pk.vis * 100))
                 svc.tap(pk.x, pk.y)
-                if (waitImage("PORTAL_TITLE", if (taps == 1) 1200 else 1000)) { DLog.i("  일그러짐 대화창 열림 (${taps}번째)"); return true }
+                if (waitImage("PORTAL_TITLE", 1000)) { DLog.i("  일그러짐 대화창 열림 (${taps}번째)"); return true }
+                missed += pk.cx - f.lbl.first to pk.cy - f.lbl.second   // 몹이 덮고 있었을 수 있음 → 다음엔 다른 자리
                 if (taps == 1) setStatus("턴 ${turn + 1} · 다시 누르는 중")
                 // 캐릭터가 움직였을 수 있음 → 처음부터 두 장 다시
                 prev?.img?.release(); prev = null; okBefore = false
@@ -1251,7 +1260,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 // 다음 화면('발을 내딛는다')은 click(OPT_STEP)이 확인 (예전: 0.4초 고정)
                 return true
             }
-            pause(150)
+            pause(poll)
         }
         DLog.shot("option_fail")
         return false
@@ -1511,3 +1520,6 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         return waitUntil(6000, 300) { find(tpl) == null }   // 예전 3.5초 → 넉넉하게 6초
     }
 }
+
+/** 일그러짐을 지금 누를지: 두 번 이어서 비어 있었거나, 한 번만 봤어도 자리가 넉넉하면 (몹이 그새 덮기 어려움) */
+internal fun portalTapNow(free: Float, vis: Float, okBefore: Boolean) = okBefore || (free >= 30f && vis >= 0.5f)

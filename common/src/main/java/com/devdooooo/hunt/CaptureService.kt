@@ -45,6 +45,9 @@ class CaptureService : Service() {
         @Volatile var seq = 0L
         /** 이미지 찾기가 화면 그림을 마지막으로 원한 시각 — 사냥 중(안 쓸 때)은 복사를 줄여 배터리 절약 */
         @Volatile var wantAt = 0L
+        /** 이 시각(uptime)까지 화면을 자주 읽음 — 포탈 앞처럼 1초가 급한 곳에서만 */
+        @Volatile var fastUntil = 0L
+        fun fast() = SystemClock.uptimeMillis() < fastUntil
         /** 마지막으로 새 화면(프레임)이 들어온 시각 — 오래 안 오면 화면이 멈춘 것 */
         @Volatile var frameAt = 0L
         private var lastZone = Zone.UNKNOWN
@@ -197,13 +200,13 @@ class CaptureService : Service() {
                             // 한두 장 애매한 건 2초 동안 직전 값으로 (깜빡임 방지)
                             r.copy(zone = z ?: if (t - lastZoneAt < 2000) lastZone else Zone.UNKNOWN)
                         } else null
-                        keepFrame(img, Recorder.on)
+                        keepFrame(img, Recorder.on || fast())
                         if (Recorder.on && TapService.instance?.front?.skipsRecording != true) synchronized(lock) { bmp?.let { Recorder.onFrame(it, bmpW) } }
                     } finally { img.close() }
                 }
                 aliveAt = SystemClock.uptimeMillis()
             } catch (_: Exception) { }
-            h.postDelayed(this, if (Recorder.on) 100 else 250)
+            h.postDelayed(this, if (fast()) 50 else if (Recorder.on) 100 else 250)
         }
     }
 
