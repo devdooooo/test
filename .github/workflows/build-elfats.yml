@@ -42,19 +42,19 @@ jobs:
             exit 1
           fi
           echo "$KEYSTORE_B64" | tr -d ' \n\r' | base64 -d > ~/ks/autotapper.jks
-      - name: Build debug APK
+      - name: Build release APK
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           set -o pipefail
-          KS_PATH="$HOME/ks/autotapper.jks" KS_PASS=dudu-sign-key gradle :elfats:assembleDebug 2>&1 | tee build.log
+          KS_PATH="$HOME/ks/autotapper.jks" KS_PASS=dudu-sign-key gradle :elfats:assembleRelease 2>&1 | tee build.log
       # 실패하면 컴파일 오류 줄을 주석(annotation)으로 남김 → 로그인 없이 확인 가능
       - name: Report build errors
         if: failure()
         run: |
           grep -E "^e: |error:|What went wrong" -A2 build.log | head -40 | while IFS= read -r l; do echo "::error::$l"; done
       - name: Rename APK
-        run: cp elfats/build/outputs/apk/debug/elfats-debug.apk ElfATS.apk
+        run: cp elfats/build/outputs/apk/release/elfats-release.apk ElfATS.apk
       # 배포 중인 앱 위에 업데이트가 되는지 (서명·패키지·아이콘·접근성 이름·권한·빌드 번호). 다르면 여기서 멈춰 릴리즈되지 않음
       - name: Check update over released APK
         env:

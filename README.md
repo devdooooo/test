@@ -27,4 +27,5 @@
 ## 빌드와 릴리즈
 
 - `hunt` 브랜치에 push → 바뀐 앱만 빌드 (`common` 이 바뀌면 둘 다). 빌드 때 시험(`src/test`)이 틀리면 APK가 안 나옴.
+- 배포는 **배포용(release) APK** 만 올림 (`assembleRelease`, 고정 키로 서명). 개발용(debug) APK 는 릴리즈·Actions 결과물로 내보내지 않음. 난독화(minify)는 꺼 둠 — 켜면 OpenCV·접근성이 깨질 수 있어 따로 확인한 뒤에만.
 - 릴리즈: `<앱>/version.txt` 를 올리고 커밋 메시지에 `[release turnhunt]`, `[release elfats]` 또는 `[release all]`. 그냥 `[release]` 는 아무것도 릴리즈하지 않음.

@@ -45,7 +45,12 @@ subprojects {
             }
             buildTypes {
                 getByName("debug") { if (ksPath != null) signingConfig = signingConfigs.getByName("fixed") }
-                getByName("release") { isMinifyEnabled = false }
+                // 배포는 release 로만 (Doo 12/23). 서명 키는 debug 와 같은 고정 키 → 기존 앱 위에 그대로 업데이트.
+                // 난독화(minify)는 끔 — 켜면 OpenCV·접근성 서비스가 깨질 수 있어 따로 확인 전까지 두지 않음
+                getByName("release") {
+                    isMinifyEnabled = false
+                    if (ksPath != null) signingConfig = signingConfigs.getByName("fixed")
+                }
             }
             compileOptions {
                 sourceCompatibility = JavaVersion.VERSION_17
@@ -68,8 +73,8 @@ subprojects {
             "testImplementation"("junit:junit:4.13.2")
         }
 
-        // 시험이 틀리면 APK 도 안 만듦 → 릴리즈되지 않음
-        tasks.matching { it.name == "assembleDebug" }.configureEach { dependsOn("testDebugUnitTest") }
+        // 시험이 틀리면 APK 도 안 만듦 → 릴리즈되지 않음 (배포용 release 빌드 기준)
+        tasks.matching { it.name == "assembleRelease" }.configureEach { dependsOn("testReleaseUnitTest") }
     }
     tasks.withType<KotlinCompile>().configureEach { compilerOptions.jvmTarget.set(JvmTarget.JVM_17) }
 }
