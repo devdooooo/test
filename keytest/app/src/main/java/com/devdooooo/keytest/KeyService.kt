@@ -23,25 +23,22 @@ import android.view.MotionEvent
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
-import com.flyfishxu.kadb.mdns.KadbMdnsAndroid
-import com.flyfishxu.kadb.mdns.MdnsEndpoint
-import com.flyfishxu.kadb.mdns.MdnsServiceType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import java.net.NetworkInterface
 
 /** 페어링 코드 받기(알림), 연결, 게임 위에 뜨는 시험 바 */
 class KeyService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var link: KeyLink
-    private lateinit var mdns: KadbMdnsAndroid
+    private lateinit var ports: DebugPorts
     private var multicast: WifiManager.MulticastLock? = null
     private var bar: LinearLayout? = null
     private var barText: TextView? = null
@@ -56,10 +53,10 @@ class KeyService : Service() {
             .createNotificationChannel(NotificationChannel(CH, "키 시험", NotificationManager.IMPORTANCE_HIGH))
         link = KeyLink(this) { scope.launch { say("연결이 끊겼어요. 앱에서 [연결]을 눌러 주세요") } }
         multicast = getSystemService(WifiManager::class.java).createMulticastLock("keytest").apply { setReferenceCounted(false); acquire() }
-        mdns = KadbMdnsAndroid(this)
-        mdns.start()
+        ports = DebugPorts(this)
+        ports.start()
         scope.launch {
-            mdns.state.collect { if (pairing) foreground() }   // 코드 화면이 열리면 알림에 입력 칸이 생김
+            ports.pair.collect { if (pairing) foreground() }   // 코드 화면이 열리면 알림에 입력 칸이 생김
         }
     }
 
@@ -77,23 +74,14 @@ class KeyService : Service() {
     }
 
     override fun onDestroy() {
-        hideBar(); mdns.close(); multicast?.release(); link.closeNow(); scope.cancel()
+        hideBar(); ports.close(); multicast?.release(); link.closeNow(); scope.cancel()
         status.value = "꺼짐"
         super.onDestroy()
     }
 
-    /** 같은 와이파이의 다른 기기가 아니라 이 기기가 알린 것만 */
-    private fun mine(e: MdnsEndpoint) = runCatching {
-        val host = e.host.substringBefore('%')
-        NetworkInterface.getNetworkInterfaces().asSequence().flatMap { it.inetAddresses.asSequence() }
-            .any { it.hostAddress?.substringBefore('%') == host }
-    }.getOrDefault(false)
-
-    private fun pairPort() = mdns.state.value.pairDevices.firstOrNull(::mine)?.port
-
     private fun pair(code: String) {
         if (busy) return
-        val port = pairPort()
+        val port = ports.pair.value
         if (code.length != 6 || port == null) { say(if (port == null) "코드 화면이 닫혔어요. 다시 열어 주세요" else "코드는 숫자 6자리예요"); return }
         run("페어링 중…", "페어링 실패") {
             link.pair(port, code)
@@ -107,11 +95,9 @@ class KeyService : Service() {
     private suspend fun connectNow() {
         say("연결 중…")
         // 무선 디버깅은 켤 때마다 포트가 바뀌어 매번 찾음
-        val e = withTimeoutOrNull(10_000) {
-            mdns.state.first { s -> s.connectDevices.any { it.serviceType == MdnsServiceType.TLS_CONNECT && mine(it) } }
-                .connectDevices.first { it.serviceType == MdnsServiceType.TLS_CONNECT && mine(it) }
-        } ?: throw IllegalStateException("[무선 디버깅]이 켜져 있는지 봐 주세요")
-        link.connect(e.port)
+        val port = withTimeoutOrNull(10_000) { ports.connect.filterNotNull().first() }
+            ?: throw IllegalStateException("[무선 디버깅]이 켜져 있는지 봐 주세요")
+        link.connect(port)
         say("연결됨")
         if (Settings.canDrawOverlays(this)) showBar()
     }
@@ -131,9 +117,9 @@ class KeyService : Service() {
     // ---------- 알림 ----------
     private fun foreground() {
         val n = Notification.Builder(this, CH).setSmallIcon(R.drawable.ic_key).setContentTitle("두두 키 시험")
-            .setContentText(status.value).setOnlyAlertOnce(!(pairing && pairPort() != null)).setOngoing(true)
+            .setContentText(status.value).setOnlyAlertOnce(!(pairing && ports.pair.value != null)).setOngoing(true)
             .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
-        if (pairing && pairPort() != null && !busy) {
+        if (pairing && ports.pair.value != null && !busy) {
             n.setContentText("화면에 보이는 숫자 6자리를 여기에 적어 주세요")
             // 입력한 글자를 시스템이 넣어 줘야 해서 MUTABLE. 우리 서비스로만 가게 지정돼 있음
             val pi = PendingIntent.getService(this, 1, Intent(this, KeyService::class.java).setAction(CODE), PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
