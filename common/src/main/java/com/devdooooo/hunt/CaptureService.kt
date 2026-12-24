@@ -115,7 +115,7 @@ class CaptureService : Service() {
         h = Handler(thread.looper)
 
         val mpm = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        projection = mpm.getMediaProjection(code, data).apply {
+        projection = (mpm.getMediaProjection(code, data) ?: run { stopSelf(); return START_NOT_STICKY }).apply {
             registerCallback(object : MediaProjection.Callback() {
                 override fun onStop() { noteEnd("안드로이드가 중지"); stopSelf() }
                 override fun onCapturedContentVisibilityChanged(isVisible: Boolean) { DLog.i("📡 공유하는 화면 ${if (isVisible) "보임" else "안 보임"}") }
