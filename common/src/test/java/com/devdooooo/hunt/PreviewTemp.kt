@@ -30,6 +30,7 @@ class PreviewTemp {
             java.util.Base64.getEncoder().encodeToString(o.toByteArray()).chunked(3000).forEach { println("IMG|$n|$it") }
         }
         g.tab(1); pic(g.card("퍼플 버튼").parent as android.view.View, "keys")
-        g.fold(g.card("퍼플 버튼"), "귀환 주문서 (베르)"); pic(g.card("퍼플 버튼").parent as android.view.View, "buy")
+        g.fold(g.card("퍼플 버튼"), "리무브 키"); g.tab(1); pic(g.card("퍼플 버튼").parent as android.view.View, "buy")
+        g.tab(2); val d = g.card("디버프"); g.fold(d, "디버프"); g.tap(d, "텔레포트 후 리무브"); g.tab(2); pic(d, "debuff")
     }
 }
