@@ -20,7 +20,7 @@ data class Hit(val x: Float, val y: Float, val score: Double,
                val left: Float = x, val top: Float = y, val w: Float = 0f, val h: Float = 0f)
 
 // ---------- 일그러짐 누를 자리 고르기 (몬스터·캐릭터에 가린 곳 빼고) ----------
-/** 누를 자리 (실제 화면 좌표). free = 가장자리·가림에서 떨어진 거리(기준 px), vis = 타원 중 보이는 비율 */
+/** 누를 자리 (실제 화면 좌표). free = 가장자리·가림에서 떨어진 거리(기준 px), vis = 눌리는 네모 중 보이는 비율 */
 data class PortalPick(val x: Float, val y: Float, val free: Float, val vis: Float, val cx: Float, val cy: Float)
 
 /**
@@ -371,21 +371,25 @@ abstract class VisionBase {
     protected val PT_OFF_X = 81f        // 이름표 왼쪽 위 → 타원 가운데
 
     protected val PT_OFF_Y = 188f
-    // 원이 보이는 끝까지 눌러짐 (Doo 12/24) → 바깥 고리 크기 그대로. 포탈은 오른쪽 아래로 기울어져 있음 (낮·밤 녹화 4개 실측)
+    // 보이는 원 (밝기 기준을 재는 데만 씀). 포탈은 오른쪽 아래로 기울어져 있음 (낮·밤 녹화 4개 실측)
     protected val PT_RX = 74.0          // 타원 반지름
     protected val PT_RY = 114.0
     protected val PT_TILT = -22.0       // 기울기 (도, OpenCV 방향)
-    protected val PT_HW = 95            // 잘라 볼 자리의 반 너비·반 높이 (기울어진 타원이 다 들어감)
-    protected val PT_HH = 120
+    // 실제로 눌리는 곳 = 원이 아니라 원을 감싸는 네모 (Doo 12/24 PC 검증 영상: 원 밖 모서리에서도 열림, 71번 중 45번이 원 밖).
+    // 잰 끝 = 좌우 105~108, 위 141, 아래 134 → 이름표가 위아래로 10쯤 흔들려서 끝에서 10쯤 남김
+    protected val PT_BW = 94            // 누를 네모의 반 너비·반 높이
+    protected val PT_BH = 122
+    protected val PT_HW = PT_BW + 4     // 잘라 볼 자리 (네모보다 조금 커야 네모 끝까지의 거리가 재짐)
+    protected val PT_HH = PT_BH + 4
     protected val PT_DARK = 45          // 타원 안 밝기 중간값보다 이만큼 어두우면 가림
     protected val PT_SAT = 90           // 채도(HSV S)가 이보다 크면 가림 (보라 소용돌이는 제외)
     protected val PT_MOVE = 35          // 두 화면 밝기 차이가 이보다 크면 움직이는 것 (몬스터·캐릭터)
     protected val PT_GROW = 25.0        // 가린 곳을 이만큼(지름) 넓혀서 뺌
     protected val PT_AVOID = 24         // 눌렀는데 안 열린 자리 둘레로 이만큼(반지름) 뺌
-    val PT_MIN_FREE = 10f     // 누를 자리가 가림(넓힌 것)·원 끝에서 이만큼도 안 떨어지면 '다 가려짐'
+    val PT_MIN_FREE = 10f     // 누를 자리가 가림(넓힌 것)·네모 끝에서 이만큼도 안 떨어지면 '다 가려짐'
 
     /**
-     * 이름표 기준 일그러짐 타원 안에서 가려지지 않은 가장 안쪽 자리.
+     * 이름표 기준 일그러짐이 눌리는 네모(원 밖 모서리 포함) 안에서 가려지지 않은 가장 안쪽 자리.
      * b = 지금 컬러(RGB) 기준 화면 (colorCanon), lb = 그 화면의 이름표 왼쪽 위(기준 좌표).
      * a, la = 0.15초 이상 앞선 화면 (있으면 움직임도 봄, 없으면 null — 한 장만으로 고름).
      * 가림 = (밤낮 상관없이) 타원 밝기 중간값보다 많이 어두움 | 채도 높음 (보라색은 제외) | 두 화면 사이 움직임.
@@ -414,11 +418,14 @@ abstract class VisionBase {
         listOf(cb, gb, hsv).forEach { it.release() }
         val ell = Mat.zeros(h, w, CvType.CV_8U)
         Imgproc.ellipse(ell, org.opencv.core.Point(w / 2.0, h / 2.0), Size(PT_RX, PT_RY), PT_TILT, 0.0, 360.0, org.opencv.core.Scalar(255.0), -1)
+        val box = Mat.zeros(h, w, CvType.CV_8U)
+        Imgproc.rectangle(box, org.opencv.core.Point((w / 2 - PT_BW).toDouble(), (h / 2 - PT_BH).toDouble()),
+            org.opencv.core.Point((w / 2 + PT_BW - 1).toDouble(), (h / 2 + PT_BH - 1).toDouble()), org.opencv.core.Scalar(255.0), -1)
         val eB = ByteArray(n); ell.get(0, 0, eB)
         // 타원 안 밝기 중간값 (밤이면 낮아짐)
         val hist = IntArray(256); var cnt = 0
         for (i in 0 until n) if (eB[i].toInt() != 0) { hist[gB[i].toInt() and 255]++; cnt++ }
-        if (cnt == 0) { ell.release(); return null }
+        if (cnt == 0) { ell.release(); box.release(); return null }
         var med = 0; var acc = 0
         while (med < 255 && acc + hist[med] < cnt / 2) { acc += hist[med]; med++ }
         val occ = ByteArray(n)
@@ -434,11 +441,11 @@ abstract class VisionBase {
         Imgproc.morphologyEx(om, om, Imgproc.MORPH_OPEN, Mat.ones(3, 3, CvType.CV_8U))
         Imgproc.dilate(om, om, Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(PT_GROW, PT_GROW)))
         for ((ox, oy) in avoid) Imgproc.circle(om, org.opencv.core.Point((lb.first + ox - rb.x).toDouble(), (lb.second + oy - rb.y).toDouble()), PT_AVOID, org.opencv.core.Scalar(255.0), -1)
-        val free = Mat(); Core.bitwise_not(om, om); Core.bitwise_and(ell, om, free)
-        val vis = Core.countNonZero(free).toFloat() / cnt
+        val free = Mat(); Core.bitwise_not(om, om); Core.bitwise_and(box, om, free)
+        val vis = Core.countNonZero(free).toFloat() / (4 * PT_BW * PT_BH)
         val d = Mat(); Imgproc.distanceTransform(free, d, Imgproc.DIST_L2, 5)
         val mm = Core.minMaxLoc(d)
-        listOf(ell, om, free, d).forEach { it.release() }
+        listOf(ell, box, om, free, d).forEach { it.release() }
         val px = rb.x + mm.maxLoc.x.toFloat(); val py = rb.y + mm.maxLoc.y.toFloat()
         last["PICK"] = "(%.0f,%.0f) 여유 %.0f 보임 %.0f%% 밝기 %d%s".format(px, py, mm.maxVal, vis * 100, med, if (gA == null) " 움직임X" else "")
         return PortalPick(frameMap.x(px), frameMap.y(py), mm.maxVal.toFloat(), vis, px, py)
