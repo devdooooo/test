@@ -41,10 +41,20 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    testOptions.unitTests {
+        isIncludeAndroidResources = true
+        all { it.testLogging { showStandardStreams = true; exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL } }
+    }
 }
+
+// 시험이 틀리면 APK 도 안 만듦 → 릴리즈되지 않음
+tasks.matching { it.name == "assembleRelease" }.configureEach { dependsOn("testReleaseUnitTest") }
 
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     // 디버프 아이콘 이미지 비교
     implementation("org.opencv:opencv:4.10.0")
+    // 플로팅 바 상태 시험 (폰 없이 서비스 코드를 돌려 봄)
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("junit:junit:4.13.2")
 }

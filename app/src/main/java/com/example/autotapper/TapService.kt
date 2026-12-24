@@ -62,7 +62,7 @@ class TapService : AccessibilityService() {
 
     private fun onRotate() {
         if (bar == null) return
-        if (Util.isLandscape(this)) editor.restoreView() else editor.close()
+        if (Util.isLandscape(this) && !atHome) editor.restoreView() else editor.close()
         barLayout()
         clampBarSoon()
         barLp?.let { lp ->
@@ -96,12 +96,30 @@ class TapService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
+        val cls = event.className?.toString().orEmpty()
+        // 홈으로 가면 떠 있는 창을 모두 숨기고, 다른 앱이 앞에 오면 다시 보임 (Doo 12/24).
+        // 토스트·키보드·알림창은 앞 화면이 아니라서 넘김. 설정 앱도 홈으로 등록돼 있어서 뺌
+        when {
+            pkg in homePkgs && pkg != "com.android.settings" -> setHome(true)
+            cls.startsWith("android.widget.Toast") || pkg == "com.android.systemui" || pkg == "android" -> {}
+            pkg.startsWith("com.ncsoft.") || !cls.startsWith("android.") -> setHome(false)
+        }
         if (pkg in homePkgs && Prefs(this).running) {
             Controller.pause(this)
             Toast.makeText(this, "홈 화면 — 일시정지", Toast.LENGTH_SHORT).show()
         }
     }
     override fun onInterrupt() {}
+
+    /** 홈 화면이 앞에 있음 */
+    private var atHome = false
+    private fun setHome(on: Boolean) {
+        if (on == atHome) return
+        atHome = on
+        if (on) editor.close()   // 영역 설정 중이던 표시도 닫음
+        bar?.visibility = if (on) View.GONE else View.VISIBLE
+        if (!on) clampBarSoon()
+    }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
         if (Prefs(this).running && event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && event.action == KeyEvent.ACTION_DOWN) {
@@ -308,6 +326,7 @@ class TapService : AccessibilityService() {
         }
         barLayout()
 
+        if (atHome) layout.visibility = View.GONE
         wm.addView(layout, lp)
         bar = layout
         barLp = lp
