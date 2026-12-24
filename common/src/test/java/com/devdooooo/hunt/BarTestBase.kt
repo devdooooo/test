@@ -52,7 +52,8 @@ abstract class BarTestBase {
             Prefs(s).admin = true
         }
         s.onServiceConnected0(); tick(50)
-        check(show("시작 전").single().startsWith("위쪽바"))
+        // 사냥 기록·활동은 오른쪽 끝 (Doo 12/24)
+        show("시작 전").single().let { check(it.startsWith("위쪽바") && it.contains("[이동, 시작, 키찾기, ") && Regex("설정, 끄기, 사냥 기록(, 활동)?, 접기").containsMatchIn(it)) { it } }
         // 시작: 실제 사냥 대신 끝나지 않는 작업을 넣음 (게임 화면이 없어서)
         val j = kotlinx.coroutines.Job(); setJob(s.hunter, j); s.refreshPlay()
         var o = show("시작 직후 (바로)"); check(o.none { it.startsWith("위쪽바") } && o.size == 2)

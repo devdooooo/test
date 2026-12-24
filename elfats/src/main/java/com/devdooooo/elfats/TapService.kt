@@ -23,14 +23,17 @@ class TapService : com.devdooooo.hunt.TapService() {
             editor.close(); learn.close()
             keySetup.toggle()
         }
-        // 활동 기록 (회피·구매·입장·실패)
-        add(BarIcon.EYE, "활동", App.barColor) {
-            startActivity(Intent(this, EventLogActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }
         // 몬스터 학습 사진 모으기 (관리자만)
         learnBtn = add(BarIcon.TARGET, "학습", App.barColor) {
             editor.close()
             learn.toggle()
+        }
+    }
+
+    override fun addEndButtons(add: (BarIcon, String, Int, () -> Unit) -> BarButton) {
+        // 활동 기록 (회피·구매·입장·실패)
+        add(BarIcon.EYE, "활동", App.barColor) {
+            startActivity(Intent(this, EventLogActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }
 
