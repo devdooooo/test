@@ -581,6 +581,9 @@ abstract class VisionBase {
         return grayAt(530f, 600f, 170, 40)?.let { font(ctx).total(it) }
     }
 
+    /** 상점 목록(판매·구매)의 줄이 있는 자리를 작게 줄인 밝기 (끌었을 때 목록이 움직였는지 비교용, [listMoved]) */
+    fun shopList(): FloatArray? = grayAt(485f, 75f, 180, 255, srcW = 360, srcH = 510)?.v
+
     /** 구매 목록에서 개수 칸 가운데가 실제 화면 ([devX],[devY]) 인 줄의 한 개 값. 못 읽으면 null */
     fun readUnitPrice(ctx: Context, devX: Float, devY: Float): Int? {
         if (!init(ctx)) return null
