@@ -706,6 +706,12 @@ abstract class SettingsActivity : Activity() {
         val stCard = card("상태")
         statusText = sub("")
         stCard.addView(statusText)
+        // 접는 칸에 두면 안 보여서 상태 카드에 늘 둠 (Doo 12/25)
+        button(stCard, "플로팅 바 다시 띄우기", primary = true) {
+            val svc = TapService.instance
+            if (svc == null) Notice.show(this, "접근성을 먼저 켜 주세요")
+            else { svc.resetOverlay(); Notice.show(this, barReopenedText()) }
+        }
 
         // ---- 자동 업데이트 (화면 열 때 새 버전 확인 → 누르면 받아서 바로 설치) ----
         updateBtn = button(stCard, "업데이트 확인 중…") { checkUpdate(install = true) }
@@ -719,11 +725,6 @@ abstract class SettingsActivity : Activity() {
         (setup.parent as LinearLayout).let { it.addView(permList, it.indexOfChild(setup)) }   // 접는 칸 밖이라 접어도 보임
         setup.addView(setupGuide)
         setup.addView(sub("▶ 를 누르고 화면 녹화 창이 나오면 '전체 화면'을 허용해 주세요."))
-        button(setup, "플로팅 바 다시 띄우기") {
-            val svc = TapService.instance
-            if (svc == null) Notice.show(this, "접근성을 먼저 켜 주세요")
-            else { svc.resetOverlay(); Notice.show(this, barReopenedText()) }
-        }
     }
 
     /** 문제 신고 카드 (기록 탭) */
