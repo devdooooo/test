@@ -35,9 +35,13 @@ class Board(val tab: Int, val slots: List<Seen>) {
 
 /**
  * 퀵슬롯 그림이 무엇인지 (Doo 12/24, 키설정에서 틀린 칸 표시).
- * 녹화·캡처 519장(4,152칸, 휴대폰·태블릿·낮은 화질)으로 기준을 정함. 이름은 공식 사전의 아이콘과 맞춰 봄.
- *  - 숫자·ON·자물쇠·테두리를 뺀 가운데만 절반 크기로 비교. 밝기·대비와 상관없음
- *  - 축순과 순간이동 주문서는 무늬가 같고 축순만 종이 둘레가 빛남 → 종이 오른쪽 둘레 밝기로 나눔
+ * 비교하는 그림은 리니지 클래식 공식 사전의 아이콘 (Doo 12/24). 녹화·캡처 519장(4,152칸, 휴대폰·태블릿·낮은 화질)으로 기준을 정함.
+ *  - 사전에 없는 것(말하는 두루마리·파티 초대)과 키 항목이 아닌 다른 물건 몇 가지만 녹화에서 딴 그림
+ *  - 체력 회복제는 사전의 빨간 물약과 그림이 같음. 축순은 사전의 순간이동 주문서 그림 + 종이 둘레 빛
+ *  - 숫자·자물쇠·테두리를 뺀 위쪽만 절반 크기로 비교. 밝기·대비와 상관없음
+ *  - 축순과 순간이동 주문서는 무늬가 같고 축순만 종이 둘레가 빛남 → 종이 오른쪽 둘레 밝기로 나눔 (icons.txt 에는 TP 하나)
+ *  - ON 글자가 겹치는 물건([ON])은 왼쪽 위를 빼고, 바탕색에 속지 않게 색마다 따로 비교
+ *  - 물약은 모양이 같고 색만 달라 물 색도 봄
  * 안드로이드 없이 돌아서 빌드 때 시험함.
  */
 class SlotEye(sheet: ByteArray, names: List<String>, scroll: ByteArray) {
@@ -52,7 +56,7 @@ class SlotEye(sheet: ByteArray, names: List<String>, scroll: ByteArray) {
     init {
         val s = ppm(sheet); val n = TW * TH * 3
         require(s.w == TW && s.h == TH * icons.size) { "icons.ppm 과 icons.txt 가 다름" }
-        tpl = icons.indices.map { i -> s.px.copyOfRange(i * n, (i + 1) * n).also { norm(it) } }
+        tpl = icons.indices.map { i -> s.px.copyOfRange(i * n, (i + 1) * n).also { if (icons[i] in ON) cutOn(it); norm(it) } }
         val g = PixelFont.pgm(scroll)
         ref = FloatArray(RW * RH) { g.v[(8 + it / RW) * CW + 14 + it % RW] }.also { norm(it) }
         glow = (0 until CW * CH).filter { g.v[CW * CH + it] > 128f }
@@ -70,29 +74,40 @@ class SlotEye(sheet: ByteArray, names: List<String>, scroll: ByteArray) {
 
     private fun slot(c: Rgb, half: FloatArray, hw: Int, k: Int, now: Long): Seen {
         val x0 = 7 + 76 * (k % 4); val y0 = 8 + 74 * (k / 4)
-        val s = FloatArray(tpl.size) { -1f }; val buf = FloatArray(TW * TH * 3)
+        val s = FloatArray(tpl.size) { -1f }; val buf = FloatArray(TW * TH * 3); val cut = FloatArray(buf.size)
         for (dy in -2..2) for (dx in -2..2) {
-            val x = (x0 + 1) / 2 + 4 + dx; val y = y0 / 2 + 4 + dy
+            val x = (x0 + 1) / 2 + dx; val y = y0 / 2 + 1 + dy
             for (j in 0 until TH) System.arraycopy(half, ((y + j) * hw + x) * 3, buf, j * TW * 3, TW * 3)
-            norm(buf)
-            for (i in tpl.indices) { var d = 0f; val t = tpl[i]; for (n in buf.indices) d += buf[n] * t[n]; if (d > s[i]) s[i] = d }
+            buf.copyInto(cut); cutOn(cut); norm(cut); norm(buf)
+            for (i in tpl.indices) { var d = 0f; val t = tpl[i]; val b = if (icons[i] in ON) cut else buf; for (n in b.indices) d += b[n] * t[n]; if (d > s[i]) s[i] = d }
         }
         val score = LinkedHashMap<Icon, Float>()   // 같은 물건의 그림이 여럿이면 (ON·선택 바탕) 가장 닮은 것
         for (i in icons.indices) score[icons[i]] = max(score[icons[i]] ?: -1f, s[i])
         // 축순 ↔ 순간이동 주문서: 둘레 빛으로 한쪽만 남김. 애매하면 둘 다 남겨 '모름'
         var twins = false
-        if (max(score[Icon.TELE]!!, score[Icon.TP]!!) >= 0.7f) {
-            val both = max(score[Icon.TELE]!!, score[Icon.TP]!!); val g = glowOf(c, x0, y0)
+        val both = score[Icon.TP]!!; score[Icon.TELE] = both
+        if (both >= 0.7f) {
+            val g = glowOf(c, x0, y0)
             score[Icon.TELE] = if (g <= DARK) 0f else both
             score[Icon.TP] = if (g >= LIT) 0f else both
             twins = g > DARK && g < LIT
         }
+        // 빨간 물약 모양인데 물이 빨갛지 않으면 (주황·보라 물약) 다른 물약
+        val red = score[Icon.RED]!!
+        if (red >= 0.7f && !redLiquid(c, x0, y0)) { score[Icon.RED] = 0f; score[Icon.ORANGE] = max(red, score[Icon.ORANGE]!!) }
         val o = score.entries.sortedByDescending { it.value }
         // 빈 칸: 숫자 판독과 같은 기준 + 어떤 그림과도 안 닮음 (재사용 대기로 어두운 마법은 모양이 남음)
         val dark = PixelFont.Gray(EW, EH, FloatArray(EW * EH) { val p = ((y0 + it / EW) * c.w + x0 + it % EW) * 3; max(c.px[p], max(c.px[p + 1], c.px[p + 2])) })
         val empty = SlotFont.isEmpty(dark) && o.first { it.key != Icon.KEY }.value < 0.6f
         val sure = !empty && !twins && o[0].value >= SURE && o[0].value - o[1].value >= GAP
         return Seen(if (sure) o[0].key else null, score, if (empty) now else 0)
+    }
+
+    /** 물약의 물 색. 사전·녹화의 빨강은 파랑-초록 = 3~12, 주황 -24, 보라 67 */
+    private fun redLiquid(c: Rgb, x0: Int, y0: Int): Boolean {
+        val m = FloatArray(3)
+        for (y in y0 + 30 until y0 + 46) for (x in x0 + 22 until x0 + 46) for (q in 0..2) m[q] += c.px[(y * c.w + x) * 3 + q] / (16 * 24)
+        return m[0] - m[2] >= 35 && m[2] - m[1] in -10f..35f
     }
 
     /** 종이 오른쪽 둘레가 얼마나 밝은지 (종이 밝기 = 1). 빨간 선택 바탕에 속지 않게 min(R,G,B) 로 */
@@ -117,8 +132,19 @@ class SlotEye(sheet: ByteArray, names: List<String>, scroll: ByteArray) {
         private const val EW = 62; private const val EH = 60
         /** 확실히 알아봤다고 하는 기준. 사전의 나머지 마법 그림은 가장 비슷한 것이 0.81 */
         private const val SURE = 0.85f; private const val GAP = 0.10f
-        /** 둘레 빛: 순간이동 0.21 이하, 축순 0.47 이상 (녹화) */
+        /** 둘레 빛: 순간이동 0.19 이하, 축순 0.51 이상 (녹화) */
         private const val DARK = 0.28f; private const val LIT = 0.40f
+
+        /** 왼쪽 위에 ON 글자가 뜨는 물건 */
+        private val ON = setOf(Icon.ARROW)
+
+        /** 색마다 평균을 빼고 ON 글자 자리는 0 으로 → 비교에서 빠짐 */
+        private fun cutOn(v: FloatArray) {
+            fun on(i: Int) = i / 3 / TW < 9 && i / 3 % TW < 16
+            val m = FloatArray(3); for (i in v.indices) if (!on(i)) m[i % 3] += v[i]
+            for (q in 0..2) m[q] /= (TW * TH - 9 * 16).toFloat()
+            for (i in v.indices) v[i] = if (on(i)) 0f else v[i] - m[i % 3]
+        }
 
         /** 평균 0, 길이 1 */
         private fun norm(v: FloatArray) {

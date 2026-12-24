@@ -24,21 +24,21 @@ data class SlotPick(val tab: Int, val slot: Int?, val off: Boolean = false) {
 
 /**
  * [키설정]에서 하나씩 물어보는 물건·기능.
- * [spot] = 누르는 행동 (null = 누르지 않고 개수만 셈), [stock] = 개수를 세는 물건, [buy] = '안 씀'이면 같이 끌 구매, [pic] = assets/items 그림
+ * [spot] = 누르는 행동 (null = 누르지 않고 개수만 셈), [stock] = 개수를 세는 물건, [buy] = '안 씀'이면 같이 끌 구매, [pic] = 그림 ([itemPic])
  */
-enum class KeyItem(val label: String, val spot: Spot?, val stock: Stock?, val buy: Spot?, val pic: String?, val help: String, val canOff: Boolean = true, val often: Boolean = false) {
-    TELE("축순", Spot.TELEPORT, Stock.TELE, null, "TELE", "사냥터로 이동해요. 개수도 확인해요.", canOff = false),
-    TALK("말하는 두루마리", Spot.TALK_SCROLL, null, null, "TALK", "마을과 상점으로 이동해요.", canOff = false),
-    RET("귀환 주문서", null, Stock.RET, Spot.BUY_RET, "RET", "개수를 확인하고 자동으로 구매해요."),
-    TP("순간이동", Spot.TELE, Stock.TP, Spot.BUY_TP, "TP", "사냥 중 자리를 옮겨요. 개수도 확인해요.", often = true),
-    ARROW("화살", null, Stock.ARROW, null, "ARROW", "개수만 확인해요.", canOff = false, often = true),
-    RED("체력 회복제", null, Stock.RED, Spot.BUY_RED, "RED", "개수를 확인하고 자동으로 구매해요. 누르지는 않아요."),
-    HEAL("힐", Spot.HEAL, null, null, null, "HP가 줄면 써요.", often = true),
-    WHET("숫돌", Spot.WHET, null, null, "WHET", "손상된 무기를 수리해요."),
-    PARTY("파티 초대", Spot.PARTY, null, null, "PARTY", "출발 전 어스를 받을 때 써요."),
-    SOUL("소울", Spot.SOUL, null, null, null, "MP를 회복해요. 없으면 [안 씀]을 골라 주세요."),
-    GHEAL("익힐", Spot.GHEAL, null, null, null, "소울과 함께 쓰는 힐이에요. 없으면 [안 씀]을 골라 주세요."),
-    DEBUFF("리무브", Spot.DEBUFF_FIX, null, null, null, "커스 같은 나쁜 마법을 풀어요. 없으면 [안 씀]을 골라 주세요.");
+enum class KeyItem(val label: String, val spot: Spot?, val stock: Stock?, val buy: Spot?, val pic: Icon, val help: String, val canOff: Boolean = true, val often: Boolean = false) {
+    TELE("축순", Spot.TELEPORT, Stock.TELE, null, Icon.TELE, "사냥터로 이동해요. 개수도 확인해요.", canOff = false),
+    TALK("말하는 두루마리", Spot.TALK_SCROLL, null, null, Icon.TALK, "마을과 상점으로 이동해요.", canOff = false),
+    RET("귀환 주문서", null, Stock.RET, Spot.BUY_RET, Icon.RET, "개수를 확인하고 자동으로 구매해요."),
+    TP("순간이동", Spot.TELE, Stock.TP, Spot.BUY_TP, Icon.TP, "사냥 중 자리를 옮겨요. 개수도 확인해요.", often = true),
+    ARROW("화살", null, Stock.ARROW, null, Icon.ARROW, "개수만 확인해요.", canOff = false, often = true),
+    RED("체력 회복제", null, Stock.RED, Spot.BUY_RED, Icon.RED, "개수를 확인하고 자동으로 구매해요. 누르지는 않아요."),
+    HEAL("힐", Spot.HEAL, null, null, Icon.HEAL, "HP가 줄면 써요.", often = true),
+    WHET("숫돌", Spot.WHET, null, null, Icon.WHET, "손상된 무기를 수리해요."),
+    PARTY("파티 초대", Spot.PARTY, null, null, Icon.PARTY, "출발 전 어스를 받을 때 써요."),
+    SOUL("소울", Spot.SOUL, null, null, Icon.SOUL, "MP를 회복해요. 없으면 [안 씀]을 골라 주세요."),
+    GHEAL("익힐", Spot.GHEAL, null, null, Icon.EXTRA, "소울과 함께 쓰는 힐이에요. 없으면 [안 씀]을 골라 주세요."),
+    DEBUFF("리무브", Spot.DEBUFF_FIX, null, null, Icon.REMOVE, "커스 같은 나쁜 마법을 풀어요. 없으면 [안 씀]을 골라 주세요.");
 
     /** 지금 저장된 칸 */
     fun saved(p: Prefs): SlotPick = when {
@@ -63,6 +63,10 @@ enum class KeyItem(val label: String, val spot: Spot?, val stock: Stock?, val bu
     fun clash(p: Prefs, c: SlotPick): String? = if (c.off || c.slot == null) null else
         values().firstOrNull { o -> o != this && o.saved(p).let { !it.off && it.tab == c.tab && it.slot == c.slot } }?.label
 }
+
+/** 물건·마법 그림 (assets/items). 공식 사전의 아이콘 그대로, 사전에 없는 축순·말하는 두루마리·파티 초대만 따로 만듦 (Doo 12/24) */
+fun itemPic(ctx: android.content.Context, i: Icon): android.graphics.Bitmap? =
+    runCatching { ctx.assets.open("items/$i.png").use { android.graphics.BitmapFactory.decodeStream(it) } }.getOrNull()
 
 /**
  * 플로팅 바 [키설정] 팝업 (Doo 12/23): 물건·기능을 하나씩 큰 글씨로 물어보고 [저장]·[건너뛰기] → 다음, [종료] → 닫기.
@@ -233,8 +237,7 @@ class KeySetup(private val svc: TapService) {
         val col = column()
         // 이름 · 순서
         val head = row()
-        item.pic?.let { n -> runCatching { svc.assets.open("items/$n.png").use { android.graphics.BitmapFactory.decodeStream(it) } }.getOrNull() }
-            ?.let { b -> head.addView(ImageView(svc).apply { setImageBitmap(b) }, LinearLayout.LayoutParams(fit(52), fit(52)).apply { rightMargin = px(10) }) }
+        itemPic(svc, item.pic)?.let { b -> head.addView(ImageView(svc).apply { setImageBitmap(b) }, LinearLayout.LayoutParams(fit(52), fit(52)).apply { rightMargin = px(10) }) }
         head.addView(LinearLayout(svc).apply {
             orientation = LinearLayout.VERTICAL
             addView(text("${item.label}  (${at + 1} / ${KeyItem.values().size})", 23f, Color.WHITE, bold = true))
@@ -330,13 +333,15 @@ class KeySetup(private val svc: TapService) {
         for (pair in KeyItem.values().toList().chunked(3)) {
             val line = row()
             for (item in pair) line.addView(LinearLayout(svc).apply {
-                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 val m = marks[item]
                 background = round(0xFF2B3647.toInt(), if (m == null) 0 else if (m.bad) BAD else WARN); setPadding(px(10), px(3), px(10), px(3))
-                addView(text(item.label, 15f, SOFT))
+                itemPic(svc, item.pic)?.let { b -> addView(ImageView(svc).apply { setImageBitmap(b) }, LinearLayout.LayoutParams(px(32), px(32)).apply { rightMargin = px(8) }) }
+                val words = LinearLayout(svc).apply { orientation = LinearLayout.VERTICAL; addView(text(item.label, 15f, SOFT)) }
+                addView(words)
                 val c = item.saved(p)
                 val other = item.spot?.let { p.key(it) }?.takeIf { it != Key.NONE && it.slot == null }
-                addView(text(other?.label ?: "$c", 18f, if (m == null) Color.WHITE else if (m.bad) BAD else WARN, bold = true))
+                words.addView(text(other?.label ?: "$c", 18f, if (m == null) Color.WHITE else if (m.bad) BAD else WARN, bold = true))
                 contentDescription = "고치기 ${item.label}"
                 setOnClickListener { fixing = true; done = ""; todo = emptyList(); go(item.ordinal) }
             }, cell())
@@ -366,16 +371,23 @@ class KeySetup(private val svc: TapService) {
 
     private val shoot = Runnable {
         if (!isOpen || !canLook()) return@Runnable
-        for ((k, v) in slotViews) Vision.cropSlot(k)?.let { v.setImageBitmap(it); v.visibility = View.VISIBLE }
+        for ((k, v) in slotViews) if (!drawn(k, v)) Vision.cropSlot(k)?.let { v.setImageBitmap(it); v.visibility = View.VISIBLE }
         // 보는 동안 게임에서 물건을 옮겼을 수 있음 → 다시 읽고, 표시가 달라졌을 때만 새로 그림
         if (slotViews.isNotEmpty() && boards.isNotEmpty()) read { b ->
             if (!isOpen || b == null) return@read
             keep(b)
             val item = KeyItem.values().getOrNull(at) ?: return@read
             if (slotViews.isEmpty() || b.tab != pick.tab) return@read
+            for ((k, v) in slotViews) drawn(k, v)
             if (mark(item, pick)?.takeIf { item.clash(Prefs(svc), pick) == null || (it.bad && it.fix != null) }?.toString() != shown) showItem()
             else if (pick.slot?.let { boards[b.tab]!![it] }?.let { it.empty && !it.surelyEmpty } == true) shootSoon(1100)
         }
+    }
+    /** 알아본 물건이면 공식 사전 그림으로 보여 줌. 모르는 물건만 게임 화면 그대로 */
+    private fun drawn(k: Int, v: ImageView): Boolean {
+        val b = boards[pick.tab]?.get(k)?.icon?.let { itemPic(svc, it) } ?: return false
+        v.setImageBitmap(b); v.visibility = View.VISIBLE
+        return true
     }
     private fun shootSoon(ms: Long) {
         CaptureService.wantAt = SystemClock.uptimeMillis() + ms / 2
@@ -403,7 +415,7 @@ class KeySetup(private val svc: TapService) {
         gravity = Gravity.CENTER; minimumHeight = fit(50)
         background = round(if (on) ON_BG else 0xFF2B3647.toInt(), if (line != 0) line else if (on) Color.WHITE else 0)
         val pic = ImageView(svc).apply { visibility = View.GONE }
-        slotViews[k] = pic
+        slotViews[k] = pic; drawn(k, pic)
         addView(pic, LinearLayout.LayoutParams(px(38), px(38)).apply { rightMargin = px(6) })
         addView(text(if (on) "✓ F$k" else "F$k", 19f, Color.WHITE, bold = true))
         contentDescription = "F$k"

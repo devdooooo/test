@@ -153,6 +153,10 @@ class KeySetupTest {
         seen("설정 완료"); tap("완료"); check(!k.isOpen)
     }
 
+    /** 항목마다 그림이 있음 (사전 아이콘 64×64) */
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun everyItemHasPicture() = KeyItem.values().forEach { i -> itemPic(app, i.pic).let { check(it?.width == 64 && it.height == 64) { "${i.label} 그림 없음" } } }
+
     @Test fun oneTapFix() {
         val k = looking((good + (2 to "PARTY WHET GREEN WAFER TALK IMP TELE HASTE")).toMutableMap()); val p = Prefs(app)
         k.open(); idle(8000); seen("빨간 칸 1개를 고쳐 주세요"); tap("고칠 것만 보기")
