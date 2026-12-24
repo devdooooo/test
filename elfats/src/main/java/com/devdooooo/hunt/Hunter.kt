@@ -662,7 +662,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             plan.gaveUp?.let { EventLog.add(svc, EventLog.Kind.FAIL, "출발 전 회복: ${if (it == Refill.Act.SOUL) "소울" else "힐"}을 ${Refill.MISS}번 눌러도 그대로 → 자연 회복을 기다림 (키·MP 확인)") }
             when (act) {
                 Refill.Act.SOUL -> { press(Spot.SOUL, 1250); souls++ }
-                Refill.Act.HEAL -> { if (healSpot == Spot.HEAL) { healTwice(); pause(250) } else press(healSpot, 750); heals++ }
+                Refill.Act.HEAL -> { selfHeal(healSpot, 750); heals++ }
                 else -> pause(1000)
             }
         }
@@ -1548,15 +1548,15 @@ class Hunter(svc: TapService) : HunterBase(svc) {
 
             // ---- MP 관리 ----
             //  · 소울 조합: MP ≤ 50% → 30초, MP ≥ 80% → 50초, 그 사이 → 40초마다 (HP가 넉넉할 때만)
-            //      세트: 소울 1번 → N초 뒤 익힐 1번 또는 일반 힐 2번(1초 간격). 기다리는 동안에도 위의 감시는 계속
-            //  · MP ≥ 80% 이고 HP < 80% → 힐 2번, 다음 힐까지 20초 (소울 세트의 힐과 별개)
+            //      세트: 소울 1번 → N초 뒤 익힐 1번 또는 일반 힐 2번(1초 간격), 힐마다 더블 터치. 기다리는 동안에도 위의 감시는 계속
+            //  · MP ≥ 80% 이고 HP < 80% → 힐 1번(더블 터치), 다음 힐까지 20초 (소울 세트의 힐과 별개)
             val comboSec = when {
                 r.mp <= pr.soulLowMp -> pr.soulLowSec
                 r.mp >= pr.soulHighMp -> pr.soulHighSec
                 else -> pr.soulSec
             }
             if (soulHeal.take(now(), r.hp)) {
-                press(if (useGheal) Spot.GHEAL else Spot.HEAL, 200)
+                selfHeal(if (useGheal) Spot.GHEAL else Spot.HEAL, 250)
                 continue
             } else if (soulHeal.waiting) {
                 // 소울 뒤 힐을 기다리는 중 → 다른 소울·힐은 쉼 (아래 ATS 확인은 계속)
@@ -1568,8 +1568,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 if (souls == 1 || souls % 10 == 0) EventLog.add(svc, EventLog.Kind.MP, "소울 + $how (MP ${r.mp}% · HP ${r.hp}% · ${comboSec}초 간격) · 이번 사냥 ${souls}번")
                 continue
             } else if (healOn && pr.healNow(r.hp, r.mp, now() - lastHeal)) {
-                healTwice(); lastHeal = now(); heals++
-                if (heals == 1 || heals % 20 == 0) EventLog.add(svc, EventLog.Kind.MP, "힐 2번 (HP ${r.hp}% · MP ${r.mp}%) · 이번 사냥 ${heals}번")
+                selfHeal(Spot.HEAL); lastHeal = now(); heals++
+                if (heals == 1 || heals % 20 == 0) EventLog.add(svc, EventLog.Kind.MP, "힐 (HP ${r.hp}% · MP ${r.mp}%) · 이번 사냥 ${heals}번")
             }
 
             // ATS 꺼짐: 싸우는 중도 아닌데 6초 넘게 꺼져 있으면 → 말하는 섬 여관 + 'ATS 시간 확인' 알림
@@ -1786,11 +1786,17 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         else EventLog.add(svc, EventLog.Kind.FAIL, "숫돌 수리가 안 됨 (손상도 $start 그대로) · 숫돌 쓰는 순서를 녹화해 주세요")
     }
 
-    /** 힐 2번: 퀵슬롯 탭 → 힐 → 0.1초 → 힐 */
-    private suspend fun healTwice() {
-        if (!press(Spot.HEAL, 100, stay = true)) return
-        tapKey(Spot.HEAL); pause(TAB_GAP)
-        if (tabDirty) tabReset() else pause(380)
+    /**
+     * 자기에게 힐 한 번: 퀵슬롯 탭 → 힐(익힐) 더블 터치 → F1 탭. 한 번만 누르면 대상을 고르는 상태라 자기에게 안 들어감 (Doo 12/25)
+     */
+    internal suspend fun selfHeal(s: Spot, after: Long = 500) {
+        val k = p.key(s)
+        if (k == Key.NONE) return
+        if (s in Spot.SLOT_TAB && (k.slot != null || k == Key.POS)) openTab(p.tab(s))
+        if (k == Key.POS) svc.doubleTapSpot(s) else keyButton(k, s.label).let { DLog.i("  [${s.short}] 퍼플 ${k.label} 더블 터치"); svc.doubleTap(it.x, it.y) }
+        pause(250)   // 두 번째 터치가 끝날 때까지 (0.19초)
+        if (tabDirty) tabReset()
+        pause((after - 250).coerceAtLeast(0))
     }
 
     /** 마을에서 확인한 화살 개수 → 사냥 중 갑자기 바뀌었는지 비교 (모르면 null) */
