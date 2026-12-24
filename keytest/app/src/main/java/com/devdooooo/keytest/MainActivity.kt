@@ -36,7 +36,7 @@ class MainActivity : Activity() {
         button("1. 다른 앱 위에 표시 켜기") {
             open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
         }
-        text("2번을 누르면 개발자 옵션이 열려요. [무선 디버깅]을 켜고 들어가서 [페어링 코드로 기기 페어링]을 누른 뒤, 위에서 내려온 알림에 숫자 6자리를 적어 주세요.")
+        text("2번을 누르면 개발자 옵션이 열려요. [무선 디버깅]을 켜고 들어가서 [페어링 코드로 기기 페어링]을 누른 뒤, 위에서 내려온 알림을 펼쳐 [코드 입력]에 숫자 6자리를 적고 [전송]을 눌러 주세요.")
         button("2. 페어링 시작") {
             KeyService.start(this, KeyService.PAIR)
             open(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
@@ -52,7 +52,8 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
     }
 
-    private fun open(i: Intent) = runCatching { startActivity(i) }.onFailure { Toast.makeText(this, "설정에서 [개발자 옵션]을 먼저 켜 주세요", Toast.LENGTH_LONG).show() }
+    // 설정을 따로 띄워야 앱 아이콘을 다시 눌렀을 때 설정이 아니라 이 화면이 나옴
+    private fun open(i: Intent) = runCatching { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { Toast.makeText(this, "설정에서 [개발자 옵션]을 먼저 켜 주세요", Toast.LENGTH_LONG).show() }
 
     /** 이 화면이 앞에 있을 때 받은 키를 기록 (자동 시험용) */
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
