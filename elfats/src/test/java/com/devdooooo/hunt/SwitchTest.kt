@@ -31,6 +31,6 @@ class SwitchTest {
         flip("소울 (MP 회복)"); check(!p.soulOn && "꺼짐" in g.texts(g.card("소울 (MP 회복)")))
         flip("힐"); check(!p.healOn && "꺼짐" in g.texts(g.card("힐")))
         flip("어스 받기"); check(!p.partyOn && "꺼짐" in g.texts(g.card("어스 받기")))
-        flip("힐"); check(p.healOn && "HP 80% 이하 · 반복 힐 켜짐" in g.texts(g.card("힐")))
+        flip("힐"); check(p.healOn && "MP 80% 이상 · HP 80% 미만 · 20초 간격" in g.texts(g.card("힐")))
     }
 }

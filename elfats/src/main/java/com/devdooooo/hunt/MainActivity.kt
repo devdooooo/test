@@ -105,9 +105,10 @@ class MainActivity : SettingsActivity() {
 
         val soul = fold("소울 (MP 회복)") { if (!p.soulOn) "꺼짐" else if (!p.isOn(Spot.SOUL)) "소울 키 없음" else "MP 부족 ${p.soulLowSec}초 · 보통 ${p.soulSec}초 · 여유 ${p.soulHighSec}초마다" }
         swFolds += lastFold; keyItems += ::swShow
-        title(soul, "함께 쓸 힐")
-        pickOne(soul, listOf("일반 힐 2번", "익힐 1번"), p.mpCombo.coerceIn(0, 1)) { p.mpCombo = it }
-        num(soul, "소울 뒤 힐까지 (초)", p.soulHealSec) { p.soulHealSec = it.coerceIn(0, 30) }
+        title(soul, "소울 뒤에 쓸 힐")
+        pickOne(soul, listOf("익힐 1번", "일반 힐 2번"), if (p.mpCombo == 1) 0 else 1) { p.mpCombo = if (it == 0) 1 else 0 }
+        num(soul, "소울 → 익힐 (초 뒤)", p.soulGhealSec) { p.soulGhealSec = it.coerceIn(0, 30) }
+        num(soul, "소울 → 일반 힐 (초 뒤)", p.soulHealSec) { p.soulHealSec = it.coerceIn(0, 30) }
         num(soul, "MP 부족 기준 (% 이하)", p.soulLowMp) { p.soulLowMp = it.coerceIn(0, 100) }
         num(soul, "MP 부족할 때 간격 (초)", p.soulLowSec) { p.soulLowSec = it.coerceIn(5, 600) }
         num(soul, "MP 여유 기준 (% 이상)", p.soulHighMp) { p.soulHighMp = it.coerceIn(0, 100) }
@@ -117,13 +118,13 @@ class MainActivity : SettingsActivity() {
 
         dangerCard()
 
-        val heal = fold("힐") { if (!p.healOn) "꺼짐" else (if (p.healHpOn) "HP ${p.healHp}% 이하" else "HP 힐 꺼짐") + " · 반복 힐 ${onOff(p.healTimerOn)}" }
+        val heal = fold("힐") { if (!p.healOn) "꺼짐" else if (p.healHpOn) "MP ${p.healMp}% 이상 · HP ${p.healHp}% 미만 · ${p.healSec}초 간격" else "소울 뒤에만" }
         swFolds += lastFold
+        heal.addView(sub("MP가 넉넉하고 HP가 낮을 때 힐을 써요."))
         toggle(heal, "HP가 낮으면 힐", p.healHpOn) { p.healHpOn = it }
-        num(heal, "힐 HP (% 이하)", p.healHp) { p.healHp = it.coerceIn(0, 100) }
-        toggle(heal, "MP 여유 있을 때 반복 힐", p.healTimerOn) { p.healTimerOn = it }
-        num(heal, "반복 힐 MP (% 이상)", p.healTimerMp) { p.healTimerMp = it.coerceIn(0, 100) }
-        num(heal, "반복 힐 간격 (초)", p.healTimerSec) { p.healTimerSec = it.coerceIn(1, 600) }
+        num(heal, "MP (% 이상)", p.healMp) { p.healMp = it.coerceIn(0, 100) }
+        num(heal, "HP (% 미만)", p.healHp) { p.healHp = it.coerceIn(0, 100) }
+        num(heal, "다음 힐까지 (초)", p.healSec) { p.healSec = it.coerceIn(1, 600) }
 
         val debuff = fold("디버프") { if (!p.debuffOn) "꺼짐" else if (p.debuffMode == 0) "귀환" else "텔레포트 후 리무브" + (if (p.isOn(Spot.DEBUFF_FIX)) "" else " · 리무브 키 없음") }
         toggle(debuff, "디버프 감지", p.debuffOn) { p.debuffOn = it }

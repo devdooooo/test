@@ -118,8 +118,8 @@ class StockTest {
     /** 펼친 상태를 기억하고, 접히면 지금 값이 보임 */
     @Test fun foldsAreRemembered() {
         val g = SettingsPage(); g.tab(2); val c = g.card("힐")
-        check(g.texts(c).contains("펼치기 ▼") && g.texts(c).contains("HP 80% 이하 · 반복 힐 켜짐"))
-        g.fold(c, "힐"); check(g.texts(c).contains("접기 ▲") && !g.texts(c).contains("HP 80% 이하 · 반복 힐 켜짐"))
+        check(g.texts(c).contains("펼치기 ▼") && g.texts(c).contains("MP 80% 이상 · HP 80% 미만 · 20초 간격"))
+        g.fold(c, "힐"); check(g.texts(c).contains("접기 ▲") && !g.texts(c).contains("MP 80% 이상 · HP 80% 미만 · 20초 간격"))
         val g2 = SettingsPage(); g2.tab(2); check(g2.texts(g2.card("힐")).contains("접기 ▲"))
         val place = g2.card("사냥터"); g2.fold(place, "사냥터"); check(g2.texts(place).contains("일반 · 축순 · 버림받은 자들의 땅"))
         val g3 = SettingsPage(); g3.tab(2); check(g3.texts(g3.card("사냥터")).contains("펼치기 ▼"))

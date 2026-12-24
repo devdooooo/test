@@ -261,7 +261,8 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
     var soulHighMp: Int get() = i("soulHighMp", 80); set(v) = pi("soulHighMp", v)
     var soulHighSec: Int get() = i("soulHighSec", 50); set(v) = pi("soulHighSec", v)
     var soulMinHp: Int get() = i("soulMinHp", 60); set(v) = pi("soulMinHp", v)
-    /** 소울을 쓰고 이 초가 지나면 힐(익힐) (Doo 12/24) */
+    /** 소울을 쓰고 이 초가 지나면 익힐 / 일반 힐 (Doo 12/24, 조합마다 따로) */
+    var soulGhealSec: Int get() = i("soulGhealSec", 1).coerceIn(0, 30); set(v) = pi("soulGhealSec", v)
     var soulHealSec: Int get() = i("soulHealSec", 1).coerceIn(0, 30); set(v) = pi("soulHealSec", v)
     /** 소울·힐 전체 켜기/끄기 (Doo 12/24). 힐을 끄면 소울 뒤에 쓰는 힐도 안 씀 */
     var soulOn: Boolean get() = b("soulOn", true); set(v) = pb("soulOn", v)
@@ -279,14 +280,14 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
     var refillHp: Int get() = i("refillHp", 100); set(v) = pi("refillHp", v)
     var refillMp: Int get() = i("refillMp", 90); set(v) = pi("refillMp", v)
     var refillMin: Int get() = i("refillMin", 3); set(v) = pi("refillMin", v)
-    /** HP가 이 % 이하면 힐 */
+    /** 사냥 중 힐 (Doo 12/24): MP가 [healMp]% 이상이고 HP가 [healHp]%보다 낮으면 힐, 다음 힐까지 [healSec]초 */
     var healHpOn: Boolean get() = b("healHpOn", true); set(v) = pb("healHpOn", v)
     /** 기본 80 (Doo 12/24). 예전 기본값 60이 저장돼 있으면 80으로, 직접 바꾼 값은 그대로 */
     var healHp: Int get() = i("healHp2", i("healHp", 60).let { if (it == 60) 80 else it }); set(v) = pi("healHp2", v)
-    /** MP가 healTimerMp % 이상이면 healTimerSec 초에 한 번 힐 (F1 → F6 → 0.1초 → F6) */
-    var healTimerOn: Boolean get() = b("healTimerOn2", true); set(v) = pb("healTimerOn2", v)
-    var healTimerMp: Int get() = i("healTimerMp2", 80); set(v) = pi("healTimerMp2", v)
-    var healTimerSec: Int get() = i("healTimerSec", 10); set(v) = pi("healTimerSec", v)
+    var healMp: Int get() = i("healMp", 80); set(v) = pi("healMp", v)
+    var healSec: Int get() = i("healSec", 20).coerceIn(1, 600); set(v) = pi("healSec", v)
+    /** 지금 힐을 쓸 때인지. [since] = 마지막 힐 뒤 지난 시간(ms) */
+    fun healNow(hp: Int, mp: Int, since: Long) = healHpOn && mp >= healMp && hp < healHp && since >= healSec * 1000L
     /** 디버프 아이콘(사일런스·커스 패럴라이즈·디케이 포션) 감시 */
     var debuffOn: Boolean get() = b("debuffOn", true); set(v) = pb("debuffOn", v)
     /** 사냥 중 무기(인벤토리 첫 칸) 손상도 확인 → 손상되면 귀환 → 비우스 숫돌 구매 → 수리 */
