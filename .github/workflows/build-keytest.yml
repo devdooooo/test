@@ -29,7 +29,8 @@ jobs:
           KS_PATH="$HOME/ks/autotapper.jks" KS_PASS=dudu-sign-key gradle :app:assembleRelease 2>&1 | tee ../build.log
       - name: Report build errors
         if: failure()
-        run: grep -E "^e: |error:|What went wrong|Could not" -A3 build.log | head -30 | while IFS= read -r l; do echo "::error::$l"; done
+        run: |
+          grep -E "^e: |error:|What went wrong|Could not" -A3 build.log | head -30 | while IFS= read -r l; do echo "::error::$l"; done
       - run: cp keytest/app/build/outputs/apk/release/app-release.apk DuduKeyTest.apk
       - uses: actions/upload-artifact@v4
         with: { name: DuduKeyTest, path: DuduKeyTest.apk, retention-days: 14 }
