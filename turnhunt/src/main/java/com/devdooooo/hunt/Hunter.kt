@@ -76,6 +76,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val mp = read().mp
         if (mp >= pr.mpFull) return
         if (!manaSet) { DLog.i("  MP ${mp}% → 마나회복 세트로"); switchSet(2) }
+        checkPotion()   // 메디테이션 전에
         mediOn = press(Spot.MEDITATE, 500)   // [시간 필요] 스킬 시전 시간 (MP 오름은 rest()가 확인)
         recovering = true
         setStatus("턴 ${turn + 1} · MP 회복 시작")
@@ -460,6 +461,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         DLog.i("===== 시작 v${Updater.currentName(svc)} (빌드 ${Updater.currentCode(svc)}) 화면 ${scr.x}x${scr.y} · 키 " +
             Spot.values().filter { it.isAction }.joinToString(" ") { "${it.short}=${pr0.key(it).label}" } +
             " · 탭F${pr0.slotTab} MP귀환${pr0.mpReturn} HP귀환${pr0.hpReturn} 베르HP${pr0.berHp} 가득${pr0.mpFull} 심연${pr0.huntAbyss} 텔포${pr0.teleIdleSec}s/${pr0.teleMaxSec}s HP텔포${pr0.teleHpDrop}%" +
+            " · 파란물약 ${if (pr0.potionOn) "탭F${pr0.potionTab}" else "끔"}" +
             " · 구매: 축순 ${if (pr0.autoBuy) "${pr0.scrollMin}미만→${pr0.buyCount}" else "끔"} 순간이동 ${if (pr0.tpMagic) "마법" else if (pr0.tpOn) "${pr0.tpMin}미만→${pr0.tpKeep}" else "끔"} ${if (pr0.retClan) "혈맹귀환" else "귀환"} ${if (pr0.retOn) "${pr0.retMin}미만→${pr0.retKeep}" else "끔"}")
         val first = read()
         DLog.i("  첫 판독: ${first.text()}")
@@ -469,7 +471,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         // 시작하면 먼저 ESC로 열린 창 모두 닫기
         setStatus("ESC로 창 모두 닫기")
         closeWindows()
-        val needKeys = Spot.values().filter { it.isAction && it != Spot.BER && it != Spot.RETURN }.map { p.key(it) }.filter { it.tpl != null }.toSet()
+        val needKeys = Spot.values().filter { it.isAction && it != Spot.BER && it != Spot.RETURN && it != Spot.BLUE_POTION }.map { p.key(it) }.filter { it.tpl != null }.toSet()
         val lost = needKeys.filter { it !in keys }
         if (lost.isNotEmpty()) {
             throw Stop("퍼플 버튼을 못 찾았어요: ${lost.joinToString(", ") { it.label }}. 퍼플 버튼 배치를 확인하거나 설정에서 다른 키를 골라 주세요")
@@ -616,6 +618,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             var lastLog = 0L
             while (true) {
                 pause(1000)   // [시간 필요] MP 회복 확인 간격 (메디테이션)
+                checkPotion()
                 val r = CaptureService.reading ?: continue
                 setStatus("턴 ${turn + 1} · MP 회복 ${r.mp}% / ${pr.mpFull}%")
                 if (now() - lastLog > 10_000) { lastLog = now(); DLog.i("  회복 판독 ${r.text()}") }
@@ -637,6 +640,61 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             // 가득 참 → 지능 세트로 되돌리고 출발
             if (manaSet) { setStatus("턴 ${turn + 1} · 지능 세트"); switchSet(1) }
         }
+    }
+
+    // ---------- 여관에서 파란물약 (Doo 12/24). 사냥터에서는 게임 ATS가 스스로 먹음 ----------
+    /** 이 시각 전에는 다시 보지 않음 */
+    private var potionNext = 0L
+    /** 화면 판독 (시험에서 바꿔 끼움) */
+    internal var potionState: suspend () -> BluePotion.State = { withContext(Dispatchers.Default) { Vision.bluePotion(svc) } }
+    internal var tabNow: suspend () -> Int? = { withContext(Dispatchers.Default) { Vision.slotTab(svc) } }
+
+    /** 여관방에서 MP를 채우는 동안 5초마다: 파란물약이 꺼져 있으면 먹음. 못 먹었으면 1분 뒤 다시 */
+    private suspend fun checkPotion() {
+        val pr = p
+        if (!pr.potionOn || pr.key(Spot.BLUE_POTION) == Key.NONE || now() < potionNext) return
+        potionNext = now() + 5_000
+        if (!potionOff() || !inRoom()) return
+        if (!drinkPotion()) potionNext = now() + 60_000
+    }
+
+    /** 새 화면 두 장에서 이어서 꺼짐 (효과가 바뀌는 순간·덜 그려진 화면을 믿지 않음) */
+    private suspend fun potionOff(): Boolean {
+        repeat(2) { CaptureService.wantAt = realNow(); pause(350); if (potionState() != BluePotion.State.OFF) return false }
+        return true
+    }
+
+    /**
+     * 파란물약 탭 → 단축키 → 쓰던 탭. 켜진 것을 봤으면 true.
+     * 탭이 안 바뀐 채 누르면 다른 물건(기본 F10 = 여관열쇠)이 눌리므로, 탭이 열린 것을 본 뒤에만 누름
+     */
+    internal suspend fun drinkPotion(): Boolean {
+        val pr = p; val k = pr.key(Spot.BLUE_POTION)
+        val h = if (k == Key.POS) null else keyHit(k)
+        if (k != Key.POS && h == null) { warnOnce("potionKey", "파란물약을 못 먹었어요. 퍼플에서 ${k.label} 버튼을 못 찾았어요"); return false }
+        setStatus("턴 ${turn + 1} · 파란물약")
+        DLog.i("  파란물약 꺼짐 (${Vision.last["BLUE"]}) → F${pr.potionTab} 탭 · ${k.label}")
+        val opened = showTab(pr.potionTab)
+        if (opened) {
+            if (h == null) svc.tapSpot(Spot.BLUE_POTION) else svc.tap(h.x, h.y)
+            pause(300)   // [시간 필요] 누른 것이 게임에 들어가기 전에 탭을 바꾸지 않게
+        }
+        if (!showTab(pr.slotTab)) DLog.i("  F${pr.slotTab} 탭으로 돌아온 것을 확인 못 함 (단축키마다 탭을 다시 누름)")
+        if (!opened) { warnOnce("potionTab", "파란물약을 못 먹었어요. 퀵슬롯 F${pr.potionTab} 탭이 안 열려요"); return false }
+        val on = waitUntil(3000, 300) { potionState() == BluePotion.State.ON }
+        DLog.i("  파란물약 ${if (on) "켜짐 ✓" else "켜진 것이 안 보임"} (${Vision.last["BLUE"]})")
+        if (!on) warnOnce("potionOff", "파란물약을 눌렀는데 켜지지 않았어요. F${pr.potionTab} 탭 ${k.label} 칸과 남은 개수를 확인해 주세요")
+        return on
+    }
+
+    /** 퀵슬롯 탭 [n]을 누르고 열린 것을 화면에서 확인 (최대 3번) */
+    private suspend fun showTab(n: Int): Boolean {
+        val h = keyHit(fKey(n)) ?: return false
+        repeat(3) {
+            svc.tap(h.x, h.y); CaptureService.wantAt = realNow(); pause(TAB_GAP)
+            if (waitUntil(1000) { tabNow() == n }) return true
+        }
+        return false
     }
 
     /** 버프 (주문서 구매 뒤, 축순 이동 직전 — 버프 시간이 아깝지 않게) */

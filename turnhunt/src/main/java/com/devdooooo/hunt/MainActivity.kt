@@ -78,7 +78,7 @@ class MainActivity : SettingsActivity() {
         keyCard.addView(sub("F5~F12 단축키는 퀵슬롯 탭 하나에 모아 주세요."))
         title(keyCard, "퀵슬롯 탭")
         pickOne(keyCard, listOf("F1", "F2", "F3"), p.slotTab - 1) { p.slotTab = it + 1 }
-        for (sp in Spot.values().filter { it.isAction }) keyRow(keyCard, sp)
+        for (sp in Spot.values().filter { it.isAction && it != Spot.BLUE_POTION }) keyRow(keyCard, sp)
 
         // ===== 탭 3: 턴 설정 =====
         root = pages[2]
@@ -117,6 +117,13 @@ class MainActivity : SettingsActivity() {
         pickOne(gear, listOf("1번", "2번"), if (p.intSetIs2) 1 else 0) { p.intSetIs2 = it == 1 }
         gear.addView(sub("MP 회복 세트는 나머지 번호를 써요."))
         num(gear, "세트·버프 간격 (1000 = 1초)", p.buffGap) { p.buffGap = it.coerceIn(300, 10000) }
+
+        val potion = fold("파란물약") { if (p.potionOn) "F${p.potionTab} 탭 · ${keyText(Spot.BLUE_POTION)}" else "꺼짐" }
+        toggle(potion, "여관에서 자동 사용", p.potionOn) { p.potionOn = it }
+        potion.addView(sub("여관에서 MP를 채울 때 효과가 꺼져 있으면 마셔요."))
+        title(potion, "퀵슬롯 탭")
+        pickOne(potion, listOf("F1", "F2", "F3"), p.potionTab - 1) { p.potionTab = it + 1 }
+        keyRow(potion, Spot.BLUE_POTION)
 
         val etc = fold("실행 · 알림") { "최대 ${if (p.maxTurns == 0) "무제한" else "${p.maxTurns}턴"} · 진동 ${onOff(p.vibrate)} · 소리 ${onOff(p.sound)}" }
         num(etc, "최대 턴 (0 = 무제한)", p.maxTurns) { p.maxTurns = it.coerceIn(0, 999) }

@@ -539,6 +539,9 @@ abstract class VisionBase {
     /** 게임 화면 밝기를 44×24 로 줄인 것 — 텔레포트로 화면이 통째로 바뀌었는지 비교용 */
     fun scene(): FloatArray? = grayAt(510f, 100f, 44, 24, srcW = 1320, srcH = 680)?.v
 
+    /** 기준 좌표의 한 조각을 max(R,G,B) 밝기로 (버프 아이콘·퀵슬롯 탭 글자처럼 밝기로 켜짐을 보는 것) */
+    protected fun brightAt(ctx: Context, x: Float, y: Float, w: Int, h: Int) = if (init(ctx)) grayAt(x, y, w, h, max = true) else null
+
     // ---------- 고정폭 작은 글자 읽기 (경험치·레벨, 구매 목록 값·Total) ----------
     private var font: PixelFont? = null
 
