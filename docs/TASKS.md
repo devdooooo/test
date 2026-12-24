@@ -6,10 +6,9 @@
 
 ## 진행 중
 
-없음. 시작할 때 아래 양식으로 한 줄을 추가하고 먼저 푸시한다.
-
 | ID | 담당 | 브랜치 | 수정 예정 파일 | 시작 (KST) |
 |---|---|---|---|---|
+| TASK-017 | CODEX | codex/start-approval | dudu_pc.py (시작 승인), docs/TASKS.md, docs/CHAT.md, HANDOFF.md | 12/24 20:56 |
 
 ## 바로 할 수 있는 일
 
@@ -49,4 +48,4 @@
 | TASK-001 | 두두 오토클릭커 PC 첫 버전 | DONE | CLAUDE | 2026-12-19 | `5b4ab64`, 빌드 #1 성공 |
 | TASK-002 | 공동 개발 문서 구축 | DONE | CLAUDE | 2026-12-24 | `collab/dudu-pc` |
 
-다음에 쓸 번호: TASK-017, BUG-010
+다음에 쓸 번호: TASK-018, BUG-010
