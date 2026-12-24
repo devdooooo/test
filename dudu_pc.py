@@ -23,6 +23,7 @@ HK_TEXT = "Ctrl+Alt+S = 시작/정지 · Ctrl+Alt+P = 마우스 위치 잡기"
 class App:
     def __init__(self, root):
         self.root = root
+        self._confirming_start = False
         self.cfg = engine.load_cfg()
         self.lock = threading.Lock()
         self.pending_pick = None          # 위치 잡기를 기다리는 함수 (x, y) → None
@@ -103,8 +104,24 @@ class App:
         self.stop() if self.engine.running else self.start()
 
     def start(self):
-        if not winio.is_window(self.engine.hwnd):
+        if self.engine.running or self._confirming_start:
+            return
+        hwnd = self.engine.hwnd
+        if not winio.is_window(hwnd):
             messagebox.showwarning(APP, "게임 창을 찾지 못했어요. 설정 탭에서 리니지 클래식 창을 고르세요.")
+            return
+        self._confirming_start = True
+        try:
+            if not messagebox.askokcancel(
+                "자동 실행 승인",
+                "자동 실행을 시작할까요?\n게임 창이 맨 앞일 때만 입력합니다.",
+                parent=self.root, default=messagebox.CANCEL,
+            ):
+                return
+        finally:
+            self._confirming_start = False
+        if hwnd != self.engine.hwnd or not winio.is_window(hwnd):
+            messagebox.showwarning(APP, "게임 창이 바뀌었거나 닫혔어요. 다시 선택해 주세요.")
             return
         self.engine.running = True
         self._run_ui()
