@@ -78,4 +78,24 @@ class BarTest : BarTestBase() {
         p.slotTab = 2; check(go(Spot.TALK_SCROLL) == listOf(20, 60))
         check(go(Spot.ATS) == listOf(70))
     }
+
+    /** 파란물약: 파란물약 탭 → 단축키 → 쓰던 탭. 탭이 안 열리면 단축키(여관열쇠일 수 있음)를 누르지 않음 (Doo 12/24) */
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun bluePotion() {
+        val s = service(); val p = Prefs(s)
+        check(!p.potionOn && p.potionTab == 3 && p.key(Spot.BLUE_POTION) == Key.F10)
+        p.saveKeyPos(mapOf(Key.F1 to (0.1f to 0.5f), Key.F3 to (0.3f to 0.5f), Key.F10 to (0.7f to 0.5f)))
+        var state = BluePotion.State.OFF; var ok: Boolean? = null
+        s.hunter.potionState = { state }
+        fun go(tab: () -> Int?): List<Int> { s.hunter.tabNow = { tab() }; ok = null; return taps(s) { ok = s.hunter.drinkPotion() } }
+        // 탭이 잘 바뀜: F3 → F10 → F1
+        var n = 0
+        state = BluePotion.State.ON
+        check(go { if (n++ == 0) 3 else 1 } == listOf(30, 70, 10) && ok == true) { "$ok" }
+        // 먹었는데 안 켜짐 (물약 없음)
+        n = 0; state = BluePotion.State.OFF
+        check(go { if (n++ == 0) 3 else 1 } == listOf(30, 70, 10) && ok == false)
+        // F3 탭이 안 열림 → F10 을 안 누름
+        val t = go { 1 }; check(70 !in t && t.last() == 10 && ok == false) { "$t" }
+    }
 }

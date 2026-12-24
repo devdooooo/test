@@ -8,6 +8,9 @@ class TapService : com.devdooooo.hunt.TapService() {
     override val statusMinDp = 120
     override val statusMaxDp = 400
 
+    /** 파란물약은 켰을 때만 버튼이 필요함 */
+    override fun needsKey(s: com.devdooooo.hunt.Spot) = s != com.devdooooo.hunt.Spot.BLUE_POTION || com.devdooooo.hunt.Prefs(this).potionOn
+
     override fun missingKeysText(miss: List<com.devdooooo.hunt.Key>) =
         "\n못 찾음: " + miss.joinToString(" ") { "${it.label}(일치 ${com.devdooooo.hunt.Vision.last[it.tpl] ?: "?"})" } +
             "\n퍼플 버튼 배치에 있는지 확인하거나, 설정에서 그 행동을 '위치 마커'로 바꿔 직접 위치를 정해 주세요"

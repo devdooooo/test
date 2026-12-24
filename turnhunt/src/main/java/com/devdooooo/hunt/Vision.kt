@@ -23,6 +23,13 @@ import kotlin.math.abs
  * 위치 편집의 '이미지 등록'으로 내 화면에서 새로 잘라 저장하면 그걸 먼저 씀 (files/tpl).
  */
 object Vision : VisionBase() {
+    /** 버프창의 파란물약이 켜져 있는지 */
+    fun bluePotion(ctx: Context): BluePotion.State =
+        brightAt(ctx, BluePotion.X, BluePotion.Y, BluePotion.W, BluePotion.H)?.let { g -> BluePotion.of(ctx).let { b -> b.read(g).also { last["BLUE"] = b.last } } } ?: BluePotion.State.UNKNOWN
+
+    /** 지금 열려 있는 퀵슬롯 탭 (1~3), 모르면 null */
+    fun slotTab(ctx: Context): Int? = brightAt(ctx, BluePotion.TAB_X, BluePotion.TAB_Y, BluePotion.TAB_W, BluePotion.TAB_H)?.let { BluePotion.openTab(it) }
+
 
     init {
         SPECS.apply {

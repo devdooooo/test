@@ -52,4 +52,14 @@ class StockTest {
         val place = g2.card("사냥터"); g2.fold(place, "사냥터"); check(g2.texts(place).contains("일반 · 축순 · 버림받은 자들의 땅"))
         val g3 = SettingsPage(); g3.tab(2); check(g3.texts(g3.card("사냥터")).contains("펼치기 ▼"))
     }
+
+    /** 파란물약 카드: 기본 꺼짐, 켜면 탭과 단축키가 보임. '퍼플 버튼' 카드에는 따로 안 나옴 */
+    @Test fun bluePotionCard() {
+        val g = SettingsPage(); g.tab(2); val p = Prefs(app); val c = g.card("파란물약")
+        check(!p.potionOn && g.texts(c).contains("꺼짐"))
+        g.fold(c, "파란물약"); check(g.texts(c).contains("F10"))
+        p.potionOn = true; g.tap(c, "F2"); check(p.potionTab == 2 && p.slotTab == 1)
+        g.fold(c, "파란물약"); check(g.texts(c).contains("F2 탭 · F10")) { "${g.texts(c)}" }
+        g.tab(1); check("파란물약" !in g.texts(g.card("퍼플 버튼")))
+    }
 }

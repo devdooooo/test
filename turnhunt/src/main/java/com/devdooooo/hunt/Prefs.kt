@@ -64,6 +64,7 @@ enum class Spot(
     BUFF1("버프 1", "버프1", Group.TOWN, 1620, 902, key = Key.NONE),
     BUFF2("버프 2", "버프2", Group.TOWN, 1690, 902, key = Key.NONE),
     BUFF3("버프 3", "버프3", Group.TOWN, 1690, 978, key = Key.NONE),
+    BLUE_POTION("파란물약", "파란물약", Group.TOWN, 1690, 902, key = Key.F10),
 
     // 여관 가기 (여관열쇠가 안 될 때: 귀환 → 말하는 두루마리 → 말섬 여관 → 셀레나)
     RETURN("귀환 주문서", "귀환", Group.INN, 1620, 978, key = Key.F12),
@@ -101,6 +102,11 @@ enum class Spot(
 class Prefs(ctx: Context) : PrefsBase(ctx) {
     /** 단축키를 모두 넣어 둔 퀵슬롯 탭 (1~3 = F1~F3). 기능마다 이 탭을 먼저 누름 (Doo 12/23: 잘못 터치해 다른 탭이 열려 있어도 동작하게) */
     var slotTab: Int get() = i("slotTab", 1).coerceIn(1, 3); set(v) = pi("slotTab", v.coerceIn(1, 3))
+
+    // ---- 여관에서 파란물약 먹기 (Doo 12/24): 버프창에서 꺼져 있으면 [potionTab] 탭 → 단축키 → [slotTab] 탭으로 ----
+    var potionOn: Boolean get() = b("potionOn", false); set(v) = pb("potionOn", v)
+    /** 파란물약을 넣어 둔 퀵슬롯 탭 (1~3 = F1~F3) */
+    var potionTab: Int get() = i("potionTab", 3).coerceIn(1, 3); set(v) = pi("potionTab", v.coerceIn(1, 3))
 
     // ---- 턴 설정 ----
     var mpReturn: Int get() = i("mpReturn", 5); set(v) = pi("mpReturn", v)
