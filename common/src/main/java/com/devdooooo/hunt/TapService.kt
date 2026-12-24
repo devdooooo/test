@@ -62,7 +62,7 @@ abstract class TapService : AccessibilityService() {
     protected abstract val statusMaxDp: Int
     /** 정지 상태 바의 [키찾기] 뒤에 넣을 앱 전용 버튼 */
     protected open fun addAppButtons(add: (BarIcon, String, Int, () -> Unit) -> BarButton) {}
-    /** 바 오른쪽 끝 ([끄기] 다음)에 붙이는 앱 전용 버튼 */
+    /** 바 오른쪽 끝 ('사냥 기록' 다음)에 붙이는 앱 전용 버튼 */
     protected open fun addEndButtons(add: (BarIcon, String, Int, () -> Unit) -> BarButton) {}
     /** 바를 지움 → 앱 전용 버튼 참조도 버리기 */
     protected open fun onBarRemoved() {}
@@ -529,10 +529,6 @@ abstract class TapService : AccessibilityService() {
             }
             true
         }
-        // 사냥 기록은 맨 왼쪽: 옆으로 밀지 않아도 보이게 (Doo 12/24)
-        btn(BarIcon.AREA, "사냥 기록", App.barColor) {
-            startActivity(Intent(this, ReportActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }
         playBtn = btn(BarIcon.PLAY, "시작", App.barColor) { togglePlay() }
         btn(BarIcon.EYE, "키찾기", App.barColor) { scanKeys() }
         addAppButtons(::btn)
@@ -550,6 +546,10 @@ abstract class TapService : AccessibilityService() {
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
         btn(BarIcon.CLOSE, "끄기", 0xFFFF6B6B.toInt()) { Controller.exit(this) }
+        // 기록 보기는 오른쪽 끝 (Doo 12/24)
+        btn(BarIcon.AREA, "사냥 기록", App.barColor) {
+            startActivity(Intent(this, ReportActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
         addEndButtons(::btn)
 
         // 접기/펼치기 (접으면 이동 손잡이 + 펼치기만)
