@@ -1420,22 +1420,23 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             // 사냥 시간 제한 → 말하는 섬 여관 + 'ATS 시간 확인' 알림
             if (huntMaxMs > 0 && now() - huntStartAt >= huntMaxMs) innAndStop("사냥 ${pr.huntMaxMin}분이 지났어요")
 
-            // 디버프 (2초에 한 번 확인)
+            // 디버프 (2초에 한 번 확인, 커스는 판독마다 = 약 0.5초에 한 번 가볍게 훑어봄 — Doo 12/24)
             //  옵션 1: 바로 귀환 → 마을에서 풀릴 때까지 기다림 → 마을 준비부터
-            //  옵션 2: 텔레포트 → 해결 키(리무브) → 다시 확인 → 안 풀렸으면 귀환
-            if (pr.debuffOn && now() - lastDebuff >= 2000) {
+            //  옵션 2: 텔레포트 → 바로 리무브 (최대 3번) → 안 풀렸으면 귀환
+            if (pr.debuffOn && (now() - lastDebuff >= 2000 || withContext(Dispatchers.Default) { Debuff.curseLikely(svc) })) {
                 lastDebuff = now()
                 val d = withContext(Dispatchers.Default) { Debuff.detect(svc) }
                 if (d != null) {
                     if (pr.debuffMode == 1 && fixOn) {
-                        EventLog.add(svc, EventLog.Kind.DEBUFF, "$d 걸림 → 텔레포트 → 해결 키")
-                        if (teleOn) { press(Spot.TELE, 700); lastTele = now(); teles++ }
-                        press(Spot.DEBUFF_FIX, 1200)
-                        CaptureService.wantAt = realNow(); pause(400)
-                        val still = withContext(Dispatchers.Default) { Debuff.detect(svc) }
-                        if (still == null) { EventLog.add(svc, EventLog.Kind.DEBUFF, "$d 해결됨 → 사냥 계속"); lastMp = -1; continue }
+                        EventLog.add(svc, EventLog.Kind.DEBUFF, "$d 걸림 → 텔레포트 → 리무브")
+                        if (teleOn) { press(Spot.TELE, 300); lastTele = now(); lastDrop = now(); arrowMoveAt = now(); teles++ }
+                        val still = Debuff.remove({ press(Spot.DEBUFF_FIX, 500) }) {
+                            CaptureService.wantAt = realNow(); pause(350)
+                            withContext(Dispatchers.Default) { Debuff.detect(svc) }
+                        }
+                        if (still == null) { EventLog.add(svc, EventLog.Kind.DEBUFF, "$d 풀림 → 사냥 계속"); lastMp = -1; continue }
                         EventLog.add(svc, EventLog.Kind.DEBUFF, "$still 안 풀림 → 귀환")
-                    } else EventLog.add(svc, EventLog.Kind.DEBUFF, "$d 걸림 → 바로 귀환")
+                    } else EventLog.add(svc, EventLog.Kind.DEBUFF, "$d 걸림 → 바로 귀환" + if (pr.debuffMode == 1) " (리무브 키가 없음)" else "")
                     debuffBack = true
                     backReason = "디버프 $d"
                     setStatus("디버프($d) → 귀환")

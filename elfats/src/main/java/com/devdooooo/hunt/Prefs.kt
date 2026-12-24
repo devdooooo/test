@@ -59,7 +59,7 @@ enum class Spot(
     SOUL("소울", "소울", Group.ENTER, 1620, 826, key = Key.NONE),
     HEAL("힐", "힐", Group.ENTER, 1690, 826, key = Key.F6),
     GHEAL("익힐", "익힐", Group.ENTER, 1690, 902, key = Key.NONE),
-    DEBUFF_FIX("디버프 해제", "디버프해제", Group.ENTER, 1760, 826, key = Key.NONE),
+    DEBUFF_FIX("리무브", "리무브", Group.ENTER, 1760, 826, key = Key.NONE),
     INVEN("인벤토리 (Tab)", "인벤토리", Group.ENTER, 2120, 72, key = Key.TAB),
     WHET("숫돌", "숫돌", Group.ENTER, 2229, 902, key = Key.F12),
 
@@ -275,7 +275,7 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
     var dmgSec: Int get() = i("dmgSec", 30).coerceIn(30, 600); set(v) = pi("dmgSec", v)
     /** 손상도가 이 값 이상이면 수리하러 감 */
     var dmgMin: Int get() = i("dmgMin", 1); set(v) = pi("dmgMin", v)
-    /** 디버프 걸리면: 0 = 바로 귀환 → 풀릴 때까지 기다렸다가 마을 준비부터, 1 = 텔레포트 → 해결 키 → 안 풀리면 귀환 */
+    /** 디버프 걸리면: 0 = 바로 귀환 → 풀릴 때까지 기다렸다가 마을 준비부터, 1 = 텔레포트 → 리무브 → 안 풀리면 귀환 */
     var debuffMode: Int get() = i("debuffMode", 0); set(v) = pi("debuffMode", v)
     /** 귀환 후 디버프가 풀리기를 기다리는 최대 분 */
     var debuffWaitMin: Int get() = i("debuffWaitMin", 5); set(v) = pi("debuffWaitMin", v)

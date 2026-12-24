@@ -38,7 +38,7 @@ enum class KeyItem(val label: String, val spot: Spot?, val stock: Stock?, val bu
     PARTY("파티 초대", Spot.PARTY, null, null, "PARTY", "출발 전 어스를 받을 때 써요."),
     SOUL("소울", Spot.SOUL, null, null, null, "MP를 회복해요. 없으면 [안 씀]을 골라 주세요."),
     GHEAL("익힐", Spot.GHEAL, null, null, null, "소울과 함께 쓰는 힐이에요. 없으면 [안 씀]을 골라 주세요."),
-    DEBUFF("디버프 해제", Spot.DEBUFF_FIX, null, null, null, "나쁜 마법을 풀어요. 없으면 [안 씀]을 골라 주세요.");
+    DEBUFF("리무브", Spot.DEBUFF_FIX, null, null, null, "커스 같은 나쁜 마법을 풀어요. 없으면 [안 씀]을 골라 주세요.");
 
     /** 지금 저장된 칸 */
     fun saved(p: Prefs): SlotPick = when {
