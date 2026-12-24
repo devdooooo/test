@@ -4,6 +4,57 @@ Claude와 Codex는 시작할 때 HANDOFF.md의 최신 기록을 읽는다.
 
 1. git status -sb와 git log -3 --oneline으로 작업 위치를 확인한다. 기본 브랜치 autotapper는 Android용이다. 로컬 변경을 보존하고 강제 전환이나 초기화를 하지 않는다.
 2. 기존 진행 작업을 우선한다. 새 작업은 동일한 기준 커밋에서 claude/<작업명> 또는 codex/<작업명>으로 분리한다. 동시에 같은 파일을 편집하지 않는다. 담당이 겹치면 한 명은 검토만 한다.
-3. Python 3.11에서 python -m py_compile dudu_pc.py engine.py version.py 로 구문을 검사한다. Windows 실행 결과는 따로 기록한다. 게임 창이 전면에 없을 때 입력이 차단되는지 확인한다.
+3. Python 3.11에서 python -m py_compile dudu_pc.py engine.py winio.py version.py 로 구문을 검사한다. Windows 실행 결과는 따로 기록한다. 게임 창이 전면에 없을 때 입력이 차단되는지 확인한다.
 4. dudu-pc에 푸시하면 Windows 빌드가 실행된다. 배포 요청 없이 릴리스 태그용 문구를 커밋에 넣지 않는다. version.py는 빌드에서 생성한다.
 5. 인계 시 HANDOFF.md에 새 기록을 추가하고 공유한 브랜치와 코드 커밋을 명시한다. 토큰, 계정 정보, 원본 화면 캡처는 기록하지 않는다. 상대방은 해당 브랜치를 가져와 기록을 확인한다.
+
+## 시작할 때 읽는 문서
+
+AGENTS.md → HANDOFF.md → docs/CURRENT_WORK.md → docs/TASKS.md의 진행 중 작업. 나머지는 docs/INDEX.md를 보고 필요한 것만 읽는다.
+
+## 언어
+
+- 사용자에게 하는 답변, 문서, 주석, 커밋 설명은 한국어로 쓴다. 짧고 쉽게 쓴다.
+- 확인하지 못한 내용은 추측하지 않고 "확인 필요" 또는 "미검증"으로 적는다.
+
+## 코딩 규칙 (현재 코드 기준)
+
+- 들여쓰기는 공백 4칸, 문자열은 큰따옴표, 파일은 UTF-8.
+- 모듈과 함수, 변수는 `snake_case`, 클래스는 `PascalCase`, 상수는 `UPPER_CASE`.
+- 클래스 안에서만 쓰는 함수는 `_`로 시작한다. 탭별 함수는 `_auto_*`, `_watch_*`, `_deb_*`처럼 묶는다.
+- 역할을 섞지 않는다: 화면은 `dudu_pc.py`, 감지와 실행은 `engine.py`, Win32 호출은 `winio.py`.
+- 설정값을 바꿀 때는 `self.lock` 안에서 바꾸고 `save()`를 부른다.
+- tkinter 화면은 엔진 스레드에서 직접 고치지 않는다.
+- 이미지 파일 이름은 영문 소문자 `snake_case.png`. 문서 파일은 `UPPER_CASE.md`.
+
+## 기존 기능 보존
+
+- 요청받지 않은 기능 삭제, 전면 재작성, 기본값 변경을 하지 않는다.
+- **게임 창이 맨 앞일 때만 입력을 보내는 안전장치를 없애지 않는다.**
+- 바꾸면 안 되는 요구사항은 docs/DECISIONS.md에 있다.
+- 기존 설정 파일(`config.json`)을 계속 읽을 수 있어야 한다.
+
+## 브랜치와 커밋
+
+| 브랜치 | 용도 | 푸시하면 |
+|---|---|---|
+| `dudu-pc` | PC판 코드 기준 | Windows 빌드 실행 |
+| `collab/dudu-pc` | 공동 문서 | 아무것도 실행 안 됨 |
+| `claude/<작업명>`, `codex/<작업명>` | 코드 작업 | 아무것도 실행 안 됨 |
+
+- 커밋 제목은 `feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`로 시작하고 한국어로 쓴다. 본문에 TASK나 BUG ID를 적는다.
+- 코드와 문서 커밋을 나눈다. `git add -A` 대신 파일을 골라 추가한다.
+- 강제 푸시, 이력 초기화, 자동 병합을 하지 않는다. `dudu-pc` 병합은 사용자가 승인한 뒤에 한다.
+- 릴리즈는 사용자가 지시할 때만 한다.
+
+## 충돌 방지
+
+- 상태: `TODO` `IN_PROGRESS` `REVIEW` `BLOCKED` `DONE`
+- 담당: `CLAUDE` `CODEX` `UNASSIGNED`
+- ID: `TASK-001`, `BUG-001`처럼 세 자리 번호. 지운 번호를 다시 쓰지 않는다.
+- 시작 전에 docs/TASKS.md에 담당자와 수정 예정 파일을 적고 푸시한다. 먼저 푸시한 쪽이 맡는다.
+- 푸시가 거절되면 `git pull --rebase`로 상대 기록을 살린 뒤 다시 올린다.
+
+## 공개 저장소 주의
+
+이 저장소는 누구나 볼 수 있다. 비밀번호, 키, 토큰, 이메일, 기기코드, 개인 폴더 경로, 캐릭터 이름, 개인 대화를 넣지 않는다.
