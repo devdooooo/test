@@ -353,19 +353,19 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         svc.tap(h.x, h.y)
     }
 
-    /** 화면이 끊겨 안 보일 때, 여관열쇠가 '안 씀'이면 귀환 주문서(Stock.RET)로 귀환 (Doo 12/23) */
-    override suspend fun pressHomeBlind(): String? {
-        if (!svc.canTapNow()) return null
-        return try {
-            val tab = p.stTab(Stock.RET); val slot = p.stSlot(Stock.RET)
-            openTab(tab)
-            val h = keyButton(fKey(slot), "귀환 주문서")
-            svc.tap(h.x, h.y)
-            DLog.i("  화면 끊김 → 귀환 주문서 누름 (F$tab 탭 F$slot)")
-            "귀환 주문서"
-        } catch (e: kotlinx.coroutines.CancellationException) { throw e
-        } catch (e: Exception) { DLog.i("  귀환 주문서 못 누름: ${e.message}"); null }
-    }
+    /** 화면이 끊겨 안 보일 때 [키설정]의 귀환 주문서 칸으로 귀환 (Doo 12/23). 요정사냥은 여관열쇠를 안 씀 (Doo 12/24) */
+    override suspend fun pressHomeBlind(): String? = if (svc.canTapNow() && pressBer("화면 끊김")) "귀환 주문서" else null
+
+    /** 베르 = 귀환 주문서(Stock.RET) 칸을 누름. 못 누르면 false */
+    private suspend fun pressBer(why: String): Boolean = try {
+        val tab = p.stTab(Stock.RET); val slot = p.stSlot(Stock.RET)
+        openTab(tab)
+        val h = keyButton(fKey(slot), "귀환 주문서")
+        svc.tap(h.x, h.y)
+        DLog.i("  $why → 귀환 주문서 누름 (F$tab 탭 F$slot)")
+        true
+    } catch (e: CancellationException) { throw e
+    } catch (e: Exception) { DLog.i("  귀환 주문서 못 누름: ${e.message}"); false }
 
     /**
      * 행동 실행: 퀵슬롯에 넣은 행동이면 [탭 → 단축키 → F1 탭], 아니면 단축키만. 키가 '안 씀'이면 false.
@@ -573,7 +573,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         }
     }
 
-    /** 이동·입장 중 맞음 → 여관으로 피신 (여관열쇠 → 없으면 말하는 두루마리로 말섬 여관 가서 열쇠 사서 방으로) */
+    /** 이동·입장 중 맞음 → 말하는 두루마리로 마을에 피신 */
     private suspend fun escape(hp: Int) {
         setStatus("${turn + 1}사이클 · HP 감소(${hp}%) → 여관으로 피신")
         DLog.i("  이동 중 HP ${hp}% → 여관으로 피신"); DLog.shot("escape", force = true)
@@ -721,6 +721,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             if (arrive()) { DLog.i("  오렌 도착"); atOren = true; return }
             DLog.i("  마을로 못 감 (${CaptureService.reading?.text()})"); DLog.shot("town_fail")
             closeWindows()
+            // 사냥터에 남아 있으면 베르로 먼저 빠져나온 뒤 다시 (Doo 12/24)
+            if (n == 0 && CaptureService.reading?.zone != Zone.SAFE) {
+                setStatus("마을로 못 감 → 베르로 귀환")
+                if (pressBer("마을로 못 감")) DLog.i(if (waitFor(6000) { it.zone == Zone.SAFE }) "  베르로 안전존" else "  베르로도 안전존이 안 됨")
+                tabReset()
+            }
         }
         EventLog.add(svc, EventLog.Kind.FAIL, "말하는 두루마리로 마을 이동 실패")
         throw Stop("말하는 두루마리로 마을에 못 갔어요. [위치] › 여관 가기 › '오렌' 마커를 말하는 두루마리 목록의 마을 줄에 맞춰 주세요")
@@ -1903,70 +1909,6 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         while (now() < end && find("SELL_OK") != null) pause(250)
         if (find("SELL_OK") == null) EventLog.add(svc, EventLog.Kind.SELL, "날빠 ${rows}개" + (if (mamul > 0) " · 마물의 기운 ${mamul}줄" else "") + " 판매")
         else { EventLog.add(svc, EventLog.Kind.FAIL, "날빠 판매 확인 안 됨 (목록이 안 닫힘)"); DLog.shot("sell_noclose"); closeWindows() }
-    }
-
-    // ---------- 귀환 ----------
-    private suspend fun goBack() {
-        if (p.atsOffBeforeReturn && read().ats) {
-            setStatus("ATS 끄기")
-            press(Spot.ATS, 300)
-            waitFor(3000) { !it.ats }
-        }
-        setStatus("여관열쇠 사용")
-        press(Spot.INN_KEY, 300)
-        // 열쇠가 있으면 바로 이동함 → 3초 안에 안전존이 아니면 '여관 열쇠가 없습니다'로 보고 바로 사러 감
-        if (waitFor(3000) { it.zone == Zone.SAFE }) { DLog.i("  여관열쇠로 안전존"); return }
-        DLog.i("  여관열쇠 안 됨 (열쇠 없음?): ${CaptureService.reading?.text()}"); DLog.shot("innkey_fail")
-
-        // 말하는 두루마리 → 말하는 섬 여관 → 열쇠 구매 → 여관열쇠로 방에 들어감
-        goInnByScroll()
-    }
-
-    private suspend fun goInnByScroll() {
-        val pr = p
-        // 사냥터에서도 말하는 두루마리로 바로 (귀환 주문서 안 씀)
-        if (read().ats) { press(Spot.ATS, 300); waitFor(3000) { !it.ats } }
-        setStatus("여관열쇠 없음 → 말하는 두루마리 → 말하는 섬 여관")
-        if (!openTalk("TALK_INN") || !click(Spot.TALK_INN, 1500, 300, fallback = false)) throw Stop("말하는 두루마리 목록에서 '말하는 섬 › 여관'을 못 찾았어요")
-        arrive()
-
-        setStatus("셀레나 대화 → 방을 대여한다")
-        click(Spot.INNKEEPER, 4000, 300)   // 대화창은 '방을 대여한다'가 뜰 때까지 기다림 (예전 1.5초 고정)
-        if (click(Spot.RENT, 4000, 1500, fallback = false)) {
-            if (find("ALREADY") != null) setStatus("이미 빌린 방이 있어요 → 방으로 들어가기")
-            else {
-                // '열쇠는 몇 개나 빌리시겠습니까?' (기본 1개) → OK
-                var ok: Hit? = null
-                val end = now() + 3000
-                while (now() < end) { ok = find("QTY_OK"); if (ok != null) break; pause(150) }
-                if (ok != null) {
-                    setStatus("열쇠 1개 → OK")
-                    svc.tap(ok.x, ok.y)
-                    DLog.i(if (waitTpl("RENTED", 3000)) "  방 대여 완료 (4시간)" else "  OK 눌렀지만 대여 완료 글을 못 봤어요")
-                } else {
-                    DLog.i("  열쇠 개수 창(OK)을 못 찾음 — 최고 ${Vision.last["QTY_OK"]}"); DLog.shot("notfound_QTY_OK")
-                }
-                for (s in Spot.EXTRAS) if (pr.isOn(s)) { svc.tapSpot(s); pause(pr.buyGap.toLong()) }
-            }
-        }
-
-        // 산 열쇠로 방에 들어감 (여관열쇠 F10) → 안 되면 셀레나 '방 또는 홀로 들어간다'
-        closeDialog()
-        setStatus("여관열쇠 사용 → 방으로")
-        press(Spot.INN_KEY, 300)
-        if (waitFor(4000) { it.zone == Zone.SAFE } && inRoomCheck()) { DLog.i("  산 여관열쇠로 방 이동"); return }
-        setStatus("셀레나 대화 → 방 또는 홀로 들어간다")
-        click(Spot.INNKEEPER, 4000, 300)   // 선택지가 뜰 때까지는 아래 click 이 기다림 (예전 1.5초 고정)
-        if (!click(Spot.ENTER_ROOM, 4000, 300, fallback = false)) throw Stop("'방 또는 홀로 들어간다'를 못 찾았어요. 셀레나 위치를 확인해 주세요")
-        if (!inRoomCheck()) DLog.i("  '방 또는 홀로 들어간다' 뒤 셀레나가 그대로 보임 (예전 2.5초 고정 → 방 이동 확인)")
-    }
-
-    /** 여관 방 안인지: 셀레나(여관 주인) 이름이 안 보이면 방으로 이동한 것 */
-    private suspend fun inRoomCheck(): Boolean {
-        val tpl = Spot.INNKEEPER.tpl ?: return true
-        val end = now() + 3500
-        while (now() < end) { pause(400); if (find(tpl) == null) return true }
-        return false
     }
 }
 

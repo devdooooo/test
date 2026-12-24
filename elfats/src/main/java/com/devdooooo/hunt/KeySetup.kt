@@ -62,7 +62,6 @@ enum class KeyItem(val label: String, val spot: Spot?, val stock: Stock?, val bu
     /** 같은 칸을 이미 쓰는 다른 것의 이름 */
     fun clash(p: Prefs, c: SlotPick): String? = if (c.off || c.slot == null) null else
         values().firstOrNull { o -> o != this && o.saved(p).let { !it.off && it.tab == c.tab && it.slot == c.slot } }?.label
-            ?: "여관열쇠".takeIf { p.key(Spot.INN_KEY).slot == c.slot && p.tab(Spot.INN_KEY) == c.tab }
 }
 
 /**

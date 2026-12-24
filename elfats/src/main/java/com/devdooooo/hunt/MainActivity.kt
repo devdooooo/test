@@ -79,7 +79,6 @@ class MainActivity : SettingsActivity() {
         num(back, "화살이 줄지 않으면 텔레포트\n(초, 0 = 끔)", p.arrowIdleSec) { p.arrowIdleSec = it.coerceIn(0, 120) }
         num(back, "최대 사냥 시간 (분, 0 = 끔)", p.huntMaxMin) { p.huntMaxMin = it.coerceIn(0, 600) }
         num(back, "사망 후 대기 (분)", p.deathWaitMin) { p.deathWaitMin = it.coerceIn(0, 120) }
-        toggle(back, "여관열쇠 쓰기 전 ATS 끄기", p.atsOffBeforeReturn) { p.atsOffBeforeReturn = it }
 
         val soul = fold("소울 (MP 회복)") { "MP 부족 ${p.soulLowSec}초 · 보통 ${p.soulSec}초 · 여유 ${p.soulHighSec}초마다" }
         title(soul, "함께 쓸 힐")

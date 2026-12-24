@@ -63,10 +63,7 @@ enum class Spot(
     INVEN("인벤토리 (Tab)", "인벤토리", Group.ENTER, 2120, 72, key = Key.TAB),
     WHET("숫돌", "숫돌", Group.ENTER, 2229, 902, key = Key.F12),
 
-    // 여관·정비
-    INN_KEY("여관열쇠 (선택)", "여관열쇠", Group.TOWN, 2229, 637, key = Key.NONE),
-
-    // 여관 가기 (여관열쇠가 안 될 때: 말하는 두루마리 → 말섬 여관 → 셀레나)
+    // 여관 가기 (말하는 두루마리 → 말섬 여관 → 셀레나)
     // 퀵슬롯 탭 열기는 F1~F3 고정 (Doo 12/23). 예전에 탭 버튼을 위치 마커로 정해 둔 사람만 그 마커를 씀
     TALK_TAB("퀵슬롯 F2 탭", "F2탭", Group.INN, 1700, 826, key = Key.F2),
     TALK_SCROLL("말하는 두루마리", "말하는 두루마리", Group.INN, 1961, 641, key = Key.F9, required = true),
@@ -117,7 +114,7 @@ enum class Spot(
         /** 퀵슬롯 탭 여는 버튼 (F1, F2, F3 순서) */
         val TABS = listOf(TAB_RESET, TALK_TAB, TAB3)
         /** 퀵슬롯에 넣어 쓰는 행동 → 처음 탭. 나머지 행동(ATS·인벤토리)은 퀵슬롯이 아니라 탭을 누르지 않음 */
-        val SLOT_TAB = mapOf(TELEPORT to 2, TALK_SCROLL to 2, WHET to 2, PARTY to 2, TELE to 1, HEAL to 1, SOUL to 1, GHEAL to 1, DEBUFF_FIX to 1, INN_KEY to 1)
+        val SLOT_TAB = mapOf(TELEPORT to 2, TALK_SCROLL to 2, WHET to 2, PARTY to 2, TELE to 1, HEAL to 1, SOUL to 1, GHEAL to 1, DEBUFF_FIX to 1)
         val SELLS = listOf(SELL_NALPPA, SELL_MAMUL)
         val BUYS = listOf(BUY_ARROW, BUY_TELE, BUY_WAFER, BUY_RED, BUY_TP, BUY_RET)
     }

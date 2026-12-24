@@ -193,7 +193,7 @@ abstract class HunterBase(protected val svc: TapService) {
                         catch (e: Exception) { DLog.i("  [${s.short}] 못 누름: ${e.message}"); false }
                     if (ok) { pressed += s.short; delay(homeWaitMs); break }   // [시간 필요] 귀환하는 시간. 화면을 못 봐서 고정
                 }
-                // 정해 둔 귀환 버튼으로 못 눌렀으면(예: 여관열쇠 '안 씀') 앱별 대비책 — 요정사냥은 귀환 주문서
+                // 정해 둔 귀환 버튼으로 못 눌렀으면 앱별 방법 (요정사냥은 늘 귀환 주문서 칸)
                 if (pressed.isEmpty()) pressHomeBlind()?.let { pressed += it; delay(homeWaitMs) }
             }
         } finally { dying = false }

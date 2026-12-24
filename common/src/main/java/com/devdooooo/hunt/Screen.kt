@@ -51,13 +51,7 @@ object Screen {
         // ---- MP: 왼쪽부터 찬 칸 개수 ----
         val mx0 = p.fx(Spot.MP_L) * w; val mx1 = p.fx(Spot.MP_R) * w
         val my0 = p.fy(Spot.MP_L) * h; val my1 = p.fy(Spot.MP_R) * h
-        var lastFilled = -1
-        for (i in 0 until SAMPLES) {
-            val t = (i + 0.5f) / SAMPLES
-            val c = avg((mx0 + (mx1 - mx0) * t).toInt(), (my0 + (my1 - my0) * t).toInt())
-            if (mpFilled(c)) lastFilled = i
-        }
-        val mp = ((lastFilled + 1) * 100 / SAMPLES)
+        val mp = mpPct(mx0, mx1, my0, my1, Layout.of(w, h).s, ::avg)
 
         // ---- HP: 빨간 칸 비율 ----
         val hx0 = p.fx(Spot.HP_L) * w; val hx1 = p.fx(Spot.HP_R) * w
@@ -129,6 +123,23 @@ object Screen {
 
         return Reading(zone, mp, hp, ats, atsTime)
     }
+
+    /**
+     * MP바가 찬 정도 (%). [avg] = (x, y) 둘레 3x3 평균 색.
+     * 바 안의 'MP:19/405' 글자 테두리는 어두워서, 화면이 조금 흐리거나 한 줄만 밀려도 찬 칸처럼 보임 (글자 끝 = 33~40%. 12/24: MP 3%를 36%로 읽음)
+     *  → 바 가운데보다 1~5px 위 다섯 줄 중 세 줄 이상이 찬 색이어야 찬 칸, 왼쪽부터 이어진 곳까지만 셈 (찬 부분의 밝은 글자 때문에 생기는 틈 6칸까지는 이어진 것)
+     */
+    internal fun mpPct(x0: Float, x1: Float, y0: Float, y1: Float, s: Float, avg: (Int, Int) -> Int): Int {
+        var end = 0
+        for (i in 0 until SAMPLES) {
+            if (i - end > MP_GAP) break
+            val t = (i + 0.5f) / SAMPLES
+            val x = (x0 + (x1 - x0) * t).toInt(); val y = y0 + (y1 - y0) * t
+            if ((1..5).count { mpFilled(avg(x, (y - it * s).toInt())) } >= 3) end = i + 1
+        }
+        return end * 100 / SAMPLES
+    }
+    private const val MP_GAP = 6
 
     /** MP바 찬 칸: 파란기(B-R ≥ 4) 이거나 어두움 */
     fun mpFilled(c: Int): Boolean {

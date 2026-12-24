@@ -18,6 +18,12 @@ data class SlotNum(val text: String, val empty: Boolean = false) {
     /** 확실한 개수 (모르면 null) */
     val exact: Int? get() = if (known && lo == hi) lo else null
 
+    /** [from]..[to] 에서 읽은 모양과 맞는 수가 딱 하나면 그 수 ('5*1' + 직전 543 → 541). 사냥 중 화살에만 씀, 구매에는 쓰지 않음 */
+    fun only(from: Int, to: Int): Int? {
+        if (sure.none { it.isDigit() } || text.length != sure.length) return null
+        return (maxOf(from, lo)..minOf(to, hi)).filter { n -> n.toString().let { s -> s.length == sure.length && s.indices.all { sure[it] == '*' || sure[it] == s[it] } } }.singleOrNull()
+    }
+
     override fun toString() = if (empty) "0(빈칸)" else text.ifEmpty { "숫자 없음" }
 
     companion object {
@@ -49,7 +55,7 @@ data class SlotNum(val text: String, val empty: Boolean = false) {
 }
 
 /** 퀵슬롯 숫자 글꼴. 오른쪽 정렬 · 한 글자 10.85px (기준 화면) → 자리마다 한 글자씩 비교함. 안드로이드 없이 돌아서 빌드 때 시험함 */
-class SlotFont(sheet: PixelFont.Gray) {
+class SlotFont(sheet: PixelFont.Gray, private val net: SlotNet? = null) {
     private val glyphs = (0..9).map { d -> FloatArray(GW * GH) { i -> sheet.v[(i / GW) * sheet.w + d * GW + i % GW] }.also { norm(it) } }
 
     /**
@@ -59,7 +65,7 @@ class SlotFont(sheet: PixelFont.Gray) {
     fun read(num: PixelFont.Gray, k: Int): String {
         val cell = CharArray(DIGITS); val score = FloatArray(DIGITS)
         for (i in 0 until DIGITS) {
-            val x = Math.round(LAST_X[k - 5] - i * PITCH) + PAD
+            val x = cellX(k, i)
             var b1 = -1f; var b2 = -1f; var best = 0
             for (d in 0..9) {
                 var s = -1f
@@ -76,6 +82,12 @@ class SlotFont(sheet: PixelFont.Gray) {
                 else -> '?'
             }
         }
+        val plain = join(cell, score)
+        val n = net ?: return plain
+        return pick(plain, joinNet(CharArray(DIGITS) { i -> n.cell(num, cellX(k, i)) }))
+    }
+
+    private fun join(cell: CharArray, score: FloatArray): String {
         // 확실한 숫자 중 맨 왼쪽까지가 숫자 → 그 사이의 못 읽은 자리는 '*' (중간이 비어 보이면 가려진 것)
         val last = (0 until DIGITS).lastOrNull { j -> (cell[j].isDigit() || cell[j] == '*') && (j == 0 || score[j] >= 0.86f || cell[j - 1] != ' ') } ?: -1
         val sb = StringBuilder()
@@ -109,6 +121,27 @@ class SlotFont(sheet: PixelFont.Gray) {
 
     companion object {
         const val GW = 10; const val GH = 16
+        /** F[k] 칸에서 오른쪽부터 [i]번째 글자의 x */
+        private fun cellX(k: Int, i: Int) = Math.round(LAST_X[k - 5] - i * PITCH) + PAD
+
+        /** [SlotNet] 칸들(오른쪽부터)을 글로: 맨 왼쪽 숫자까지는 못 읽은 자리도 '*', 그 왼쪽은 이어진 '?'만 */
+        internal fun joinNet(cell: CharArray): String {
+            val last = cell.indexOfLast { it.isDigit() || it == '*' }
+            val head = cell.take(last + 1).map { if (it.isDigit()) it else '*' }
+            return (head + cell.drop(last + 1).takeWhile { it == '?' }).joinToString("").reversed()
+        }
+
+        /** 글꼴 비교([plain])와 모델([net])이 가리키는 범위가 어긋나면 모름(""). 글꼴 비교로 다 못 읽었으면 모델 것 */
+        internal fun pick(plain: String, net: String): String {
+            if (net.none { it.isDigit() }) return if (plain.isNotEmpty() && plain.all { it.isDigit() }) plain else net
+            val a = SlotNum(plain); val b = SlotNum(net)
+            return when {
+                a.known && (a.lo > b.hi || b.lo > a.hi) -> ""      // 12/24: 148 을 글꼴은 '*48', 모델은 '*8' 로 읽음
+                a.exact != null -> plain
+                else -> net
+            }
+        }
+
         /** 숫자 자리 그림: 칸 왼쪽 위에서 [PAD]만큼 왼쪽부터 */
         const val W = 80; const val H = 28; const val PAD = 12
         /** 칸 전체 그림 크기 */
@@ -161,8 +194,9 @@ class ArrowTrack(private var last: Int?, private var at: Long) {
     /** [min] 이하인지가 중요함 → 정확히 몰라도 가장 많을 때 [min] 이하면 그 값으로 봄. 결과 = 믿을 수 있는 개수 (null = 이번엔 모름) */
     fun feed(r: SlotNum, min: Int, now: Long): Int? {
         val l = last
-        val v = r.exact ?: if (r.known && r.hi <= min) (if (l != null && r.lo <= l) minOf(r.hi, l) else r.hi) else null
         val low = if (l == null) 0 else l - (100 + (now - at) / 100).toInt()   // 1초에 10발까지
+        val v = r.exact ?: (if (l != null) r.only(low, l) else null)
+            ?: if (r.known && r.hi <= min) (if (l != null && r.lo <= l) minOf(r.hi, l) else r.hi) else null
         if (v == null) {
             // 몇 자리를 못 읽었지만 지금까지와 맞으면 그대로 둠
             doubt = !(l != null && r.known && r.lo <= l && r.hi >= low)

@@ -506,7 +506,7 @@ abstract class VisionBase {
 
     private var slotFont: SlotFont? = null
     @Synchronized private fun slotFont(ctx: Context): SlotFont =
-        slotFont ?: SlotFont(PixelFont.pgm(ctx.assets.open("slotfont.pgm").use { it.readBytes() })).also { slotFont = it }
+        slotFont ?: SlotFont(PixelFont.pgm(ctx.assets.open("slotfont.pgm").use { it.readBytes() }), SlotNet(ctx.assets.open("slotnet.bin").use { it.readBytes() })).also { slotFont = it }
 
     /** 퀵슬롯 F[k] 칸의 개수 (읽는 방법은 [SlotFont]) */
     fun readSlot(ctx: Context, k: Int): SlotNum {

@@ -133,7 +133,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             waitGame()
             watchdog()
             val r = CaptureService.reading
-            // 오렌 대기(이동·입장 중) HP가 설정값(기본 80%) 이하로 떨어지면 → 바로 베르(F12) 누르고 여관으로 피신
+            // 오렌 대기(이동·입장 중) HP가 설정값(기본 80%) 이하로 떨어지면 → 바로 베르(정한 키) 누르고 여관으로 피신
             //  (12/21: 조금만 줄어도 베르했더니 몹 한 대에 입장 직전 베르 → '시간 초과'로 잘못 끝남)
             // 노멀존(오렌 설벽 등)에서만. PC방은 사냥터 안에 바로 내려서 ATS 켜기 전에 맞는 게 당연함 → 피신하면 무한 반복 (fb 1/5)
             if (r != null && r.zone == Zone.NORMAL && r.hp > 0) {
@@ -1025,7 +1025,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                         if (r != null && r.ats && r.atsTime) { atsOk = true; break }
                         if (now() - lastTO > 400) {
                             lastTO = now()
-                            // 채팅에 '던전 이용시간이 초과되었습니다'가 새로 뜨면 바로 F12 → 종료
+                            // 채팅에 '던전 이용시간이 초과되었습니다'가 새로 뜨면 바로 귀환 → 종료
                             val hits = withContext(Dispatchers.Default) { Vision.findAll(svc, "TIME_OVER") }
                             if (hits.size > baseTO.size || hits.any { h -> baseTO.none { kotlin.math.abs(it - h.y) < 8 } }) {
                                 DLog.i("  채팅: 던전 이용시간 초과 (${Vision.last["TIME_OVER"]})"); timeOver()
@@ -1081,13 +1081,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         DLog.i("  발을 내딛었는데 그대로 오렌 설벽 → ATS 이용 시간 초과로 봄"); DLog.shot("time_over", force = true)
         if (read().ats) { press(Spot.ATS, 0) }   // 귀환을 서두름 — 꺼진 건 확인하지 않음
         // 1) 베르(설정돼 있으면 바로)  2) 귀환 주문서  3) 여관열쇠
-        // F12(베르) 바로 — 베르 키를 '안 씀'으로 해 뒀으면 퍼플 F12 버튼을 직접 누름
+        // 키설정에서 정한 키만 누름, F12로 고정하지 않음 (Doo 12/24)
         if (p.key(Spot.BER) != Key.NONE) berNow()
-        else {
-            val f12 = keys[Key.F12]
-            if (f12 != null) { openTab(); svc.tap(f12.x, f12.y) }
-            else if (!press(Spot.RETURN, 0)) press(Spot.INN_KEY, 0)
-        }
+        else if (!press(Spot.RETURN, 0)) press(Spot.INN_KEY, 0)
         // 안전존이 보이면 바로. 안 되면 귀환 주문서·여관열쇠로 다시 (최대 2번 더)
         var safe = waitFor(8000) { it.zone == Zone.SAFE }
         repeat(2) { n ->
@@ -1435,9 +1431,18 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         // 열쇠가 있으면 바로 이동함 → 5초 안에 안전존이 아니면 '여관 열쇠가 없습니다'로 보고 바로 사러 감 (캡처 필요: '여관 열쇠가 없습니다' 글자)
         else if (waitFor(5000) { it.zone == Zone.SAFE }) { DLog.i("  여관열쇠로 안전존"); return }
         DLog.i("  여관열쇠 안 됨 (열쇠 없음?): ${CaptureService.reading?.text()}"); DLog.shot("innkey_fail")
+        if (!fromTown) berHome()
 
         // 말하는 두루마리 → 말하는 섬 여관 → 열쇠 구매 → 여관열쇠로 방에 들어감
         goInnByScroll()
+    }
+
+    /** 사냥터에서 여관열쇠가 안 됨 → 베르(귀환 주문서)로 먼저 마을로 빠져나옴 (Doo 12/24). 안 되면 그 자리에서 말하는 두루마리로 이어감 */
+    private suspend fun berHome() {
+        setStatus("여관열쇠 안 됨 → 베르로 귀환")
+        if (p.key(Spot.BER) != Key.NONE) { berNow(); if (waitFor(6000) { it.zone == Zone.SAFE }) { DLog.i("  베르로 안전존"); return } }
+        if (press(Spot.RETURN, 0) && waitFor(6000) { it.zone == Zone.SAFE }) { DLog.i("  귀환 주문서로 안전존"); return }
+        DLog.i("  베르로도 안전존이 안 됨: ${CaptureService.reading?.text()}")
     }
 
     /** 시작할 때 존을 못 찾음 → 말하는 두루마리 → 말하는 섬 여관 → 여관열쇠로 방에 (없으면 사서) */

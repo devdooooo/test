@@ -60,7 +60,7 @@ class ReadTest {
     }
 
     // ---------- 퀵슬롯 개수 ----------
-    private val slot = SlotFont(PixelFont.pgm(file("main/assets/slotfont.pgm").readBytes()))
+    private val slot = SlotFont(PixelFont.pgm(file("main/assets/slotfont.pgm").readBytes()), SlotNet(file("main/assets/slotnet.bin").readBytes()))
     private fun parts(name: String, h: Int): List<PixelFont.Gray> =
         PixelFont.pgm(file("test/resources/$name.pgm").readBytes()).let { g -> (0 until g.h / h).map { i -> PixelFont.Gray(g.w, h, g.v.copyOfRange(i * h * g.w, (i + 1) * h * g.w)) } }
     private val slotWant = file("test/resources/slot.txt").readLines().filter { it.isNotBlank() }.map { it.split(" ") }
@@ -74,6 +74,43 @@ class ReadTest {
         assertTrue("$want → $got", want.toInt() in got.lo..got.hi)
         val t = got.text.trimStart('?')
         if (t.length == want.length) assertTrue("$want → $got", t.indices.all { t[it] == '*' || t[it] == want[it] })
+    }
+
+    /** MP바 (기준 화면 x 1185~, y 872~883): 선명한 것, 1.5px 밀리고 흐린 것 번갈아. 12/24: 뒤엣것은 전에 모두 100%로 읽혔음 */
+    @Test fun mpBar() {
+        val raw = file("test/resources/mp_bar.ppm").readBytes(); val h = 12; val off = raw.size - 330 * h * 18 * 3
+        val got = (0 until 18).map { n ->
+            fun px(x: Int, y: Int, c: Int) = raw[off + ((n * h + (y - 872).coerceIn(0, h - 1)) * 330 + x - 1185) * 3 + c].toInt() and 0xff
+            Screen.mpPct(1200f, 1500f, 880f, 880f, 1f) { x, y ->
+                val a = (0..2).map { c -> (-1..1).sumOf { dy -> (-1..1).sumOf { dx -> px(x + dx, y + dy, c) } } / 9 }
+                (a[0] shl 16) or (a[1] shl 8) or a[2]
+            }
+        }
+        listOf(100, 80, 61, 46, 36, 26, 15, 11, 5).forEachIndexed { i, w ->
+            for (g in got.subList(i * 2, i * 2 + 2)) assertTrue("$w → $g · $got", g in w - 3..w + 3)
+        }
+    }
+
+    /** 36칸 × 흐림 4단계. 모델을 만들 때 나온 결과와 같아야 함 (줄 = F번호 정답 결과 예전결과 흐림) */
+    @Test fun blurredSlotWithNet() {
+        val want = file("test/resources/slotnet.txt").readLines().filter { it.isNotBlank() }.map { it.split(" ") }
+        val got = parts("slotnet", SlotFont.H).mapIndexed { i, g -> slot.read(g, want[i][0].toInt()).ifEmpty { "-" } }
+        val diff = want.indices.filter { got[it] != want[it][2] }
+        // 글꼴 비교와 어긋나 모름으로 둔 것만 다를 수 있음 (아주 흐린 그림 3개)
+        assertTrue(diff.map { "${want[it]} → ${got[it]}" }.toString(), diff.size <= 3 && diff.all { got[it] == "-" })
+    }
+    @Test fun netAndFontMustAgree() {
+        assertEquals("541", SlotFont.pick("541", "5*1")); assertEquals("", SlotFont.pick("511", "3*4"))
+        assertEquals("5*1", SlotFont.pick("**1", "5*1")); assertEquals("541", SlotFont.pick("541", "?")); assertEquals("", SlotFont.pick("*48", "*8"))
+        assertEquals("?5*1", SlotFont.joinNet(charArrayOf('1', '?', '5', '?', ' '))); assertEquals("", SlotFont.joinNet(CharArray(5) { ' ' }))
+    }
+    /** 일부만 읽은 화살 수는 맞는 수가 하나일 때만 채움 */
+    @Test fun arrowDigitIsFilledOnlyWhenOne() {
+        assertEquals(541, SlotNum("5*1").only(535, 543)); assertNull(SlotNum("5*1").only(500, 543))
+        assertNull(SlotNum("***").only(543, 543)); assertNull(SlotNum("?41").only(500, 541))
+        assertEquals(5403, ArrowTrack(5410, 0).feed(SlotNum("540*"), 500, 0) ?: 5403)
+        assertEquals(9041, ArrowTrack(9100, 0).feed(SlotNum("90*1"), 9050, 0) ?: 9041)
+        assertEquals(6950, ArrowTrack(7000, 0).feed(SlotNum("6*50"), 500, 0))
     }
 
     /** 다 쓴 칸(F번호만 보임)만 0개. 물건이 있거나 다른 화면이면 아님 */
