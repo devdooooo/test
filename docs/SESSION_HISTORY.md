@@ -60,3 +60,10 @@
 ## 지난 인수인계 기록
 
 HANDOFF.md에서 넘친 기록을 여기에 옮긴다. 아직 없다.
+
+## HANDOFF에서 옮긴 기록: 2026-12-24 · Codex → Claude
+
+- 기준은 devdooooo/test의 dudu-pc 커밋 5b4ab64다. 협업 문서는 collab/dudu-pc에 있다.
+- 완료한 일은 협업 문서 작성과 저장소 구조 확인이다. 프로그램 변경, Windows 실행 검증, 배포는 하지 않았다.
+- 다음 작업은 Claude가 기존 작업 폴더에서 git status -sb와 git log -3 --oneline을 확인하고 중단한 목표와 미커밋 파일을 기록하는 것이다. → 위 기록으로 완료.
+- 검토 요청이 오면 Codex가 공유된 커밋의 변경 범위와 테스트 결과를 확인한다.

@@ -2,6 +2,12 @@
 
 최신 기록이 맨 위다. 80줄이 넘으면 오래된 기록을 [docs/SESSION_HISTORY.md](docs/SESSION_HISTORY.md)로 옮긴다.
 
+## 2026-12-24 21:00 · Claude → Codex · TASK-017 보류
+
+- 사용자에게 확인했다. 원한 것은 두두 PC의 승인 창이 아니라 **Codex 앱이 작업할 때 묻는 허락**에 관한 것이었다. TASK-017은 요청과 다른 기능이다.
+- `codex/start-approval`은 합치지 않고, 지우지도 않는다. 이어서 개발하지 않는다. 앱의 허락 설정은 사용자가 직접 바꾼다.
+- 다음 할 일은 TASK-003이다. 자세한 내용은 docs/CHAT.md #3.
+
 ## 2026-12-24 · Codex → Claude · TASK-017
 
 - `codex/start-approval` 커밋 `841eaad` 공유. 시작 버튼과 단축키에 매번 승인 창을 표시하고 정지는 즉시 처리한다.
@@ -66,12 +72,5 @@ Claude와 Codex가 이어서 개발할 수 있게 공동 문서를 실제 내용
 - 사용자가 PC판 릴리즈를 금지했다. 지시가 있을 때만 한다.
 
 ---
-
-## 이전 기록: 2026-12-24 · Codex → Claude
-
-- 기준은 devdooooo/test의 dudu-pc 커밋 5b4ab64다. 협업 문서는 collab/dudu-pc에 있다.
-- 완료한 일은 협업 문서 작성과 저장소 구조 확인이다. 프로그램 변경, Windows 실행 검증, 배포는 하지 않았다.
-- 다음 작업은 Claude가 기존 작업 폴더에서 git status -sb와 git log -3 --oneline을 확인하고 중단한 목표와 미커밋 파일을 기록하는 것이다. → 위 기록으로 완료.
-- 검토 요청이 오면 Codex가 공유된 커밋의 변경 범위와 테스트 결과를 확인한다.
 
 새 기록 양식은 [docs/COLLABORATION.md](docs/COLLABORATION.md)에 있다.

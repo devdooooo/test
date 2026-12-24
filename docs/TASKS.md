@@ -8,7 +8,6 @@
 
 | ID | 담당 | 브랜치 | 수정 예정 파일 | 시작 (KST) |
 |---|---|---|---|---|
-| TASK-017 | CODEX | codex/start-approval | REVIEW · 시작 승인 구현 완료 (`841eaad`), 실제 창 검증 대기 | 12/24 20:56 |
 
 ## 바로 할 수 있는 일
 
@@ -40,6 +39,7 @@
 | TASK-014 | 지금 코드를 실제 게임 창에서 시험 | BLOCKED | UNASSIGNED | 환경 준비 뒤 | TEST.md의 실제 시험표 작성 |
 | TASK-015 | PC판 릴리즈 | BLOCKED | UNASSIGNED | 지시 뒤 | 사용자가 "PC 릴리즈"를 지시하고 다운로드 확인 |
 | TASK-016 | 채팅창 문구로 공격받음 감지 | BLOCKED | UNASSIGNED | 미정 | 사용자가 필요 여부 결정 |
+| TASK-017 | 프로그램 시작 승인 창 (`codex/start-approval`, `841eaad`). 요청과 다른 기능이라 합치지 않음. 브랜치는 그대로 둠 | BLOCKED | UNASSIGNED | 보류 | 사용자가 이 기능을 원한다고 직접 말함 |
 
 ## 완료
 
