@@ -25,6 +25,19 @@ class PortalEntryTest {
         assertFalse(tap(0f, 0f, true))
     }
 
+    /** 이름표가 또렷하면 좁아도 한 장만 보고 바로, 다 가려졌으면 그래도 안 누름 */
+    @Test fun clearLabelTapsAtOnce() {
+        assertTrue(portalTapNow(11f, 0.1f, 10f, false, clear = true))
+        assertFalse(portalTapNow(9f, 0.9f, 10f, false, clear = true))
+    }
+    @Test fun clockCountsFromArrival() {
+        val c = PortalClock()
+        assertEquals(null, c.text(5000))                // 도착을 못 봄
+        c.arrived(1000); c.tapped(1300); c.tapped(2200); c.opened(2600)
+        assertEquals("포탈 시간: 도착 → 누름 0.30 · 대화창 1.60 · 내딛음 2.10초", c.text(3100))
+        assertEquals(null, c.text(3200))                // 한 번만 적음
+    }
+
     @Test fun closedWindowMeansStepWorked() {
         val w = StepWatch(1000)
         assertEquals(Act.WAIT, w.feed(1250, true))
