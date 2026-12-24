@@ -648,7 +648,11 @@ abstract class SettingsActivity : Activity() {
                 LinearLayout.LayoutParams(px(40), px(40)).apply { rightMargin = px(12) })
             addView(LinearLayout(this@SettingsActivity).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(TextView(this@SettingsActivity).apply { text = App.title; textSize = 20f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD })
+                // 좁은 화면·큰 글자에서는 제목이 두 줄로 나뉘지 않고 작아짐
+                addView(TextView(this@SettingsActivity).apply {
+                    text = App.title; textSize = 20f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD; maxLines = 1; gravity = Gravity.CENTER_VERTICAL
+                    setAutoSizeTextTypeUniformWithConfiguration(px(11), textSize.toInt().coerceAtLeast(px(12)), 1, android.util.TypedValue.COMPLEX_UNIT_PX)
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (28 * resources.displayMetrics.scaledDensity).toInt()))
                 addView(TextView(this@SettingsActivity).apply { text = "$subtitle · v${Updater.currentName(this@SettingsActivity)}"; textSize = 12f; setTextColor(0xCCFFFFFF.toInt()) })
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             // 제목 오른쪽 작은 버튼: 어느 탭에서나 바로 띄움 (Doo 12/25)
