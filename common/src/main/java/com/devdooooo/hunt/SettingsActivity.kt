@@ -38,7 +38,7 @@ abstract class SettingsActivity : Activity() {
     protected abstract val barHiddenText: String
     /** 화면의 상태 글을 새로 고칠 때 앱 전용 글도 */
     protected open fun onRefresh() {}
-    /** [플로팅 바 다시 띄우기]를 누른 뒤 안내 */
+    /** [플로팅 바]를 누른 뒤 안내 */
     protected open fun barReopenedText() = "화면 위쪽 가운데에 띄웠어요"
 
     // ---- 색 (앱 아이콘과 같은 계열, AppSpec.theme) ----
@@ -650,7 +650,15 @@ abstract class SettingsActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 addView(TextView(this@SettingsActivity).apply { text = App.title; textSize = 20f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD })
                 addView(TextView(this@SettingsActivity).apply { text = "$subtitle · v${Updater.currentName(this@SettingsActivity)}"; textSize = 12f; setTextColor(0xCCFFFFFF.toInt()) })
-            })
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            // 제목 오른쪽 작은 버튼: 어느 탭에서나 바로 띄움 (Doo 12/25)
+            addView(TextView(this@SettingsActivity).apply {
+                text = "플로팅 바"; textSize = 13f; maxLines = 1; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
+                setTextColor(ACCENT_DARK); contentDescription = "플로팅 바 띄우기"
+                background = GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = 18 * dp }
+                setPadding(px(12), 0, px(12), 0)
+                setOnClickListener { reopenBar() }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, px(36)).apply { leftMargin = px(10) })
         }
         val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -693,6 +701,12 @@ abstract class SettingsActivity : Activity() {
         button(body, "🔑 인증하기", primary = true) { startActivity(Intent(this, LicenseActivity::class.java)) }
     }
 
+    private fun reopenBar() {
+        val svc = TapService.instance
+        if (svc == null) Notice.show(this, "접근성을 먼저 켜 주세요")
+        else { svc.resetOverlay(); Notice.show(this, barReopenedText()); refresh() }
+    }
+
     /** 홈 탭의 공통 카드: 지금 상태(업데이트) · 처음 설정 */
     protected fun addHomeCards() {
         // ---- 인증이 필요할 때만 보이는 한 줄 (누르면 맨 아래 인증 카드로) ----
@@ -706,12 +720,6 @@ abstract class SettingsActivity : Activity() {
         val stCard = card("상태")
         statusText = sub("")
         stCard.addView(statusText)
-        // 접는 칸에 두면 안 보여서 상태 카드에 늘 둠 (Doo 12/25)
-        button(stCard, "플로팅 바 다시 띄우기", primary = true) {
-            val svc = TapService.instance
-            if (svc == null) Notice.show(this, "접근성을 먼저 켜 주세요")
-            else { svc.resetOverlay(); Notice.show(this, barReopenedText()) }
-        }
 
         // ---- 자동 업데이트 (화면 열 때 새 버전 확인 → 누르면 받아서 바로 설치) ----
         updateBtn = button(stCard, "업데이트 확인 중…") { checkUpdate(install = true) }
