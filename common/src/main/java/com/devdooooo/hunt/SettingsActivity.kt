@@ -86,6 +86,7 @@ abstract class SettingsActivity : Activity() {
         val a11y = isA11yOn()
         if (a11y) p.setupStep = 3   // 한 번 켰으면 제한은 풀린 것 → 나중에 꺼져도 다시 켜기만 하면 됨
         setupGuide.show(a11y, notiOn(), p.setupStep)
+        permList.show(permissions(a11y))
         // 설정 화면에서 돌아왔으면 다음에 할 단계가 보이게
         if (setupOpened) { setupOpened = false; setupGuide.post { setupGuide.current?.let { it.requestRectangleOnScreen(android.graphics.Rect(0, 0, it.width, it.height)) } } }
         val lines = mutableListOf<String>()
@@ -181,6 +182,18 @@ abstract class SettingsActivity : Activity() {
     }
 
     protected lateinit var setupGuide: SetupGuide
+    private lateinit var permList: PermissionList
+
+    /** 지금 권한 상태. '제한된 설정 허용'은 앱이 읽을 수 없어 켜짐·꺼짐으로 말하지 않음 */
+    private fun permissions(a11y: Boolean) = listOfNotNull(
+        PermissionList.Item("접근성", "필수 · 화면 누르기", PermissionList.state(a11y, need = true)) { openSetup(if (p.setupStep <= 1) 1 else 3) },
+        if (Build.VERSION.SDK_INT >= 33) PermissionList.Item("제한된 설정 허용", "앱 정보의 오른쪽 위 ⋮ 에서 확인", PermissionList.State.UNKNOWN) { openSetup(2) } else null,
+        PermissionList.Item("알림", "사냥이 멈추면 알림", PermissionList.state(notiOn(), need = true)) { openSetup(4) },
+        PermissionList.Item("알림 접근", "선택 · 공격 알림이 오면 텔레포트", PermissionList.state(AttackNoti.allowed(this), need = p.attackTele)) { openNotiAccess() },
+        PermissionList.Item("앱 설치 허용", "선택 · 앱 안에서 업데이트", PermissionList.state(Updater.canInstall(this), need = false)) {
+            runCatching { Updater.openInstallPermission(this) }.onFailure { Notice.show(this, "그 화면을 열 수 없어요. 설정에서 직접 찾아 주세요", long = true) }
+        },
+    )
     private var setupOpened = false
 
     private fun notiOn() = getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()
@@ -204,7 +217,7 @@ abstract class SettingsActivity : Activity() {
                     openNotiSettings()
             }, 1500)
         } else {
-            Notice.show(this, "알림 권한이 이미 허용돼 있어요")
+            if (notiOn()) Notice.show(this, "알림 권한이 이미 허용돼 있어요")
             openNotiSettings()
         }
     }
@@ -567,7 +580,7 @@ abstract class SettingsActivity : Activity() {
         num(c, "1초 안에 HP가 줄면 텔레포트\n(%, 0 = 끔)", p.teleHpDrop) { p.teleHpDrop = it.coerceIn(0, 100) }
         c.addView(sub("귀환 HP 이하면 텔레포트하지 않고 귀환해요."))
         toggle(c, "공격 알림이 오면 텔레포트", p.attackTele) {
-            p.attackTele = it; attackState?.text = attackText()
+            p.attackTele = it; attackState?.text = attackText(); permList.show(permissions(isA11yOn()))
             if (it && !AttackNoti.allowed(this)) openNotiAccess()
         }
         c.addView(sub("퍼플의 '캐릭터가 공격받고 있습니다' 알림을 확인해요."))
@@ -702,6 +715,8 @@ abstract class SettingsActivity : Activity() {
         val setup = fold("처음 설정", open = !(isA11yOn() && notiOn())) { if (isA11yOn()) (if (notiOn()) "✓ 완료" else "알림 허용이 남았어요") else "설정이 남았어요" }
         setupFold = lastFold
         setupGuide = SetupGuide(this) { openSetup(it) }
+        permList = PermissionList(this)
+        (setup.parent as LinearLayout).let { it.addView(permList, it.indexOfChild(setup)) }   // 접는 칸 밖이라 접어도 보임
         setup.addView(setupGuide)
         setup.addView(sub("▶ 를 누르고 화면 녹화 창이 나오면 '전체 화면'을 허용해 주세요."))
         button(setup, "플로팅 바 다시 띄우기") {

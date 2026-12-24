@@ -15,7 +15,7 @@ import android.widget.TextView
 /**
  * '처음 설정 (한 번만)' 안내 (Doo 12/23):
  * 1번 접근성에서 앱을 한 번 누름 → 2번 앱 정보에서 제한된 설정 허용 → 3번 1번으로 돌아가 켜기 → 4번 알림 권한.
- * 지금 할 단계만 크게 그림과 함께 보여 주고, 끝난 단계는 한 줄로 줄임.
+ * 지금 할 단계만 크게 그림과 함께 보여 주고, 끝난 단계는 번호마다 한 줄로 남겨 다시 누를 수 있게 함 (Doo 12/24).
  */
 class SetupGuide(ctx: Context, private val onOpen: (Int) -> Unit) : LinearLayout(ctx) {
     companion object {
@@ -49,13 +49,20 @@ class SetupGuide(ctx: Context, private val onOpen: (Int) -> Unit) : LinearLayout
     fun show(a11y: Boolean, noti: Boolean, saved: Int) {
         removeAllViews(); current = null
         val now = step(a11y, noti, saved)
-        if (now == 0) { done("처음 설정 완료"); return }
-        if (a11y) done("1~3번 완료 · 접근성 켜짐")
-        for (n in (if (a11y) 4 else 1)..4) if (n < 4 || !noti) stepBox(n, n == now)
-        if (noti) done("4번 완료 · 알림 허용됨")
+        if (now == 0) addView(text("✓ 처음 설정 완료", 15f, MAIN, true), lp(8))
+        for (n in 1..4) if (if (n < 4) a11y else noti) doneRow(n) else stepBox(n, n == now)
     }
 
-    private fun done(s: String) = addView(text("✓ $s", 15f, MAIN, true), lp(8))
+    /** 끝난 단계 한 줄. 2번(제한된 설정)은 앱이 읽을 수 없어 완료라고 하지 않음 */
+    private fun doneRow(n: Int) = addView(row().apply {
+        val state = if (n == 2) "넘어가도 돼요" else "✓ 완료"
+        minimumHeight = px(44); setPadding(px(14), px(6), px(14), px(6))
+        background = shape(Color.WHITE, 14).apply { setStroke(px(1), LINE) }
+        contentDescription = "${n}번 ${steps[n - 1].button}, $state"
+        setOnClickListener { onOpen(n) }
+        addView(text("${n}번 ${steps[n - 1].button}", 14.5f, DARK, true), LayoutParams(0, WRAP, 1f))
+        addView(text(state, 14.5f, if (n == 2) GRAY else MAIN, true).apply { maxLines = 1; setPadding(px(8), 0, 0, 0) })
+    }, lp(6))
 
     private fun stepBox(n: Int, on: Boolean) {
         val st = steps[n - 1]

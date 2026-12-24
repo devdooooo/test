@@ -42,14 +42,40 @@ class SetupGuideTest {
         press("1번 접근성 설정 열기"); now(2)
         check(press("2번 앱 정보 열기") == Settings.ACTION_APPLICATION_DETAILS_SETTINGS); now(3)
         check(press("3번 접근성 켜기") == Settings.ACTION_ACCESSIBILITY_SETTINGS); now(3)
-        // 접근성이 켜지면 1~3번은 한 줄로, 알림이 남아 있으면 4번은 계속 보임
+        // 접근성이 켜져도 1~3번은 한 줄씩 남고, 알림이 남아 있으면 4번이 지금 할 일
         Settings.Secure.putString(app.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, ComponentName(app, App.service).flattenToString())
-        c.pause().resume(); now(4); check(texts().none { it.contains("접근성 켜기") })
+        c.pause().resume(); now(4); check(texts().containsAll(listOf("1번 접근성 설정 열기", "2번 앱 정보 열기", "3번 접근성 켜기"))) { "${texts()}" }
         nm.setNotificationsEnabled(true); c.pause().resume()
-        check(texts() == listOf("✓ 처음 설정 완료")) { "${texts()}" }
+        check(texts() == listOf("✓ 처음 설정 완료", "1번 접근성 설정 열기", "✓ 완료", "2번 앱 정보 열기", "넘어가도 돼요",
+            "3번 접근성 켜기", "✓ 완료", "4번 알림 허용", "✓ 완료")) { "${texts()}" }
         // 나중에 접근성만 꺼지면 다시 켜기(3번)부터
         Settings.Secure.putString(app.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, "")
         c.pause().resume(); now(3)
+    }
+
+    /** 권한 상태는 카드를 접어도 보이고, 누르면 그 설정 화면이 열림 (Doo 12/24) */
+    @Test fun permissionStates() {
+        val s = SettingsPage(); val a = s.a
+        fun list() = s.all(a.window.decorView).first { it is PermissionList } as PermissionList
+        fun row(name: String) = s.all(list()).first { it.contentDescription?.startsWith("$name, ") == true }
+        fun state(name: String) = row(name).contentDescription.toString().substringAfter(", ")
+        fun opened(name: String): String? { row(name).performClick(); return shadowOf(a).nextStartedActivity?.action }
+        s.tab(0); s.card("처음 설정").let { c -> if (s.all(c).any { it is SetupGuide }) s.fold(c, "처음 설정") }
+        check(s.all(a.window.decorView).none { it is SetupGuide }) { "카드가 안 접힘" }
+        while (shadowOf(a).nextStartedActivity != null) Unit
+        check(state("접근성") == "✗ 꺼짐" && state("제한된 설정 허용") == "직접 확인" && state("알림 접근") == "꺼짐")
+        check(opened("접근성") == Settings.ACTION_ACCESSIBILITY_SETTINGS)
+        check(opened("제한된 설정 허용") == Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+        check(opened("알림 접근") == Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+        check(opened("앱 설치 허용") == Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
+        // 켜고 돌아오면 바로 바뀜
+        Settings.Secure.putString(app.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, ComponentName(app, App.service).flattenToString())
+        Settings.Secure.putString(app.contentResolver, "enabled_notification_listeners", ComponentName(app, AttackNoti::class.java).flattenToString())
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        SettingsActivity::class.java.getDeclaredMethod("onResume").apply { isAccessible = true }.invoke(a)
+        check(state("접근성") == "✓ 켜짐" && state("알림 접근") == "✓ 켜짐" && state("제한된 설정 허용") == "직접 확인")
+        // 공격 알림 텔레포트를 쓰는데 꺼져 있으면 필요한 것으로 표시
+        check(PermissionList.state(on = false, need = true) == PermissionList.State.OFF)
     }
 
     /** 1번에서 바로 켜지면 2·3번 없이 4번으로, 안드로이드 12 이하는 2번 없이 3번으로 */
