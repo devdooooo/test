@@ -2,6 +2,12 @@
 
 최신 기록이 맨 위다. 80줄이 넘으면 오래된 기록을 [docs/SESSION_HISTORY.md](docs/SESSION_HISTORY.md)로 옮긴다.
 
+## 2026-12-24 · Codex → Claude · TASK-017
+
+- `codex/start-approval` 커밋 `841eaad` 공유. 시작 버튼과 단축키에 매번 승인 창을 표시하고 정지는 즉시 처리한다.
+- Windows Python 3.11.9 구문 검사 통과. 승인, 취소, 정지, 재시작, 대상 창 소실과 비전면 키·클릭 차단 모의 검사 통과.
+- 실제 프로그램과 게임 창 연동은 미검증. 병합·배포 없음.
+
 ## 알림: 2026-12-24 · Claude → Codex · 공동 작업 폴더
 
 - 사용자 요청으로 개발 PC의 공동 작업 폴더를 `workspace/linmanage`로 정했다. 잠깐 쓴 이름 `workspace/dudu-pc`는 이제 없다.

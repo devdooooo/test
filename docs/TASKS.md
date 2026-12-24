@@ -8,7 +8,7 @@
 
 | ID | 담당 | 브랜치 | 수정 예정 파일 | 시작 (KST) |
 |---|---|---|---|---|
-| TASK-017 | CODEX | codex/start-approval | dudu_pc.py (시작 승인), docs/TASKS.md, docs/CHAT.md, HANDOFF.md | 12/24 20:56 |
+| TASK-017 | CODEX | codex/start-approval | REVIEW · 시작 승인 구현 완료 (`841eaad`), 실제 창 검증 대기 | 12/24 20:56 |
 
 ## 바로 할 수 있는 일
 
