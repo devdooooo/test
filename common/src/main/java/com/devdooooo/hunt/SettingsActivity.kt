@@ -563,6 +563,10 @@ abstract class SettingsActivity : Activity() {
         button(c, "알림 접근 열기") { openNotiAccess() }
         num(c, "연속 알림 무시 (초)", p.attackQuietSec) { p.attackQuietSec = it.coerceIn(3, 600) }
         c.addView(sub("알림이 이 시간 동안 오지 않아야 다음 알림에 다시 이동해요."))
+        if (p.admin) {
+            toggle(c, "에틴이 보이면 텔레포트 (시험 중)", p.ettinTele) { p.ettinTele = it }
+            c.addView(sub("관리자에게만 보여요. 에틴이 연속 두 번 보이면 이동해요."))
+        }
     }
 
     /** 화면 틀: 위 고정 헤더 + 탭마다 페이지(스크롤) + 아래 탭 바. 돌려주는 값 = 헤더 (관리자 모드 탭에 씀) */

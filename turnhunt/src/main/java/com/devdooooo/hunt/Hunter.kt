@@ -1319,6 +1319,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         }
         entryTeleAt = 0L
         val danger = DangerTele.start(svc, pr)
+        val ettin = EttinTele(svc, pr)
         while (true) {
             pause(500)   // [시간 필요] 사냥 중 판독 간격 (텔레포트 판단 3초/15초는 시각으로 계산)
             val r0 = CaptureService.reading
@@ -1361,6 +1362,15 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             if (why != null) {
                 AttackNoti.take()
                 DLog.i("  텔레포트: $why → 바로 텔포")
+                press(Spot.TELE, 300)
+                lastTele = now(); lastDrop = now(); lastMp = -1; teles++
+                continue
+            }
+
+            // 에틴(상대가 데려온 방해 몬스터)이 보이면 텔레포트
+            val seen = ettin.check(now(), lastTele, teleOn && r.ats && inAts, now() - lastTele >= 1500)
+            if (seen != null) {
+                DLog.i("  텔레포트: $seen → 바로 텔포")
                 press(Spot.TELE, 300)
                 lastTele = now(); lastDrop = now(); lastMp = -1; teles++
                 continue

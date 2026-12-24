@@ -113,10 +113,6 @@ class MainActivity : SettingsActivity() {
         num(dmg, "확인 간격 (초, 최소 30)", p.dmgSec) { p.dmgSec = it.coerceIn(30, 600) }
         num(dmg, "수리할 손상도 (이상)", p.dmgMin) { p.dmgMin = it.coerceIn(1, 99) }
 
-        val avoid = fold("몬스터 회피") { "준비 중" }
-        toggle(avoid, "몬스터 회피 (준비 중)", p.avoidOn) { p.avoidOn = it }
-        avoid.addView(sub(MonsterEye.statusText(this)))
-
         // ---- 어스 파티 ----
         val ec = fold("어스 받기") { onOff(p.partyOn) }
         ec.addView(sub("출발 전 켄트에서 파티를 맺고 어스를 받아요. 초대가 3번 안 되면 건너뛰어요.\n어스 요정 위치는 [위치] › 여관·정비에서 정해요."))

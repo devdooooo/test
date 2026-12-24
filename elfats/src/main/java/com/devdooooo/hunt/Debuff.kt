@@ -3,30 +3,6 @@ package com.devdooooo.hunt
 import android.content.Context
 
 /**
- * 적 몬스터 감지 (구울·에틴·다이어울프·해골 돌격병) — 이미지 학습 방식.
- * 지금은 자리만: [학습]으로 모은 사진으로 모델(assets/model/monster.tflite)을 만들어 넣으면 동작.
- * 모델이 없으면 detect() 는 늘 null → 회피 기능은 꺼진 것과 같음.
- */
-object MonsterEye {
-    private const val MODEL = "model/monster.tflite"
-    @Volatile private var checked: Boolean? = null
-
-    fun ready(ctx: Context): Boolean = checked ?: runCatching {
-        ctx.assets.open(MODEL).close(); true
-    }.getOrDefault(false).also { checked = it }
-
-    fun statusText(ctx: Context): String =
-        if (ready(ctx)) "✓ 몬스터 학습 모델 있음" else "아직 동작하지 않아요. 몬스터 사진 학습이 끝나면 쓸 수 있어요."
-
-    /** 지금 화면에 적 몬스터가 보이면 이름, 없으면 null */
-    fun detect(ctx: Context): String? {
-        if (!ready(ctx)) return null
-        // TODO: 학습 모델 들어오면 여기서 화면을 잘라 판별 (구울·에틴·다이어울프·해골 돌격병, 공격·이동·정지 모두)
-        return null
-    }
-}
-
-/**
  * 디버프 감지 — 두두 오토클릭커와 같은 아이콘(assets/debuff 폴더의 png)·기준값으로,
  * 화면 위쪽 버프 줄과 오른쪽 세로 줄에서 컬러 템플릿 매칭 (크기를 몰라서 60~110%로 비교, 찾은 크기는 기억).
  * 기준 일치율: 사일런스 0.70 · 커스 패럴라이즈 0.82 · 디케이 포션 0.70 (오토클릭커 실측값)

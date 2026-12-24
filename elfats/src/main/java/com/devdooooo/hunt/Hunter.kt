@@ -1276,7 +1276,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         // 요정: MP 관리 · 디버프
         val soulOn = pr.isOn(Spot.SOUL); val healOn = pr.isOn(Spot.HEAL); val fixOn = pr.isOn(Spot.DEBUFF_FIX)
         var lastSoul = now(); var lastHeal = 0L; var lastTimerHeal = now(); var souls = 0; var heals = 0
-        var lastEye = 0L; var lastDebuff = 0L
+        var lastDebuff = 0L
         var lastArrowRead = 0L; var lowArrow = 0; var arrows = -1
         // 화살이 N초 동안 안 줄면(때릴 게 없음) 텔레포트 — 화살이 F1 탭에 있을 때만 (탭을 안 바꾸고 1초마다 읽음)
         val idleMs = pr.arrowIdleSec.coerceIn(0, 120) * 1000L
@@ -1291,6 +1291,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         var lastDmg = now()
         backReason = "?"
         val danger = DangerTele.start(svc, pr); var dangers = 0
+        val ettin = EttinTele(svc, pr)
         val arrowTrack = ArrowTrack(arrowKnown, now()); var arrowDoubts = 0; var arrowSeen = false
         arrowKnown = null
         while (true) {
@@ -1336,6 +1337,15 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 AttackNoti.take()
                 DLog.i("  텔레포트: $why → 바로 텔포")
                 if (++dangers == 1 || dangers % 10 == 0) EventLog.add(svc, EventLog.Kind.HIT, "$why → 텔레포트 · 이번 사냥 ${dangers}번")
+                press(Spot.TELE, 300)
+                lastTele = now(); lastDrop = now(); lastMp = -1; arrowMoveAt = now(); teles++
+                continue
+            }
+            // 에틴(상대가 데려온 방해 몬스터)이 보이면 텔레포트
+            val seen = ettin.check(now(), lastTele, teleOn && r.ats && inAts, now() - lastTele >= 1500)
+            if (seen != null) {
+                DLog.i("  텔레포트: $seen → 바로 텔포")
+                EventLog.add(svc, EventLog.Kind.AVOID, "$seen → 텔레포트")
                 press(Spot.TELE, 300)
                 lastTele = now(); lastDrop = now(); lastMp = -1; arrowMoveAt = now(); teles++
                 continue
@@ -1386,18 +1396,6 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             }
             // 사냥 시간 제한 → 말하는 섬 여관 + 'ATS 시간 확인' 알림
             if (huntMaxMs > 0 && now() - huntStartAt >= huntMaxMs) innAndStop("사냥 ${pr.huntMaxMin}분이 지났어요")
-
-            // 몬스터 회피: 다음 버전 (학습 모델이 들어가야 동작, 지금은 늘 꺼짐)
-            if (pr.avoidOn && teleOn && inAts && now() - lastEye >= 1000) {
-                lastEye = now()
-                val mon = withContext(Dispatchers.Default) { MonsterEye.detect(svc) }
-                if (mon != null && now() - lastTele >= 1200) {
-                    EventLog.add(svc, EventLog.Kind.AVOID, "$mon 발견 → 텔레포트")
-                    press(Spot.TELE, 300)
-                    lastTele = now(); lastDrop = now(); lastMp = -1; teles++
-                    continue
-                }
-            }
 
             // 디버프 (2초에 한 번 확인)
             //  옵션 1: 바로 귀환 → 마을에서 풀릴 때까지 기다림 → 마을 준비부터

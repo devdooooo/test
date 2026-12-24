@@ -261,8 +261,6 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
     var healTimerOn: Boolean get() = b("healTimerOn2", true); set(v) = pb("healTimerOn2", v)
     var healTimerMp: Int get() = i("healTimerMp2", 80); set(v) = pi("healTimerMp2", v)
     var healTimerSec: Int get() = i("healTimerSec", 10); set(v) = pi("healTimerSec", v)
-    /** 몬스터(구울·에틴·다이어울프 등) 보이면 텔레포트 — 학습 모델이 들어가야 동작 */
-    var avoidOn: Boolean get() = b("avoidOn", true); set(v) = pb("avoidOn", v)
     /** 디버프 아이콘(사일런스·커스 패럴라이즈·디케이 포션) 감시 */
     var debuffOn: Boolean get() = b("debuffOn", true); set(v) = pb("debuffOn", v)
     /** 사냥 중 무기(인벤토리 첫 칸) 손상도 확인 → 손상되면 귀환 → 비우스 숫돌 구매 → 수리 */

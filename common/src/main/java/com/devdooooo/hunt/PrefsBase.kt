@@ -99,6 +99,8 @@ abstract class PrefsBase(ctx: Context) {
     var teleHpDrop: Int get() = i("teleHpDrop2", i("teleHpDrop", 10).let { if (it == 10) 15 else it }); set(v) = pi("teleHpDrop2", v)
     /** 퍼플의 공격 알림이 오면 텔레포트 ('알림 접근' 권한이 있어야 해서 처음에는 꺼짐) */
     var attackTele: Boolean get() = b("attackTele", false); set(v) = pb("attackTele", v)
+    /** 에틴이 보이면 텔레포트 (EttinTele). 실제 폰에서 확인하기 전이라 처음에는 꺼짐, 관리자만 */
+    var ettinTele: Boolean get() = b("ettinTele", false); set(v) = pb("ettinTele", v)
     /** 공격 알림이 이 시간(초) 동안 안 와야 다음 알림에 다시 텔레포트 */
     var attackQuietSec: Int get() = i("attackQuietSec", 60); set(v) = pi("attackQuietSec", v)
 
