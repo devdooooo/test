@@ -19,7 +19,7 @@ class RemoveTest {
         fun warned() = g.texts(c).any { it.contains("리무브 키가 없어서") }
         check(p.debuffMode == 0 && g.texts(c).contains("✓ 귀환") && !warned())
         g.tap(c, "텔레포트 후 리무브"); check(p.debuffMode == 1 && warned())
-        g.tab(1); val k = g.card("퍼플 버튼"); g.fold(k, "리무브 키"); g.tap(k, "F5"); check(p.key(Spot.DEBUFF_FIX) == Key.F5)
+        g.tab(1); val k = g.card("퍼플 버튼"); g.fold(k, "리무브 키"); g.tap(k, "F10"); check(p.key(Spot.DEBUFF_FIX) == Key.F10)
         g.tab(2); check(!warned())
         g.tap(c, "귀환"); check(p.debuffMode == 0 && !warned())
     }
