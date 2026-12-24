@@ -662,7 +662,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             plan.gaveUp?.let { EventLog.add(svc, EventLog.Kind.FAIL, "출발 전 회복: ${if (it == Refill.Act.SOUL) "소울" else "힐"}을 ${Refill.MISS}번 눌러도 그대로 → 자연 회복을 기다림 (키·MP 확인)") }
             when (act) {
                 Refill.Act.SOUL -> { press(Spot.SOUL, 1250); souls++ }
-                Refill.Act.HEAL -> { selfHeal(healSpot, 750); heals++ }
+                Refill.Act.HEAL -> { selfCast(healSpot, 750); heals++ }
                 else -> pause(1000)
             }
         }
@@ -1532,7 +1532,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     if (pr.debuffMode == 1 && fixOn) {
                         EventLog.add(svc, EventLog.Kind.DEBUFF, "$d 걸림 → 텔레포트 → 리무브")
                         if (teleOn) { press(Spot.TELE, 300); lastTele = now(); lastDrop = now(); arrowMoveAt = now(); teles++ }
-                        val still = Debuff.remove({ press(Spot.DEBUFF_FIX, 500) }) {
+                        val still = Debuff.remove({ selfCast(Spot.DEBUFF_FIX) }) {
                             CaptureService.wantAt = realNow(); pause(350)
                             withContext(Dispatchers.Default) { Debuff.detect(svc) }
                         }
@@ -1556,7 +1556,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 else -> pr.soulSec
             }
             if (soulHeal.take(now(), r.hp)) {
-                selfHeal(if (useGheal) Spot.GHEAL else Spot.HEAL, 250)
+                selfCast(if (useGheal) Spot.GHEAL else Spot.HEAL, 250)
                 continue
             } else if (soulHeal.waiting) {
                 // 소울 뒤 힐을 기다리는 중 → 다른 소울·힐은 쉼 (아래 ATS 확인은 계속)
@@ -1568,7 +1568,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 if (souls == 1 || souls % 10 == 0) EventLog.add(svc, EventLog.Kind.MP, "소울 + $how (MP ${r.mp}% · HP ${r.hp}% · ${comboSec}초 간격) · 이번 사냥 ${souls}번")
                 continue
             } else if (healOn && pr.healNow(r.hp, r.mp, now() - lastHeal)) {
-                selfHeal(Spot.HEAL); lastHeal = now(); heals++
+                selfCast(Spot.HEAL); lastHeal = now(); heals++
                 if (heals == 1 || heals % 20 == 0) EventLog.add(svc, EventLog.Kind.MP, "힐 (HP ${r.hp}% · MP ${r.mp}%) · 이번 사냥 ${heals}번")
             }
 
@@ -1787,9 +1787,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     }
 
     /**
-     * 자기에게 힐 한 번: 퀵슬롯 탭 → 힐(익힐) 더블 터치 → F1 탭. 한 번만 누르면 대상을 고르는 상태라 자기에게 안 들어감 (Doo 12/25)
+     * 자기에게 마법 한 번(힐·익힐·리무브): 퀵슬롯 탭 → 더블 터치 → F1 탭. 한 번만 누르면 대상을 고르는 상태라 자기에게 안 들어감 (Doo 12/25)
      */
-    internal suspend fun selfHeal(s: Spot, after: Long = 500) {
+    internal suspend fun selfCast(s: Spot, after: Long = 500) {
         val k = p.key(s)
         if (k == Key.NONE) return
         if (s in Spot.SLOT_TAB && (k.slot != null || k == Key.POS)) openTab(p.tab(s))

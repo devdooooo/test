@@ -152,20 +152,21 @@ class BarTest : BarTestBase() {
         check(go(Spot.SOUL).isEmpty())                          // 안 씀
     }
 
-    /** 힐·익힐은 [탭 → 더블 터치 한 번 → F1 탭]. 한 번만 누르면 자기에게 안 들어감 (Doo 12/25) */
+    /** 힐·익힐·리무브는 [탭 → 더블 터치 한 번 → F1 탭]. 한 번만 누르면 자기에게 안 들어감 (Doo 12/25) */
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
-    @Test fun healIsDoubleTap() {
+    @Test fun selfCastIsDoubleTap() {
         val s = service(); val p = Prefs(s)
-        for ((sp, x) in mapOf(Spot.TAB_RESET to 10, Spot.TALK_TAB to 20, Spot.HEAL to 50, Spot.GHEAL to 60)) { p.setKey(sp, Key.POS); p.setPos(sp, x / 100f, 0.5f) }
+        for ((sp, x) in mapOf(Spot.TAB_RESET to 10, Spot.TALK_TAB to 20, Spot.HEAL to 50, Spot.GHEAL to 60, Spot.DEBUFF_FIX to 70)) { p.setKey(sp, Key.POS); p.setPos(sp, x / 100f, 0.5f) }
         p.setPlace(Spot.GHEAL, 2, Key.POS)
         val sh = org.robolectric.Shadows.shadowOf(s as android.accessibilityservice.AccessibilityService)
         /** 터치마다 (자리, 누른 횟수) */
         fun go(sp: Spot): List<Pair<Int, Int>> {
             val from = sh.gesturesDispatched.size
-            val at = taps(s) { s.hunter.selfHeal(sp) }
+            val at = taps(s) { s.hunter.selfCast(sp) }
             return at.zip(sh.gesturesDispatched.drop(from).map { it.description().strokeCount })
         }
         check(go(Spot.HEAL) == listOf(10 to 1, 50 to 2))
         check(go(Spot.GHEAL) == listOf(20 to 1, 60 to 2, 10 to 1))
+        check(go(Spot.DEBUFF_FIX) == listOf(10 to 1, 70 to 2))
     }
 }
