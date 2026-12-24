@@ -732,7 +732,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         }
         // 축순: 떨어지기 전에 미리 (Doo 12/23)
         val scroll = counts["축순"]
-        val scrollNeed = if (scroll == null) 0 else buyNeed("축순", scrollSlot, scroll, pr.scrollMin, pr.buyCount)
+        val scrollNeed = if (scroll == null || scrollSlot == null) 0 else buyNeed("축순", scrollSlot, scroll, pr.scrollMin, pr.buyCount)
         if (items.isNotEmpty()) {
             setStatus("턴 ${turn + 1} · 주문서 구매 (${items.joinToString(" · ") { it.goods.label }})")
             if (!openBius("주문서 구매")) { noteFail("주문서 구매 실패 · 비우스 이동 실패 → 이번 구매 건너뜀"); closeWindows() }
