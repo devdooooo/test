@@ -87,10 +87,17 @@ class KeySetupTest {
         repeat(4) { tap("건너뛰기") }
         seen("소울  (10 / 12)"); tap("저장"); check(p.key(Spot.SOUL) == Key.NONE)
         tap("F3"); tap("저장"); seen("단축키를 골라 주세요."); tap("F5"); tap("저장"); check(p.placeText(Spot.GHEAL) == "F3 탭 F5")
-        tap("건너뛰기")
+        // 리무브 키를 저장하면 커스에 걸렸을 때 할 일도 물음
+        seen("리무브  (12 / 12)"); tap("F3"); tap("F6"); tap("저장"); check(p.placeText(Spot.DEBUFF_FIX) == "F3 탭 F6")
+        seen("커스에 걸리면 어떻게 할까요?"); seen("✓ 귀환"); picture("${size}5_커스")
+        tap("텔레포트 후 리무브"); check(p.debuffMode == 1)
         // 마지막 목록 → 틀린 줄을 눌러 고치면 다시 목록으로
         seen("설정 완료"); seen("F3 탭 F5"); picture("${size}4_목록")
         tap("고치기 귀환 주문서"); tap("F12"); tap("저장"); check(p.isOn(Spot.BUY_RET)); seen("설정 완료")
+        tap("고치기 리무브"); tap("저장"); seen("✓ 텔레포트 후 리무브"); tap("건너뛰기"); check(p.debuffMode == 1); seen("설정 완료")
+        tap("고치기 리무브"); tap("저장"); tap("귀환"); check(p.debuffMode == 0); seen("설정 완료")
+        p.debuffOn = false; tap("고치기 리무브"); tap("저장"); seen("디버프 감지가 꺼져"); picture("${size}6_감지꺼짐"); tap("건너뛰기"); p.debuffOn = true
+        tap("고치기 리무브"); tap("안 씀"); tap("저장"); seen("설정 완료"); check(p.key(Spot.DEBUFF_FIX) == Key.NONE)   // 안 쓰면 묻지 않음
         tap("완료"); check(!k.isOpen)
         // [종료]: 닫고, 저장한 것은 남음
         k.open(); tap("F1"); tap("F9"); tap("저장"); tap("F2"); tap("종료")

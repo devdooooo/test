@@ -187,7 +187,29 @@ class KeySetup(private val svc: TapService) {
         item.save(p, pick)
         DLog.i("[키설정] ${item.label} = $pick")
         done = "저장 완료: ${item.label} $pick"
-        next()
+        if (item == KeyItem.DEBUFF && !pick.off) showCurse() else next()
+    }
+
+    /** 리무브 키를 저장하면 이어서: 커스에 걸렸을 때 할 일 (설정 [디버프]와 같은 값 — Doo 12/24). 누르면 바로 저장 → 다음 */
+    private fun showCurse() {
+        val p = Prefs(svc)
+        slotViews.clear()
+        val col = column()
+        col.addView(text("커스에 걸리면 어떻게 할까요?", 23f, Color.WHITE, bold = true))
+        col.addView(text("✓ $done", 16f, GOOD, bold = true), gap(6))
+        if (!p.debuffOn) col.addView(text("지금은 디버프 감지가 꺼져 있어요. 설정 [디버프]에서 켜 주세요.", 16f, WARN, bold = true), gap(6))
+        for ((mode, label, help) in listOf(
+            Triple(1, "텔레포트 후 리무브", "자리를 옮겨 리무브를 쓰고 계속 사냥해요. 안 풀리면 귀환해요."),
+            Triple(0, "귀환", "바로 마을로 가요. 리무브는 쓰지 않아요."))) {
+            col.addView(choice(label, p.debuffMode == mode) {
+                p.debuffMode = mode
+                DLog.i("[키설정] 커스에 걸리면 = $label")
+                done = "저장 완료: 커스에 걸리면 $label"
+                next()
+            }, gap(12))
+            col.addView(text(help, 15f, SOFT), gap(4))
+        }
+        show(col, listOf(Btn("건너뛰기", GRAY_BG) { done = ""; next() }, Btn("종료", RED_BG) { close() }))
     }
 
     // ---------- 전체 목록 ----------
