@@ -568,6 +568,9 @@ abstract class VisionBase {
     /** 퀵슬롯 F[k] 칸 그림 */
     fun cropSlot(k: Int) = slotBox(k).let { b -> crop(b[0] - 2f, b[1] - 36f, b[0] + 70f, b[1] + 34f) }
 
+    /** 지금 열려 있는 퀵슬롯 탭 (1~3), 모르면 null */
+    fun slotTab(ctx: Context): Int? = brightAt(ctx, SlotTab.X, SlotTab.Y, SlotTab.W, SlotTab.H)?.let { SlotTab.read(it) }
+
     /** 퀵슬롯 전체 (F5~F12) 원본 화질 */
     fun cropSlots() = crop(1580f, 868f, 1892f, 1020f)
 
@@ -587,14 +590,25 @@ abstract class VisionBase {
     private fun grayAt(cx: Float, cy: Float, cw: Int, ch: Int, srcW: Int = cw, srcH: Int = ch, max: Boolean = false): PixelFont.Gray? {
         fun box(lm: Layout.M) = intArrayOf(Math.round(lm.x(cx)), Math.round(lm.y(cy)), Math.round(srcW * lm.s), Math.round(srcH * lm.s))
         // 퀵슬롯은 HP와 같은 화면에서 잘라 둔 것이 있으면 그것으로
-        val rgba = Cuts.piece(Cuts.SLOTS, ::box) ?: bitmapPiece(::box) ?: return null
-        val how = if (rgba.cols() >= cw) Imgproc.INTER_AREA else Imgproc.INTER_LINEAR
-        val small = Mat(); Imgproc.resize(rgba, small, Size(cw.toDouble(), ch.toDouble()), 0.0, 0.0, how); rgba.release()
-        val px = ByteArray(cw * ch * 4); small.get(0, 0, px); small.release()
+        val px = rgba(Cuts.piece(Cuts.SLOTS, ::box) ?: bitmapPiece(::box) ?: return null, cw, ch)
         return PixelFont.Gray(cw, ch, FloatArray(cw * ch) { i ->
             val r = px[i * 4].toInt() and 255; val g = px[i * 4 + 1].toInt() and 255; val b = px[i * 4 + 2].toInt() and 255
             (if (max) maxOf(r, g, b) else minOf(r, g, b)).toFloat()
         })
+    }
+
+    /** 조각을 [cw]×[ch] 로 맞춘 RGBA. [piece] 는 여기서 놓아 줌 */
+    private fun rgba(piece: Mat, cw: Int, ch: Int): ByteArray {
+        val how = if (piece.cols() >= cw) Imgproc.INTER_AREA else Imgproc.INTER_LINEAR
+        val small = Mat(); Imgproc.resize(piece, small, Size(cw.toDouble(), ch.toDouble()), 0.0, 0.0, how); piece.release()
+        return ByteArray(cw * ch * 4).also { small.get(0, 0, it); small.release() }
+    }
+
+    /** 복사해 둔 화면에서 기준 좌표 ([cx],[cy]) 부터 [w]×[h] 의 색 (R, G, B 순서) */
+    protected fun colorAt(ctx: Context, cx: Float, cy: Float, w: Int, h: Int): FloatArray? {
+        if (!init(ctx)) return null
+        val px = rgba(bitmapPiece { lm -> intArrayOf(Math.round(lm.x(cx)), Math.round(lm.y(cy)), Math.round(w * lm.s), Math.round(h * lm.s)) } ?: return null, w, h)
+        return FloatArray(w * h * 3) { (px[it / 3 * 4 + it % 3].toInt() and 255).toFloat() }
     }
 
     /** 복사해 둔 화면 전체에서 한 조각 (RGBA) */

@@ -25,8 +25,8 @@ class BluePotionTest {
     @Test fun emptyScreen() = assertEquals(BluePotion.State.UNKNOWN, eye.read(PixelFont.Gray(BluePotion.W, BluePotion.H, FloatArray(BluePotion.W * BluePotion.H))))
 
     @Test fun openTab() {
-        val want = names("tab.txt"); val im = images("tab.pgm", BluePotion.TAB_H)
+        val want = names("tab.txt"); val im = images("tab.pgm", SlotTab.H)
         assertEquals(want.size, im.size)
-        want.zip(im).forEach { (w, g) -> assertEquals(w[1], w[0].toIntOrNull(), BluePotion.openTab(g)) }
+        want.zip(im).forEach { (w, g) -> assertEquals(w[1], w[0].toIntOrNull(), SlotTab.read(g)) }
     }
 }
