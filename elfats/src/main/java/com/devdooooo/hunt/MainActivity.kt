@@ -107,6 +107,7 @@ class MainActivity : SettingsActivity() {
         swFolds += lastFold; keyItems += ::swShow
         title(soul, "함께 쓸 힐")
         pickOne(soul, listOf("일반 힐 2번", "익힐 1번"), p.mpCombo.coerceIn(0, 1)) { p.mpCombo = it }
+        num(soul, "소울 뒤 힐까지 (초)", p.soulHealSec) { p.soulHealSec = it.coerceIn(0, 30) }
         num(soul, "MP 부족 기준 (% 이하)", p.soulLowMp) { p.soulLowMp = it.coerceIn(0, 100) }
         num(soul, "MP 부족할 때 간격 (초)", p.soulLowSec) { p.soulLowSec = it.coerceIn(5, 600) }
         num(soul, "MP 여유 기준 (% 이상)", p.soulHighMp) { p.soulHighMp = it.coerceIn(0, 100) }

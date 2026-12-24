@@ -261,6 +261,8 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
     var soulHighMp: Int get() = i("soulHighMp", 80); set(v) = pi("soulHighMp", v)
     var soulHighSec: Int get() = i("soulHighSec", 50); set(v) = pi("soulHighSec", v)
     var soulMinHp: Int get() = i("soulMinHp", 60); set(v) = pi("soulMinHp", v)
+    /** 소울을 쓰고 이 초가 지나면 힐(익힐) (Doo 12/24) */
+    var soulHealSec: Int get() = i("soulHealSec", 1).coerceIn(0, 30); set(v) = pi("soulHealSec", v)
     /** 소울·힐 전체 켜기/끄기 (Doo 12/24). 힐을 끄면 소울 뒤에 쓰는 힐도 안 씀 */
     var soulOn: Boolean get() = b("soulOn", true); set(v) = pb("soulOn", v)
     var healOn: Boolean get() = b("healOn", true); set(v) = pb("healOn", v)

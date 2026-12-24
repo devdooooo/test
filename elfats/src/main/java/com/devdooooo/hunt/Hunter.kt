@@ -1393,6 +1393,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         // 요정: MP 관리 · 디버프
         val soulOn = pr.uses(Spot.SOUL); val healOn = pr.uses(Spot.HEAL); val fixOn = pr.isOn(Spot.DEBUFF_FIX)
         var lastSoul = now(); var lastHeal = 0L; var lastTimerHeal = now(); var souls = 0; var heals = 0
+        val useGheal = pr.mpCombo == 1 && pr.uses(Spot.GHEAL)
+        val soulHeal = SoulHeal(pr.soulHealSec * 1000L, (pr.soulMinHp - 15).coerceAtLeast(10))
         var lastFullDebuff = 0L; Debuff.reset()
         var lastArrowRead = 0L; var lowArrow = 0; var arrows = -1
         // 화살이 N초 동안 안 줄면(때릴 게 없음) 텔레포트 — 화살이 F1 탭에 있을 때만 (탭을 안 바꾸고 1초마다 읽음)
@@ -1500,7 +1502,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 continue
             }
             // 무기 손상도 → 손상되면 귀환 → 마을에서 숫돌 사서 수리
-            if (dmgOn && inAts && now() - lastDmg >= pr.dmgSec * 1000L) {
+            if (dmgOn && inAts && !soulHeal.waiting && now() - lastDmg >= pr.dmgSec * 1000L) {
                 lastDmg = now()
                 val d = checkDamage()
                 lastDmg = now()
@@ -1543,7 +1545,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
 
             // ---- MP 관리 ----
             //  · 소울 조합: MP ≤ 50% → 30초, MP ≥ 80% → 50초, 그 사이 → 40초마다 (HP가 넉넉할 때만)
-            //      소울 1번 + 힐 2번(F1 → F6 → 0.1초 → F6) 또는 소울 1번 + 익힐 1번
+            //      소울 1번 → N초 뒤 힐 2번(F1 → F6 → 0.1초 → F6) 또는 익힐 1번. 기다리는 동안에도 위의 감시는 계속
             //  · MP ≥ 80% → N초마다 힐 2번
             //  · HP 낮으면 힐 2번
             val comboSec = when {
@@ -1551,11 +1553,16 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 r.mp >= pr.soulHighMp -> pr.soulHighSec
                 else -> pr.soulSec
             }
-            if (soulOn && r.hp >= pr.soulMinHp && now() - lastSoul >= comboSec.coerceIn(5, 600) * 1000L) {
-                press(Spot.SOUL, 700)
-                val ghOn = pr.uses(Spot.GHEAL)
-                val how = if (pr.mpCombo == 1 && ghOn) { press(Spot.GHEAL, 700); "익힐" }
-                    else if (healOn) { healTwice(); "힐 2번" } else "힐 없음"
+            if (soulHeal.take(now(), r.hp)) {
+                if (useGheal) press(Spot.GHEAL, 700) else healTwice()
+                lastHeal = now(); lastTimerHeal = now()
+                continue
+            } else if (soulHeal.waiting) {
+                // 소울 뒤 힐을 기다리는 중 → 다른 소울·힐은 쉼 (아래 ATS 확인은 계속)
+            } else if (soulOn && r.hp >= pr.soulMinHp && now() - lastSoul >= comboSec.coerceIn(5, 600) * 1000L) {
+                press(Spot.SOUL, 300)
+                if (useGheal || healOn) soulHeal.souled(now() - 300)
+                val how = if (useGheal) "${pr.soulHealSec}초 뒤 익힐" else if (healOn) "${pr.soulHealSec}초 뒤 힐 2번" else "힐 없음"
                 lastSoul = now(); lastHeal = now(); lastTimerHeal = now(); souls++
                 if (souls == 1 || souls % 10 == 0) EventLog.add(svc, EventLog.Kind.MP, "소울 + $how (MP ${r.mp}% · HP ${r.hp}% · ${comboSec}초 간격) · 이번 사냥 ${souls}번")
                 continue
