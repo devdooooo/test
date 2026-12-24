@@ -16,6 +16,11 @@
     <uses-permission android:name="com.devdooooo.hunt.permission.BAR" />
     <queries>
         <package android:name="com.devdooooo.turnhunt" />
+        <!-- 홈 화면 앱 이름 (홈 화면에서는 바를 숨김) -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
     </queries>
 
     <application

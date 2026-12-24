@@ -4,6 +4,8 @@ import org.junit.Test
 
 /** 퍼플에서만 보이기 등 턴사냥 전용 시험 (바 모양 시험은 공통 BarTestBase) */
 class BarTest : BarTestBase() {
+    override fun inlineFront(s: TapService) { s.front.executor = java.util.concurrent.Executor { it.run() } }
+
     /** 퍼플에서만 보이기: 다른 앱·홈이면 숨고 돌아오면 보임, 알림창·키보드·팝업·모르는 창에는 그대로 */
     @Test fun onlyOnPurple() {
         println("==== 퍼플에서만")

@@ -55,6 +55,7 @@ class PurpleKeyRunner(private val svc: TapService) : PurpleKeys.Ui {
 
     /** 0.7초마다. 설정에서 눌렀거나, 퍼플 버튼을 한 번도 찾은 적이 없으면 게임 화면에서 확인 창을 띄움 */
     fun onTick() {
+        progress?.visibility = if (svc.front.hidesBar) View.GONE else View.VISIBLE   // 정리 중 홈으로 나가면 진행 글도 숨김
         if (running || checking) return
         if (isOpen) { if (svc.front.hidesBar || svc.hunter.running) close(); return }
         val wanted = askedAt != 0L && SystemClock.uptimeMillis() - askedAt < ASK_MS

@@ -100,6 +100,42 @@ abstract class BarTestBase {
         check(sent.`package` == "com.devdooooo.${App.otherId}" && sent.getBooleanExtra("running", false) && sent.getBooleanExtra("open", false))
     }
 
+    /** 홈 화면에서는 바·로그·이름표가 하나도 안 남음 — '퍼플에서만 표시'를 꺼도, 바를 다시 띄워도, 앱 이름을 못 읽어도 (Doo 12/24) */
+    @Test fun nothingOnHome() {
+        val home = "com.sec.android.app.launcher"
+        for (only in listOf(true, false)) for (running in listOf(false, true)) {
+            println("==== 퍼플에서만 $only · 동작 중 $running")
+            val s = service(); Prefs(s).purpleOnly = only
+            var front: List<String?> = listOf(P)
+            s.front.homePkgs = setOf(home); s.front.packages = { front }; inlineFront(s)
+            fun event(pkg: String, cls: String) {
+                val e = android.view.accessibility.AccessibilityEvent.obtain(android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
+                e.packageName = pkg; e.className = cls; s.onAccessibilityEvent(e)
+            }
+            fun go(name: String, f: List<String?>, pkg: String, cls: String = "$pkg.Main"): Int { front = f; event(pkg, cls); tick(1500); return show(name).size }
+            s.onServiceConnected0(); tick(50)
+            val j = kotlinx.coroutines.Job(); if (running) { setJob(s.hunter, j); s.refreshPlay() }
+            val on = if (running) 2 else 1
+            check(go("퍼플", listOf(P), P) == on)
+            s.showFound(mapOf(Key.F1 to Hit(500f, 500f, 1.0))); check(show("이름표").size == on + 1)
+            check(go("홈", listOf(home), home) == 0); check(s.front.blocksTap())
+            check(go("홈에서 알림창", emptyList(), "com.android.systemui") == 0)
+            check(go("퍼플로 돌아옴", listOf(P), P) == on); check(!s.front.blocksTap())
+            check(go("홈 + 시스템 창", listOf("com.android.systemui", home), home) == 0)
+            check(go("퍼플로 돌아옴", listOf(P), P) == on)
+            check(go("홈인데 이름을 못 읽음", listOf(null), home) == 0)
+            check(go("홈에서 토스트", listOf(null), s.packageName, "android.widget.Toast\$TN") == 0); tick(5000)
+            check(show("5초 뒤에도").isEmpty())
+            check(go("퍼플로 돌아옴 (이름 못 읽음)", listOf(null), P).let { tick(4000); show("4초 뒤").size } == on)
+            go("퍼플", listOf(P), P); front = listOf(home); event(home, home)
+            s.resetOverlay(); tick(1500); check(show("홈에서 다시 띄우기").isEmpty())
+            check(go("퍼플로 돌아옴", listOf(P), P) == on)
+            j.cancel(); s.hideOverlay(); tick(10)
+        }
+    }
+    /** 앞 화면을 따로 도는 스레드에서 읽는 앱은 시험에서 바로 읽게 */
+    protected open fun inlineFront(s: TapService) {}
+
     /** 로그창: 최대 10줄, 새것이 맨 위, 한 기록은 한 줄, 마지막 줄까지 다 보임 (Doo 12/23) */
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)   // 글자 폭을 실제로 잼
     @Test fun logTenRows() {

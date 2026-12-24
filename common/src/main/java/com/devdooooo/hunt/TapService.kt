@@ -119,7 +119,7 @@ abstract class TapService : AccessibilityService() {
         }, 300)
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = front.onEvent()
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) { front.noteEvent(event); front.onEvent() }
     override fun onInterrupt() {}
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
@@ -720,10 +720,19 @@ abstract class TapService : AccessibilityService() {
         }
     }
 
+    private val foundViews = ArrayList<View>()
+    private fun clearFound() {
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        foundViews.forEach { runCatching { wm.removeView(it) } }
+        foundViews.clear()
+    }
+
     /** 찾은 버튼 자리에 3초간 이름표 */
     internal fun showFound(found: Map<Key, Hit>) {
+        clearFound()
+        if (front.hidesBar) return
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        val views = found.map { (k, hit) ->
+        foundViews += found.map { (k, hit) ->
             val mv = MarkerView(this, k.label, 0xFF9BE7FF.toInt())
             val lp = WindowManager.LayoutParams(mv.w, mv.h, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
@@ -736,7 +745,8 @@ abstract class TapService : AccessibilityService() {
             runCatching { wm.addView(mv, lp) }
             mv
         }
-        h.postDelayed({ views.forEach { runCatching { wm.removeView(it) } } }, 3000)
+        val mine = foundViews.toList()
+        h.postDelayed({ if (foundViews.toList() == mine) clearFound() }, 3000)
     }
 
     fun hideOverlay() {
@@ -777,6 +787,7 @@ abstract class TapService : AccessibilityService() {
     /** 숨길지 보일지 다시 정함 (접힘 상태 포함) */
     internal fun applyVisible() {
         bar?.visibility = if (hideNow) View.INVISIBLE else View.VISIBLE
+        if (front.hidesBar) clearFound()
         applyFold()
     }
 

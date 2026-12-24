@@ -44,11 +44,10 @@ class Front(svc: TapService) : PurpleFront(svc) {
     /** 앱 창 정보는 그 앱이 답할 때까지 기다리므로 따로 도는 스레드에서 읽음 */
     private fun check() {
         if (busy) return
-        if (!Prefs(svc).purpleOnly) { set(State.GAME, ""); return }
         busy = true
         runCatching {
             executor.execute {
-                val (f, pkg) = runCatching { read() }.getOrDefault(State.KEEP to "")
+                val (f, pkg) = runCatching { if (Prefs(svc).purpleOnly) read() else if (atHome(packages())) State.OTHER to "홈" else State.GAME to "" }.getOrDefault(State.KEEP to "")
                 svc.h.post { busy = false; set(f, pkg) }
             }
         }.onFailure { busy = false }
@@ -66,6 +65,7 @@ class Front(svc: TapService) : PurpleFront(svc) {
 
     private fun read(): Pair<State, String> {
         val pkgs = packages()
+        if (atHome(pkgs)) return State.OTHER to "홈"
         if (pkgs.isEmpty()) return State.KEEP to ""   // 알림창이 화면을 덮음 · 화면 꺼짐
         if (pkgs.any { it?.startsWith(GAME_PKG) == true }) { gameSeen = true; return State.GAME to "" }
         // 퍼플 이름이 다른 기기: 이름을 한 번도 못 알아봤으면 캡처에 게임 화면이 읽힐 때 게임으로 봄.

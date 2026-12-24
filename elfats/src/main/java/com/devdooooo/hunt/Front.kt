@@ -1,5 +1,6 @@
 package com.devdooooo.hunt
 
+import android.graphics.Rect
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityWindowInfo
 
@@ -32,9 +33,15 @@ class Front(svc: TapService) : PurpleFront(svc) {
     @Volatile var away = false; private set
     /** 다른 앱으로 간 시각 (uptime) */
     var awayAt = 0L; private set
+    private var home = false
 
     private fun readPackages(): List<String?> {
-        val ws = runCatching { svc.windows }.getOrNull().orEmpty().filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+        val scr = Util.screenSize(svc); val b = Rect()
+        val ws = runCatching { svc.windows }.getOrNull().orEmpty().filter {
+            // 화면 절반을 넘는 창만 (홈 화면 위에 작게 뜬 퍼플(PIP)을 게임으로 보지 않게)
+            it.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
+                run { it.getBoundsInScreen(b); b.width().toLong() * b.height() * 2 > scr.x.toLong() * scr.y }
+        }
         names.keys.retainAll(ws.map { it.id }.toSet())
         return ws.map { w -> names[w.id] ?: runCatching { w.root?.packageName?.toString() }.getOrNull()?.also { names[w.id] = it } }
     }
@@ -44,10 +51,12 @@ class Front(svc: TapService) : PurpleFront(svc) {
         val t = SystemClock.uptimeMillis()
         if (!force && t - checkedAt < 150) return away
         checkedAt = t
-        if (!Prefs(svc).purpleOnly) { away = false; return false }
         val pk = packages()
+        home = atHome(pk)
         val top = pk.firstOrNull()
         val now: Boolean? = when {
+            home -> true
+            !Prefs(svc).purpleOnly -> false
             pk.any { it != null && isGame(it) } -> { gameSeen = true; false }
             pk.isEmpty() || top in SYSTEM -> null
             top == null -> false
@@ -65,7 +74,7 @@ class Front(svc: TapService) : PurpleFront(svc) {
     // ---------- 플로팅 바·터치에 쓰는 값 ----------
     /** 퍼플이 아닌 앱이 앞에 있어서 바를 숨김 */
     override var hidesBar = false; private set
-    /** [플로팅 바 다시 띄우기]를 누름 → 퍼플을 알아볼 때까지는 어디서든 보임 */
+    /** [플로팅 바 다시 띄우기]를 누름 → 퍼플을 알아볼 때까지는 홈 화면만 빼고 어디서든 보임 */
     private var forceShow = false
 
     override fun blocksTap() = check()
@@ -87,7 +96,7 @@ class Front(svc: TapService) : PurpleFront(svc) {
     private fun updateBar() {
         val away = check(force = true)
         if (!away) forceShow = false
-        val hide = away && !forceShow && SystemClock.uptimeMillis() - awayAt >= AWAY_HIDE_MS
+        val hide = away && (!forceShow || home) && SystemClock.uptimeMillis() - awayAt >= AWAY_HIDE_MS
         if (hide == hidesBar) return
         hidesBar = hide
         if (hide) svc.closePanels()
