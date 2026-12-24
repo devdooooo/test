@@ -1,0 +1,65 @@
+# 시험용: 요정사냥 [키보드로 누르기] 브랜치. 릴리즈하지 않음. hunt 에 합칠 때 이 파일은 뺄 것
+name: Build hunt-keyboard
+
+on:
+  push:
+    branches: [hunt-keyboard]
+
+permissions:
+  contents: write   # 시험 APK 를 hunt-keyboard-apk 브랜치에 올림
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.9" }
+      - name: Build both apps
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p ~/ks released
+          echo "$KEYSTORE_B64" | tr -d ' \n\r' | base64 -d > ~/ks/autotapper.jks
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          gh release download elfats-latest -p ElfATS.apk -D released
+          # 지금 배포 중인 것과 같은 빌드 번호 → 그 위에 설치되고, 다음 릴리즈로도 업데이트됨
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          CODE=$("$BT/aapt2" dump badging released/ElfATS.apk | grep -oP "versionCode='\K\d+" | head -1)
+          set -o pipefail
+          GITHUB_RUN_NUMBER=$CODE KS_PATH="$HOME/ks/autotapper.jks" KS_PASS=dudu-sign-key gradle --continue :elfats:assembleRelease :turnhunt:assembleRelease 2>&1 | tee build.log
+      - name: Report build errors
+        if: failure()
+        run: |
+          grep -E "^e: |error:|What went wrong|Test > .* FAILED|Test.* FAILED|Could not|minCompileSdk|IllegalState" -A2 build.log | head -45 | while IFS= read -r l; do echo "::error::$l"; done
+      - run: cp elfats/build/outputs/apk/release/elfats-release.apk ElfATS.apk
+      - name: Check update over released APK (build number aside)
+        run: |
+          python3 tools/check_update.py released/ElfATS.apk ElfATS.apk | tee check.txt || true
+          ls -l released/ElfATS.apk ElfATS.apk
+          ! grep "^✗" check.txt | grep -v "빌드 번호"
+      - name: Put APK on hunt-keyboard-apk branch
+        run: |
+          mkdir out && cp ElfATS.apk out/ElfATS-keyboard.apk && cd out
+          sha256sum ElfATS-keyboard.apk > sha256.txt
+          git init -q -b hunt-keyboard-apk
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add . && git commit -qm "시험 APK ${{ github.sha }}"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" hunt-keyboard-apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          curl -sSfL -o DuduKeyTest.apk https://raw.githubusercontent.com/${{ github.repository }}/keytest-apk/DuduKeyTest.apk
+      - name: KeyServer on emulator (Android 14)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          script: bash elfats/tools/keyserver_test.sh ElfATS.apk DuduKeyTest.apk

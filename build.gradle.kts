@@ -4,7 +4,7 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
     id("com.android.application") version "8.7.3" apply false
-    id("org.jetbrains.kotlin.android") version "2.0.21" apply false
+    id("org.jetbrains.kotlin.android") version "2.4.20" apply false
 }
 
 // 두 앱이 같이 쓰는 빌드 설정. 앱마다 다른 값(패키지 이름)은 앱 폴더의 build.gradle.kts

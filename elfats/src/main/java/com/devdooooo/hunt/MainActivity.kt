@@ -63,6 +63,7 @@ class MainActivity : SettingsActivity() {
         root = pages[1]
         // ---- 퍼플 버튼 ----
         purpleKeyCard()
+        if (Keyboard.supported) keyboardCard()
         val keyCard = card("퍼플 버튼")   // 항목마다 접고 펼침 (Doo 12/24)
         keyCard.addView(sub("항목을 눌러 펼친 뒤 골라요. 고르면 바로 저장돼요.\n쓰지 않으면 '안 씀'을 골라 주세요.\n* 표시는 꼭 필요한 버튼이에요.\n자동 구매 물건의 개수도 여기서 고른 칸을 보고 확인해요."))
         keyCard.addView(sub("게임 화면의 [키설정]에서 하나씩 쉽게 정할 수도 있어요."))
@@ -266,6 +267,26 @@ class MainActivity : SettingsActivity() {
 
     override fun onPause() { super.onPause(); Front.mainOpen = false }
     override fun onResume() { Front.mainOpen = true; super.onResume() }
+
+    /** 키보드로 누르기: 켜기 + 처음 한 번 연결 */
+    private fun keyboardCard() {
+        val c = fold("키보드로 누르기") { onOff(p.kbKeys) }
+        toggle(c, "키보드로 누르기", p.kbKeys) { p.kbKeys = it }
+        c.addView(sub("F1~F12와 Alt+G를 퍼플 버튼 대신 키보드 입력으로 눌러요.\n연결이 끊기면 퍼플 버튼을 누르니, 버튼은 지우지 말아 주세요."))
+        val state = sub("와이파이와 [무선 디버깅]이 켜져 있어야 해요.\n재부팅하면 [무선 디버깅]을 다시 켜 주세요.")
+        fun say(s: String) { state.text = s; Notice.show(this, s, long = true) }
+        title(c, "처음 한 번")
+        c.addView(sub("1. 아래 버튼을 누르고 [무선 디버깅]을 켜요. 허용 창에서 [항상 허용]을 체크해 주세요.\n2. [페어링 코드로 기기 페어링]을 눌러요.\n3. 위에 뜬 알림을 펼쳐 [코드 입력]에 숫자 6자리를 적고 [전송]을 눌러요."))
+        button(c, "처음 연결하기", primary = true) {
+            if (TapService.instance == null) { Notice.show(this, "먼저 접근성에서 ${App.title}을 켜 주세요"); return@button }
+            if (!getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()) { say("먼저 홈 탭에서 알림을 허용해 주세요"); return@button }
+            Keyboard.pair(this) { if (!isDestroyed) say(it) }
+            runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                .onFailure { say("설정에서 [개발자 옵션]을 먼저 켜 주세요") }
+        }
+        button(c, "연결 확인") { state.text = "확인 중…"; Keyboard.check(this) { if (!isDestroyed) say(it) } }
+        c.addView(state)
+    }
 
     /** 사냥터 설정: 사냥터 (일반 / PC방) → ATS 장소 (고른 사냥터에서 갈 수 있는 곳만) */
     private fun huntPlaceCard() {

@@ -182,7 +182,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         // 녹화 켜 둔 상태면 처음부터 한 사이클 끝날 때까지 녹화
         if (Recorder.armed && !Recorder.on) Recorder.start(svc)
         EventLog.add(svc, EventLog.Kind.START, "요정사냥 시작")
-        job = scope.launch {
+        val j = scope.launch {
             var connected = false
             while (true) {
                 val msg: String
@@ -219,6 +219,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 delay(3000)
             }
         }
+        job = j
+        // 멈추면 키보드 연결도 끊음 (그새 다시 시작했으면 둠)
+        j.invokeOnCompletion { if (job == null || job === j) Keyboard.release() }
     }
 
     /** 일반 모드 입장 연속 실패 횟수 */
@@ -318,7 +321,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     private suspend fun openTab(t: Int, after: Long = if (t == 1) TAB_GAP else 400) {
         val marker = Spot.TABS[t - 1]
         tabDirty = t != 1
-        if (p.key(marker) == Key.POS) svc.tapSpot(marker) else keyButton(fKey(t), "퀵슬롯 F$t 탭").let { svc.tap(it.x, it.y) }
+        if (p.key(marker) == Key.POS) svc.tapSpot(marker) else pressKey(fKey(t), "퀵슬롯 F$t 탭")
         pause(after)
     }
 
@@ -371,12 +374,32 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     }
 
     /** 행동의 단축키만 누름 (탭은 부른 쪽에서) */
+    /**
+     * 퍼플 키 누르기. [키보드로 누르기]를 켜고 연결돼 있으면 키보드 입력으로, 아니면 퍼플 버튼을 터치 (Doo 12/25).
+     * [twice] = 두 번 (자기에게 마법 쓰기)
+     */
+    internal suspend fun pressKey(k: Key, what: String, twice: Boolean = false) {
+        if (p.kbKeys && Keyboard.canSend(k)) {
+            // 키는 앞에 있는 앱으로 가므로 터치와 같은 때만 보냄
+            if (Keyboard.connected && !svc.canTapNow()) { DLog.i("  키보드 안 누름(퍼플·가로·화면켜짐·잠금해제 아님) ${k.label}"); return }
+            // 퍼플에 버튼이 없으면 터치로 대신할 수 없으니 한 번 더 연결해 봄
+            if (!Keyboard.connected && k !in keys) Keyboard.connect(svc)
+            when (Keyboard.send(k, if (twice) 2 else 1)) {
+                Sent.OK -> { DLog.i("  키보드 ${k.label}" + if (twice) " 두 번" else ""); return }
+                // 눌렸는지 모를 때: ATS는 한 번 더 누르면 도로 꺼지므로 두고, 켜졌는지는 부른 쪽이 화면으로 봄
+                Sent.MAYBE -> if (k == Key.ALTG) return
+                Sent.NO -> {}
+            }
+        }
+        val h = keyButton(k, what)
+        if (twice) svc.doubleTap(h.x, h.y) else svc.tap(h.x, h.y)
+    }
+
     private suspend fun tapKey(s: Spot) {
         val k = p.key(s)
         if (k == Key.POS) { DLog.i("  [${s.short}] 위치 마커"); svc.tapSpot(s); return }
-        val h = keyButton(k, s.label)
         DLog.i("  [${s.short}] 퍼플 ${k.label}")
-        svc.tap(h.x, h.y)
+        pressKey(k, s.label)
     }
 
     /** 화면이 끊겨 안 보일 때 [키설정]의 귀환 주문서 칸으로 귀환 (Doo 12/23). 요정사냥은 여관열쇠를 안 씀 (Doo 12/24) */
@@ -386,8 +409,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     private suspend fun pressBer(why: String): Boolean = try {
         val tab = p.stTab(Stock.RET); val slot = p.stSlot(Stock.RET)
         openTab(tab)
-        val h = keyButton(fKey(slot), "귀환 주문서")
-        svc.tap(h.x, h.y)
+        pressKey(fKey(slot), "귀환 주문서")
         DLog.i("  $why → 귀환 주문서 누름 (F$tab 탭 F$slot)")
         true
     } catch (e: CancellationException) { throw e
@@ -486,7 +508,15 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val used = Spot.values().filter { it.isAction && it != Spot.INVEN && it !in Spot.TABS && p.uses(it) }
         val tabs = (used.filter { it in Spot.SLOT_TAB }.map { p.tab(it) } + Stock.values().map { p.stTab(it) } + 1).filter { p.key(Spot.TABS[it - 1]) != Key.POS }.map { fKey(it) }
         val needKeys = (used.map { p.key(it) }.filter { it.tpl != null } + tabs).toSet()
-        val lost = needKeys.filter { it !in keys }
+        val typed = if (p.kbKeys) {
+            setStatus("키보드 연결 중…")
+            val ok = Keyboard.hold(svc)
+            if (!ok) Notice.show(svc, "키보드 연결 안 됨 → 퍼플 버튼을 눌러요. [무선 디버깅]을 켜 주세요", long = true)
+            ok
+        } else false
+        val lost = needKeys.filter { it !in keys && !(typed && Keyboard.canSend(it)) }
+        if (typed) needKeys.filter { it !in keys && Keyboard.canSend(it) }.takeIf { it.isNotEmpty() }
+            ?.let { DLog.i("  퍼플에 없는 버튼 ${it.joinToString(" ") { k -> k.label }} → 키보드 연결이 끊기면 못 누름") }
         if (lost.isNotEmpty()) {
             throw Stop("퍼플 버튼을 못 찾았어요: ${lost.joinToString(", ") { it.label }}. 퍼플 버튼 배치를 확인하거나 설정에서 다른 키를 골라 주세요")
         }
@@ -1793,7 +1823,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val k = p.key(s)
         if (k == Key.NONE) return
         if (s in Spot.SLOT_TAB && (k.slot != null || k == Key.POS)) openTab(p.tab(s))
-        if (k == Key.POS) svc.doubleTapSpot(s) else keyButton(k, s.label).let { DLog.i("  [${s.short}] 퍼플 ${k.label} 더블 터치"); svc.doubleTap(it.x, it.y) }
+        if (k == Key.POS) svc.doubleTapSpot(s) else { DLog.i("  [${s.short}] 퍼플 ${k.label} 두 번"); pressKey(k, s.label, twice = true) }
         pause(250)   // 두 번째 터치가 끝날 때까지 (0.19초)
         if (tabDirty) tabReset()
         pause((after - 250).coerceAtLeast(0))

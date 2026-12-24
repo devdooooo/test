@@ -264,6 +264,8 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
     /** 소울을 쓰고 이 초가 지나면 익힐 / 일반 힐 (Doo 12/24, 조합마다 따로) */
     var soulGhealSec: Int get() = i("soulGhealSec", 1).coerceIn(0, 30); set(v) = pi("soulGhealSec", v)
     var soulHealSec: Int get() = i("soulHealSec", 1).coerceIn(0, 30); set(v) = pi("soulHealSec", v)
+    /** 퍼플 버튼 터치 대신 키보드 입력으로 누르기 ([Keyboard]). 무선 디버깅 연결이 필요해 처음에는 꺼짐 (Doo 12/25) */
+    var kbKeys: Boolean get() = b("kbKeys", false); set(v) = pb("kbKeys", v)
     /** 소울 세트(소울 + 뒤의 힐)와 힐 옵션 켜기/끄기 (Doo 12/24). 서로 별개 — 힐을 꺼도 소울 세트의 힐은 나감 */
     var soulOn: Boolean get() = b("soulOn", true); set(v) = pb("soulOn", v)
     var healOn: Boolean get() = b("healOn", b("healHpOn", true)); set(v) = pb("healOn", v)
