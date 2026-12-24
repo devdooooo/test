@@ -38,7 +38,7 @@ abstract class SettingsActivity : Activity() {
     protected abstract val barHiddenText: String
     /** 화면의 상태 글을 새로 고칠 때 앱 전용 글도 */
     protected open fun onRefresh() {}
-    /** [플로팅 바 다시 띄우기]를 누른 뒤 안내 */
+    /** [플로팅 바]를 누른 뒤 안내 */
     protected open fun barReopenedText() = "화면 위쪽 가운데에 띄웠어요"
 
     // ---- 색 (앱 아이콘과 같은 계열, AppSpec.theme) ----
@@ -189,7 +189,7 @@ abstract class SettingsActivity : Activity() {
         PermissionList.Item("접근성", "필수 · 화면 누르기", PermissionList.state(a11y, need = true)) { openSetup(if (p.setupStep <= 1) 1 else 3) },
         if (Build.VERSION.SDK_INT >= 33) PermissionList.Item("제한된 설정 허용", "앱 정보의 오른쪽 위 ⋮ 에서 확인", PermissionList.State.UNKNOWN) { openSetup(2) } else null,
         PermissionList.Item("알림", "사냥이 멈추면 알림", PermissionList.state(notiOn(), need = true)) { openSetup(4) },
-        PermissionList.Item("알림 접근", "선택 · 공격 알림이 오면 텔레포트", PermissionList.state(AttackNoti.allowed(this), need = p.attackTele)) { openNotiAccess() },
+        PermissionList.Item("알림 접근", if (p.attackTele) "필요 · 공격 알림이 오면 텔레포트" else "선택 · 공격 알림이 오면 텔레포트", PermissionList.state(AttackNoti.allowed(this), need = p.attackTele)) { openNotiAccess() },
         PermissionList.Item("앱 설치 허용", "선택 · 앱 안에서 업데이트", PermissionList.state(Updater.canInstall(this), need = false)) {
             runCatching { Updater.openInstallPermission(this) }.onFailure { Notice.show(this, "그 화면을 열 수 없어요. 설정에서 직접 찾아 주세요", long = true) }
         },
@@ -648,9 +648,21 @@ abstract class SettingsActivity : Activity() {
                 LinearLayout.LayoutParams(px(40), px(40)).apply { rightMargin = px(12) })
             addView(LinearLayout(this@SettingsActivity).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(TextView(this@SettingsActivity).apply { text = App.title; textSize = 20f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD })
+                // 좁은 화면·큰 글자에서는 제목이 두 줄로 나뉘지 않고 작아짐
+                addView(TextView(this@SettingsActivity).apply {
+                    text = App.title; textSize = 20f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD; maxLines = 1; gravity = Gravity.CENTER_VERTICAL
+                    setAutoSizeTextTypeUniformWithConfiguration(px(11), textSize.toInt().coerceAtLeast(px(12)), 1, android.util.TypedValue.COMPLEX_UNIT_PX)
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (28 * resources.displayMetrics.scaledDensity).toInt()))
                 addView(TextView(this@SettingsActivity).apply { text = "$subtitle · v${Updater.currentName(this@SettingsActivity)}"; textSize = 12f; setTextColor(0xCCFFFFFF.toInt()) })
-            })
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            // 제목 오른쪽 작은 버튼: 어느 탭에서나 바로 띄움 (Doo 12/25)
+            addView(TextView(this@SettingsActivity).apply {
+                text = "플로팅 바"; textSize = 13f; maxLines = 1; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
+                setTextColor(ACCENT_DARK); contentDescription = "플로팅 바 띄우기"
+                background = GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = 18 * dp }
+                setPadding(px(12), 0, px(12), 0)
+                setOnClickListener { reopenBar() }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, px(36)).apply { leftMargin = px(10) })
         }
         val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -693,6 +705,12 @@ abstract class SettingsActivity : Activity() {
         button(body, "🔑 인증하기", primary = true) { startActivity(Intent(this, LicenseActivity::class.java)) }
     }
 
+    private fun reopenBar() {
+        val svc = TapService.instance
+        if (svc == null) Notice.show(this, "접근성을 먼저 켜 주세요")
+        else { svc.resetOverlay(); Notice.show(this, barReopenedText()); refresh() }
+    }
+
     /** 홈 탭의 공통 카드: 지금 상태(업데이트) · 처음 설정 */
     protected fun addHomeCards() {
         // ---- 인증이 필요할 때만 보이는 한 줄 (누르면 맨 아래 인증 카드로) ----
@@ -719,11 +737,6 @@ abstract class SettingsActivity : Activity() {
         (setup.parent as LinearLayout).let { it.addView(permList, it.indexOfChild(setup)) }   // 접는 칸 밖이라 접어도 보임
         setup.addView(setupGuide)
         setup.addView(sub("▶ 를 누르고 화면 녹화 창이 나오면 '전체 화면'을 허용해 주세요."))
-        button(setup, "플로팅 바 다시 띄우기") {
-            val svc = TapService.instance
-            if (svc == null) Notice.show(this, "접근성을 먼저 켜 주세요")
-            else { svc.resetOverlay(); Notice.show(this, barReopenedText()) }
-        }
     }
 
     /** 문제 신고 카드 (기록 탭) */

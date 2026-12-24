@@ -201,7 +201,7 @@ class MainActivity : SettingsActivity() {
 
     override val subtitle = "리니지 클래식 ATS 턴사냥"
     override fun barShownText() = if (p.purpleOnly) "✓ 플로팅 바 켜짐 (퍼플에서만 표시)" else "✓ 플로팅 바 켜짐"
-    override val barHiddenText = "플로팅 바 꺼짐 · 아래 [플로팅 바 다시 띄우기]"
+    override val barHiddenText = "플로팅 바 꺼짐 · 맨 위 [플로팅 바]를 눌러 주세요"
     override fun barReopenedText() = if (p.purpleOnly) "퍼플을 열면 화면 위쪽 가운데에 나와요" else super.barReopenedText()
     override val tabs = listOf("🏠" to "홈", "🎮" to "퍼플 버튼", "⚙️" to "사냥 설정", "📊" to "기록", "🖼️" to "이미지")
 

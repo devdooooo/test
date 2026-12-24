@@ -62,8 +62,9 @@ class SetupGuideTest {
         fun opened(name: String): String? { row(name).performClick(); return shadowOf(a).nextStartedActivity?.action }
         s.tab(0); s.card("처음 설정").let { c -> if (s.all(c).any { it is SetupGuide }) s.fold(c, "처음 설정") }
         check(s.all(a.window.decorView).none { it is SetupGuide }) { "카드가 안 접힘" }
+        for (t in listOf(1, 0)) { s.tab(t); check(s.all(a.window.decorView).count { it.contentDescription == "플로팅 바 띄우기" && it.hasOnClickListeners() } == 1) { "플로팅 바 버튼이 안 보임" } }
         while (shadowOf(a).nextStartedActivity != null) Unit
-        check(state("접근성") == "✗ 꺼짐" && state("제한된 설정 허용") == "직접 확인" && state("알림 접근") == "꺼짐")
+        check(state("접근성") == "✗ 꺼짐" && state("제한된 설정 허용") == "직접 확인" && state("알림 접근") == "✗ 꺼짐")   // 공격 알림 텔레포트가 처음부터 켜져 있어 필요한 권한
         check(opened("접근성") == Settings.ACTION_ACCESSIBILITY_SETTINGS)
         check(opened("제한된 설정 허용") == Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
         check(opened("알림 접근") == Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
