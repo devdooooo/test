@@ -2,16 +2,36 @@ package com.devdooooo.hunt
 
 // 공간의 일그러짐 입장에서 '지금 누를지'를 정하는 부분 (화면·폰 없이 시험할 수 있게 따로 둠)
 
-/** 자리가 이만큼 넉넉하면(가림·가장자리에서 떨어진 거리, 타원 중 보이는 비율) 한 번만 보고 바로 누름 */
+/** 이름표가 흐려도 자리가 이만큼 넉넉하면(가림·가장자리에서 떨어진 거리, 타원 중 보이는 비율) 두 장만 보고 누름 */
 const val PORTAL_WIDE_FREE = 30f
 const val PORTAL_WIDE_VIS = 0.5f
 
+/** 이름표 글자가 이만큼 또렷하면(흐리게 해서 비교하지 않고) 한 장만 보고 바로 누름 */
+const val PORTAL_CLEAR_LABEL = 0.6
+
+/** 누른 뒤 이만큼 기다려도 대화창이 없으면 터치가 씹힌 것 → 다른 자리를 누름 (실측: 열릴 때는 0.38~0.63초) */
+const val PORTAL_OPEN_MS = 700L
+
 /**
  * 고른 자리를 지금 눌러도 되는지. [free] < [min] 이면 다 가려진 것 → 안 누름.
- * 넉넉하면 바로, 좁으면 바로 앞 화면에서도 비어 있었을 때만([okBefore]) — 지나가는 몹을 누르지 않게
+ * 이름표가 또렷하면([clear]) 바로. 흐리면 엉뚱한 곳일 수 있어 넉넉할 때나, 바로 앞 화면에서도 비어 있었을 때만([okBefore])
  */
-fun portalTapNow(free: Float, vis: Float, min: Float, okBefore: Boolean): Boolean =
-    free >= min && (okBefore || (free >= PORTAL_WIDE_FREE && vis >= PORTAL_WIDE_VIS))
+fun portalTapNow(free: Float, vis: Float, min: Float, okBefore: Boolean, clear: Boolean = false): Boolean =
+    free >= min && (clear || okBefore || (free >= PORTAL_WIDE_FREE && vis >= PORTAL_WIDE_VIS))
+
+/** 포탈 앞에서 걸린 시간 (로그용). 도착한 때부터 셈 */
+class PortalClock {
+    private var from = 0L; private var tap = 0L; private var open = 0L
+    fun arrived(now: Long) { from = now; tap = 0; open = 0 }
+    fun tapped(now: Long) { if (tap == 0L) tap = now }
+    fun opened(now: Long) { open = now }
+    /** 도착을 못 봤으면(포탈 앞에서 바로 시작) null */
+    fun text(now: Long): String? {
+        if (from == 0L || tap == 0L || open == 0L) return null
+        fun s(t: Long) = "%.2f".format(java.util.Locale.US, (t - from) / 1000f)
+        return "포탈 시간: 도착 → 누름 ${s(tap)} · 대화창 ${s(open)} · 내딛음 ${s(now)}초".also { from = 0 }
+    }
+}
 
 /**
  * '발을 내딛는다'를 누른 뒤: 대화창이 닫혔으면 GONE, 그대로면 [RETAP]ms 뒤 한 번 더 누름(AGAIN), 그래도 그대로면 STUCK.

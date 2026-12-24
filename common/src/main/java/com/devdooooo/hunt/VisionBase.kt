@@ -343,28 +343,32 @@ abstract class VisionBase {
     fun toCanon(dx: Float, dy: Float): Pair<Float, Float> = frameMap.let { it.cx(dx) to it.cy(dy) }
 
     // 기준값 (2340 기준, 녹화 실측 낮·밤 같음 — 요정사냥 d176b43과 같은 값)
-    protected val PT_OFF_X = 75f        // 이름표 왼쪽 위 → 타원 가운데
+    protected val PT_OFF_X = 81f        // 이름표 왼쪽 위 → 타원 가운데
 
-    protected val PT_OFF_Y = 185f
-    protected val PT_RX = 68.0          // 타원 반지름 (실측 80×105 의 85%, 가장자리 빼고)
-    protected val PT_RY = 89.0
+    protected val PT_OFF_Y = 188f
+    // 원이 보이는 끝까지 눌러짐 (Doo 12/24) → 바깥 고리 크기 그대로. 포탈은 오른쪽 아래로 기울어져 있음 (낮·밤 녹화 4개 실측)
+    protected val PT_RX = 74.0          // 타원 반지름
+    protected val PT_RY = 114.0
+    protected val PT_TILT = -22.0       // 기울기 (도, OpenCV 방향)
+    protected val PT_HW = 95            // 잘라 볼 자리의 반 너비·반 높이 (기울어진 타원이 다 들어감)
+    protected val PT_HH = 120
     protected val PT_DARK = 45          // 타원 안 밝기 중간값보다 이만큼 어두우면 가림
     protected val PT_SAT = 90           // 채도(HSV S)가 이보다 크면 가림 (보라 소용돌이는 제외)
     protected val PT_MOVE = 35          // 두 화면 밝기 차이가 이보다 크면 움직이는 것 (몬스터·캐릭터)
     protected val PT_GROW = 25.0        // 가린 곳을 이만큼(지름) 넓혀서 뺌
     protected val PT_AVOID = 24         // 눌렀는데 안 열린 자리 둘레로 이만큼(반지름) 뺌
-    val PT_MIN_FREE = 14f     // 누를 자리가 가림·가장자리에서 이만큼도 안 떨어지면 '다 가려짐'
+    val PT_MIN_FREE = 10f     // 누를 자리가 가림(넓힌 것)·원 끝에서 이만큼도 안 떨어지면 '다 가려짐'
 
     /**
      * 이름표 기준 일그러짐 타원 안에서 가려지지 않은 가장 안쪽 자리.
-     * a, b = 0.15초 이상 간격의 컬러(RGB) 기준 화면 (colorCanon), la, lb = 각 화면의 이름표 왼쪽 위(기준 좌표).
+     * b = 지금 컬러(RGB) 기준 화면 (colorCanon), lb = 그 화면의 이름표 왼쪽 위(기준 좌표).
+     * a, la = 0.15초 이상 앞선 화면 (있으면 움직임도 봄, 없으면 null — 한 장만으로 고름).
      * 가림 = (밤낮 상관없이) 타원 밝기 중간값보다 많이 어두움 | 채도 높음 (보라색은 제외) | 두 화면 사이 움직임.
      * 남은 곳에서 거리 변환이 가장 큰 점 = 몬스터·가장자리에서 가장 먼 점.
      * avoid = 눌렀는데 대화창이 안 열린 자리들 (이름표 기준) — 색으로 못 알아본 몹이 덮고 있었을 수 있어 빼고 고름
      */
-    fun portalPick(a: Mat, la: Pair<Float, Float>, b: Mat, lb: Pair<Float, Float>, avoid: List<Pair<Float, Float>> = emptyList()): PortalPick? {
-        val pad = 22
-        val hw = (PT_RX / 0.85).toInt() + pad / 2; val hh = (PT_RY / 0.85).toInt() + pad / 2
+    fun portalPick(a: Mat?, la: Pair<Float, Float>?, b: Mat, lb: Pair<Float, Float>, avoid: List<Pair<Float, Float>> = emptyList()): PortalPick? {
+        val hw = PT_HW; val hh = PT_HH
         fun rect(img: Mat, l: Pair<Float, Float>): Rect? {
             val cx = Math.round(l.first + PT_OFF_X); val cy = Math.round(l.second + PT_OFF_Y)
             val x0 = cx - hw; val y0 = cy - hh
@@ -372,7 +376,7 @@ abstract class VisionBase {
             return Rect(x0, y0, 2 * hw, 2 * hh)
         }
         val rb = rect(b, lb) ?: return null
-        val ra = rect(a, la)
+        val ra = if (a != null && la != null) rect(a, la) else null
         val w = rb.width; val h = rb.height; val n = w * h
         val cb = Mat(); Mat(b, rb).copyTo(cb)
         val gb = Mat(); Imgproc.cvtColor(cb, gb, Imgproc.COLOR_RGB2GRAY)
@@ -380,11 +384,11 @@ abstract class VisionBase {
         val pix = ByteArray(n * 3); cb.get(0, 0, pix)
         val gB = ByteArray(n); gb.get(0, 0, gB)
         val hs = ByteArray(n * 3); hsv.get(0, 0, hs)
-        val gA = if (ra != null) { val ca = Mat(); Mat(a, ra).copyTo(ca); val g = Mat(); Imgproc.cvtColor(ca, g, Imgproc.COLOR_RGB2GRAY)
+        val gA = if (a != null && ra != null) { val ca = Mat(); Mat(a, ra).copyTo(ca); val g = Mat(); Imgproc.cvtColor(ca, g, Imgproc.COLOR_RGB2GRAY)
             ByteArray(n).also { g.get(0, 0, it); ca.release(); g.release() } } else null
         listOf(cb, gb, hsv).forEach { it.release() }
         val ell = Mat.zeros(h, w, CvType.CV_8U)
-        Imgproc.ellipse(ell, org.opencv.core.Point(w / 2.0, h / 2.0), Size(PT_RX, PT_RY), 0.0, 0.0, 360.0, org.opencv.core.Scalar(255.0), -1)
+        Imgproc.ellipse(ell, org.opencv.core.Point(w / 2.0, h / 2.0), Size(PT_RX, PT_RY), PT_TILT, 0.0, 360.0, org.opencv.core.Scalar(255.0), -1)
         val eB = ByteArray(n); ell.get(0, 0, eB)
         // 타원 안 밝기 중간값 (밤이면 낮아짐)
         val hist = IntArray(256); var cnt = 0

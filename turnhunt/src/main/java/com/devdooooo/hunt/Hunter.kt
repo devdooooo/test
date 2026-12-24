@@ -803,10 +803,11 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 }
                 if (bought || !p.autoBuy) svc.doubleTapSpot(Spot.BOOKMARK) else return@repeat
             }
-            // 존 글자가 바뀌면 이동 끝. 노멀존은 바로 진행: 포탈 앞엔 적이 기다리고, 이전 화면이 남아 있어도 이름표가 두 장에서 보여야 누름 (예전: 0.4초 확인 + 0.4초 고정)
+            // 존 글자가 바뀌면 이동 끝. 노멀존은 바로 진행: 포탈 앞엔 적이 기다리고, 이전 화면이 남아 있어도 이름표가 또렷해야(흐리면 두 장에서 보여야) 누름 (예전: 0.4초 확인 + 0.4초 고정)
             // 전투존은 '이미 사냥터 안'으로 보고 입장을 건너뛰므로 잠깐 더 확인
             CaptureService.fastUntil = realNow() + 20_000   // 도착부터 입장까지는 화면을 자주 읽음
             if (waitFor(10_000, 150) { CaptureService.wantAt = realNow(); it.zone == Zone.NORMAL || it.zone == Zone.COMBAT }) {
+                portalClock.arrived(now())
                 if (CaptureService.reading?.zone == Zone.COMBAT) pause(400)
                 return
             }
@@ -1023,6 +1024,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 //  대화창이 닫힌 것을 보고 바로 ATS 켜기 → 'ATS 남은시간' 글자가 보이면 ATS 사냥터 입장 확인 → 곧바로 텔레포트
                 // [시간 필요] 누른 뒤 0.55초: 이동 직전에 누르면 씹힘. 아래에서 2.15초 지나도 안 켜지면 한 번 더 누름 (같은 키라 연달아 누르면 꺼짐)
                 confirmStep(550)
+                portalClock.text(now())?.let { DLog.i("  $it") }
                 setStatus("턴 ${turn + 1} · ATS 켜기 → 남은시간 확인")
                 val atsAt = now()
                 press(Spot.ATS, 100)
@@ -1118,10 +1120,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
 
     /**
      * 공간의 일그러짐 열기 — 포탈 앞엔 적이 늘 기다리니 오래 머물지 않음 (Doo):
-     *  1) 이름표로 타원 자리를 잡고, 화면 2장을 비교해 몬스터·캐릭터에 가린 곳(어두움·진한 색·움직임)을 뺀 뒤
-     *     가장자리·가림에서 가장 먼 점을 고름 (Vision.portalPick)
-     *  2) 자리가 넉넉하면 바로 누름. 좁으면 다음 화면으로 한 번 더 골라서 그때도 비어 있으면 누름 (portalTapNow)
-     *  3) 1초 안에 대화창 제목이 안 뜨면 그 자리는 빼고 다른 자리를 누름 (최대 3번, 약 4초)
+     *  1) 이름표로 기울어진 원 자리를 잡고, 몬스터·캐릭터에 가린 곳(어두움·진한 색, 두 장이면 움직임도)을 뺀 뒤
+     *     원이 보이는 끝까지 중에서 가림·끝에서 가장 먼 점을 고름 (Vision.portalPick)
+     *  2) 이름표가 또렷하면 한 장만 보고 바로 누름. 흐리면 두 장 이상 보고 누름 (portalTapNow)
+     *  3) 0.7초 안에 대화창 제목이 안 뜨면 그 자리는 빼고 다른 자리를 누름 (최대 3번, 약 4초)
      *  4) 그래도 안 되면 false → 바로 귀환 → 축순으로 다시 (최대 3번, enter())
      */
     private suspend fun openPortal(): Boolean {
@@ -1141,8 +1143,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         return false
     }
 
-    private class PFrame(val img: org.opencv.core.Mat, val lbl: Pair<Float, Float>)
+    /** [clear] = 이름표 글자가 또렷함 (흐리게 비교해서 겨우 찾은 게 아님) */
+    private class PFrame(val img: org.opencv.core.Mat, val lbl: Pair<Float, Float>, val clear: Boolean)
     private var portalLabelSeen = false
+    private val portalClock = PortalClock()
 
     /** 새 화면 한 장 + 그 화면의 이름표 (기준 좌표). 이름표가 없으면 null. [useNow] = 새 화면을 기다리지 않고 지금 있는 화면부터 */
     private suspend fun portalFrame(minGap: Long, useNow: Boolean = false): PFrame? {
@@ -1150,14 +1154,15 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         CaptureService.wantAt = t0
         while (now() - t0 < 600 && (CaptureService.seq == s0 || now() - t0 < minGap)) pause(30)
         return withContext(Dispatchers.Default) {
-            val l = Vision.portalLabels(svc).firstOrNull() ?: Vision.portalLabels(svc, wide = true).firstOrNull() ?: return@withContext null
+            val sharp = Vision.portalLabels(svc).firstOrNull()
+            val l = sharp ?: Vision.portalLabels(svc, wide = true).firstOrNull() ?: return@withContext null
             val lc = Vision.toCanon(l.left, l.top)
             val img = Vision.colorCanon(svc) ?: return@withContext null
-            PFrame(img, lc)
+            PFrame(img, lc, sharp != null && sharp.score >= PORTAL_CLEAR_LABEL)
         }
     }
 
-    /** 가린 곳을 뺀 자리를 골라 누름 (넉넉하면 화면 두 장, 좁으면 세 장) → 대화창 확인. 최대 3번 누름, 약 4초 */
+    /** 가린 곳을 뺀 자리를 골라 누름 (이름표가 또렷하면 화면 한 장, 흐리면 두세 장) → 대화창 확인. 최대 3번 누름, 약 4초 */
     private suspend fun tapPortal(): Boolean {
         portalLabelSeen = false
         val t0 = now(); val end = t0 + 4000
@@ -1168,7 +1173,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             while (now() < end && taps < 3) {
                 val f = portalFrame(if (prev == null) 0 else 150, useNow = first); first = false
                 // 대화창이 늦게 떴으면 또 누르지 않음
-                if (taps > 0 && seen("PORTAL_TITLE")) { f?.img?.release(); DLog.i("  일그러짐 대화창이 늦게 열림"); return true }
+                if (taps > 0 && seen("PORTAL_TITLE")) { f?.img?.release(); portalClock.opened(now()); DLog.i("  일그러짐 대화창이 늦게 열림"); return true }
                 if (f == null) {
                     prev?.img?.release(); prev = null; okBefore = false
                     // 도착 직후엔 이전 화면·이름표 없는 화면이 잠깐 올 수 있음 → 1.5초는 더 봄
@@ -1177,25 +1182,25 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 }
                 portalLabelSeen = true
                 val p0 = prev; prev = f
-                if (p0 == null) continue
+                if (p0 == null && !f.clear) continue
                 val pk = withContext(Dispatchers.Default) {
                     // 안 열린 자리를 빼고, 남는 데가 없으면 그냥 가장 나은 자리
-                    val other = if (missed.isEmpty()) null else Vision.portalPick(p0.img, p0.lbl, f.img, f.lbl, missed)?.takeIf { it.free >= Vision.PT_MIN_FREE }
-                    other ?: Vision.portalPick(p0.img, p0.lbl, f.img, f.lbl)
+                    val other = if (missed.isEmpty()) null else Vision.portalPick(p0?.img, p0?.lbl, f.img, f.lbl, missed)?.takeIf { it.free >= Vision.PT_MIN_FREE }
+                    other ?: Vision.portalPick(p0?.img, p0?.lbl, f.img, f.lbl)
                 }
-                p0.img.release()
+                p0?.img?.release()
                 DLog.i("  누를 자리 ${Vision.last["PICK"]}")
                 if (pk == null || pk.free < Vision.PT_MIN_FREE) {
                     okBefore = false
                     setStatus("턴 ${turn + 1} · 일그러짐 다시 찾는 중")
                     continue
                 }
-                // 좁은 자리는 바로 앞 화면에서도 비어 있었어야 누름 (지나가는 몬스터 피하기). 넉넉하면 바로
-                if (!portalTapNow(pk.free, pk.vis, Vision.PT_MIN_FREE, okBefore)) { okBefore = true; continue }
-                taps++
+                // 이름표가 또렷하면 바로. 흐리면 좁은 자리는 바로 앞 화면에서도 비어 있었어야 누름
+                if (!portalTapNow(pk.free, pk.vis, Vision.PT_MIN_FREE, okBefore, f.clear)) { okBefore = true; continue }
+                taps++; portalClock.tapped(now())
                 DLog.i("  일그러짐 누름 ${taps}번째 (%.0f,%.0f · 여유 %.0f · 보임 %.0f%%)".format(pk.x, pk.y, pk.free, pk.vis * 100))
                 svc.tap(pk.x, pk.y)
-                if (waitImage("PORTAL_TITLE", 1000)) { DLog.i("  일그러짐 대화창 열림 (${taps}번째)"); return true }
+                if (waitImage("PORTAL_TITLE", PORTAL_OPEN_MS)) { portalClock.opened(now()); DLog.i("  일그러짐 대화창 열림 (${taps}번째)"); return true }
                 missed += pk.cx - f.lbl.first to pk.cy - f.lbl.second
                 if (taps == 1) setStatus("턴 ${turn + 1} · 다시 누르는 중")
                 // 캐릭터가 움직였을 수 있음 → 처음부터 두 장 다시
