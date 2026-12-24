@@ -5,6 +5,7 @@ plugins {
 
 // 나머지 설정은 맨 위 build.gradle.kts (두 앱 공통)
 android {
+    compileSdk = 36   // kadb 가 요구함. 앱 동작을 정하는 targetSdk 는 그대로
     defaultConfig {
         applicationId = "com.devdooooo.elfats"   // ⚠ 바꾸면 다른 앱이 되어 업데이트가 안 됨
     }
