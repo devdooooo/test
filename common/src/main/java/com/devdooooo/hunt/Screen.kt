@@ -132,15 +132,22 @@ object Screen {
      * MP바가 찬 정도 (%). [avg] = (x, y) 둘레 3x3 평균 색.
      * 바 안의 'MP:19/405' 글자 테두리는 어두워서, 화면이 조금 흐리거나 한 줄만 밀려도 찬 칸처럼 보임 (글자 끝 = 33~40%. 12/24: MP 3%를 36%로 읽음)
      *  → 바 가운데보다 1~5px 위 다섯 줄 중 세 줄 이상이 찬 색이어야 찬 칸, 왼쪽부터 이어진 곳까지만 셈 (찬 부분의 밝은 글자 때문에 생기는 틈 6칸까지는 이어진 것)
+     * 찬 부분에 흐르는 밝은 물결무늬는 틈이 6칸보다 길어서 거기서 끊겼음 (12/24: MP 86%를 66%, 90%를 43%로 읽음)
+     *  → 글자가 없는 오른쪽 절반에 찬 칸이 있고, 거기까지 거의 다(90%) 조금이라도 찬 색이면 그 칸까지 찬 것 (빈 칸은 한 줄도 찬 색이 아님)
      */
     internal fun mpPct(x0: Float, x1: Float, y0: Float, y1: Float, s: Float, avg: (Int, Int) -> Int): Int {
+        val rows = IntArray(SAMPLES) { i ->
+            val t = (i + 0.5f) / SAMPLES
+            val x = (x0 + (x1 - x0) * t).toInt(); val y = y0 + (y1 - y0) * t
+            (1..5).count { mpFilled(avg(x, (y - it * s).toInt())) }
+        }
         var end = 0
         for (i in 0 until SAMPLES) {
             if (i - end > MP_GAP) break
-            val t = (i + 0.5f) / SAMPLES
-            val x = (x0 + (x1 - x0) * t).toInt(); val y = y0 + (y1 - y0) * t
-            if ((1..5).count { mpFilled(avg(x, (y - it * s).toInt())) } >= 3) end = i + 1
+            if (rows[i] >= 3) end = i + 1
         }
+        val far = (SAMPLES - 1 downTo SAMPLES / 2).firstOrNull { rows[it] >= 2 }?.plus(1) ?: 0
+        if (far > end && (0 until far).count { rows[it] >= 1 } >= far * 0.9f) end = far
         return end * 100 / SAMPLES
     }
     private const val MP_GAP = 6

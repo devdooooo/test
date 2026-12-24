@@ -91,6 +91,22 @@ class ReadTest {
         }
     }
 
+    /** MP바에 밝은 물결무늬가 흐를 때 (태블릿 2800×1752 화면의 x 1430~1949, y 1412~1431, MP:255/296 = 86%). 12/24: 전에는 물결에서 끊겨 66%로 읽음 */
+    @Test fun mpBarWave() {
+        val raw = file("test/resources/mp_wave.ppm").readBytes(); val w = 520; val h = 20; val off = raw.size - w * h * 3
+        val l = Layout.of(2800, 1752)
+        /** [cut] 오른쪽은 빈 칸으로 바꿈 */
+        fun read(cut: Int) = Screen.mpPct(l.x(1200f), l.x(1500f), l.y(880f), l.y(880f), l.s) { x, y ->
+            val a = (0..2).map { c -> (-1..1).sumOf { dy -> (-1..1).sumOf { dx ->
+                if (x + dx > cut) intArrayOf(150, 140, 143)[c] else raw[off + ((y + dy - 1412).coerceIn(0, h - 1) * w + x + dx - 1430) * 3 + c].toInt() and 0xff
+            } } / 9 }
+            (a[0] shl 16) or (a[1] shl 8) or a[2]
+        }
+        assertTrue("86 → ${read(1949)}", read(1949) in 83..89)
+        assertTrue("20 → ${read(1546)}", read(1546) in 15..23)
+        assertEquals(0, read(1431))
+    }
+
     /** 36칸 × 흐림 4단계. 모델을 만들 때 나온 결과와 같아야 함 (줄 = F번호 정답 결과 예전결과 흐림) */
     @Test fun blurredSlotWithNet() {
         val want = file("test/resources/slotnet.txt").readLines().filter { it.isNotBlank() }.map { it.split(" ") }
