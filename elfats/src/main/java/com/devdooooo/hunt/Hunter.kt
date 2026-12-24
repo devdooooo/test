@@ -936,22 +936,16 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         var why = ""   // 마지막으로 막힌 곳 (멈출 때 알림에 보임)
         repeat(3) { tries ->
             // 오라클이 안 보이면(여관 방 안 등) 말하는 두루마리로 여관 앞으로
+            var arrived = false
             if (find("ORA_NPC") == null) {
                 setStatus("${turn + 1}사이클 · PC방 · 말하는 두루마리 → 말하는 섬 여관")
                 val from = placeNow()
                 if (!openTalk("TALK_INN") || !click(Spot.TALK_INN, 1500, 300, fallback = false)) { closeWindows(); return@repeat }
-                arriveTown(Place.TALK, from)
+                arrived = arriveTown(Place.TALK, from)
             }
             // 오라클 누르기 → '오라클:' 대화창
             setStatus("${turn + 1}사이클 · PC방 · 오라클 대화")
-            var opened = false
-            for (i in 0 until 3) {
-                val npc = waitHit("ORA_NPC", 3000)
-                if (npc == null) { DLog.i("  오라클 못 찾음 · 최고 ${Vision.last["ORA_NPC"]}"); DLog.shot("notfound_ORA_NPC"); break }
-                svc.tap(npc.x, npc.y)
-                if (waitHit("ORA_TITLE", 2500) != null) { opened = true; break }
-            }
-            if (!opened) { why = "오라클 대화창이 안 열림"; closeWindows(); return@repeat }
+            openOracle(arrived)?.let { why = it; closeWindows(); return@repeat }
             // ATS 가능 사냥터 (노란 글씨) 줄
             val name = place.tpl
             setStatus("${turn + 1}사이클 · PC방 · $dName")
@@ -999,7 +993,31 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             if (waitFor(6000) { it.zone == Zone.COMBAT || (it.ats && (it.atsTime || it.zone == Zone.UNKNOWN)) }) return true
             return false   // 노멀존 등에 내림 → 원래 입장 과정(일그러짐)으로
         }
-        throw Stop("PC방 오라클로 이동이 안 돼요${if (why.isEmpty()) "" else " ($why)"}. 여관 앞 오라클이 보이는지, PC방 혜택이 켜져 있는지 확인해 주세요")
+        throw Stop("PC방 오라클로 이동이 안 돼요${if (why.isEmpty()) "" else " ($why)"}. " +
+            if (why.startsWith("오라클을 못 찾")) "말하는 섬 여관에 도착한 자리에서 [위치] › 입장·사냥의 '오라클' 마커를 맞춰 주세요"
+            else "여관 앞 오라클이 보이는지, PC방 혜택이 켜져 있는지 확인해 주세요")
+    }
+
+    /**
+     * 오라클을 눌러 '오라클:' 대화창 열기. 열렸으면 null, 아니면 막힌 까닭.
+     * 이름표를 못 찾으면 [위치] 마커 자리를 한 번 누름 — 말하는 두루마리로 막 내렸을 때([arrived])만.
+     * 다른 자리에 서 있거나 이미 오라클 쪽으로 걸어갔으면 마커 자리가 오라클이 아님
+     */
+    internal suspend fun openOracle(arrived: Boolean): String? {
+        var byMarker = false
+        for (i in 0 until 3) {
+            val npc = waitHit("ORA_NPC", 3000)
+            if (npc != null) svc.tap(npc.x, npc.y)
+            else {
+                DLog.i("  오라클 못 찾음 · 최고 ${Vision.last["ORA_NPC"]}"); DLog.shot("notfound_ORA_NPC")
+                if (!arrived || i > 0) return if (byMarker) "오라클을 못 찾아 마커 위치를 눌렀지만 대화창이 안 열림" else "오라클을 못 찾음"
+                setStatus("$status (이미지 못 찾음 → 마커 위치)")
+                byMarker = true
+                svc.tapSpot(Spot.ORACLE)
+            }
+            if (waitHit("ORA_TITLE", 2500) != null) { if (byMarker) DLog.i("  오라클 대화창 열림 (마커 위치)"); return null }
+        }
+        return "오라클 대화창이 안 열림"
     }
 
     /**

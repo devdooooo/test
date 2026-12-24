@@ -53,6 +53,8 @@ enum class Spot(
     OPT_LAND("대화: 버림받은 자들의 땅", "땅선택", Group.ENTER, 590, 518, tpl = "OPT_LAND"),
     OPT_ABYSS("대화: 버림받은 자들의 땅:심연", "심연선택", Group.ENTER, 620, 544, tpl = "OPT_ABYSS"),
     OPT_STEP("대화: 발을 내딛는다", "발을내딛음", Group.ENTER, 559, 363, tpl = "OPT_STEP"),
+    // 말하는 두루마리로 여관에 내리면 늘 같은 자리라 오라클도 늘 같은 곳에 보임 (폰·태블릿 기록 24번 + 접는 폰 캡처 12/24)
+    ORACLE("PC방 오라클 (말하는 섬 여관에 도착한 자리)", "오라클", Group.ENTER, 1171, 779, tpl = "ORA_NPC"),
     ATS("ATS 켜기/끄기", "ATS", Group.ENTER, 2266, 626, key = Key.ALTG, required = true),
     TELE("텔레포트", "텔레포트", Group.ENTER, 2042, 874, key = Key.F11),
     // 요정: MP 관리 · 디버프

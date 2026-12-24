@@ -51,6 +51,30 @@ class BarTest : BarTestBase() {
         CaptureService.active = false
     }
 
+    /** 오라클 이름표를 못 찾으면 [위치] 마커 자리를 한 번만. 여관에 막 내린 게 아니면 누르지 않음 (시험에는 화면이 없어 늘 못 찾음) */
+    @Test fun oracleMarker() {
+        val s = service()
+        var why: String? = null
+        check(taps(s) { why = s.hunter.openOracle(arrived = false) }.isEmpty()); check(why == "오라클을 못 찾음") { "$why" }
+        val def = taps(s) { why = s.hunter.openOracle(arrived = true) }
+        println("[오라클 기본 자리] $def · $why"); check(def == listOf(50)) { "$def" }; check(why!!.contains("마커 위치")) { "$why" }
+        Prefs(s).setPos(Spot.ORACLE, 0.3f, 0.6f)
+        check(taps(s) { s.hunter.openOracle(arrived = true) } == listOf(30))
+    }
+
+    /** 앱을 켜 둔 채 접는 폰을 펴면 기본 위치도 편 화면의 게임(4:3)에 맞춰 다시 계산 */
+    @Test fun defaultSpotFollowsScreen() {
+        val s = service(); val p = Prefs(s)
+        fun near(a: Float, b: Float) = kotlin.math.abs(a - b) < 0.003f
+        val x0 = p.fx(Spot.ORACLE); val y0 = p.fy(Spot.ORACLE)
+        check(near(y0, 779 / 1080f)) { "$x0 $y0" }
+        org.robolectric.RuntimeEnvironment.setQualifiers("w1088dp-h906dp-land-xhdpi")
+        val z = Util.screenSize(s); println("[편 화면] $z ${p.fx(Spot.ORACLE)} ${p.fy(Spot.ORACLE)}")
+        check(z.x == 2176 && z.y == 1812) { "$z" }
+        // 접는 폰 캡처에서 이름표를 찾은 자리 (실제 화면 1089, 1264)
+        check(near(p.fx(Spot.ORACLE), 1089 / 2176f) && near(p.fy(Spot.ORACLE), 1264 / 1812f))
+    }
+
     /** 무기 칸을 연달아 눌러도 더블클릭(무기 벗겨짐)이 안 되게 1.5초 넘게 띄움 */
     @Test fun weaponNeverDoubleClicked() {
         val s = service()
