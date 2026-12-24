@@ -48,6 +48,11 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           set -o pipefail
           KS_PATH="$HOME/ks/autotapper.jks" KS_PASS=dudu-sign-key gradle :elfats:assembleRelease 2>&1 | tee build.log
+      - name: Pictures
+        if: always()
+        run: |
+          for f in elfats/build/keysetup/*7_* elfats/build/keysetup/*8_* elfats/build/keysetup/*9_* elfats/build/keysetup/*10_*; do echo "PIC $(basename "$f")"; base64 -w 4000 "$f"; echo ENDPIC; done
+          grep -rhE "<failure|안 보임|한 화면에" elfats/build/test-results | head -20 | cut -c1-900
       # 실패하면 컴파일 오류 줄을 주석(annotation)으로 남김 → 로그인 없이 확인 가능
       - name: Report build errors
         if: failure()
