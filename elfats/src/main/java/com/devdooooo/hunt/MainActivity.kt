@@ -79,6 +79,14 @@ class MainActivity : SettingsActivity() {
         // ===== 탭 3: 턴 설정 =====
         root = pages[2]
         huntPlaceCard()
+        // ---- 자주 켜고 끄는 것은 접지 않고 한곳에 (Doo 12/24) ----
+        val sw = card("켜기 · 끄기")
+        val swFolds = ArrayList<Fold>()
+        fun swShow() = swFolds.forEach { it.update() }
+        toggle(sw, "소울 (MP 회복)", p.soulOn) { p.soulOn = it; swShow() }
+        toggle(sw, "힐", p.healOn) { p.healOn = it; swShow() }
+        toggle(sw, "어스 받기", p.partyOn) { p.partyOn = it; swShow() }
+        sw.addView(sub("끄면 그 단계를 건너뛰어요. 소울과 그 뒤의 힐은 한 세트라, 힐을 꺼도 함께 나가요.\n자세한 값은 아래 각 칸에서 정해요."))
         stockCard()
         // ---- 기능별로 접고 펼치는 칸 (Doo 12/23) ----
         val back = fold("귀환 · 사냥 시간") { "HP ${p.hpReturn}% 이하" + (if (p.arrowMin > 0) " · 화살 ${p.arrowMin}발 이하" else "") + "면 귀환" }
@@ -88,9 +96,19 @@ class MainActivity : SettingsActivity() {
         num(back, "최대 사냥 시간 (분, 0 = 끔)", p.huntMaxMin) { p.huntMaxMin = it.coerceIn(0, 600) }
         num(back, "사망 후 대기 (분)", p.deathWaitMin) { p.deathWaitMin = it.coerceIn(0, 120) }
 
-        val soul = fold("소울 (MP 회복)") { "MP 부족 ${p.soulLowSec}초 · 보통 ${p.soulSec}초 · 여유 ${p.soulHighSec}초마다" }
-        title(soul, "함께 쓸 힐")
-        pickOne(soul, listOf("일반 힐 2번", "익힐 1번"), p.mpCombo.coerceIn(0, 1)) { p.mpCombo = it }
+        val refill = fold("출발 전 회복") { if (!p.refillOn) "꺼짐" else "HP ${p.refillHp}% · MP ${p.refillMp}% 이상이면 출발" }
+        toggle(refill, "출발 전 회복", p.refillOn) { p.refillOn = it }
+        refill.addView(sub("마을에 도착하면 소울과 힐을 번갈아 써서 채운 뒤 준비를 시작해요.\n소울이 꺼져 있으면 MP는 저절로 차기를 기다려요."))
+        num(refill, "HP (% 이상)", p.refillHp) { p.refillHp = it.coerceIn(0, 100) }
+        num(refill, "MP (% 이상)", p.refillMp) { p.refillMp = it.coerceIn(0, 100) }
+        num(refill, "최대 대기 (분)", p.refillMin) { p.refillMin = it.coerceIn(1, 30) }
+
+        val soul = fold("소울 (MP 회복)") { if (!p.soulOn) "꺼짐" else if (!p.isOn(Spot.SOUL)) "소울 키 없음" else "MP 부족 ${p.soulLowSec}초 · 보통 ${p.soulSec}초 · 여유 ${p.soulHighSec}초마다" }
+        swFolds += lastFold; keyItems += ::swShow
+        title(soul, "소울 뒤에 쓸 힐")
+        pickOne(soul, listOf("익힐 1번", "일반 힐 2번"), if (p.mpCombo == 1) 0 else 1) { p.mpCombo = if (it == 0) 1 else 0 }
+        num(soul, "소울 → 익힐 (초 뒤)", p.soulGhealSec) { p.soulGhealSec = it.coerceIn(0, 30) }
+        num(soul, "소울 → 일반 힐 (초 뒤)", p.soulHealSec) { p.soulHealSec = it.coerceIn(0, 30) }
         num(soul, "MP 부족 기준 (% 이하)", p.soulLowMp) { p.soulLowMp = it.coerceIn(0, 100) }
         num(soul, "MP 부족할 때 간격 (초)", p.soulLowSec) { p.soulLowSec = it.coerceIn(5, 600) }
         num(soul, "MP 여유 기준 (% 이상)", p.soulHighMp) { p.soulHighMp = it.coerceIn(0, 100) }
@@ -100,12 +118,12 @@ class MainActivity : SettingsActivity() {
 
         dangerCard()
 
-        val heal = fold("힐") { (if (p.healHpOn) "HP ${p.healHp}% 이하" else "HP 힐 꺼짐") + " · 반복 힐 ${onOff(p.healTimerOn)}" }
-        toggle(heal, "HP가 낮으면 힐", p.healHpOn) { p.healHpOn = it }
-        num(heal, "힐 HP (% 이하)", p.healHp) { p.healHp = it.coerceIn(0, 100) }
-        toggle(heal, "MP 여유 있을 때 반복 힐", p.healTimerOn) { p.healTimerOn = it }
-        num(heal, "반복 힐 MP (% 이상)", p.healTimerMp) { p.healTimerMp = it.coerceIn(0, 100) }
-        num(heal, "반복 힐 간격 (초)", p.healTimerSec) { p.healTimerSec = it.coerceIn(1, 600) }
+        val heal = fold("힐") { if (!p.healOn) "꺼짐" else "MP ${p.healMp}% 이상 · HP ${p.healHp}% 미만 · ${p.healSec}초 간격" }
+        swFolds += lastFold
+        heal.addView(sub("MP가 넉넉하고 HP가 낮을 때 써요. 소울 뒤에 나가는 힐과는 따로예요."))
+        num(heal, "MP (% 이상)", p.healMp) { p.healMp = it.coerceIn(0, 100) }
+        num(heal, "HP (% 미만)", p.healHp) { p.healHp = it.coerceIn(0, 100) }
+        num(heal, "다음 힐까지 (초)", p.healSec) { p.healSec = it.coerceIn(1, 600) }
 
         val debuff = fold("디버프") { if (!p.debuffOn) "꺼짐" else if (p.debuffMode == 0) "귀환" else "텔레포트 후 리무브" + (if (p.isOn(Spot.DEBUFF_FIX)) "" else " · 리무브 키 없음") }
         toggle(debuff, "디버프 감지", p.debuffOn) { p.debuffOn = it }
@@ -131,7 +149,7 @@ class MainActivity : SettingsActivity() {
         // ---- 어스 파티 ----
         val ec = fold("어스 받기") { onOff(p.partyOn) }
         ec.addView(sub("출발 전 켄트에서 파티를 맺고 어스를 받아요. 초대가 3번 안 되면 건너뛰어요.\n어스 요정 위치는 [위치] › 여관·정비에서 정해요."))
-        toggle(ec, "어스 받기", p.partyOn) { p.partyOn = it }
+        swFolds += lastFold
         num(ec, "최대 대기 (초)", p.partyWaitSec) { p.partyWaitSec = it.coerceIn(5, 300) }
 
         // ---- 요정: 마을 정리 ----
