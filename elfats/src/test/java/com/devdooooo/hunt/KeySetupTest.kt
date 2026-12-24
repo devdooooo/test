@@ -104,6 +104,77 @@ class KeySetupTest {
         check(!k.isOpen && p.placeText(Spot.TELEPORT) == "F1 탭 F9" && p.placeText(Spot.TALK_SCROLL) == "F2 탭 F9")
     }
 
+    // ---------- 틀린 칸 표시 (Doo 12/24) ----------
+    private fun board(tab: Int, icons: String) = Board(tab, icons.split(" ").map { n ->
+        if (n == "-") Seen(null, mapOf(Icon.KEY to 0.6f), emptyAt = android.os.SystemClock.uptimeMillis())
+        else Icon.values().firstOrNull { it.name == n }.let { i -> Seen(i, mapOf((i ?: Icon.ARROW) to if (i == null) 0.6f else 0.98f, Icon.PET to 0.4f)) }
+    })
+    /** [game] = 탭마다 든 것. 탭 버튼이 눌리면 그 탭이 열림 */
+    private fun looking(game: MutableMap<Int, String>): KeySetup {
+        val s = Robolectric.buildService(App.service).create().get(); val p = Prefs(s)
+        s.front.packages = { listOf("com.ncsoft.community") }
+        p.saveKeyPos((1..3).associate { fKey(it) to (0.9f + it / 100f to 0.5f) } + (5..12).associate { fKey(it) to (0.9f to 0.1f) })
+        return KeySetup(s).apply {
+            val sh = org.robolectric.Shadows.shadowOf(s as android.accessibilityservice.AccessibilityService)
+            canLook = { true }; background = { it() }
+            look = {
+                val b = android.graphics.RectF(); sh.gesturesDispatched.last().description().getStroke(0).path.computeBounds(b, true)
+                val tab = Math.round(b.left * 100 / Util.screenSize(s).x) - 90
+                game[tab]?.let { board(tab, it) }
+            }
+        }
+    }
+    private fun idle(ms: Long) = ShadowLooper.idleMainLooper(ms, TimeUnit.MILLISECONDS)
+    private val good = mapOf(1 to "RED HEAL ARROW GREATER SOUL FEATHER TP RET", 2 to "PARTY - GREEN WAFER TALK IMP TELE WHET", 3 to "- - - - - - - -")
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun wrongKeys() = wrong()
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) @Config(qualifiers = "w780dp-h360dp-land-xxhdpi")
+    @Test fun wrongKeysSmall() = wrong("small_")
+    private fun wrong(size: String = "") {
+        // 화살이 F7이 아니라 F6, 힐이 F7. 숫돌 칸에는 헤이스트, 파티 칸은 빈 칸, 귀환은 다 씀
+        val game = mutableMapOf(1 to "RED ARROW HEAL GREATER SOUL FEATHER TP -", 2 to "- - GREEN WAFER TALK IMP TELE HASTE", 3 to "- - - - - - - -")
+        val k = looking(game); val p = Prefs(app)
+        k.open(); seen("지금 키가 맞는지 보고 있어요"); picture("${size}7_보는중")
+        idle(8000); seen("빨간 칸 4개를 고쳐 주세요"); if (size.isEmpty()) seen("노란색: 확인이 필요한 칸"); picture("${size}8_틀린목록")
+        tap("고칠 것만 보기")
+        seen("화살  (5 / 12)"); seen("F7: '힐'이 있어요. 화살은 F1 탭 F6에 있어요."); picture("${size}9_틀린칸")
+        // 서로 바뀐 두 칸도 하나씩 눌러 바로 고침 (F6은 힐이 쓰고 있지만 힐도 틀린 칸)
+        tap("F6으로 바꾸기"); check(p.stPlace(Stock.ARROW) == "F1 탭 F6")
+        seen("힐  (7 / 12)"); seen("F6: '화살'이 있어요. 힐은 F1 탭 F7에 있어요."); tap("F7로 바꾸기"); check(p.placeText(Spot.HEAL) == "F1 탭 F7")
+        seen("숫돌  (8 / 12)"); seen("F12: '헤이스트'가 있어요."); tap("안 씀"); tap("저장"); check(p.key(Spot.WHET) == Key.NONE)
+        seen("파티 초대  (9 / 12)"); seen("F5: 빈 칸이에요."); tap("안 씀"); tap("저장")
+        // 확인이 필요한 것은 그다음
+        seen("귀환 주문서  (3 / 12)"); seen("F12: 빈 칸이에요. 다 썼는지 확인해 주세요."); picture("${size}10_확인"); tap("건너뛰기")
+        seen("노란 칸 1개를 확인해 주세요")
+        // 게임에서 물건을 채워 넣으면 다시 볼 때 표시가 사라짐
+        game[1] = "RED ARROW HEAL GREATER SOUL FEATHER TP RET"
+        tap("고치기 귀환 주문서"); idle(2500); check(texts().none { it.contains("빈 칸") }) { "${texts()}" }; tap("건너뛰기")
+        seen("설정 완료"); tap("완료"); check(!k.isOpen)
+    }
+
+    /** 항목마다 그림이 있음 (사전 아이콘 64×64) */
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun everyItemHasPicture() = KeyItem.values().forEach { i -> itemPic(app, i.pic).let { check(it?.width == 64 && it.height == 64) { "${i.label} 그림 없음" } } }
+
+    @Test fun oneTapFix() {
+        val k = looking((good + (2 to "PARTY WHET GREEN WAFER TALK IMP TELE HASTE")).toMutableMap()); val p = Prefs(app)
+        k.open(); idle(8000); seen("빨간 칸 1개를 고쳐 주세요"); tap("고칠 것만 보기")
+        seen("F12: '헤이스트'가 있어요. 숫돌은 F2 탭 F6에 있어요."); tap("F6으로 바꾸기")
+        check(p.placeText(Spot.WHET) == "F2 탭 F6"); seen("설정 완료"); tap("완료")
+    }
+
+    @Test fun allRight() {
+        val k = looking(good.toMutableMap()); k.open(); idle(8000); seen("키가 모두 맞아요!"); tap("하나씩 보기"); seen("축순  (1 / 12)"); tap("종료")
+    }
+
+    /** 퀵슬롯이 안 보이면 예전처럼 하나씩 물음. 보는 중에 닫아도 됨 */
+    @Test fun cannotSee() {
+        val k = looking(mutableMapOf()); k.open(); idle(20000); seen("축순  (1 / 12)"); seen("현재 설정: F2 탭 F11"); tap("종료")
+        k.open(); tap("종료"); idle(5000); check(!k.isOpen)
+        k.open(); tap("건너뛰기"); idle(5000); seen("축순  (1 / 12)"); tap("종료")
+    }
+
     /** 아래 버튼이 늘 화면 안에 있고 퀵슬롯(오른쪽 아래)을 가리지 않음 */
     private fun picture(name: String) {
         val v = windows().last(); val lp = v.layoutParams as WindowManager.LayoutParams

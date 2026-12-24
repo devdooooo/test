@@ -314,8 +314,7 @@ class MainActivity : SettingsActivity() {
                 val sum = TextView(this).apply { text = summary(st); textSize = 14f; setSingleLine(); ellipsize = android.text.TextUtils.TruncateAt.END; setTextColor(if (p.buyOn(st)) SUB else DANGER) }
                 box.addView(LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; contentDescription = "물건 ${st.name}"
-                    item.pic?.let { n -> runCatching { assets.open("items/$n.png").use { android.graphics.BitmapFactory.decodeStream(it) } }.getOrNull() }
-                        ?.let { b -> addView(android.widget.ImageView(this@MainActivity).apply { setImageBitmap(b) }, LinearLayout.LayoutParams(px(40), px(40)).apply { rightMargin = px(10) }) }
+                    itemPic(this@MainActivity, item.pic)?.let { b -> addView(android.widget.ImageView(this@MainActivity).apply { setImageBitmap(b) }, LinearLayout.LayoutParams(px(40), px(40)).apply { rightMargin = px(10) }) }
                     addView(LinearLayout(this@MainActivity).apply {
                         orientation = LinearLayout.VERTICAL
                         addView(TextView(this@MainActivity).apply { text = item.label; textSize = 18f; setTextColor(TEXT); typeface = Typeface.DEFAULT_BOLD })

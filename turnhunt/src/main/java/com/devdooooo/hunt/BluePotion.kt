@@ -49,8 +49,6 @@ class BluePotion(private val tpl: PixelFont.Gray) {
 
     companion object {
         const val X = 430f; const val Y = 0f; const val W = 820; const val H = 95
-        /** 퀵슬롯 위 F1·F2·F3 탭 글자 자리 */
-        const val TAB_X = 1590f; const val TAB_Y = 835f; const val TAB_W = 130; const val TAB_H = 35
         private const val MIN = 0.62
         private val ON_ROW = 1..8
         private val OFF_ROW = 51..58
@@ -59,15 +57,5 @@ class BluePotion(private val tpl: PixelFont.Gray) {
 
         @Synchronized fun of(ctx: Context) = one
             ?: BluePotion(PixelFont.pgm(ctx.assets.open("buff/blue_potion.pgm").use { it.readBytes() })).also { one = it }
-
-        /** 지금 열린 퀵슬롯 탭 (1~3). 열린 탭 글자만 밝음 (녹화: 157 이상, 닫힌 탭 55 이하). 가려져 있으면 null */
-        fun openTab(g: PixelFont.Gray): Int? {
-            val v = listOf(16, 61, 106).map { c ->
-                val a = FloatArray(21 * 13) { g.v[(13 + it / 21) * g.w + c - 10 + it % 21] }.also { it.sort() }
-                a[a.size * 85 / 100]
-            }
-            val i = v.indices.maxByOrNull { v[it] }!!
-            return if (v[i] >= 130f && v.indices.all { it == i || v[it] <= 100f }) i + 1 else null
-        }
     }
 }
