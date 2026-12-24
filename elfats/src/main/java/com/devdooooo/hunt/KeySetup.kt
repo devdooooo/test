@@ -79,7 +79,8 @@ class KeySetup(private val svc: TapService) {
     private val dp = svc.resources.displayMetrics.density
     private fun px(v: Int) = (v * dp).toInt()
     /** 화면 높이가 작은 폰(360dp)에서도 한 화면에 다 보이게 버튼 높이를 줄임 */
-    private fun fit(v: Int) = px(if (Util.screenSize(svc).y / dp < 400) v - 8 else v)
+    private fun fit(v: Int) = px(if (small) v - 8 else v)
+    private val small get() = Util.screenSize(svc).y / dp < 400
     private var root: FrameLayout? = null
     val isOpen get() = root != null
 
@@ -335,8 +336,8 @@ class KeySetup(private val svc: TapService) {
             for (item in pair) line.addView(LinearLayout(svc).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 val m = marks[item]
-                background = round(0xFF2B3647.toInt(), if (m == null) 0 else if (m.bad) BAD else WARN); setPadding(px(10), px(3), px(10), px(3))
-                itemPic(svc, item.pic)?.let { b -> addView(ImageView(svc).apply { setImageBitmap(b) }, LinearLayout.LayoutParams(px(32), px(32)).apply { rightMargin = px(8) }) }
+                background = round(0xFF2B3647.toInt(), if (m == null) 0 else if (m.bad) BAD else WARN); (if (small) 6 else 10).let { setPadding(px(it), px(3), px(it), px(3)) }
+                itemPic(svc, item.pic)?.let { b -> addView(ImageView(svc).apply { setImageBitmap(b) }, LinearLayout.LayoutParams(fit(32), fit(32)).apply { rightMargin = px(if (small) 5 else 8) }) }
                 val words = LinearLayout(svc).apply { orientation = LinearLayout.VERTICAL; addView(text(item.label, 15f, SOFT)) }
                 addView(words)
                 val c = item.saved(p)
@@ -348,7 +349,7 @@ class KeySetup(private val svc: TapService) {
             col.addView(line, gap(5))
         }
         val notes = listOfNotNull(if (bad > 0) "빨간색: 틀렸거나 겹친 칸" else null, if (marks.size > bad) "노란색: 확인이 필요한 칸" else null)
-        if (notes.isNotEmpty() && Util.screenSize(svc).y / dp >= 400) col.addView(text(notes.joinToString("  ·  "), 15f, SOFT), gap(4))
+        if (notes.isNotEmpty() && !small) col.addView(text(notes.joinToString("  ·  "), 15f, SOFT), gap(4))
         val rest = Btn(if (first) "하나씩 보기" else "처음부터 다시", GRAY_BG) { done = ""; todo = emptyList(); go(0) }
         // 틀린 것부터, 그다음 확인이 필요한 것
         val list = marks.entries.sortedBy { !it.value.bad }.map { it.key.ordinal }
