@@ -20,6 +20,9 @@ import org.robolectric.annotation.Config
 class ShareLostTest {
     private class Game(svc: TapService, val works: (Spot) -> Boolean) : HunterBase(svc) {
         val pressed = ArrayList<Spot>()
+        /** 정해 둔 버튼이 없을 때 앱별 방법 (요정사냥 = 귀환 주문서) */
+        var blind: String? = "귀환 주문서"; var blindN = 0
+        override suspend fun pressHomeBlind(): String? { blindN++; return blind }
         override val homeWaitMs = 0L
         override suspend fun pressHome(s: Spot): Boolean { if (works(s)) pressed += s; return works(s) }
         override suspend fun pause(ms: Long) { SystemClock.sleep(ms) }
@@ -48,7 +51,7 @@ class ShareLostTest {
         CaptureService.broken = true
         val g = Game(svc) { true }; val e = g.check(hunting)!!
         assertTrue(e.fatal); assertFalse(e.done)
-        assertEquals(App.homeKeys.map { it.first() }, g.pressed)
+        assertEquals(App.homeKeys.map { it.first() }, g.pressed); assertEquals(if (App.homeKeys.isEmpty()) 1 else 0, g.blindN)
         assertTrue(e.msg.contains("▶") && e.msg.contains("도착했는지는 못 봤으니"))
         // 화면을 한 번도 못 읽었어도 누름
         assertEquals(App.homeKeys.size, Game(svc) { true }.also { it.check(null) }.pressed.size)
@@ -57,7 +60,7 @@ class ShareLostTest {
     /** 첫 버튼을 안 정했으면 다음 버튼 */
     @Test fun fallsBackToNextKey() {
         CaptureService.broken = true
-        val first = App.homeKeys.first().first()
+        val first = App.homeKeys.firstOrNull()?.first()
         val g = Game(svc) { it != first }; g.check(hunting)
         assertEquals(App.homeKeys.mapNotNull { l -> l.firstOrNull { it != first } }, g.pressed)
     }
@@ -69,7 +72,7 @@ class ShareLostTest {
 
     @Test fun saysWhenItCouldNotGoHome() {
         CaptureService.broken = true
-        assertTrue(Game(svc) { false }.check(hunting)!!.msg.contains("귀환을 못 눌렀어요"))
+        assertTrue(Game(svc) { false }.also { it.blind = null }.check(hunting)!!.msg.contains("귀환을 못 눌렀어요"))
     }
 
     /** 멈춘 뒤 굳은 공유를 꺼서, 다음 ▶ 때 화면 공유 허용 창이 다시 뜸. 멀쩡한 공유는 그대로 */
