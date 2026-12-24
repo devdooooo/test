@@ -51,7 +51,7 @@ object Debuff {
 
     /**
      * 보일 것 같은 디버프 번호들 — 반 크기로 봐서 [detect]보다 훨씬 가벼움. 있으면 반드시 [detect]로 다시 확인.
-     * 판독마다(약 0.5초) 부르면: 평소 커스는 1초, 나머지는 2초에 한 번만 비교하고, 버프 자리에 뭔가 생겼으면([changed]) 바로 전부 비교 (Doo 12/24).
+     * 판독마다(약 0.5초) 부르면: 평소 커스는 1초, 나머지는 2초에 한 번만 비교하고, 버프 자리에 뭔가 생겼으면([changed]) 커스를 바로 비교 (Doo 12/24).
      * 녹화 139장: 아이콘이 없는 화면은 사일런스 0.54·커스 0.82·디케이 0.68 이하, 아이콘을 붙여 [detect]가 찾은 409장은 모두 0.73·0.83·0.70 이상
      */
     @Synchronized fun likely(ctx: Context, t: Long): Set<Int> {
@@ -65,8 +65,8 @@ object Debuff {
         val new = old == null || old.indices.any { changed(old[it], now[it]) }
         old?.forEach { it.release() }
         // 판독 간격(0.5초)이 조금 흔들려도 한 박자 늦지 않게 0.1초 당겨 봄
-        val all = new || t - allAt >= 1900
-        if (!all && t - curseAt < 900) return emptySet()
+        val all = t - allAt >= 1900
+        if (!all && !new && t - curseAt < 900) return emptySet()
         curseAt = t; if (all) allAt = t
         val out = HashSet<Int>()
         val res = org.opencv.core.Mat()
@@ -96,7 +96,7 @@ object Debuff {
         d.release(); ch.forEach { it.release() }
         return v >= CHANGED
     }
-    private const val CHANGED = 40.0
+    private const val CHANGED = 50.0
     private const val CURSE = 1
 
     /**
