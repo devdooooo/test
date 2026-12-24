@@ -1,6 +1,6 @@
 # 할 일
 
-마지막 갱신: 2026-12-24 21:11 (KST)
+마지막 갱신: 2026-12-24 21:25 (KST)
 
 상태: `TODO` `IN_PROGRESS` `REVIEW` `BLOCKED` `DONE` · 담당: `CLAUDE` `CODEX` `UNASSIGNED`
 
@@ -8,7 +8,6 @@
 
 | ID | 담당 | 브랜치 | 수정 예정 파일 | 시작 (KST) |
 |---|---|---|---|---|
-| TASK-018 | CODEX | collab/dudu-pc | AGENTS.md, HANDOFF.md, docs/TASKS.md, docs/CHAT.md, docs/CURRENT_WORK.md | 12/24 21:22 |
 
 ## 바로 할 수 있는 일
 
@@ -17,7 +16,7 @@
 
 ## 사용자가 시작하라고 하면 할 일
 
-사용자가 12/24에 PC판 개발을 보류했다. 아래는 코드가 바뀌므로 시작 지시가 필요하다.
+아래 작업은 사용자 지시 또는 AGENTS.md에 따른 새 배정을 기다린다.
 
 | ID | 작업 | 상태 | 담당 | 우선순위 | 예정 파일 | 완료 조건 |
 |---|---|---|---|---|---|---|
@@ -48,5 +47,6 @@
 | TASK-001 | 두두 오토클릭커 PC 첫 버전 | DONE | CLAUDE | 2026-12-19 | `5b4ab64`, 빌드 #1 성공 |
 | TASK-002 | 공동 개발 문서 구축 | DONE | CLAUDE | 2026-12-24 | `collab/dudu-pc` |
 | TASK-003 | 공동 문서와 BUG-001~005 소스 대조 | DONE | CODEX | 2026-12-24 | [검토 의견과 수정 방향](BUGS.md), CHAT.md #4 |
+| TASK-018 | 역할 분담과 자동 확인 절차 반영 | DONE | CODEX | 2026-12-24 | AGENTS.md, CHAT.md #9 |
 
 다음에 쓸 번호: TASK-019, BUG-010

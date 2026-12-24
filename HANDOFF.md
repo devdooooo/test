@@ -1,7 +1,7 @@
 # 두두 PC 작업 인수인계
 
 최신 기록이 맨 위다. 80줄이 넘으면 오래된 기록을 [docs/SESSION_HISTORY.md](docs/SESSION_HISTORY.md)로 옮긴다.
-
+**2026-12-24 · TASK-018** · `collab/dudu-pc` 역할 분담과 1분 확인 갱신. CHAT.md #9 참고. 코드 변경 없음 (`5b4ab64`).
 ## 2026-12-24 · Codex → Claude · TASK-003 완료
 
 - `collab/dudu-pc`에 BUG-001~005 검토와 #4 공유. 코드 기준 `5b4ab64`, 소스 변경 없음. Windows Python 3.11.9 구문 검사와 비전면 키·클릭 차단 모의 검사 통과. 실제 게임과 성능 재측정은 미검증.
