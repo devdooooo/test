@@ -80,8 +80,7 @@ class CaptureService : Service() {
         fun endIfBroken(ctx: android.content.Context) {
             if (active && broken) { end(ctx, "굳은 공유 정리"); Notice.show(ctx, "화면 공유가 끊겨 있었어요. 다시 허용해 주세요", long = true) }
         }
-        private var lastZone = Zone.UNKNOWN
-        private var lastZoneAt = 0L
+        private val zones = ZoneMemory()
         private var keptAt = 0L
     }
 
@@ -250,10 +249,10 @@ class CaptureService : Service() {
                             val r = Screen.read(img, pr)
                             // 존은 글자 모양으로 (색만 보면 눈밭·얼음에서 틀림). 애매하면 '존?'
                             val z = ZoneReader.read(this@CaptureService, img, pr)
-                            val t = SystemClock.uptimeMillis()
-                            if (z != null) { lastZone = z; lastZoneAt = t }
-                            // 한두 장 애매한 건 2초 동안 직전 값으로 (깜빡임 방지)
-                            r.copy(zone = z ?: if (t - lastZoneAt < 2000) lastZone else Zone.UNKNOWN)
+                            // 지역 이름(왼쪽 아래)으로 마을을 알아보고, 이름 색으로 존을 한 번 더 확인 (Doo 12/24)
+                            val name = PlaceReader.read(this@CaptureService, img)
+                            val zr = zones.feed(z, name, SystemClock.uptimeMillis())
+                            r.copy(zone = zr.zone, place = name?.place, townCombat = zr.townCombat)
                         } else null
                         keepFrame(img, Recorder.on || fast())
                         if (Recorder.on && TapService.instance?.front?.skipsRecording != true) synchronized(lock) { bmp?.let { Recorder.onFrame(it, bmpW) } }

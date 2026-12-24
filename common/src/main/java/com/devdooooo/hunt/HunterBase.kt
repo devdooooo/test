@@ -68,6 +68,26 @@ abstract class HunterBase(protected val svc: TapService) {
         throw Stop("화면을 읽지 못했어요. 퍼플 게임 화면(가로)에서 실행해 주세요")
     }
 
+    /** 지금 있는 곳의 이름 (이동을 누르기 전에 받아 두었다가 [arriveAt]에 넘김) */
+    protected fun placeNow() = CaptureService.reading?.place
+
+    /** [target] 마을에 도착할 때까지. [from] = 이동을 누르기 전의 이름. 다른 마을에 그대로면 null */
+    protected suspend fun arriveAt(target: Place, from: Place?, ms: Long = 10_000): Arrival.How? {
+        val a = Arrival(target, from); val end = now() + ms
+        while (now() < end) {
+            a.feed(CaptureService.reading, now())?.let { how ->
+                if (how == Arrival.How.NAME) setStatus("${target.label} 도착") else DLog.i("  ${target.label} 도착 (이름 대신 안전존으로 확인)")
+                return how
+            }
+            pause(150)
+        }
+        DLog.i("  ${target.label}에 도착하지 않음 — ${CaptureService.reading?.text()}")
+        return null
+    }
+
+    /** 이름이 보이는데 [target]이 아님 → 그 마을에서만 맞는 자리를 누르면 안 됨 */
+    protected fun elsewhere(target: Place) = placeNow().let { it != null && it != target }
+
     protected suspend fun find(name: String): Hit? = withContext(Dispatchers.Default) { Vision.find(svc, name) }
 
     /** 퀵슬롯 탭(F1~F3)을 누른 뒤 칸을 누르기까지 — 탭이 이미 열려 있을 때. 터치 한 번이 60ms 라 그보다 길어야 함 */

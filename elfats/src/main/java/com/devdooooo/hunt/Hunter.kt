@@ -49,9 +49,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val moved = runCatching {
             setStatus("30초 동안 오류 → 말하는 섬 여관으로 이동")
             if (CaptureService.reading?.ats == true) { press(Spot.ATS, 300); waitFor(3000) { !it.ats } }
+            val from = placeNow()
             if (!openTalk("TALK_INN")) false
             else if (!click(Spot.TALK_INN, 1500, 300, fallback = false)) false
-            else arrive()
+            else arriveTown(Place.TALK, from)
         }.getOrElse { DLog.i("  피신 중 오류: $it"); false }
         svc.onHuntEnded((if (moved) "30초 동안 오류가 계속돼서 말하는 섬 여관으로 이동하고 멈췄어요"
             else "30초 동안 오류가 계속돼서 멈췄어요 (여관 이동도 실패. 캐릭터 위치를 확인해 주세요)") + "\n마지막 오류: $msg", false)
@@ -258,6 +259,13 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         return true
     }
 
+    /** 말하는 두루마리로 [target] 마을에 도착했는지 (이름으로, 못 읽으면 안전존으로). 확인된 뒤 화면이 자리 잡을 때까지 새 판독을 조금 더 봄 */
+    private suspend fun arriveTown(target: Place, from: Place?, ms: Long = 10_000): Boolean {
+        if (arriveAt(target, from, ms) == null) return false
+        arrive(2000)
+        return true
+    }
+
     /** 목록이 멈출 때까지: [tpl] 위치가 두 번 연속 같으면 멈춘 것 (끌기 뒤 고정 대기 대신, 최대 [ms]) */
     private suspend fun waitStill(tpl: String, ms: Long = 2500) {
         var prev: List<Int>? = null
@@ -435,9 +443,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     private suspend fun innThenStart() {
         setStatus("시작 · 세이프티존 못 찾음 → 말하는 섬 여관")
         EventLog.add(svc, EventLog.Kind.INFO, "시작: 세이프티존을 못 찾음 → 말하는 섬 여관으로 가서 시작")
+        val from = placeNow()
         if (!openTalk("TALK_INN") || !click(Spot.TALK_INN, 1500, 300, fallback = false))
             throw Stop("세이프티존을 못 찾았고, 말하는 두루마리 목록에서 '말하는 섬 › 여관'도 못 찾았어요")
-        waitFor(5000) { it.zone == Zone.SAFE }   // 화면이 바뀌는 동안만 — 못 읽어도 멈추지 않고 시작
+        arriveAt(Place.TALK, from, 5000)   // 화면이 바뀌는 동안만 — 못 읽어도 멈추지 않고 시작
     }
 
     private suspend fun run() {
@@ -467,7 +476,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         resumeHunt = false
         // 지난 실행에서 남은 '오렌 도착' 표시는 믿지 않음 (멈춘 뒤 캐릭터를 움직였을 수 있음) — v0.32.0 녹화: 오렌 마을 다른 자리에서 비우스 좌표만 누름
         atOren = false
-        fun hunting(r: Reading) = r.ats && (r.zone == Zone.COMBAT || r.zone == Zone.UNKNOWN || r.atsTime)
+        // 마을 이름이 보이면 컴뱃존이거나 ATS가 켜져 있어도 사냥터가 아님 (Doo 12/24)
+        fun hunting(r: Reading) = r.ats && r.place?.town != true && (r.zone == Zone.COMBAT || r.zone == Zone.UNKNOWN || r.atsTime)
         var resume = hunting(first)
         // 처음에 떠 있는 창(인벤토리·상점·대화창 등)을 ESC 3번으로 닫고 시작 — 창이 가리면 개수·NPC를 못 찾음 (v0.32.3 녹화: 인벤토리 열린 채 시작)
         if (!resume) {
@@ -626,9 +636,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             repeat(2) {
                 if (recheck && waitFor(1200) { it.ats }) return Inn.ATS_ON
                 setStatus("말하는 두루마리 → 말하는 섬 여관")
+                val from = placeNow()
                 if (openTalk("TALK_INN")) {
                     if (recheck && waitFor(1200) { it.ats }) { closeWindows(); return Inn.ATS_ON }
-                    if (click(Spot.TALK_INN, 1500, 300, fallback = false)) { if (arrive()) return Inn.MOVED }
+                    if (click(Spot.TALK_INN, 1500, 300, fallback = false)) { if (arriveTown(Place.TALK, from)) return Inn.MOVED }
                     else closeWindows()
                 } else closeWindows()
             }
@@ -667,12 +678,19 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     private suspend fun earthParty() {
         val pr = p
         if (!pr.partyOn || !pr.isOn(Spot.PARTY)) return
-        setStatus("어스 · 말하는 두루마리 → 켄트")
-        if (!openTalk("TALK_KENT") || !tapTpl("TALK_KENT", 1500, 300)) {
-            EventLog.add(svc, EventLog.Kind.FAIL, "어스 건너뜀 · 말하는 두루마리 즐겨찾기에서 '[켄트] 잡화 상인'을 못 찾음")
-            closeWindows(); return
+        var there = false
+        for (n in 1..2) {
+            setStatus("어스 · 말하는 두루마리 → 켄트")
+            val from = placeNow()
+            if (!openTalk("TALK_KENT") || !tapTpl("TALK_KENT", 1500, 300)) {
+                EventLog.add(svc, EventLog.Kind.FAIL, "어스 건너뜀 · 말하는 두루마리 즐겨찾기에서 '[켄트] 잡화 상인'을 못 찾음")
+                closeWindows(); return
+            }
+            there = arriveTown(Place.KENT, from)
+            if (there) break
+            closeWindows()
         }
-        arrive()
+        if (!there) { EventLog.add(svc, EventLog.Kind.FAIL, "어스 건너뜀 · 켄트 마을에 도착하지 못함"); return }
         // 이미 채팅에 있던 줄 (예전 파티 기록)
         val baseJoin = chatHits("PARTY_JOIN")
         val baseLeft = chatHits("PARTY_LEFT"); val baseEnd = chatHits("PARTY_END"); val baseEarth = chatHits("PARTY_EARTH")
@@ -716,9 +734,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         repeat(3) { n ->
             setStatus("말하는 두루마리 → 화살 사는 마을 (${n + 1}/3)")
             // 목록에 마을 줄이 보일 때까지(최대 3번) → 이미지로 누름. 이미지를 못 찾으면 마커 위치(예전과 같음)
+            val from = placeNow()
             val listed = openTalk("TALK_TOWN")
             click(Spot.TALK_TOWN, if (listed) 1500 else 0, 300)
-            if (arrive()) { DLog.i("  오렌 도착"); atOren = true; return }
+            if (arriveTown(Place.OREN, from)) { atOren = true; return }
             DLog.i("  마을로 못 감 (${CaptureService.reading?.text()})"); DLog.shot("town_fail")
             closeWindows()
             // 사냥터에 남아 있으면 베르로 먼저 빠져나온 뒤 다시 (Doo 12/24)
@@ -812,8 +831,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     /** 가장 싼 축순을 파는 개인 상점을 열고 축순 줄을 찾음. 안 되면 null */
     private suspend fun openScrollShop(): Hit? {
         setStatus("축순 구매 · 말하는 두루마리 → 트리아 중앙 시장")
+        val from = placeNow()
         if (!openTalk("TALK_TRIA") || !tapTpl("TALK_TRIA", 1500, 300)) return null
-        arrive()
+        // 다른 마을에 그대로면 상점 검색 자리를 누르지 않음 (캐릭터가 엉뚱한 데로 걸어감)
+        if (!arriveTown(Place.TRIA, from) && elsewhere(Place.TRIA)) { DLog.shot("tria_fail"); closeWindows(); return null }
         setStatus("축순 구매 · 상점 검색 열기")
         var opened = false
         repeat(3) {
@@ -881,7 +902,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val ok = buyUntilKept("축순", have, need.coerceIn(1, 9999), p.stKeep(Stock.TELE), { readStock(Stock.TELE) }) { n, t -> buyScrolls(n, t) }
         if (ok || !must) { closeWindows(); return }
         setStatus("축순 구매 실패 → 말하는 섬 여관으로 이동")
-        if (openTalk("TALK_INN") && click(Spot.TALK_INN, 1500, 300, fallback = false)) arrive()
+        val from = placeNow()
+        if (openTalk("TALK_INN") && click(Spot.TALK_INN, 1500, 300, fallback = false)) arriveTown(Place.TALK, from)
         throw Stop("🛒 축순 구매에 실패해서 말하는 섬 여관으로 이동하고 멈췄어요. 아데나·시장 화면을 확인해 주세요", fatal = true)
     }
 
@@ -896,8 +918,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             // 오라클이 안 보이면(여관 방 안 등) 말하는 두루마리로 여관 앞으로
             if (find("ORA_NPC") == null) {
                 setStatus("${turn + 1}사이클 · PC방 · 말하는 두루마리 → 말하는 섬 여관")
+                val from = placeNow()
                 if (!openTalk("TALK_INN") || !click(Spot.TALK_INN, 1500, 300, fallback = false)) { closeWindows(); return@repeat }
-                arrive()
+                arriveTown(Place.TALK, from)
             }
             // 오라클 누르기 → '오라클:' 대화창
             setStatus("${turn + 1}사이클 · PC방 · 오라클 대화")
@@ -1612,7 +1635,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             if (!have.known) noteFail("숫돌 개수를 못 읽어 이번 구매 건너뜀", unreadCrop)
             EventLog.add(svc, EventLog.Kind.INFO, "숫돌: 손상도 $dmgNeed · 필요 $want (최대 $WHET_MAX) · 가진 것 $have → ${if (buy > 0) "${buy}개 구매" else "구매 안 함"}")
             if (buy > 0) {
-                if (!atOren) goTown()
+                if (!atOren || elsewhere(Place.OREN)) goTown()
                 buyAllAtBius(listOfNotNull(whetItem(buy)))
                 atOren = false
             }
@@ -1725,7 +1748,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val whet = whetItem()
         val biusBuy = listOf(Stock.RED, Stock.TP, Stock.RET).any { (needs[it] ?: 0) > 0 } || whet != null
         if (sell || biusBuy) {
-            if (!atOren) goTown()
+            if (!atOren || elsewhere(Place.OREN)) goTown()
             if (sell) sellNalppa()
             // 하나씩 따로 삼 (같은 화면의 물건끼리: 뚱빨 → 숫돌 → 순간이동 → 귀환)
             buyAllAtBius(listOfNotNull(
@@ -1833,8 +1856,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             if (near != null) { svc.tap(near.x, near.y); opened = waitTpl("ARROW_TITLE", 3000) }
             if (!opened) {
                 closeWindows()
+                val from = placeNow()
                 if (!openTalk("TALK_ARROW") || !tapTpl("TALK_ARROW", 1500, 300)) { DLog.i("  말하는 두루마리에서 '[하이네] 무기 방어구 상인'을 못 찾음"); closeWindows(); return Bought.RETRY }
-                arrive()
+                if (!arriveTown(Place.HEINE, from) && elsewhere(Place.HEINE)) { DLog.shot("heine_fail"); closeWindows(); return Bought.RETRY }
                 for (i in 0 until 3) {
                     val npc = waitHit("ARROW_NPC", 3000) ?: break
                     svc.tap(npc.x, npc.y)

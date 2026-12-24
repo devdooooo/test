@@ -91,9 +91,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val moved = runCatching {
             setStatus("30초 동안 오류 → 말하는 섬 여관으로 이동")
             if (CaptureService.reading?.ats == true) { press(Spot.ATS, 0); waitFor(4000) { !it.ats } }
+            val from = placeNow()
             val inn = openTalk("TALK_INN", required = false)
             if (inn == null) false
-            else { svc.tap(inn.x, inn.y); waitFor(10_000) { it.zone == Zone.SAFE } }
+            else { svc.tap(inn.x, inn.y); arriveAt(Place.TALK, from) != null }
         }.getOrElse { DLog.i("  피신 중 오류: $it"); false }
         svc.onHuntEnded((if (moved) "30초 동안 오류가 계속돼서 말하는 섬 여관으로 이동하고 멈췄어요"
             else "30초 동안 오류가 계속돼서 멈췄어요 (여관 이동도 실패. 캐릭터 위치를 확인해 주세요)") + "\n마지막 오류: $msg", false)
@@ -744,7 +745,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     private suspend fun openBius(t: String): Boolean {
         if (find("BIUS_TITLE") != null) return true
         // 이번 구매에서 이미 비우스와 대화했으면 아직 그 자리 → 두루마리로 다시 이동하지 않고 바로 눌러 봄
-        if (nearBius) {
+        if (nearBius && !elsewhere(Place.OREN)) {
             svc.tapSpot(Spot.BIUS)
             if (waitHit("BIUS_TITLE", 3000) != null) return true
             nearBius = false
@@ -753,11 +754,13 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         for (n in 0 until 2) {
             setStatus("$t · 말하는 두루마리 → [오렌] 텔레포터")
             if (p.key(Spot.TALK_SCROLL) == Key.NONE) { DLog.i("  $t 건너뜀 — 말하는 두루마리 키 없음"); return false }
+            val from = placeNow()
             val town = openTalk("TALK_TOWN", required = false)
             if (town == null) { DLog.i("  말하는 두루마리에서 '[오렌] 텔레포터'를 못 찾음 → $t 건너뜀"); closeWindows(); return false }
             svc.tap(town.x, town.y)
-            // [시간 필요] 도착 후 talkWait: 비우스는 좌표로 누르고 확인할 NPC 이미지가 없어서 그대로 (캡처 필요: 오렌 텔레포터 도착 화면의 비우스)
-            if (waitFor(10_000) { it.zone == Zone.SAFE }) { pause(p.talkWait.toLong()); arrived = true; break }
+            // '오렌 마을' 이름이 새로 보이면 도착한 것 → 바로 진행. 이름으로 모르면(못 읽음·원래 오렌) 예전처럼 talkWait 만큼 기다림
+            val how = arriveAt(Place.OREN, from)
+            if (how != null) { settle(how); arrived = true; break }
             closeWindows()
         }
         if (!arrived) { noteFail("$t 실패 · 오렌 이동 실패"); return false }
@@ -771,6 +774,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         noteFail("$t 실패 · 비우스 대화창이 안 열림"); closeWindows()
         return false
     }
+
+    /** 마을 도착을 확인한 뒤 화면이 자리 잡을 시간: 이름으로 확인했으면 짧게, 아니면 설정의 '말하는 두루마리 이동 대기' */
+    private suspend fun settle(how: Arrival.How?) = pause(if (how == Arrival.How.NAME) minOf(700L, p.talkWait.toLong()) else p.talkWait.toLong())
 
     // ---------- 이동 ----------
     private suspend fun teleport() {
@@ -854,12 +860,14 @@ class Hunter(svc: TapService) : HunterBase(svc) {
 
     /** 가장 싼 축순을 파는 개인 상점을 열고 축순 줄을 찾음. 안 되면 null */
     private suspend fun openScrollShop(): Hit? {
-        val pr = p
         setStatus("축순 구매 · 말하는 두루마리 → 트리아 중앙 시장")
+        val from = placeNow()
         val tria = openTalk("TALK_TRIA") ?: return null
         svc.tap(tria.x, tria.y)
-        // [시간 필요] 트리아 도착 대기: 상점 검색 여는 곳은 좌표로 누르고, 안전존→안전존 이동이라 존 글자로도 도착을 모름 (캡처 필요: 트리아 시장 도착 화면)
-        pause(pr.talkWait.toLong())
+        // '트리아 마을' 이름으로 도착 확인. 다른 마을에 그대로면 상점 검색 자리를 누르지 않음 (캐릭터가 엉뚱한 데로 걸어감)
+        val how = arriveAt(Place.TRIA, from)
+        if (how == null && elsewhere(Place.TRIA)) { DLog.shot("tria_fail"); closeWindows(); return null }
+        settle(how)
         setStatus("축순 구매 · 상점 검색 열기")
         var opened = false
         repeat(3) {
@@ -931,7 +939,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val ok = buyUntilKept("축순", have, need.coerceIn(1, 9999), p.buyCount, slot?.let { k -> { readSlotAgain(k, "축순") } }) { n, t -> buyScrolls(n, t) }
         if (ok || !must) { closeWindows(); return }
         setStatus("축순 구매 실패 → 말하는 섬 여관으로 이동")
-        openTalk("TALK_INN", required = false)?.let { svc.tap(it.x, it.y); waitFor(10_000) { it.zone == Zone.SAFE } }
+        val from = placeNow()
+        openTalk("TALK_INN", required = false)?.let { svc.tap(it.x, it.y); arriveAt(Place.TALK, from) }
         throw Stop("🛒 축순 구매에 실패해서 말하는 섬 여관으로 이동하고 멈췄어요. 아데나·시장 화면을 확인해 주세요", fatal = true)
     }
 
@@ -943,9 +952,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             // 오라클이 안 보이면(여관 방 안 등) 말하는 두루마리로 여관 앞으로
             if (find("ORA_NPC") == null) {
                 setStatus("턴 ${turn + 1} · PC방 · 말하는 두루마리 → 말하는 섬 여관")
+                val from = placeNow()
                 val inn = openTalk("TALK_INN") ?: run { closeWindows(); return@repeat }
                 svc.tap(inn.x, inn.y)
-                waitFor(10_000) { it.zone == Zone.SAFE }
+                arriveAt(Place.TALK, from)
                 // 도착 후 오라클이 보이면 바로 (예전: 0.8초 고정)
                 if (waitHit("ORA_NPC", 4000) == null) DLog.i("  여관 앞 도착 후 오라클이 4초 안에 안 보임")
             }
@@ -1474,8 +1484,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         rentAndEnter()
     }
 
-    /** 지금 여관방(실내) 안인지 — 방은 바깥이 새까매서 게임 화면 절반쯤이 검음 (녹화 실측: 방 45~59%, 마을·사냥터 최대 17%) */
+    /** 지금 여관방(실내) 안인지 — 왼쪽 아래 이름이 '여관'이면 방, 다른 이름이면 방이 아님. 이름을 못 읽으면: 방은 바깥이 새까매서 게임 화면 절반쯤이 검음 (녹화 실측: 방 45~59%, 마을·사냥터 최대 17%) */
     private suspend fun inRoom(): Boolean {
+        placeNow()?.let { return it == Place.INN }
         val b = withContext(Dispatchers.Default) { Vision.blackRatio() } ?: return false
         return b in 0.32..0.90 && (CaptureService.reading?.hp ?: 0) > 0
     }
@@ -1484,9 +1495,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         // 사냥터에서도 말하는 두루마리로 바로 (귀환 주문서 안 씀)
         if (read().ats) { press(Spot.ATS, 0); waitFor(4000) { !it.ats } }
         setStatus("여관열쇠 없음 → 말하는 두루마리 → 말하는 섬 여관")
+        val from = placeNow()
         val inn = openTalk("TALK_INN") ?: throw Stop("말하는 두루마리 목록에서 '말하는 섬 › 여관'을 못 찾았어요")
         svc.tap(inn.x, inn.y)
-        waitFor(10_000) { it.zone == Zone.SAFE }
+        arriveAt(Place.TALK, from)
         rentAndEnter()
     }
 
@@ -1537,6 +1549,6 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     /** 여관 방 안인지: 셀레나(여관 주인) 이름이 안 보이면 방으로 이동한 것 */
     private suspend fun inRoomCheck(): Boolean {
         val tpl = Spot.INNKEEPER.tpl ?: return true
-        return waitUntil(6000, 300) { find(tpl) == null }   // 예전 3.5초 → 넉넉하게 6초
+        return waitUntil(6000, 300) { placeNow()?.let { it == Place.INN } ?: (find(tpl) == null) }   // 예전 3.5초 → 넉넉하게 6초
     }
 }
