@@ -10,8 +10,6 @@ import android.content.Context
  */
 object ExpRecover {
     private val SCALES = doubleArrayOf(0.6, 0.7, 0.8, 0.9, 1.0, 1.1)
-    /** 찾을 영역 (기준 화면 2340×1080): 위쪽 버프 줄, 오른쪽 세로 줄 — 디버프 감지와 같은 자리 */
-    private val AREAS = listOf(intArrayOf(538, 0, 2239, 108), intArrayOf(1918, 86, 2239, 896))
     // 잘못 멈추면 사냥을 아예 못 하므로 기준을 넉넉히 높게 둠(놓치면 그냥 계속 사냥 = 지금과 같음).
     // 실제 그 표시가 뜬 전체 화면 캡처를 받으면 더 정확히 맞출 수 있음.
     private const val THR = 0.78
@@ -40,14 +38,11 @@ object ExpRecover {
     @Synchronized fun detect(ctx: Context): Boolean {
         if (!load(ctx)) return false
         val t = tpls ?: return false
-        val img = Vision.colorCanon(ctx) ?: return false
+        val strips = Vision.colorAreas(ctx, Cuts.BUFF_TOP, Cuts.BUFF_SIDE) ?: return false
         val res = org.opencv.core.Mat()
         var best = -1.0
         try {
-            for (a in AREAS) {
-                val x0 = a[0].coerceIn(0, img.cols() - 1); val y0 = a[1].coerceIn(0, img.rows() - 1)
-                val x1 = a[2].coerceIn(x0 + 1, img.cols()); val y1 = a[3].coerceIn(y0 + 1, img.rows())
-                val strip = org.opencv.core.Mat(img, org.opencv.core.Rect(x0, y0, x1 - x0, y1 - y0))
+            for (strip in strips) {
                 fun at(k: Int): Double {
                     val m = t[k]
                     if (m.rows() > strip.rows() || m.cols() > strip.cols()) return -1.0
@@ -58,7 +53,7 @@ object ExpRecover {
                 if (v < 0.8) for (k in SCALES.indices) { val x = at(k); if (x > v) { v = x; if (x >= 0.8) bestScale = k } }
                 if (v > best) best = v
             }
-        } finally { res.release(); img.release() }
+        } finally { res.release(); strips.forEach { it.release() } }
         last = "%.2f".format(best)
         return best >= THR
     }

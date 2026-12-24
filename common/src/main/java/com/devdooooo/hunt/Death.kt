@@ -20,7 +20,9 @@ class DeathWatch {
     fun reset() { dead = 0; alive = 0; zeroSince = 0L; lookedAt = 0L }
 
     /** 지금 창을 찾아볼 때인지: HP 0 이거나 방금 창을 봤으면 0.6초, 평소에는 3초마다 */
-    fun due(t: Long, hp: Int) = lookedAt == 0L || t - lookedAt >= if (hp == 0 || alive > 0) FAST_MS else SLOW_MS
+    fun due(t: Long, hp: Int) = left(t, hp) <= 0
+    /** 창을 찾아볼 때까지 남은 시간 */
+    fun left(t: Long, hp: Int) = if (lookedAt == 0L) 0L else lookedAt + (if (hp == 0 || alive > 0) FAST_MS else SLOW_MS) - t
 
     /** [window] = 리스타트 창이 보임, [game] = 게임 화면이 맞음 (존 글자 보임, 화면이 멈춰 있지 않음) */
     fun feed(t: Long, hp: Int, mp: Int, window: Boolean, game: Boolean): Act {
@@ -44,6 +46,8 @@ class DeathWatch {
     }
 
     companion object {
+        /** 창을 찾아보기 이만큼 전부터 그 자리를 잘라 둠 (사냥 중 판독 간격 0.5초보다 길게) */
+        const val LEAD_MS = 700L
         const val FAST_MS = 600L
         const val SLOW_MS = 3000L
     }

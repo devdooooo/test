@@ -4,7 +4,6 @@ import android.content.Context
 import org.opencv.core.Core
 import org.opencv.core.Mat
 import org.opencv.core.MatOfByte
-import org.opencv.core.Rect
 import org.opencv.core.Scalar
 import org.opencv.core.Size
 import org.opencv.dnn.Dnn
@@ -36,8 +35,8 @@ object MonsterEye {
     /** 새로 나온 결과(없으면 null). 쉬고 있고 새 화면이 있으면 다음 판독을 시작함 */
     fun poll(ctx: Context, t: Long): Seen? {
         val r = out; if (r != null) out = null
-        if (!broken && !busy && (t - startedAt >= GAP || t < startedAt) && CaptureService.seq != seq) {
-            busy = true; startedAt = t; seq = CaptureService.seq
+        if (!broken && !busy && (t - startedAt >= GAP || t < startedAt) && Cuts.frames != seq) {
+            busy = true; startedAt = t; seq = Cuts.frames
             pool.execute {
                 try { out = look(ctx, t) }
                 catch (e: Throwable) { broken = true; DLog.i("  에틴 알아보기 실패 → 끔: $e") }
@@ -51,13 +50,13 @@ object MonsterEye {
     fun reset() { out = null; broken = false; startedAt = 0L; seq = -1L }
 
     private fun look(ctx: Context, t: Long): Seen? {
-        val rgb = Vision.colorCanon(ctx) ?: return null
+        val rgb = Vision.colorAreas(ctx, Cuts.WORLD)?.first() ?: return null
         val t0 = android.os.SystemClock.uptimeMillis()
         val n = net ?: Dnn.readNetFromONNX(MatOfByte(*ctx.assets.open(MODEL).use { it.readBytes() })).also { net = it }
         val blob: Mat
         try {
             // 학습은 BGR → swapRB, 값은 -1~1
-            blob = Dnn.blobFromImage(Mat(rgb, Rect(Layout.CGX, 0, 1440, 848)), 1 / 127.5, Size(720.0, 424.0), Scalar(127.5, 127.5, 127.5), true, false)
+            blob = Dnn.blobFromImage(rgb, 1 / 127.5, Size(720.0, 424.0), Scalar(127.5, 127.5, 127.5), true, false)
         } finally { rgb.release() }
         n.setInput(blob)
         val o = n.forward()   // 1×5×줄×칸
@@ -111,6 +110,7 @@ class EttinTele(private val ctx: Context, p: Prefs) {
         if (!on || !hunting) return null
         val s = MonsterEye.poll(ctx, t) ?: return null
         if (looks++ % 60 == 0 || s.prob >= 0.5f) DLog.i("  에틴 확인 %.2f · %dms".format(s.prob, s.tookMs))
+        if (s.prob >= 0.5f) CaptureService.wantAt = android.os.SystemClock.uptimeMillis()   // 텔레포트할 때 남기는 그림이 옛 화면이 아니게
         if (!w.feed(s.at, s.prob, lastTele, can)) return null
         DLog.shot("ettin")
         if (w.resting) DLog.i("  에틴 회피: 30초에 5번 → 1분 쉼")

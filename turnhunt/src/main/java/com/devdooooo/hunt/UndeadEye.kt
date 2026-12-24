@@ -3,7 +3,6 @@ package com.devdooooo.hunt
 import android.content.Context
 import org.opencv.core.Mat
 import org.opencv.core.MatOfByte
-import org.opencv.core.Rect
 import org.opencv.core.Scalar
 import org.opencv.core.Size
 import org.opencv.dnn.Dnn
@@ -49,12 +48,12 @@ object UndeadEye {
     }
 
     private fun run(ctx: Context): List<Spot> {
-        val rgb = Vision.colorCanon(ctx) ?: return emptyList()
+        val rgb = Vision.colorAreas(ctx, Cuts.WORLD)?.first() ?: return emptyList()
         val t0 = android.os.SystemClock.uptimeMillis()
         val blob: Mat
         try {
             // 학습은 BGR → swapRB, 값은 -1~1
-            blob = Dnn.blobFromImage(Mat(rgb, Rect(Layout.CGX, 0, 1440, 848)), 1 / 127.5, Size(720.0, 424.0), Scalar(127.5, 127.5, 127.5), true, false)
+            blob = Dnn.blobFromImage(rgb, 1 / 127.5, Size(720.0, 424.0), Scalar(127.5, 127.5, 127.5), true, false)
         } finally { rgb.release() }
         val n = net ?: Dnn.readNetFromONNX(MatOfByte(*ctx.assets.open(MODEL).use { it.readBytes() })).also { net = it }
         n.setInput(blob)
