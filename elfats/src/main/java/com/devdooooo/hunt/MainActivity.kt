@@ -106,12 +106,19 @@ class MainActivity : SettingsActivity() {
         num(heal, "반복 힐 MP (% 이상)", p.healTimerMp) { p.healTimerMp = it.coerceIn(0, 100) }
         num(heal, "반복 힐 간격 (초)", p.healTimerSec) { p.healTimerSec = it.coerceIn(1, 600) }
 
-        val debuff = fold("디버프") { if (!p.debuffOn) "꺼짐" else if (p.debuffMode == 0) "바로 귀환" else "텔레포트 후 해제" }
+        val debuff = fold("디버프") { if (!p.debuffOn) "꺼짐" else if (p.debuffMode == 0) "귀환" else "텔레포트 후 리무브" + (if (p.isOn(Spot.DEBUFF_FIX)) "" else " · 리무브 키 없음") }
         toggle(debuff, "디버프 감지", p.debuffOn) { p.debuffOn = it }
         debuff.addView(sub("사일런스 · 커스 패럴라이즈 · 디케이 포션"))
         title(debuff, "감지하면")
-        pickOne(debuff, listOf("바로 귀환", "텔레포트 후 해제"), p.debuffMode.coerceIn(0, 1)) { p.debuffMode = it }
-        debuff.addView(sub("텔레포트 후에도 해제되지 않으면 귀환해요."))
+        // 리무브 키가 없으면 고른 대로 못 하니 바로 알려 줌
+        val noKey = TextView(this).apply {
+            text = "리무브 키가 없어서 지금은 귀환해요.\n[퍼플 버튼] › 리무브에서 키를 정해 주세요."
+            textSize = 15f; setTextColor(DANGER); typeface = Typeface.DEFAULT_BOLD; setPadding(0, px(8), 0, 0)
+        }
+        fun showNoKey() { noKey.visibility = if (p.debuffMode == 1 && !p.isOn(Spot.DEBUFF_FIX)) android.view.View.VISIBLE else android.view.View.GONE }
+        pickOne(debuff, listOf("귀환", "텔레포트 후 리무브"), p.debuffMode.coerceIn(0, 1)) { p.debuffMode = it; showNoKey() }
+        debuff.addView(noKey); showNoKey(); keyItems += ::showNoKey
+        debuff.addView(sub("리무브로 풀리지 않으면 귀환해요."))
         num(debuff, "마을 최대 대기 (분)", p.debuffWaitMin) { p.debuffWaitMin = it.coerceIn(1, 60) }
 
         val dmg = fold("무기 수리") { if (p.dmgOn) "손상도 ${p.dmgMin} 이상 · ${p.dmgSec}초마다 확인" else "꺼짐" }
@@ -396,7 +403,7 @@ class MainActivity : SettingsActivity() {
 
             box.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = px(48)
-                contentDescription = "$label, " + if (open) "펼쳐짐" else "접힘"
+                contentDescription = "$label 키, " + if (open) "펼쳐짐" else "접힘"
                 setOnClickListener {
                     openKey = if (open) null else id; keyItems.forEach { it() }
                     // 위쪽 항목이 접히며 화면이 밀려도 방금 펼친 항목이 다 보이게

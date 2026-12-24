@@ -17,6 +17,8 @@ object Debuff {
     /** 찾을 영역 (기준 화면 2340×1080): 위쪽 버프 줄, 오른쪽 세로 줄 */
     private val AREAS = listOf(intArrayOf(538, 0, 2239, 108), intArrayOf(1918, 86, 2239, 896))
     private var tpl: Array<Array<org.opencv.core.Mat>>? = null
+    /** 커스만 먼저 훑어볼 반 크기 그림 */
+    private var half: Array<org.opencv.core.Mat>? = null
     private val bestScale = IntArray(TYPES.size) { -1 }
     @Volatile var last = ""
 
@@ -37,6 +39,42 @@ object Debuff {
             }
         }.getOrNull()
         return tpl != null
+    }
+
+    /**
+     * 커스가 보일 것 같으면 true — 반 크기로 커스만 봐서 [detect]보다 훨씬 가벼움. true면 반드시 [detect]로 다시 확인.
+     * 녹화 84장: 커스가 없는 화면 0.83 이하(대부분 0.80 아래), 커스를 붙인 화면 0.90 이상
+     */
+    @Synchronized fun curseLikely(ctx: Context): Boolean {
+        if (!load(ctx)) return false
+        val small = org.opencv.core.Size(); val f = org.opencv.imgproc.Imgproc.INTER_AREA
+        val t = half ?: tpl!![CURSE].map { m -> org.opencv.core.Mat().also { org.opencv.imgproc.Imgproc.resize(m, it, small, 0.5, 0.5, f) } }.toTypedArray().also { half = it }
+        val img = Vision.colorCanon(ctx) ?: return false
+        val s = org.opencv.core.Mat(); val res = org.opencv.core.Mat()
+        try {
+            for (a in AREAS) {
+                val x0 = a[0].coerceIn(0, img.cols() - 1); val y0 = a[1].coerceIn(0, img.rows() - 1)
+                val x1 = a[2].coerceIn(x0 + 1, img.cols()); val y1 = a[3].coerceIn(y0 + 1, img.rows())
+                org.opencv.imgproc.Imgproc.resize(org.opencv.core.Mat(img, org.opencv.core.Rect(x0, y0, x1 - x0, y1 - y0)), s, small, 0.5, 0.5, f)
+                for (m in t) {
+                    if (m.rows() > s.rows() || m.cols() > s.cols()) continue
+                    org.opencv.imgproc.Imgproc.matchTemplate(s, m, res, org.opencv.imgproc.Imgproc.TM_CCOEFF_NORMED)
+                    if (org.opencv.core.Core.minMaxLoc(res).maxVal >= 0.80) return true
+                }
+            }
+        } finally { s.release(); res.release(); img.release() }
+        return false
+    }
+    private const val CURSE = 1
+
+    /**
+     * 리무브: 누르고 확인하기를 최대 3번. 풀렸으면 null, 아니면 아직 걸린 이름.
+     * 텔레포트 직후 잠깐 어두운 화면을 '풀림'으로 보지 않게, 두 번 이어서 안 보여야 풀린 것.
+     */
+    suspend fun remove(press: suspend () -> Unit, seen: suspend () -> String?): String? {
+        var d: String? = null
+        repeat(3) { press(); d = seen() ?: seen() ?: return null }
+        return d
     }
 
     /** 지금 화면에 디버프가 보이면 이름, 없으면 null */

@@ -71,7 +71,7 @@ class StockTest {
         // 처음엔 모두 접혀 이름과 지금 키만. 하나를 펼치면 먼저 펼친 것은 접힘
         check(g.texts(c).none { it == "단축키" } && g.texts(c).containsAll(listOf("축순 *", "F2 탭 F11", "귀환 주문서 (베르)", "F1 탭 F12")))
         key(Spot.HEAL); check(g.texts(c).count { it == "단축키" } == 1); key(Spot.WHET); check(g.texts(c).count { it == "단축키" } == 1 && g.texts(c).contains("F2 탭 F12"))
-        g.fold(c, "숫돌"); check(g.texts(c).none { it == "단축키" })
+        g.fold(c, "숫돌 키"); check(g.texts(c).none { it == "단축키" })
         check(g.texts(key(Spot.TELEPORT)).containsAll(listOf("F2 탭 F11", "✓ F2", "✓ F11")) && g.texts(key(Spot.ATS)).contains("✓ Alt+G") && g.texts(key(Spot.INVEN)).contains("✓ Tab"))
         check(g.texts(key(Spot.SOUL)).contains("✓ ESC") && p.key(Spot.SOUL) == Key.ESC)      // 목록에 없던 키도 보이고 그대로
         check(g.texts(key(Spot.ATS)).none { it == "퀵슬롯 탭" } && "Alt+G" !in g.texts(key(Spot.HEAL)))
@@ -112,7 +112,7 @@ class StockTest {
         RuntimeEnvironment.setFontScale(1.5f)
         val g = SettingsPage(); g.tab(2); val c = g.card("사냥터"); g.oneLine(c)
         val s = g.card("자동 구매"); g.fold(s, "자동 구매"); g.tap(s, "물건 RET"); g.oneLine(s)
-        g.tab(1); val k = g.card("퍼플 버튼"); g.fold(k, "ATS 켜기/끄기 *"); g.oneLine(k); g.fold(k, "축순 *"); g.oneLine(k)
+        g.tab(1); val k = g.card("퍼플 버튼"); g.fold(k, "ATS 켜기/끄기 * 키"); g.oneLine(k); g.fold(k, "축순 * 키"); g.oneLine(k)
     }
 
     /** 펼친 상태를 기억하고, 접히면 지금 값이 보임 */
