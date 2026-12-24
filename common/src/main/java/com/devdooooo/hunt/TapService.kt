@@ -665,7 +665,8 @@ abstract class TapService : AccessibilityService() {
         setBarHidden(true)   // 바·로그가 버튼을 가리지 않게 잠깐 숨김
         h.postDelayed({
             Thread {
-                val found = runCatching { Vision.locateKeys(this) }.getOrDefault(emptyMap())
+                val found = runCatching { Vision.locateKeys(this) }.getOrDefault(emptyMap()) +
+                    runCatching { kotlinx.coroutines.runBlocking { purpleKeys.named() } }.getOrDefault(emptyMap())
                 h.post {
                     setBarHidden(false)
                     val scr = Util.screenSize(this)

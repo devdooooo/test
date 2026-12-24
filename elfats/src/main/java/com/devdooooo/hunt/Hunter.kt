@@ -297,7 +297,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     /** 퍼플 버튼 위치 찾기 (시작할 때 + 못 찾았을 때 한 번 더) */
     private suspend fun locateKeys() {
         setStatus("퍼플 버튼 찾는 중…")
-        val found = withContext(Dispatchers.Default) { Vision.locateKeys(svc) }
+        val found = withContext(Dispatchers.Default) { Vision.locateKeys(svc) } + svc.purpleKeys.named()
         if (found.isNotEmpty()) {
             val scr = Util.screenSize(svc)
             Prefs(svc).saveKeyPos(found.mapValues { (_, h) -> h.x / scr.x to h.y / scr.y })

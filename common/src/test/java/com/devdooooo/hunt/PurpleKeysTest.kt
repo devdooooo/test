@@ -133,6 +133,29 @@ class PurpleKeysTest {
         PurpleKeys.Job(f).run(); verify(f); check(f.bs.size == defaults.size + 14)
     }
 
+    /** 옆에 검은 곳이 없는 폴드 안쪽 화면: 위아래 띠로. 로그 자리·인벤토리 Close 자리는 비움 */
+    @Test fun foldBands() = runBlocking {
+        for ((w, h, s) in listOf(Triple(2176, 1812, 132), Triple(2176, 1812, 137), Triple(2208, 1840, 132), Triple(2184, 1968, 132)))
+            for (icon in listOf(Box(w - 156, h - 731, w - 26, h - 601), Box(w - 160, h - 160, w - 30, h - 30), Box(w - 160, 10, w - 30, 140))) {
+                val f = Fake(w, h, s, emptyList(), icon); val r = rnd(f)
+                (defaults + "F7" + "F8").forEach { f.bs += Btn(it, f.at(r())) }
+                val d = PurpleKeys.Job(f).run(); val m = Layout.of(w, h)
+                check(d.failed.isEmpty() && f.saved && f.bs.size == defaults.size + 14 && PurpleKeys.ready(d.view))
+                for (b in f.bs) {
+                    val low = b.box.cy > h - m.gy
+                    check(low || b.box.cy < m.gy) { "$w $b" }
+                    check(b.box.l >= -2 && b.box.t >= -2 && b.box.r <= w + 2 && b.box.b <= h + 2)
+                    if (low) check(b.box.l + s * 0.06f >= s * 246f / 52f - 2) { "로그 자리 $b" }
+                    if (icon.b < h - 160) check(low == (b.name in PurpleKeys.USED && b.name[0] == 'F')) { "$b" }
+                    if (!low) check(b.box.r <= m.x(1430f) + 2 || b.box.l + s * 0.07f >= m.x(1570f) - 2) { "Close 자리 $b" }
+                    check(!icon.hits(b.box.cx, b.box.cy, s * 0.42f)) { "아이콘 $b" }
+                }
+                for (i in f.bs.indices) for (j in 0 until i) { val a = f.bs[i].box; val b = f.bs[j].box; check(maxOf(abs(a.cx - b.cx), abs(a.cy - b.cy)) >= s * 0.84f) { "겹침 ${f.bs[i]} ${f.bs[j]}" } }
+                if (icon.t == h - 731) println("$w x $h/$s: 끌기 ${f.drags} " + f.bs.joinToString(" ") { "${it.name}@${it.box.cx.toInt()},${it.box.cy.toInt()}" })
+                f.drags = 0; PurpleKeys.Job(f).run(); check(f.drags == 0)
+            }
+    }
+
     @Test fun stopsSafely() = runBlocking {
         fun stop(f: Fake) = runCatching { runBlocking { PurpleKeys.Job(f).run() } }.exceptionOrNull().also { check(it is PurpleKeys.Stop) { "$it" } }!!.message!!
         Fake(2800, 1752, 104, defaults.map { it to Pos(900f, 500f) }).let { it.stuck = true; println(stop(it)); check(it.mode == Mode.GAME) }

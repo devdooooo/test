@@ -124,7 +124,8 @@ class PurpleKeyRunner(private val svc: TapService) : PurpleKeys.Ui {
         } else {
             for ((name, p) in plan.used) put(MarkerView(svc, name, 0xFF9BE7FF.toInt()).also { it.tag = "자리" }, at(p))
             val need = PurpleKeys.missing(v)
-            col.addView(text("표시한 자리에 쓰는 버튼을 놓고, 안 쓰는 버튼은 왼쪽 위로 모아요.\n버튼은 지우지 않아요." +
+            col.addView(text("표시한 자리에 쓰는 버튼을 놓고, 안 쓰는 버튼은 " + (if (plan.bands) "위쪽 검은 부분에" else "왼쪽 위로") + " 모아요." +
+                (if (plan.bands) "\n검은 부분이 얇아서 버튼이 게임에 조금 걸쳐요." else "") + "\n버튼은 지우지 않아요." +
                 (if (need.isEmpty()) "" else "\n없는 버튼 추가: " + need.filter { PurpleKeys.keysOf(it) != null }.joinToString(" ")) +
                 "\n1분쯤 걸려요. 그동안 화면을 만지지 말아 주세요.", 16f))
         }
@@ -154,7 +155,9 @@ class PurpleKeyRunner(private val svc: TapService) : PurpleKeys.Ui {
             it.gravity = Gravity.CENTER
             it.background = GradientDrawable().apply { setColor(0xF0182230.toInt()); cornerRadius = 12 * dp }
             it.setPadding(px(16), px(6), px(16), px(6))
-            put(it, lp(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, false).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = px(4) })
+            put(it, lp(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, false).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                // 위쪽 검은 띠에 놓는 화면에서는 버튼 줄 아래에
+                y = px(4) + Util.screenSize(svc).let { Layout.of(it.x, it.y).gy }.let { if (it > 0) px(56) else 0 } })
         }
         DLog.i("[퍼플 키 초기화] 시작")
         job = scope.launch {
@@ -177,10 +180,21 @@ class PurpleKeyRunner(private val svc: TapService) : PurpleKeys.Ui {
         }
     }
 
-    /** [키찾기] 대신: 퍼플이 알려 준 버튼 이름으로 자리를 바로 저장 */
-    private fun save(v: PurpleKeys.View): Map<Key, Hit> {
+    private fun hits(v: PurpleKeys.View): Map<Key, Hit> {
         val out = LinkedHashMap<Key, Hit>()
         for (k in Key.BUTTONS) v.buttons.lastOrNull { it.name == PurpleKeys.norm(k.label) }?.let { out[k] = Hit(it.box.cx, it.box.cy, 1.0) }
+        return out
+    }
+
+    /**
+     * 퍼플이 이름으로 알려 준 지금 버튼 자리 (못 읽으면 빈 것). 그림으로 찾은 것보다 정확함:
+     * 위쪽 검은 띠의 버튼은 그림으로 못 찾고, F8 을 F3 으로 잘못 본 적도 있음 (12/24)
+     */
+    suspend fun named(): Map<Key, Hit> = withTimeoutOrNull(3000) { read() }?.takeIf { it.mode == PurpleKeys.Mode.GAME }?.let { hits(it) }.orEmpty()
+
+    /** [키찾기] 대신: 퍼플이 알려 준 버튼 이름으로 자리를 바로 저장 */
+    private fun save(v: PurpleKeys.View): Map<Key, Hit> {
+        val out = hits(v)
         Prefs(svc).saveKeyPos(out.mapValues { (_, hh) -> hh.x / v.w to hh.y / v.h })
         DLog.i("[퍼플 키 초기화] 자리 저장: " + out.entries.joinToString(" ") { (k, hh) -> "%s@(%.0f,%.0f)".format(k.label, hh.x, hh.y) })
         return out

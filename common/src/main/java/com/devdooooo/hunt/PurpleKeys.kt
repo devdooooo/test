@@ -55,7 +55,7 @@ object PurpleKeys {
 
     data class Pos(val x: Float, val y: Float)
     /** 버튼 자리: 쓰는 버튼 이름 → 자리, 안 쓰는 버튼 칸들 */
-    data class Plan(val used: Map<String, Pos>, val rest: List<Pos>, val size: Float)
+    data class Plan(val used: Map<String, Pos>, val rest: List<Pos>, val size: Float, /** 옆이 아니라 위아래 검은 곳에 놓음 */ val bands: Boolean = false)
 
     /** 버튼은 테두리(여백 포함)의 44/52 만큼만 보임 */
     private const val SEEN = 0.44f
@@ -67,13 +67,44 @@ object PurpleKeys {
     fun plan(v: View, icon: Box? = v.icon): Plan? {
         val size = v.buttons.map { it.box.w }.filter { it > 0 }.sorted().let { if (it.isEmpty()) v.unit else it[it.size / 2].toFloat() }
         val gx = Layout.of(v.w, v.h).gx
+        val n = v.buttons.size - USED.count { u -> v.buttons.any { it.name == u } }
+        if (gx < SEEN * size) return bands(v, icon, size, n)
         // 아이콘 자리를 모르면(편집 화면에서 시작) 처음 자리인 오른쪽 아래를 비워 둠
         val avoid = listOfNotNull(icon ?: Box((v.w - size * 1.4f).toInt(), (v.h - size * 1.5f).toInt(), v.w, v.h), v.viewers)
         val right = cells(v.w - gx + SEEN * size, v.w - size / 2, v.h.toFloat(), size, USED.size, avoid, true, 1.2f) ?: return null
         // 안 쓰는 버튼: 왼쪽 위에 촘촘히. 아래쪽은 동작 중 로그 자리라 모자랄 때만 씀
-        val n = v.buttons.size - USED.count { u -> v.buttons.any { it.name == u } }
         val left = listOf(0.55f, 0.8f, 1f).firstNotNullOfOrNull { cells(size / 2, gx - SEEN * size, v.h * it, size, n, avoid, false, 1f) } ?: return null
         return Plan(USED.zip(right).toMap(), left, size)
+    }
+
+    /** 동작 중 왼쪽 아래에 뜨는 버튼·로그의 폭 (여백이 없는 기기: 3×40 + 6 + 120dp, TapService.buildRunBar). 퍼플 버튼은 52dp */
+    private const val LOG_W = 246f / 52f
+
+    /**
+     * 옆에 검은 곳이 없는 화면 (폴드 안쪽, Doo 12/24): 위아래 검은 띠에 놓음. 띠가 버튼보다 얇아 게임에 조금 걸침.
+     *  - 아래: F1~F12. 왼쪽 로그 자리는 비움. [키찾기]·시작할 때의 그림 찾기는 위쪽 띠를 못 보므로 F키는 꼭 아래에 둠
+     *  - 위: 오른쪽 끝부터 나머지 쓰는 버튼, 그 왼쪽에 안 쓰는 버튼. 버프 그림이 왼쪽부터 차서 오른쪽을 먼저 씀
+     * 버튼 가운데가 게임 안에 들어갈 만큼 띠가 얇으면 null
+     */
+    private fun bands(v: View, icon: Box?, size: Float, n: Int): Plan? {
+        val m = Layout.of(v.w, v.h)
+        if (m.gy < 0.6f * size) return null
+        val avoid = listOfNotNull(icon, v.viewers)
+        /** 오른쪽 끝부터 왼쪽으로 */
+        fun row(y: Float, lo: Float, k: Float) = generateSequence(v.w - size / 2) { it - size * k }.takeWhile { it >= lo - 0.5f }
+            .map { Pos(it, y) }.filter { p -> avoid.none { it.hits(p.x, p.y, SEEN * size) } }.toList()
+        val (fs, others) = USED.partition { it.length > 1 && it[0] == 'F' && it[1].isDigit() }
+        val logEnd = LOG_W * v.unit + SEEN * size
+        val low = generateSequence(1f) { it - 0.02f }.takeWhile { it >= 0.87f }.map { row(v.h - size / 2, logEnd, it) }.let { all -> all.firstOrNull { it.size >= fs.size } ?: all.last() }
+            .take(fs.size).reversed()
+        // 인벤토리 'Close' 를 누르는 자리(기준 x 1430~1570)는 되도록 비움
+        val (shut, top) = row(size / 2, size / 2, 0.88f).partition { it.x + size / 2 > m.x(1430f) && it.x - SEEN * size < m.x(1570f) }
+        val up = others + fs.drop(low.size)
+        if (top.size < up.size) return null
+        val under = row(v.h - size / 2, size / 2, 0.88f).filter { p -> low.none { abs(it.x - p.x) < 0.87f * size } }
+        val rest = top.drop(up.size) + shut + under   // 뒤의 둘은 안 쓰는 버튼이 아주 많을 때만
+        if (rest.size < n) return null
+        return Plan(fs.zip(low).toMap() + up.zip(top.take(up.size).reversed()), rest, size, true)
     }
 
     /** 가운데가 x [lo]~[hi], 위에서 [bottom] 까지인 칸 [n]개 이상. 넓게([loose]) 시작해서 들어갈 때까지 좁힘 */
@@ -114,8 +145,9 @@ object PurpleKeys {
 
     /** 모두 있고 게임 화면을 가리지 않음 → 처음 안내를 띄울 필요 없음 */
     fun ready(v: View): Boolean {
-        val gx = Layout.of(v.w, v.h).gx
-        return missing(v).isEmpty() && v.buttons.filter { it.name in USED }.all { it.box.cx < gx || it.box.cx > v.w - gx }
+        val m = Layout.of(v.w, v.h)
+        return missing(v).isEmpty() && v.buttons.filter { it.name in USED }.all { b ->
+            b.box.cx < m.gx || b.box.cx > v.w - m.gx || b.box.cy < m.gy || b.box.cy > v.h - m.gy }
     }
 
     private val GRAB = listOf(0f, -0.2f, 0.2f, -0.35f, 0.35f)
