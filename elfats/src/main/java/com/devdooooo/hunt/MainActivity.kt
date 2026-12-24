@@ -62,8 +62,8 @@ class MainActivity : SettingsActivity() {
         // ===== 탭 2: 퍼플 버튼 =====
         root = pages[1]
         // ---- 퍼플 버튼 ----
-        val keyCard = card("퍼플 버튼")   // 접지 않고 늘 보임 (Doo 12/24)
-        keyCard.addView(sub("누르면 바로 저장돼요. 쓰지 않으면 '안 씀'을 골라 주세요.\n* 표시는 꼭 필요한 버튼이에요.\n자동 구매 물건의 개수도 여기서 고른 칸을 보고 확인해요."))
+        val keyCard = card("퍼플 버튼")   // 항목마다 접고 펼침 (Doo 12/24)
+        keyCard.addView(sub("항목을 눌러 펼친 뒤 골라요. 고르면 바로 저장돼요.\n쓰지 않으면 '안 씀'을 골라 주세요.\n* 표시는 꼭 필요한 버튼이에요.\n자동 구매 물건의 개수도 여기서 고른 칸을 보고 확인해요."))
         keyCard.addView(sub("게임 화면의 [키설정]에서 하나씩 쉽게 정할 수도 있어요."))
         // 탭 여는 버튼은 고정 (예전에 위치 마커로 정해 둔 것만 보임)
         for (sp in Spot.values().filter { it.isAction && (it !in Spot.TABS || p.key(it) == Key.POS) }) {
@@ -336,6 +336,8 @@ class MainActivity : SettingsActivity() {
     // ---------- 퍼플 버튼 탭: 누르는 키와 개수를 세는 칸을 여기 한 곳에서만 정함 (Doo 12/24) ----------
     /** 키를 바꾼 뒤 칸들을 다시 그림 */
     private val keyItems = ArrayList<() -> Unit>()
+    /** 펼친 항목 하나 (처음엔 모두 접힘, Doo 12/24) */
+    private var openKey: String? = null
     private val TAB_KEYS = setOf(Key.F1, Key.F2, Key.F3)
 
     /** 그 칸을 이미 쓰는 다른 것 ("'축순'과"). null = 안 겹침 */
@@ -369,31 +371,43 @@ class MainActivity : SettingsActivity() {
     private fun stockItem(parent: LinearLayout, st: Stock, label: String) = keyBox(parent, st.name, label, KeyItem.values().first { it.stock == st },
         now = { p.stTab(st) to fKey(p.stSlot(st)) }, text = { p.stPlace(st) }, rows = { Key.values().filter { it.slot != null }.chunked(4) }) { tab, k -> p.setStPlace(st, tab!!, k.slot!!) }
 
-    /** 칸 하나: 팝업 없이 [퀵슬롯 탭]·[단축키] 큰 버튼을 늘 펼쳐 두고, 누르면 바로 저장. 겹치면 먼저 물음 */
+    /** 칸 하나: 접히면 이름과 지금 키만, 누르면 그 항목만 펼쳐져 [퀵슬롯 탭]·[단축키] 큰 버튼으로 바로 저장. 겹치면 먼저 물음 */
     private fun keyBox(parent: LinearLayout, id: String, label: String, item: KeyItem?, now: () -> Pair<Int?, Key>, text: () -> String, rows: (Key) -> List<List<Key>>, store: (Int?, Key) -> Unit) {
         val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(px(12), px(10), px(12), px(12)); contentDescription = "키 $id"
-            background = GradientDrawable().apply { setColor(CARD); cornerRadius = 14 * dp; setStroke(px(1), LINE) }
+            orientation = LinearLayout.VERTICAL; contentDescription = "키 $id"
         }
-        parent.addView(box, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = px(10) })
+        parent.addView(box, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = px(8) })
         /** 겹쳐서 아직 저장하지 않은 것 */
         var pending: Pair<Int?, Key>? = null
         var shown: Any? = null
         fun draw() {
+            val open = openKey == id
+            if (!open) pending = null
             val (tab, key) = pending ?: now()
-            val state = listOf(pending, tab, key, text())
+            val state = listOf(open, pending, tab, key, text())
             if (state == shown) return
             shown = state
             box.removeAllViews()
+            // 자동 구매 칸과 같은 모양
+            box.setPadding(px(12), px(4), px(12), px(if (open) 12 else 4))
+            box.background = GradientDrawable().apply { setColor(if (open) ACCENT_SOFT else CARD); cornerRadius = 14 * dp; setStroke(px(if (open) 2 else 1), if (open) ACCENT else LINE) }
             fun save(t: Int?, k: Key) { store(t, k); pending = null; refresh() }
             fun choose(t: Int?, k: Key) { if (keyClash(item, t, k) == null) save(t, k) else { pending = t to k; draw() } }
 
             box.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = px(48)
+                contentDescription = "$label, " + if (open) "펼쳐짐" else "접힘"
+                setOnClickListener {
+                    openKey = if (open) null else id; keyItems.forEach { it() }
+                    // 위쪽 항목이 접히며 화면이 밀려도 방금 펼친 항목이 다 보이게
+                    if (!open) box.post { box.requestRectangleOnScreen(android.graphics.Rect(0, 0, box.width, box.height)) }
+                }
                 addView(TextView(this@MainActivity).apply { this.text = label; textSize = 18f; setTextColor(TEXT); typeface = Typeface.DEFAULT_BOLD },
                     LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 addView(TextView(this@MainActivity).apply { this.text = text(); textSize = 14f; setTextColor(SUB); setPadding(px(8), 0, 0, 0) })
+                addView(TextView(this@MainActivity).apply { this.text = if (open) "▲" else "▼"; textSize = 13f; setTextColor(ACCENT); typeface = Typeface.DEFAULT_BOLD; setPadding(px(10), 0, 0, 0) })
             })
+            if (!open) return
             if (tab != null) {
                 title(box, "퀵슬롯 탭")
                 segment(box, listOf("F1", "F2", "F3"), tab - 1, top = 2) { choose(it + 1, key) }

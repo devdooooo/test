@@ -57,13 +57,21 @@ class StockTest {
         val p = Prefs(app); check(p.stPlace(Stock.TP) == "F1 탭 F9" && p.stPlace(Stock.ARROW) == "F1 탭 F8" && p.stPlace(Stock.RET) == "F1 탭 F10" && p.stPlace(Stock.TELE) == "F2 탭 F11")
     }
 
-    /** 퍼플 버튼: 접기 없이 늘 보이고, 팝업 없이 바로 골라 저장. 저장된 키는 그대로 (Doo 12/24) */
+    /** 퍼플 버튼: 항목마다 접고 펼치고, 팝업 없이 바로 골라 저장. 저장된 키는 그대로 (Doo 12/24) */
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test fun keysArePickedInPlace() {
         old("key_HEAL" to "F6", "key_SOUL" to "ESC")
         val g = SettingsPage(); g.tab(1); val p = Prefs(app); val c = g.card("퍼플 버튼")
-        fun key(s: Spot) = g.all(c).first { it.contentDescription == "키 ${s.name}" }
-        check(g.texts(c).none { it.contains("접기") || it.contains("펼치기") })
+        /** 항목을 펼쳐서 돌려줌 (이미 펼쳐져 있으면 그대로) */
+        fun open(id: String): android.view.View {
+            val v = g.all(c).first { it.contentDescription == "키 $id" }
+            g.all(v).firstOrNull { it.contentDescription?.endsWith(", 접힘") == true }?.performClick(); org.robolectric.shadows.ShadowLooper.idleMainLooper(); return v
+        }
+        fun key(s: Spot) = open(s.name)
+        // 처음엔 모두 접혀 이름과 지금 키만. 하나를 펼치면 먼저 펼친 것은 접힘
+        check(g.texts(c).none { it == "단축키" } && g.texts(c).containsAll(listOf("축순 *", "F2 탭 F11", "귀환 주문서 (베르)", "F1 탭 F12")))
+        key(Spot.HEAL); check(g.texts(c).count { it == "단축키" } == 1); key(Spot.WHET); check(g.texts(c).count { it == "단축키" } == 1 && g.texts(c).contains("F2 탭 F12"))
+        g.fold(c, "숫돌"); check(g.texts(c).none { it == "단축키" })
         check(g.texts(key(Spot.TELEPORT)).containsAll(listOf("F2 탭 F11", "✓ F2", "✓ F11")) && g.texts(key(Spot.ATS)).contains("✓ Alt+G") && g.texts(key(Spot.INVEN)).contains("✓ Tab"))
         check(g.texts(key(Spot.SOUL)).contains("✓ ESC") && p.key(Spot.SOUL) == Key.ESC)      // 목록에 없던 키도 보이고 그대로
         check(g.texts(key(Spot.ATS)).none { it == "퀵슬롯 탭" } && "Alt+G" !in g.texts(key(Spot.HEAL)))
@@ -76,7 +84,7 @@ class StockTest {
         // 누르는 칸 = 개수를 세는 칸
         g.tap(key(Spot.TELEPORT), "F5"); g.tap(key(Spot.TELEPORT), "그대로 저장"); check(p.stPlace(Stock.TELE) == "F2 탭 F5")
         // 귀환(베르)·화살·체력 회복제도 여기서. '안 씀'은 없음 (구매를 끄는 건 자동 구매에서)
-        fun stock(s: Stock) = g.all(c).first { it.contentDescription == "키 ${s.name}" }
+        fun stock(s: Stock) = open(s.name)
         check(g.texts(stock(Stock.RET)).containsAll(listOf("귀환 주문서 (베르)", "✓ F12")) && g.texts(stock(Stock.RET)).none { it.contains("안 씀") })
         g.tap(stock(Stock.RET), "F3"); g.tap(stock(Stock.RET), "F8"); check(p.stPlace(Stock.RET) == "F3 탭 F8")
         g.tap(stock(Stock.ARROW), "F5"); check(p.stPlace(Stock.ARROW) == "F1 탭 F7" && g.texts(stock(Stock.ARROW)).any { it.contains("'체력 회복제'와 겹치는") })
@@ -104,7 +112,7 @@ class StockTest {
         RuntimeEnvironment.setFontScale(1.5f)
         val g = SettingsPage(); g.tab(2); val c = g.card("사냥터"); g.oneLine(c)
         val s = g.card("자동 구매"); g.fold(s, "자동 구매"); g.tap(s, "물건 RET"); g.oneLine(s)
-        g.tab(1); g.oneLine(g.card("퍼플 버튼"))
+        g.tab(1); val k = g.card("퍼플 버튼"); g.fold(k, "ATS 켜기/끄기 *"); g.oneLine(k); g.fold(k, "축순 *"); g.oneLine(k)
     }
 
     /** 펼친 상태를 기억하고, 접히면 지금 값이 보임 */
