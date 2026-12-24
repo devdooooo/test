@@ -1304,7 +1304,6 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val idleMs = pr.teleIdleSec.coerceIn(1, 60) * 1000L
         val maxMs = pr.teleMaxSec.coerceIn(0, 600) * 1000L   // 0 = 끔
         var lastMp = -1
-        var lastHp = -1
         var lastTu = 0L
         var tus = 0
         val tried = ArrayList<Triple<Float, Float, Long>>()   // 최근 턴 건 자리 (기준 좌표, 시각) → 다른 대상 먼저
@@ -1321,8 +1320,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             press(Spot.TELE, 300); lastTele = now(); lastDrop = now(); teles++
         }
         entryTeleAt = 0L
-        val hpDropPct = pr.teleHpDrop.coerceIn(0, 100)
-        val hpHist = ArrayDeque<Pair<Long, Int>>()   // 최근 1초 HP (시각, %)
+        val danger = DangerTele.start(svc, pr, pr.teleHpDrop.coerceIn(0, 100))
         while (true) {
             pause(500)   // [시간 필요] 사냥 중 판독 간격 (텔레포트 판단 3초/15초는 시각으로 계산)
             val r0 = CaptureService.reading
@@ -1360,18 +1358,13 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             if (r.hp in 4..pr.hpReturn) { if (++lowHp >= 2) { setStatus("HP 위험 → 귀환"); return } } else lowHp = 0
             if (r.mp <= pr.mpReturn) { if (++lowMp >= 3) { setStatus("MP 부족 → 귀환"); return } } else lowMp = 0
 
-            // ATS 켜져 있는데 1초 안에 HP가 N%(기본 10%) 이상 깎이면 → 바로 텔레포트 (연달아 누르지 않게 1.5초 간격)
-            val tNow = now()
-            if (r.hp > 0) hpHist.addLast(tNow to r.hp)
-            while (hpHist.isNotEmpty() && tNow - hpHist.first().first > 1000) hpHist.removeFirst()
-            val hpTop = hpHist.maxOfOrNull { it.second } ?: r.hp
-            val hpDown = hpDropPct > 0 && r.hp in 1..100 && hpTop - r.hp >= hpDropPct
-            lastHp = r.hp
-            if (teleOn && r.ats && inAts && hpDown && now() - lastTele >= 1500) {
-                DLog.i("  텔레포트: 1초 안에 HP ${hpTop}% → ${r.hp}% (−${hpTop - r.hp}%) → 바로 텔포")
-                hpHist.clear()
+            // 위험하면 바로 텔레포트: HP 기준 · 1초 안에 급감 · 퍼플 공격 알림 (연달아 누르지 않게 1.5초 간격)
+            val why = danger.feed(now(), r.hp, teleOn && r.ats && inAts && r.hp > pr.hpReturn && now() - lastTele >= 1500, AttackNoti.waiting(realNow()))
+            if (why != null) {
+                AttackNoti.take()
+                DLog.i("  텔레포트: $why → 바로 텔포")
                 press(Spot.TELE, 300)
-                lastTele = now(); lastDrop = now(); lastMp = -1; lastHp = -1; teles++
+                lastTele = now(); lastDrop = now(); lastMp = -1; teles++
                 continue
             }
 

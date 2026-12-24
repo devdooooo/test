@@ -98,6 +98,7 @@ class MainActivity : SettingsActivity() {
         num(back, "사망 후 대기 (분)", p.deathWaitMin) { p.deathWaitMin = it.coerceIn(0, 120) }
         toggle(back, "여관열쇠 쓰기 전 ATS 끄기", p.atsOffBeforeReturn) { p.atsOffBeforeReturn = it }
 
+        dangerCard()
         val tele = fold("텔레포트") { "MP 유지 ${p.teleIdleSec}초 · HP 감소 ${p.teleHpDrop}% · 최대 ${p.teleMaxSec}초" }
         num(tele, "MP가 줄지 않을 때 (초)", p.teleIdleSec) { p.teleIdleSec = it.coerceIn(1, 60) }
         num(tele, "1초 안에 HP가 줄 때 (%, 0 = 끔)", p.teleHpDrop) { p.teleHpDrop = it.coerceIn(0, 100) }

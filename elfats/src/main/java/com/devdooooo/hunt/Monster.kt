@@ -5,7 +5,7 @@ import android.content.Context
 /**
  * 적 몬스터 감지 (구울·에틴·다이어울프·해골 돌격병) — 이미지 학습 방식.
  * 지금은 자리만: [학습]으로 모은 사진으로 모델(assets/model/monster.tflite)을 만들어 넣으면 동작.
- * 모델이 없으면 detect() 는 늘 null → 회피 기능은 꺼진 것과 같음 (맞으면 텔레포트는 따로 동작).
+ * 모델이 없으면 detect() 는 늘 null → 회피 기능은 꺼진 것과 같음.
  */
 object MonsterEye {
     private const val MODEL = "model/monster.tflite"
@@ -16,7 +16,7 @@ object MonsterEye {
     }.getOrDefault(false).also { checked = it }
 
     fun statusText(ctx: Context): String =
-        if (ready(ctx)) "✓ 몬스터 학습 모델 있음" else "지금은 공격받으면 텔레포트만 해요."
+        if (ready(ctx)) "✓ 몬스터 학습 모델 있음" else "아직 동작하지 않아요. 몬스터 사진 학습이 끝나면 쓸 수 있어요."
 
     /** 지금 화면에 적 몬스터가 보이면 이름, 없으면 null */
     fun detect(ctx: Context): String? {

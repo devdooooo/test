@@ -107,6 +107,8 @@ abstract class SettingsActivity : Activity() {
         }
         keyButtons.forEach { (sp, tv) -> tv.text = keyText(sp) }
         logText.text = DLog.sizeText()
+        attackState?.text = attackText()
+        if (p.attackTele && AttackNoti.allowed(this)) AttackNoti.rebind(this)   // 업데이트 뒤 끊겼을 수 있음
         onRefresh()
         folds.forEach { it.update() }
         showLicense()
@@ -529,6 +531,36 @@ abstract class SettingsActivity : Activity() {
             setOnCheckedChangeListener { _, on -> save(on) }
         }
         parent.addView(sw)
+    }
+
+    private var attackState: TextView? = null
+    private fun attackText() = when {
+        !p.attackTele -> "켜면 '알림 접근' 화면이 열려요. ${App.title}을 찾아 허용해 주세요."
+        AttackNoti.allowed(this) -> "✓ 알림 접근 허용됨. 퍼플 앱의 알림도 켜 두세요."
+        else -> "✗ 알림 접근이 꺼져 있어요. 아래 버튼을 눌러 ${App.title}을 허용해 주세요."
+    }
+    private fun openNotiAccess() {
+        runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+            .onFailure { Notice.show(this, "그 화면을 열 수 없어요. 설정에서 '알림 접근'을 찾아 주세요", long = true) }
+    }
+
+    /** 위험할 때 텔레포트 (두 앱 공통, Doo 12/24) */
+    protected fun dangerCard() {
+        val c = fold("위험할 때 텔레포트") {
+            "HP " + (if (p.hpTele) "${p.hpTelePct}% 이하" else "꺼짐") + " · 공격 알림 " + if (p.attackTele && !AttackNoti.allowed(this)) "권한 필요" else onOff(p.attackTele)
+        }
+        toggle(c, "HP가 낮으면 텔레포트", p.hpTele) { p.hpTele = it }
+        num(c, "텔레포트 HP (% 이하)", p.hpTelePct) { p.hpTelePct = it.coerceIn(1, 95) }
+        c.addView(sub("한 번 이동한 뒤에는 HP가 10% 넘게 회복하거나 10% 더 줄면 다시 이동해요."))
+        toggle(c, "공격 알림이 오면 텔레포트", p.attackTele) {
+            p.attackTele = it; attackState?.text = attackText()
+            if (it && !AttackNoti.allowed(this)) openNotiAccess()
+        }
+        c.addView(sub("퍼플의 '캐릭터가 공격받고 있습니다' 알림을 확인해요."))
+        attackState = sub(attackText()).also { c.addView(it) }
+        button(c, "알림 접근 열기") { openNotiAccess() }
+        num(c, "연속 알림 무시 (초)", p.attackQuietSec) { p.attackQuietSec = it.coerceIn(3, 600) }
+        c.addView(sub("알림이 이 시간 동안 오지 않아야 다음 알림에 다시 이동해요."))
     }
 
     /** 화면 틀: 위 고정 헤더 + 탭마다 페이지(스크롤) + 아래 탭 바. 돌려주는 값 = 헤더 (관리자 모드 탭에 씀) */

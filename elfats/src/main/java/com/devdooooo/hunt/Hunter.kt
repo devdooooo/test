@@ -1282,6 +1282,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         if (pr.dmgOn && !dmgOn) DLog.i("  무기 손상도 확인 꺼짐 — 퍼플 'Tab' 버튼을 못 찾음 (설정의 인벤토리 키 확인)")
         var lastDmg = now()
         backReason = "?"
+        val danger = DangerTele.start(svc, pr); var dangers = 0
         val arrowTrack = ArrowTrack(arrowKnown, now()); var arrowDoubts = 0; var arrowSeen = false
         arrowKnown = null
         while (true) {
@@ -1321,6 +1322,16 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             // ---- 귀환 조건 (귀환 후 마을 준비부터 다시) ----
             // HP 위험: 바로 귀환 (판독 한 번 흔들림만 거름)
             if (r.hp in 4..pr.hpReturn) { backReason = "HP 위험 ${r.hp}%"; setStatus("HP 위험 → 바로 귀환"); return }
+            // 위험하면 바로 텔레포트: HP 기준 · 퍼플 공격 알림 (위의 HP 귀환이 먼저, 힐은 그다음 판독부터)
+            val why = danger.feed(now(), r.hp, teleOn && r.ats && inAts && now() - lastTele >= 1500, AttackNoti.waiting(realNow()))
+            if (why != null) {
+                AttackNoti.take()
+                DLog.i("  텔레포트: $why → 바로 텔포")
+                if (++dangers == 1 || dangers % 10 == 0) EventLog.add(svc, EventLog.Kind.HIT, "$why → 텔레포트 · 이번 사냥 ${dangers}번")
+                press(Spot.TELE, 300)
+                lastTele = now(); lastDrop = now(); lastMp = -1; arrowMoveAt = now(); teles++
+                continue
+            }
             // 화살 개수: 3초마다 읽어서 2번 연속 기준 이하면 보충하러. ATS가 꺼져 보이면 화살이 주는지 보려고 늘 1초마다
             val arrowNow = arrowFast || (arrowTab1 && !r.ats)
             if ((pr.arrowMin > 0 || arrowNow) && now() - lastArrowRead >= (if (arrowNow) 1000L else 30_000L)) {
@@ -1424,7 +1435,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             } else if (healOn && pr.healTimerOn && r.mp >= pr.healTimerMp && now() - lastTimerHeal >= pr.healTimerSec.coerceIn(1, 600) * 1000L) {
                 healTwice(); lastTimerHeal = now(); lastHeal = now(); heals++
                 if (heals == 1 || heals % 20 == 0) EventLog.add(svc, EventLog.Kind.MP, "힐 2번 (MP ${r.mp}% ≥ ${pr.healTimerMp}%) · 이번 사냥 ${heals}번")
-            } else if (healOn && r.hp <= pr.healHp && r.mp >= 10 && now() - lastHeal >= 1500) {
+            } else if (healOn && pr.healHpOn && r.hp <= pr.healHp && r.mp >= 10 && now() - lastHeal >= 1500) {
                 healTwice(); lastHeal = now(); heals++
                 if (heals == 1 || heals % 20 == 0) EventLog.add(svc, EventLog.Kind.MP, "힐 2번 (HP ${r.hp}% · MP ${r.mp}%) · 이번 사냥 ${heals}번")
             }

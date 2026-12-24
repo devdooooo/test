@@ -91,6 +91,15 @@ abstract class PrefsBase(ctx: Context) {
     /** 오렌 설벽(사냥터 밖)에서 포탈 찾는 중 HP가 이 % 이하면 여관열쇠로 피신 */
     var escapeHp: Int get() = i("escapeHp", 50); set(v) = pi("escapeHp", v)
 
+    // ---- 위험할 때 텔레포트 (DangerTele · AttackNoti, 두 앱 공통) ----
+    /** ATS 사냥 중 HP가 hpTelePct % 이하면 텔레포트 */
+    var hpTele: Boolean get() = b("hpTele", true); set(v) = pb("hpTele", v)
+    var hpTelePct: Int get() = i("hpTelePct", 65); set(v) = pi("hpTelePct", v)
+    /** 퍼플의 공격 알림이 오면 텔레포트 ('알림 접근' 권한이 있어야 해서 처음에는 꺼짐) */
+    var attackTele: Boolean get() = b("attackTele", false); set(v) = pb("attackTele", v)
+    /** 공격 알림이 이 시간(초) 동안 안 와야 다음 알림에 다시 텔레포트 */
+    var attackQuietSec: Int get() = i("attackQuietSec", 60); set(v) = pi("attackQuietSec", v)
+
     var mpFull: Int get() = i("mpFull", 97); set(v) = pi("mpFull", v)
     var bookmarkTaps: Int get() = i("bookmarkTaps", 1); set(v) = pi("bookmarkTaps", v)
     var restMaxMin: Int get() = i("restMaxMin", 15); set(v) = pi("restMaxMin", v)

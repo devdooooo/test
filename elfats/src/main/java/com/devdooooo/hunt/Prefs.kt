@@ -257,7 +257,9 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
     var soulHighSec: Int get() = i("soulHighSec", 50); set(v) = pi("soulHighSec", v)
     var soulMinHp: Int get() = i("soulMinHp", 60); set(v) = pi("soulMinHp", v)
     /** HP가 이 % 이하면 힐 */
-    var healHp: Int get() = i("healHp", 60); set(v) = pi("healHp", v)
+    var healHpOn: Boolean get() = b("healHpOn", true); set(v) = pb("healHpOn", v)
+    /** 기본 80 (Doo 12/24). 예전 기본값 60이 저장돼 있으면 80으로, 직접 바꾼 값은 그대로 */
+    var healHp: Int get() = i("healHp2", i("healHp", 60).let { if (it == 60) 80 else it }); set(v) = pi("healHp2", v)
     /** MP가 healTimerMp % 이상이면 healTimerSec 초에 한 번 힐 (F1 → F6 → 0.1초 → F6) */
     var healTimerOn: Boolean get() = b("healTimerOn2", true); set(v) = pb("healTimerOn2", v)
     var healTimerMp: Int get() = i("healTimerMp2", 80); set(v) = pi("healTimerMp2", v)

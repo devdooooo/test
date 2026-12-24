@@ -84,6 +84,16 @@
                 android:resource="@xml/accessibility_config" />
         </service>
 
+        <!-- 퍼플 공격 알림 감지 (사용자가 '알림 접근'을 켰을 때만). ⚠ 이름을 바꾸면 켜 둔 권한이 꺼짐 -->
+        <service
+            android:name=".AttackNoti"
+            android:exported="false"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
         <!-- 화면 감지 (MP·HP·존·ATS) -->
         <service
             android:name=".CaptureService"

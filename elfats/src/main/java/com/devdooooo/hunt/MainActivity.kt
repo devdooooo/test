@@ -91,7 +91,10 @@ class MainActivity : SettingsActivity() {
         num(soul, "MP 보통일 때 간격 (초)", p.soulSec) { p.soulSec = it.coerceIn(5, 600) }
         num(soul, "사용할 HP (% 이상)", p.soulMinHp) { p.soulMinHp = it.coerceIn(0, 100) }
 
-        val heal = fold("힐") { "HP ${p.healHp}% 이하 · 반복 힐 ${onOff(p.healTimerOn)}" }
+        dangerCard()
+
+        val heal = fold("힐") { (if (p.healHpOn) "HP ${p.healHp}% 이하" else "HP 힐 꺼짐") + " · 반복 힐 ${onOff(p.healTimerOn)}" }
+        toggle(heal, "HP가 낮으면 힐", p.healHpOn) { p.healHpOn = it }
         num(heal, "힐 HP (% 이하)", p.healHp) { p.healHp = it.coerceIn(0, 100) }
         toggle(heal, "MP 여유 있을 때 반복 힐", p.healTimerOn) { p.healTimerOn = it }
         num(heal, "반복 힐 MP (% 이상)", p.healTimerMp) { p.healTimerMp = it.coerceIn(0, 100) }
