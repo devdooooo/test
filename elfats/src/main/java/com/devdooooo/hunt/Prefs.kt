@@ -272,6 +272,11 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
         Spot.PARTY -> partyOn
         else -> true
     }
+    /** 출발 전 회복 (Doo 12/24): 마을에서 세이프티존 확인 → HP·MP를 이만큼 채운 뒤 준비 시작. [refillMin]분이 지나면 그냥 진행 */
+    var refillOn: Boolean get() = b("refillOn", true); set(v) = pb("refillOn", v)
+    var refillHp: Int get() = i("refillHp", 100); set(v) = pi("refillHp", v)
+    var refillMp: Int get() = i("refillMp", 90); set(v) = pi("refillMp", v)
+    var refillMin: Int get() = i("refillMin", 3); set(v) = pi("refillMin", v)
     /** HP가 이 % 이하면 힐 */
     var healHpOn: Boolean get() = b("healHpOn", true); set(v) = pb("healHpOn", v)
     /** 기본 80 (Doo 12/24). 예전 기본값 60이 저장돼 있으면 80으로, 직접 바꾼 값은 그대로 */

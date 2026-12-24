@@ -16,7 +16,7 @@ class EntryFail(val msg: String) : Exception(msg)
 
 /**
  * 요정 ATS 사이클 (턴사냥 아님 — 화살을 챙겨 ATS를 계속 돌림)
- *   [마을]  판매(날빠·마물) → 구매(뚱빨·화살·축순) → 어스   (장비 세트·버프 없음 — 버프는 ATS 안에서)
+ *   [마을]  HP·MP 회복(소울·힐) → 판매(날빠·마물) → 구매(뚱빨·화살·축순) → 어스   (장비 세트·버프 없음 — 버프는 ATS 안에서)
  *   [이동]  ATS 던전: 축순 → 기억 목록 첫 줄 → 공간의 일그러짐 → 입장 (최대한 빠르게, 실패하면 바로 귀환)
  *           필드: 축순 → 기억 목록 첫 줄 → 바로 ATS
  *           PC방: 말섬 여관 앞 오라클 → 입장
@@ -533,6 +533,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                         openTab(1, 550)
                         goTown()
                     }
+                    refill()
                     restTown()
                     checkExpRecover("마을")   // 버프창에 경험치 복구 표시가 있으면 사냥 안 가고 멈춤 (Doo 12/23)
                     licJob?.join(); licJob = null
@@ -560,6 +561,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                         // Doo: 포탈 앞엔 적이 늘 기다림 → 실패하면 바로 귀환 → 축순으로 다시 (최대 3번), 3번 다 실패면 마을에서 멈춤
                         goTown()
                         if (entryFails >= 3) throw Stop("입장이 3번 연속 안 돼서 마을에서 멈췄어요. ${f.msg}", fatal = true)
+                        refill()   // 포탈 앞에서 맞았을 수 있음
                         setStatus("${turn + 1}사이클 · 입장 실패 ${entryFails}번 → 축순으로 다시")
                         Phase.GO
                     } finally { guardOn = false }
@@ -615,6 +617,56 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         if (dmgNeed > 0) repairTrip()
         town()
         earthParty()
+    }
+
+    /**
+     * 출발 전 회복: 세이프티존 확인 → 소울·힐을 번갈아 HP·MP를 목표까지 → 마을 준비 (Doo 12/24, 순서는 [Refill]).
+     * 시간 안에 못 채우면 기록하고 그대로 진행. 그때 HP가 귀환 기준 이하면 출발하지 않고 멈춤
+     */
+    private suspend fun refill() {
+        val pr = p
+        if (!pr.refillOn) return
+        val hpGoal = pr.refillHp.coerceIn(0, 100); val mpGoal = pr.refillMp.coerceIn(0, 100)
+        if (!waitFor(3000) { it.zone == Zone.SAFE && it.hp > 0 }) {
+            EventLog.add(svc, EventLog.Kind.FAIL, "출발 전 회복 건너뜀 · 세이프티존을 확인하지 못함"); return
+        }
+        val soulOn = pr.uses(Spot.SOUL); val healOn = pr.uses(Spot.HEAL)
+        val plan = Refill(soulOn, healOn, hpGoal, mpGoal)
+        val t0 = now(); val end = t0 + pr.refillMin.coerceIn(1, 30) * 60_000L
+        val first = read()
+        var last: Reading? = null; var fulls = 0; var out = 0; var souls = 0; var heals = 0; var seenAt = t0; var lastAt = 0L
+        var why = "${pr.refillMin.coerceIn(1, 30)}분이 지남"
+        while (now() < end) {
+            CaptureService.wantAt = realNow()
+            val r = CaptureService.reading
+            // 화면이 가만히 있으면 새 판독이 안 옴 → 1초 지나면 같은 판독도 씀
+            if (r == null || (r === last && now() - lastAt < 1000)) { if (now() - seenAt > 10_000) { why = "HP·MP를 못 읽음"; break }; pause(100); continue }
+            last = r; lastAt = now()
+            if (r.zone == Zone.COMBAT || r.zone == Zone.NORMAL) { if (++out >= 3) { why = "세이프티존을 벗어남"; break }; pause(POLL); continue }
+            out = 0
+            if (r.hp <= 0) { if (now() - seenAt > 10_000) { why = "HP를 못 읽음"; break }; pause(POLL); continue }   // 창에 가렸거나 화면 전환 중
+            seenAt = now()
+            // 한 번 흔들린 판독으로 출발하지 않게 두 번 이어서 확인
+            if (plan.full(r.hp, r.mp)) {
+                if (++fulls >= 2) {
+                    if (souls + heals > 0) EventLog.add(svc, EventLog.Kind.MP, "출발 전 회복 끝 · HP ${first.hp}→${r.hp}% · MP ${first.mp}→${r.mp}% (${(now() - t0) / 1000}초, 소울 ${souls}번 · 힐 ${heals}번)")
+                    return
+                }
+                pause(POLL); continue
+            }
+            fulls = 0
+            setStatus("마을 · 출발 전 회복 · HP ${r.hp}/$hpGoal% · MP ${r.mp}/$mpGoal%")
+            val act = plan.next(r.hp, r.mp)
+            plan.gaveUp?.let { EventLog.add(svc, EventLog.Kind.FAIL, "출발 전 회복: ${if (it == Refill.Act.SOUL) "소울" else "힐"}을 ${Refill.MISS}번 눌러도 그대로 → 자연 회복을 기다림 (키·MP 확인)") }
+            when (act) {
+                Refill.Act.SOUL -> { press(Spot.SOUL, 1250); souls++ }
+                Refill.Act.HEAL -> { press(Spot.HEAL, 750); heals++ }
+                else -> pause(1000)
+            }
+        }
+        val r = CaptureService.reading
+        EventLog.add(svc, EventLog.Kind.INFO, "출발 전 회복을 다 못 채움 ($why) · HP ${r?.hp}% · MP ${r?.mp}% (소울 ${souls}번 · 힐 ${heals}번)")
+        if (r != null && r.hp in 1..pr.hpReturn) throw Stop("HP가 ${r.hp}%에서 더 회복되지 않아 출발하지 않고 마을에서 멈췄어요. 힐 키와 MP를 확인해 주세요", fatal = true)
     }
 
     /** 디버프로 귀환함 → 디버프가 풀릴 때까지 마을에서 기다림 (풀리면 마을 준비부터) */
