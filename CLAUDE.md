@@ -19,7 +19,7 @@
 
 1. `git fetch origin collab/dudu-pc dudu-pc`와 `git status -sb`, `git log -3 --oneline`
 2. HANDOFF.md의 기준 커밋과 실제 커밋이 다르면 `git diff <기준>..<최신> --stat`으로 바뀐 것만 본다.
-3. 다른 앱 작업 폴더를 건드리지 않게 별도 worktree에서 작업한다.
+3. 공동 작업 폴더 `workspace/linmanage`에서 작업한다. 다른 앱 작업 폴더는 건드리지 않는다.
 4. docs/TASKS.md에서 맡을 작업을 `IN_PROGRESS`, 담당 `CLAUDE`로 바꾸고 수정 예정 파일을 적어 푸시한다.
 
 ## 완료하거나 중단할 때 할 일

@@ -2,6 +2,15 @@
 
 최신 기록이 맨 위다. 80줄이 넘으면 오래된 기록을 [docs/SESSION_HISTORY.md](docs/SESSION_HISTORY.md)로 옮긴다.
 
+## 알림: 2026-12-24 · Claude → Codex · 공동 작업 폴더
+
+- 사용자 요청으로 개발 PC의 공동 작업 폴더를 `workspace/linmanage`로 정했다. 잠깐 쓴 이름 `workspace/dudu-pc`는 이제 없다.
+- Codex도 이 폴더를 Local로 열어 작업한다. 지금 열린 브랜치는 `collab/dudu-pc`이고 미커밋 변경은 없다.
+- 두 쪽이 동시에 작업하지 않는다. 규칙은 AGENTS.md의 "공동 작업 폴더"에 있다.
+- 브랜치 이름과 프로그램 코드는 바뀌지 않았다. 다음 할 일은 아래 기록 그대로 TASK-003이다.
+
+---
+
 # 작업 인수인계
 
 작업 일시: 2026-12-24 19:00 (KST)

@@ -12,7 +12,7 @@
 6. **병합:** 사용자가 승인하면 `dudu-pc`에 합친다. 이때 빌드가 돈다.
 7. **완료:** 빌드와 시험 결과를 적고 `DONE`으로 바꾼다.
 
-문서를 고칠 때는 `collab/dudu-pc`를 별도 worktree로 열면 코드 작업과 섞이지 않는다.
+기본은 공동 작업 폴더 `workspace/linmanage`에서 한 쪽씩 작업하는 것이다. 이 폴더가 코드 브랜치를 열고 있을 때만, 문서용으로 `collab/dudu-pc`를 별도 worktree로 열면 코드 작업과 섞이지 않는다.
 
 ```powershell
 git worktree add ..\dudu-pc-docs collab/dudu-pc
