@@ -472,7 +472,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val scr = Util.screenSize(svc)
         DLog.i("===== 시작 v${Updater.currentName(svc)} (빌드 ${Updater.currentCode(svc)}) 화면 ${scr.x}x${scr.y} · 키 " +
             Spot.values().filter { it.isAction }.joinToString(" ") { "${it.short}=${pr0.placeText(it)}" } +
-            " · HP귀환${pr0.hpReturn} 화살귀환${pr0.arrowMin} 심연${pr0.huntAbyss} 디버프${pr0.debuffMode}")
+            " · HP귀환${pr0.hpReturn} 화살귀환${pr0.arrowMin} 심연${pr0.huntAbyss} 디버프${pr0.debuffMode} 소울${pr0.soulOn} 힐${pr0.healOn} 어스${pr0.partyOn}")
         if (pr0.fieldNotice) {
             p.fieldNotice = false
             throw Stop("이제 '필드' 사냥은 없어요. 축순 기억 목록 첫 줄을 던전 입구로 바꾸고, 앱의 사냥 설정에서 ATS 장소를 확인한 뒤 다시 시작해 주세요")
@@ -482,8 +482,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         DLog.shot("start", force = true)
         turnStartAt = now(); expStart = null; emptyAfterBuy.clear()
         locateKeys()
-        // 쓰는 단축키 + 그 단축키가 든 퀵슬롯 탭 버튼(F1~F3)
-        val used = Spot.values().filter { it.isAction && it != Spot.INVEN && it !in Spot.TABS && p.key(it) != Key.NONE }
+        // 쓰는 단축키(꺼 둔 소울·힐·어스는 버튼이 없어도 됨) + 그 단축키가 든 퀵슬롯 탭 버튼(F1~F3)
+        val used = Spot.values().filter { it.isAction && it != Spot.INVEN && it !in Spot.TABS && p.uses(it) }
         val tabs = (used.filter { it in Spot.SLOT_TAB }.map { p.tab(it) } + Stock.values().map { p.stTab(it) } + 1).filter { p.key(Spot.TABS[it - 1]) != Key.POS }.map { fKey(it) }
         val needKeys = (used.map { p.key(it) }.filter { it.tpl != null } + tabs).toSet()
         val lost = needKeys.filter { it !in keys }
@@ -695,7 +695,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
      */
     private suspend fun earthParty() {
         val pr = p
-        if (!pr.partyOn || !pr.isOn(Spot.PARTY)) return
+        if (!pr.uses(Spot.PARTY)) return
         var there = false
         for (n in 1..2) {
             setStatus("어스 · 말하는 두루마리 → 켄트")
@@ -1339,7 +1339,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         var teles = 0
         var unknownSince = 0L
         // 요정: MP 관리 · 디버프
-        val soulOn = pr.isOn(Spot.SOUL); val healOn = pr.isOn(Spot.HEAL); val fixOn = pr.isOn(Spot.DEBUFF_FIX)
+        val soulOn = pr.uses(Spot.SOUL); val healOn = pr.uses(Spot.HEAL); val fixOn = pr.isOn(Spot.DEBUFF_FIX)
         var lastSoul = now(); var lastHeal = 0L; var lastTimerHeal = now(); var souls = 0; var heals = 0
         var lastFullDebuff = 0L; Debuff.reset()
         var lastArrowRead = 0L; var lowArrow = 0; var arrows = -1
@@ -1501,7 +1501,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             }
             if (soulOn && r.hp >= pr.soulMinHp && now() - lastSoul >= comboSec.coerceIn(5, 600) * 1000L) {
                 press(Spot.SOUL, 700)
-                val ghOn = pr.isOn(Spot.GHEAL)
+                val ghOn = pr.uses(Spot.GHEAL)
                 val how = if (pr.mpCombo == 1 && ghOn) { press(Spot.GHEAL, 700); "익힐" }
                     else if (healOn) { healTwice(); "힐 2번" } else "힐 없음"
                 lastSoul = now(); lastHeal = now(); lastTimerHeal = now(); souls++

@@ -261,6 +261,17 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
     var soulHighMp: Int get() = i("soulHighMp", 80); set(v) = pi("soulHighMp", v)
     var soulHighSec: Int get() = i("soulHighSec", 50); set(v) = pi("soulHighSec", v)
     var soulMinHp: Int get() = i("soulMinHp", 60); set(v) = pi("soulMinHp", v)
+    /** 소울·힐 전체 켜기/끄기 (Doo 12/24). 힐을 끄면 소울 뒤에 쓰는 힐도 안 씀 */
+    var soulOn: Boolean get() = b("soulOn", true); set(v) = pb("soulOn", v)
+    var healOn: Boolean get() = b("healOn", true); set(v) = pb("healOn", v)
+    /** 지금 설정으로 이 행동을 쓰는지: 스위치가 켜져 있고 키도 있음 */
+    fun uses(s: Spot): Boolean = isOn(s) && when (s) {
+        Spot.SOUL -> soulOn
+        Spot.HEAL -> healOn
+        Spot.GHEAL -> healOn && soulOn
+        Spot.PARTY -> partyOn
+        else -> true
+    }
     /** HP가 이 % 이하면 힐 */
     var healHpOn: Boolean get() = b("healHpOn", true); set(v) = pb("healHpOn", v)
     /** 기본 80 (Doo 12/24). 예전 기본값 60이 저장돼 있으면 80으로, 직접 바꾼 값은 그대로 */
