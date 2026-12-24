@@ -13,6 +13,6 @@ android {
 
 dependencies {
     // [키보드로 누르기]: 이 기기의 무선 디버깅에 연결 (코틀린 2.4 가 필요해 맨 위 코틀린 버전을 맞춤)
-    implementation("com.flyfishxu:kadb:2.1.5")
-    implementation("com.squareup.okio:okio:3.18.2")
+    implementation("com.flyfishxu:kadb:2.1.1")
+    implementation("com.squareup.okio:okio:3.17.0")
 }
