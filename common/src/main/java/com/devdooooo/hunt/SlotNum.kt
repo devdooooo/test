@@ -173,6 +173,31 @@ suspend fun settleSlot(tries: Int, gapMs: Long, wait: suspend (Long) -> Unit, re
     return SlotNum.merge(seen)
 }
 
+/**
+ * 같은 탭의 여러 칸을 한 번에: 한 번 기다릴 때마다 아직 확정 안 된 칸을 모두 읽음. 칸마다 규칙은 [settleSlot] 과 같음 (두 번 이어서 같아야 확정)
+ */
+suspend fun settleSlots(n: Int, tries: Int, gapMs: Long, wait: suspend (Long) -> Unit, read: suspend (Int) -> SlotNum): List<SlotNum.Range> {
+    val seen = List(n) { ArrayList<SlotNum>() }
+    val done = arrayOfNulls<SlotNum.Range>(n)
+    for (i in 0 until tries) {
+        if (done.all { it != null }) break
+        if (i > 0) wait(gapMs)
+        for (k in 0 until n) {
+            if (done[k] != null) continue
+            seen[k] += read(k)
+            val e = seen[k][i].exact
+            if (i > 0 && e != null && seen[k][i] == seen[k][i - 1]) done[k] = SlotNum.Range(e, e, seen[k][i].toString())
+        }
+    }
+    return List(n) { k -> done[k] ?: SlotNum.merge(seen[k]) }
+}
+
+/** 상점 목록이 움직였는지: 밝기가 크게 바뀐 점의 비율. 녹화에서 그대로면 0.8% 이하, 넘어가면 9% 이상. 못 읽었으면 움직인 것으로 봄 */
+fun listMoved(a: FloatArray?, b: FloatArray?): Boolean {
+    if (a == null || b == null || a.size != b.size || a.isEmpty()) return true
+    return a.indices.count { abs(a[it] - b[it]) > 40f } > a.size * 0.03f
+}
+
 /** 살 개수: [min]개 이하면 [keep]개까지 (범위면 가장 많을 때 기준으로 모자란 만큼). 0 = 안 사도 됨, null = 기준보다 많은지 적은지 모름 → 사지 않음 */
 fun buyCount(have: SlotNum.Range, min: Int, keep: Int): Int? = when {
     !have.known -> null

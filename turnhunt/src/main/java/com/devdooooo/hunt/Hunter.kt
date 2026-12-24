@@ -753,6 +753,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     /** 다시 읽기: 다른 탭이 열려 있어도 맞게 탭부터 누름 */
     private suspend fun readSlotAgain(slot: Int, what: String): SlotNum.Range { openTab(); pause(300); return readSlotRange(slot, what) }
 
+    /** 턴사냥은 정한 탭 하나([Prefs.slotTab])만 씀. [시간 필요] 0.3초: 다른 탭이었으면 칸이 바뀌는 시간 */
+    override suspend fun readTab(tab: Int, slots: List<Pair<Int, String>>): List<SlotNum.Range> { openTab(); pause(300); return readSlotRanges(slots) }
+
     private suspend fun supply() {
         nearBius = false
         val pr = p
@@ -763,10 +766,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val items = ArrayList<BiusItem>()
         // 쓰는 키와 같은 칸에서 개수 확인 (퀵슬롯 칸이 아니면 예전처럼 F11·F12)
         val tpSlot = pr.key(Spot.TELE).slot ?: 11; val retSlot = pr.key(Spot.BER).slot ?: pr.key(Spot.RETURN).slot ?: 12
-        openTab(); pause(300)   // [시간 필요] 다른 탭이었으면 칸이 바뀌는 시간
+        // 셋 다 같은 탭이라 한 번에 읽음
+        val asks = buildList { if (pr.tpOn) add(tpSlot to "순간이동"); if (pr.retOn) add(retSlot to "귀환"); if (scrollSlot != null) add(scrollSlot to "축순") }
+        val counts = asks.map { a -> a.second }.zip(readTab(pr.slotTab, asks)).toMap()
         // 순간이동 (F11): 마법이면 확인도 구매도 안 함
         if (pr.tpOn) {
-            val tp = readSlotRange(tpSlot, "순간이동")
+            val tp = counts.getValue("순간이동")
             if (pr.tpMagic) {
                 if (tp.lo > 0) warnOnce("tpMagic", "설정은 '순간이동 마법'인데 F${tpSlot} 칸에 숫자(${tp})가 보여요. 주문서라면 설정에서 '순간이동 주문서'로 바꿔 주세요")
             } else if (!tp.known) {
@@ -774,18 +779,18 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 warnOnce("tpNoNum", "F${tpSlot} 칸에 순간이동 주문서 숫자가 안 보여서 안 샀어요. 순간이동 마법이라면 설정에서 '순간이동 마법'으로 바꿔 주세요", listOfNotNull(Vision.cropSlots()))
             } else {
                 val n = buyNeed(Goods.TP.label, tpSlot, tp, pr.tpMin, pr.tpKeep)
-                if (n > 0) items += BiusItem(pr.tpKeep, Goods.TP, tp.exact, n.coerceAtMost(BIUS_MAX)) { readSlotAgain(tpSlot, "순간이동") }
+                if (n > 0) items += BiusItem(pr.tpKeep, Goods.TP, tp.exact, n.coerceAtMost(BIUS_MAX), pr.slotTab, tpSlot)
             }
         }
         // 귀환 (F12 = 베르)
         if (pr.retOn) {
-            val ret = readSlotRange(retSlot, "귀환"); val goods = if (pr.retClan) Goods.CRET else Goods.RET
+            val ret = counts.getValue("귀환"); val goods = if (pr.retClan) Goods.CRET else Goods.RET
             val n = buyNeed(goods.label, retSlot, ret, pr.retMin, pr.retKeep)
-            if (n > 0) items += BiusItem(pr.retKeep, goods, ret.exact, n.coerceAtMost(BIUS_MAX)) { readSlotAgain(retSlot, "귀환") }
+            if (n > 0) items += BiusItem(pr.retKeep, goods, ret.exact, n.coerceAtMost(BIUS_MAX), pr.slotTab, retSlot)
         }
         // 축순: 떨어지기 전에 미리 (Doo 12/23)
-        val scroll = scrollSlot?.let { readSlotRange(it, "축순") }
-        val scrollNeed = if (scroll == null) 0 else buyNeed("축순", scrollSlot, scroll, pr.scrollMin, pr.buyCount)
+        val scroll = counts["축순"]
+        val scrollNeed = if (scroll == null || scrollSlot == null) 0 else buyNeed("축순", scrollSlot, scroll, pr.scrollMin, pr.buyCount)
         if (items.isNotEmpty()) {
             setStatus("턴 ${turn + 1} · 주문서 구매 (${items.joinToString(" · ") { it.goods.label }})")
             if (!openBius("주문서 구매")) { noteFail("주문서 구매 실패 · 비우스 이동 실패 → 이번 구매 건너뜀"); closeWindows() }
@@ -986,8 +991,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             if (n == 7) return null
             setStatus("축순 구매 · 상점 목록 넘겨서 찾는 중 (${n + 1})")
             val (x1, y1) = Vision.toDev(640f, 520f); val (x2, y2) = Vision.toDev(640f, 160f)
-            svc.swipe(x1, y1, x2, y2)
-            pause(900)   // [시간 필요] 목록 스크롤이 멈출 시간
+            svc.swipeHold(x1, y1, x2, y2, 600, 700)   // 멈춘 뒤 손을 뗌 → 관성으로 지나치지 않음 (Doo 12/24)
+            pause(1500)   // [시간 필요] 끄는 0.6초 + 멈춰 있는 0.7초 + 손 떼기
         }
         return null
     }

@@ -336,6 +336,24 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         tabReset()
         return r
     }
+    /** 여러 물건을 탭마다 한 번에 읽음. 못 읽은 물건의 그림은 [crops] 에 */
+    private suspend fun readStocks(sts: List<Stock>, crops: HashMap<Stock, List<android.graphics.Bitmap>>): Map<Stock, SlotNum.Range> {
+        val pr = p; val out = HashMap<Stock, SlotNum.Range>()
+        for ((tab, g) in sts.groupBy { pr.stTab(it) }.toSortedMap()) {
+            readTab(tab, g.map { pr.stSlot(it) to "${it.label} · F$tab 탭" }).forEachIndexed { i, r -> out[g[i]] = r; if (r.exact == null) crops[g[i]] = unreadCrop }
+        }
+        return out
+    }
+
+    override suspend fun readTab(tab: Int, slots: List<Pair<Int, String>>): List<SlotNum.Range> {
+        CaptureService.wantAt = realNow()
+        openTab(tab, 700)   // [readStock] 과 같은 시간
+        val r = readSlotRanges(slots, 100)
+        unreadCrop = if (r.any { it.exact == null }) listOfNotNull(Vision.cropSlots()) else emptyList()
+        tabReset()
+        return r
+    }
+
     /** 마지막으로 개수를 못 읽었을 때의 퀵슬롯 그림 */
     private var unreadCrop: List<android.graphics.Bitmap> = emptyList()
 
@@ -892,8 +910,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             if (n == 7) return null
             setStatus("축순 구매 · 상점 목록 넘겨서 찾는 중 (${n + 1})")
             val (x1, y1) = Vision.toDev(640f, 520f); val (x2, y2) = Vision.toDev(640f, 160f)
-            svc.swipe(x1, y1, x2, y2)
-            waitStill("SHOP_ROW")   // 목록이 멈출 때까지 (예전 0.9초 고정)
+            svc.swipeHold(x1, y1, x2, y2, 600, 700)   // 멈춘 뒤 손을 뗌 → 관성으로 지나치지 않음 (Doo 12/24)
+            pause(1500)   // [시간 필요] 끄는 0.6초 + 멈춰 있는 0.7초 + 손 떼기
+            waitStill("SHOP_ROW")
         }
         return null
     }
@@ -1723,13 +1742,16 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         // (예: 화살이 이미 기준보다 많으면 하이네에 안 감, 뚱빨·순간이동·귀환이 다 넉넉하고 판매도 꺼져 있으면 오렌 비우스에 안 감)
         setStatus("마을 정리 · 개수 확인")
         // 퀵슬롯이 F2·F3 탭에 가 있으면 F1 탭 개수를 엉뚱하게 읽음 (v0.32.0 녹화: F2 탭인 채로 시작 → 화살 122·뚱빨/귀환 못 읽음)
-        openTab(1, 550)   // 앱이 탭을 안 바꿨어도(사용자가 바꿔 둠) 무조건 F1 한 번
+        openTab(1, 200)   // 앱이 탭을 안 바꿨어도(사용자가 바꿔 둠) 무조건 F1 한 번
         val have = HashMap<Stock, SlotNum.Range>()
         val needs = HashMap<Stock, Int>()
         val unsure = HashSet<Stock>()
-        suspend fun check(st: Stock) {
-            if (!pr.buyOn(st)) return
-            val h = readStock(st)
+        // 같은 탭의 물건은 한 번에 읽음 (예전: 물건마다 탭을 다시 눌러 1.5초씩)
+        val asks = listOf(Stock.RED, Stock.TP, Stock.RET, Stock.ARROW, Stock.TELE).filter { pr.buyOn(it) }
+        val crops = HashMap<Stock, List<android.graphics.Bitmap>>()
+        val counts = readStocks(asks, crops)
+        fun check(st: Stock) {
+            val h = counts.getValue(st)
             val n = buyCount(h, pr.buyLess(st) - 1, pr.stKeep(st))
             have[st] = h; needs[st] = n ?: 0
             if (!h.empty) emptyAfterBuy -= buyName(st)
@@ -1738,13 +1760,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 noteFail("${buyName(st)} 칸(${pr.stPlace(st)})이 지난번에 산 뒤에도 비어 있었어요 → 구매 안 함. [키설정]에서 칸을 확인해 주세요"); return
             }
             // 못 읽은 걸 0개로 보지 않음 (Doo 12/23). 진짜 0개면 칸이 비어 있어서 구분됨
-            if (n == null) { unsure += st; noteFail("${st.label.substringBefore(" (")} 개수를 못 읽어 이번 구매 건너뜀 ($h)", unreadCrop) }
+            if (n == null) { unsure += st; noteFail("${st.label.substringBefore(" (")} 개수를 못 읽어 이번 구매 건너뜀 ($h)", crops[st].orEmpty()) }
         }
-        check(Stock.RED)
-        check(Stock.TP)
-        check(Stock.RET)
-        check(Stock.ARROW)
-        check(Stock.TELE)
+        asks.forEach { check(it) }
         val toBuy = needs.filterValues { it > 0 }
         EventLog.add(svc, EventLog.Kind.INFO, "개수 확인: " + have.keys.sortedBy { it.ordinal }.joinToString(" · ") { st ->
             "${st.label.substringBefore(" (")} ${have[st] ?: "?"}/${pr.stKeep(st)}${if ((needs[st] ?: 0) > 0) " → 구매" else if (st in unsure) " → 개수 확인 실패" else " ✓"}"
@@ -1861,13 +1879,19 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         if (find("ARROW_TITLE") == null) {
             // 이미 하이네면 시반만 다시 누름, 아니면 말하는 두루마리로
             var opened = false
-            val near = waitHit("ARROW_NPC", 800)
+            // 이름으로 다른 마을인 것이 확실하면 시반을 찾느라 기다리지 않음
+            val far = elsewhere(Place.HEINE)
+            val near = if (far) null else waitHit("ARROW_NPC", 800)
             if (near != null) { svc.tap(near.x, near.y); opened = waitTpl("ARROW_TITLE", 3000) }
             if (!opened) {
-                closeWindows()
+                // 처음 가는 길이면 열린 창이 없음 (앞 구매가 창을 닫고 끝남). 남아 있으면 openTalk 이 닫고 다시 함
+                if (!far || tries > 0) closeWindows()
                 val from = placeNow()
                 if (!openTalk("TALK_ARROW") || !tapTpl("TALK_ARROW", 1500, 300)) { DLog.i("  말하는 두루마리에서 '[하이네] 무기 방어구 상인'을 못 찾음"); closeWindows(); return Bought.RETRY }
-                if (!arriveTown(Place.HEINE, from) && elsewhere(Place.HEINE)) { DLog.shot("heine_fail"); closeWindows(); return Bought.RETRY }
+                // 이름으로 도착이 확인되면 바로 시반을 찾음 (시반은 그림으로 찾아서 누름)
+                val how = arriveAt(Place.HEINE, from)
+                if (how == Arrival.How.ZONE) arrive(2000)
+                if (how == null && elsewhere(Place.HEINE)) { DLog.shot("heine_fail"); closeWindows(); return Bought.RETRY }
                 for (i in 0 until 3) {
                     val npc = waitHit("ARROW_NPC", 3000) ?: break
                     svc.tap(npc.x, npc.y)
@@ -1915,7 +1939,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             Stock.RET -> if (p.retClan) Goods.CRET else Goods.RET
             else -> return null
         }
-        return if (need <= 0) null else BiusItem(if (need > BIUS_MAX) (have ?: 0) + BIUS_MAX else p.stKeep(st), goods, have, need.coerceAtMost(BIUS_MAX)) { readStock(st) }
+        return if (need <= 0) null else BiusItem(if (need > BIUS_MAX) (have ?: 0) + BIUS_MAX else p.stKeep(st), goods, have, need.coerceAtMost(BIUS_MAX), p.stTab(st), p.stSlot(st))
     }
 
     /** 날빠(날이 빠진 무기) 판매 */

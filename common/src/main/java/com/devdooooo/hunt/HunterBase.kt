@@ -108,6 +108,21 @@ abstract class HunterBase(protected val svc: TapService) {
         return r
     }
 
+    /** 지금 열린 탭의 여러 칸을 한 번에 읽음 ([slots] = F번호 → 이름). 칸마다 [readSlotRange] 와 같은 규칙. [first] = 처음 읽기 전에 새 화면을 기다리는 시간 */
+    protected suspend fun readSlotRanges(slots: List<Pair<Int, String>>, first: Long = 300): List<SlotNum.Range> {
+        if (slots.isEmpty()) return emptyList()
+        val end = now() + 5000
+        while ((CaptureService.reading?.hp ?: 0) <= 0 && now() < end) pause(250)
+        CaptureService.wantAt = realNow(); pause(first)
+        val seen = List(slots.size) { ArrayList<String>() }
+        val r = settleSlots(slots.size, 4, 500, { ms -> CaptureService.wantAt = realNow(); pause(ms) }) { i -> readSlotOnce(slots[i].first).also { seen[i] += it.toString() } }
+        for (i in slots.indices) DLog.i("  ${slots[i].second} 개수 (F${slots[i].first}): ${r[i]} (읽은 값 ${seen[i].joinToString(", ")})")
+        return r
+    }
+
+    /** 퀵슬롯 탭 [tab]을 열고 그 탭의 칸들을 한 번에 읽음 (앱마다 탭 여는 법이 다름) */
+    protected open suspend fun readTab(tab: Int, slots: List<Pair<Int, String>>): List<SlotNum.Range> = readSlotRanges(slots)
+
     /** 끝까지 못 읽어서 사지 않음 */
     protected fun noteUnread(what: String, r: SlotNum.Range) =
         noteFail("$what 개수를 못 읽어 이번 구매 건너뜀 ($r)", listOfNotNull(Vision.cropSlots()))
@@ -347,12 +362,14 @@ abstract class HunterBase(protected val svc: TapService) {
      */
     protected suspend fun openQty(cx: Float, cy: Float, rowH: Float, tplH: Float): Boolean {
         val k = rowH / tplH
+        // 앞 물건의 입력칸이 아직 남아 있으면 새로 열린 것으로 잘못 봄 → 닫힌 것부터 확인
+        if (svc.editField() != null) keyboardGone()
         // 1순위: 그 줄의 물건 그림을 누름 → 줄이 골라지고 커서가 '0' 뒤로 가면서 키보드가 뜸 (Doo 녹화 152921)
         //        그림 가운데 = 개수 칸에서 왼쪽 302px, 위로 21px (기준 화면)
         for (off in listOf(Float.NaN, 4f, 1f, -2f)) {
             if (off.isNaN()) svc.tap(cx - 302f * k, cy - 21f * k) else svc.tap(qtyTapX(cx, rowH, tplH, off), cy)
             val end = now() + 1800
-            while (now() < end) { if (svc.editField() != null) { pause(200); return true }; pause(150) }
+            while (now() < end) { if (svc.editField() != null) return true; pause(80) }   // 열린 직후 쉬는 시간은 [typeWith] 에 있음 (예전엔 두 번 쉼)
             CaptureService.wantAt = realNow(); pause(400)
             val got = withContext(Dispatchers.Default) { Vision.readShopQty(svc, cx, cy) }
             DLog.i("  ${if (off.isNaN()) "물건 그림" else "개수 칸 +${off}px"} 눌렀는데 키보드 안 뜸 (칸 ${got ?: "못 읽음"})")
@@ -375,9 +392,10 @@ abstract class HunterBase(protected val svc: TapService) {
         if (mode == 3) {
             for (k in 1..full.length) { if (!svc.inputText(full.take(k))) return false; pause(180) }
         } else if (!svc.inputText(full)) return false
-        pause(300)   // 글자가 입력칸에 반영되는 시간 (확인 기준 없음)
+        // 입력칸에 글자가 보이면 바로 (예전 0.3초 고정, 안 보이면 그만큼 기다림)
+        val shown = now() + 300
+        do pause(60) while (now() < shown && svc.editField()?.text?.toString()?.endsWith(text.takeLast(1)) != true)
         if (mode == 4) { if (!svc.submitByButton()) svc.submitText() } else svc.submitText()
-        keyboardGone()
         return true
     }
 
@@ -419,8 +437,8 @@ abstract class HunterBase(protected val svc: TapService) {
         CRET("ROW_CRET", 278f / 197f, 51f / 29f, "혈맹 귀환 주문서", BiusPage.SCROLL)
     }
 
-    /** 살 물건: 채울 개수([keep], null = 정해진 만큼만) · 지금 개수 · 살 개수. [read] = 산 뒤 퀵슬롯 개수 다시 읽기 (null = 확인 안 함) */
-    protected class BiusItem(val keep: Int?, val goods: Goods, val have: Int?, val need: Int, val read: (suspend () -> SlotNum.Range)? = null) {
+    /** 살 물건: 채울 개수([keep], null = 정해진 만큼만) · 지금 개수 · 살 개수. [tab]·[slot] = 산 뒤 개수를 다시 읽을 퀵슬롯 자리 (slot null = 확인 안 함) */
+    protected class BiusItem(val keep: Int?, val goods: Goods, val have: Int?, val need: Int, val tab: Int = 1, val slot: Int? = null) {
         val modes = QtyTry()
         /** Buy 를 눌렀음 → 다시 사지 않고, 퀵슬롯 개수로 확인함 */
         var pressed = false
@@ -466,7 +484,9 @@ abstract class HunterBase(protected val svc: TapService) {
 
     /** 물건이 나오는 화면으로: 스크롤바의 기억한 자리를 한 번 누르고 이름 확인. 안 보이면 한 번만 더 누름 */
     private suspend fun showRow(g: Goods): Hit? {
-        stableRow(g, 300)?.let { return it }   // 이미 그 화면
+        // 이미 그 화면이면 그대로. 줄이 안 보이면 바로 누름 (같은 자리는 여러 번 눌러도 같은 화면)
+        CaptureService.wantAt = realNow(); pause(100)
+        if (biusRow(g) != null) stableRow(g, 300)?.let { return it }
         for (n in 1..2) {
             setStatus("${g.label} · 목록 이동")
             val (x, y) = Vision.toDev(BIUS_BAR_X, g.page.barY)
@@ -504,6 +524,23 @@ abstract class HunterBase(protected val svc: TapService) {
         return r
     }
 
+    /**
+     * 보낸 뒤 빠른 확인: Total 과 칸이 둘 다 [want]로 0.2초 넘게 두 번 보이면 바로 true (녹화: 보낸 뒤 0.3초면 바뀜, 예전엔 늘 3초).
+     * Total 은 키보드에 가리는 자리라 보이면 키보드도 닫힌 것. [ms] 안에 안 되면 false → 예전 방식으로 확인
+     */
+    private suspend fun quickCount(x: Float, y: Float, price: Int?, want: Int, what: String, ms: Long = 2500): Boolean {
+        if (price == null || price <= 0) return false
+        val ok = QuickQty(price, want); val from = now()
+        while (now() < from + ms) {
+            nextFrame(CaptureService.seq, 200)
+            val t = now()
+            val (total, cell) = withContext(Dispatchers.Default) { Vision.readBuyTotal(svc).let { v -> v to if (v == price * want) Vision.readShopQty(svc, x, y) else null } }
+            if (ok.feed(t, total, cell)) { DLog.i("  $what 개수 확인: ${want}개 (Total $total ÷ $price · 칸 $cell · 두 번 같음 · ${now() - from}ms)"); return true }
+        }
+        DLog.i("  $what 빠른 확인 안 됨 (${ms}ms) → 천천히 다시 읽음")
+        return false
+    }
+
     /** 다음에 쓸 개수 입력 방식 (qtyModeOrder 순서) — 창을 다시 열어도 이어서 씀. [last] = 앞에서 틀리게 들어간 개수 */
     protected class QtyTry { var modeIdx = 0; var last: Int? = null }
 
@@ -524,9 +561,12 @@ abstract class HunterBase(protected val svc: TapService) {
             if (!opened()) return null
             sent = typeWith(want.toString(), mode)
         }
-        if (svc.editField() != null) { svc.hideKeyboard(); pause(400) }
+        // 화면으로 확인되면 키보드를 기다리거나 뒤로 가기를 누르지 않음
+        val quick = sent && quickCount(box.x, box.y, price, want, label)
+        if (sent && !quick) keyboardGone()
+        if (!quick && svc.editField() != null) { svc.hideKeyboard(); pause(400) }
         if (!sent) return null
-        val r = readCount(box.x, box.y, price, want, label, trustCell)
+        val r = if (quick) QtyRead(want, true) else readCount(box.x, box.y, price, want, label, trustCell)
         if (r.n == want && p.qtyMode != mode) { p.qtyMode = mode; tries.modeIdx = 0; noteQty(false, "개수 입력 방식 변경: ${QTY_MODES[mode]}") }
         if (qtyAccepted(want, r.n, tries.last, partial)) return r
         DLog.shot("qty_wrong", force = true)
@@ -555,9 +595,19 @@ abstract class HunterBase(protected val svc: TapService) {
 
     /** 산 뒤 지금 개수. 못 읽거나 칸이 비어 있으면 null (→ 더 사지 않음) */
     protected suspend fun countAfterBuy(label: String, have: Int?, read: suspend () -> SlotNum.Range): Int? {
-        pause(800)   // [시간 필요] 퀵슬롯 숫자가 바뀌는 시간
+        pause(slotWait(have))
         var r = read()
-        if (have != null && r.exact.let { it != null && it <= have }) { pause(1500); r = read() }   // 아직 안 바뀐 것일 수 있음
+        if (notYet(have, r)) { pause(1500); r = read() }
+        return afterBuy(label, r)
+    }
+
+    /** [시간 필요] 산 뒤 퀵슬롯 숫자가 바뀌는 시간. 산 전 개수를 알면 [notYet] 로 다시 보므로 짧게 */
+    private fun slotWait(have: Int?) = if (have == null) 800L else 300L
+
+    /** 산 뒤에도 개수가 안 늘었음 → 아직 안 바뀐 것일 수 있어 한 번 더 읽음 */
+    private fun notYet(have: Int?, r: SlotNum.Range) = have != null && r.exact.let { it != null && it <= have }
+
+    private fun afterBuy(label: String, r: SlotNum.Range): Int? {
         if (r.empty) {
             emptyAfterBuy += label
             noteFail("$label 구매 뒤에도 퀵슬롯 칸이 비어 있어요 → 칸을 확인해 주세요 (추가 구매 안 함)", listOfNotNull(Vision.cropSlots()))
@@ -645,15 +695,24 @@ abstract class HunterBase(protected val svc: TapService) {
     /**
      * 비우스에서 물건을 하나씩 따로 삼: 구매 목록 열기 → 기억한 자리 → 개수 입력·확인 → Buy. 같은 화면의 물건끼리 이어서.
      * (한 번에 다 넣고 Buy 하면 하나가 틀릴 때 맞게 넣은 물건까지 취소됨, v0.40.0 리포트)
-     * 다 산 뒤 퀵슬롯 개수를 다시 읽어 모자란 만큼만 한 번 더 삼.
+     * 다 산 뒤 퀵슬롯 개수를 (같은 탭끼리 한 번에) 다시 읽어 모자란 만큼만 한 번 더 삼.
      */
     protected suspend fun buyAllAtBius(items: List<BiusItem>) {
         buyCrop = emptyList()
         val list = items.sortedBy { i -> i.goods.page }
         for (it in list) if (!buyAtBius(it)) noteFail("${it.goods.label} 구매 실패 → 건너뜀", buyCrop)
-        for (it in list) {
-            if (!it.pressed || it.keep == null || it.read == null) continue
-            val cur = countAfterBuy(it.goods.label, it.have, it.read) ?: continue
+        val check = list.filter { i -> i.pressed && i.keep != null && i.slot != null }
+        if (check.isEmpty()) return
+        pause(check.maxOf { i -> slotWait(i.have) })
+        val got = HashMap<BiusItem, SlotNum.Range>()
+        suspend fun readAll(l: List<BiusItem>) {
+            for ((tab, g) in l.groupBy { i -> i.tab }) readTab(tab, g.map { i -> i.slot!! to i.goods.label }).forEachIndexed { n, r -> got[g[n]] = r }
+        }
+        readAll(check)
+        check.filter { i -> notYet(i.have, got.getValue(i)) }.let { l -> if (l.isNotEmpty()) { pause(1500); readAll(l) } }
+        for (it in check) {
+            val cur = afterBuy(it.goods.label, got.getValue(it)) ?: continue
+            if (it.keep == null) continue
             if (cur >= it.keep) continue
             DLog.i("  ${it.goods.label} ${cur}개 < ${it.keep}개 → 모자란 ${it.keep - cur}개만 한 번 더")
             if (!buyAtBius(BiusItem(it.keep, it.goods, cur, (it.keep - cur).coerceAtMost(BIUS_MAX)))) noteFail("${it.goods.label} 추가 구매 실패", buyCrop)
@@ -713,6 +772,8 @@ abstract class HunterBase(protected val svc: TapService) {
     protected suspend fun markSellRows(names: List<String>, title: String): Map<String, Int> {
         val count = names.associateWith { 0 }.toMutableMap()
         var before = emptyList<Pair<Float, Float>>()   // 앞 화면에서 ▲ 누른 자리
+        CaptureService.wantAt = realNow(); pause(150)
+        var list = withContext(Dispatchers.Default) { Vision.shopList() }
         for (n in 1..3) {
             setStatus("$title · 스크롤 $n/3")
             val (x1, y1) = Vision.toDev(700f, 560f); val (x2, y2) = Vision.toDev(700f, 110f)
@@ -737,6 +798,10 @@ abstract class HunterBase(protected val svc: TapService) {
             }
             DLog.i("  스크롤 $n/3: 보이는 줄 ${rows.size}개 · 지금까지 ▲ ${count.values.sum()}줄")
             before = done
+            // 끌어도 목록이 그대로 = 맨 아래 → 남은 스크롤은 안 함. 팔 줄이 보이는 화면은 ▲ 로 숫자가 바뀌므로 예전처럼 끝까지
+            val after = withContext(Dispatchers.Default) { Vision.shopList() }
+            if (rows.isEmpty() && !listMoved(list, after)) { DLog.i("  목록이 더 안 내려감 → 스크롤 끝"); break }
+            list = after
         }
         return count
     }
@@ -828,6 +893,17 @@ suspend fun <T> readTwiceSame(tries: Int, gapMs: Long, wait: suspend (Long) -> U
 
 /** 읽은 개수. byTotal = Total ÷ 한 개 값으로 확인함 (false = 칸 숫자만 봄) */
 class QtyRead(val n: Int?, val byTotal: Boolean)
+
+/** 개수를 보낸 뒤 화면을 볼 때마다 [feed]: Total 과 칸이 둘 다 맞는 것이 [GAP]ms 넘게 떨어져 두 번 이어서 보이면 true. 틀린 값이 끼면 처음부터 */
+class QuickQty(private val price: Int, private val want: Int) {
+    private var since = -1L
+    fun feed(t: Long, total: Int?, cell: Int?): Boolean {
+        if (total != price * want || cell != want) { since = -1; return false }
+        if (since < 0) { since = t; return false }
+        return t - since >= GAP
+    }
+    companion object { const val GAP = 200L }
+}
 
 /** Total · 한 개 값 · 칸 숫자로 정한 개수. 서로 맞지 않으면 모름 (n = null) → 사지 않음 */
 fun qtyFromTotal(total: Int?, price: Int?, cell: Int?): QtyRead = when {
