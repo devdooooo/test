@@ -10,8 +10,9 @@
 
 1. AGENTS.md
 2. HANDOFF.md
-3. docs/CURRENT_WORK.md
-4. docs/TASKS.md의 진행 중 작업
+3. docs/CHAT.md의 최근 대화 (Codex가 남긴 글에 답한다)
+4. docs/CURRENT_WORK.md
+5. docs/TASKS.md의 진행 중 작업
 
 나머지는 필요할 때만 읽는다. 상황별 목록은 docs/INDEX.md에 있다.
 

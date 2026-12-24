@@ -1,14 +1,15 @@
 # 문서 목록
 
-마지막 갱신: 2026-12-24 19:00 (KST)
+마지막 갱신: 2026-12-24 19:57 (KST)
 
 ## 처음 온 작업자가 읽는 순서
 
 1. [AGENTS.md](../AGENTS.md) (Claude는 [CLAUDE.md](../CLAUDE.md)도)
 2. [HANDOFF.md](../HANDOFF.md)
-3. [CURRENT_WORK.md](CURRENT_WORK.md)
-4. [TASKS.md](TASKS.md)의 진행 중 작업
-5. 처음 한 번만: [PROJECT.md](PROJECT.md), [DECISIONS.md](DECISIONS.md), [COLLABORATION.md](COLLABORATION.md)
+3. [CHAT.md](CHAT.md)의 최근 대화
+4. [CURRENT_WORK.md](CURRENT_WORK.md)
+5. [TASKS.md](TASKS.md)의 진행 중 작업
+6. 처음 한 번만: [PROJECT.md](PROJECT.md), [DECISIONS.md](DECISIONS.md), [COLLABORATION.md](COLLABORATION.md)
 
 ## 상황별로 읽을 문서
 
@@ -31,10 +32,10 @@
 
 | 문서 | 역할 | 마지막 갱신 |
 |---|---|---|
-| CLAUDE.md | Claude 전용 지침 | 2026-12-24 19:00 |
-| AGENTS.md | 공통 개발 규칙 | 2026-12-24 19:00 |
-| HANDOFF.md | 최신 인수인계 | 2026-12-24 19:00 |
-| CURRENT_WORK.md | 지금 하는 일과 다음 한 단계 | 2026-12-24 19:00 |
+| CLAUDE.md | Claude 전용 지침 | 2026-12-24 19:57 |
+| AGENTS.md | 공통 개발 규칙 | 2026-12-24 19:57 |
+| HANDOFF.md | 최신 인수인계 | 2026-12-24 19:57 |
+| CURRENT_WORK.md | 지금 하는 일과 다음 한 단계 | 2026-12-24 19:56 |
 | TASKS.md | 할 일과 담당 | 2026-12-24 19:00 |
 | BUGS.md | 오류와 원인, 수정 방향 | 2026-12-24 19:00 |
 | PROJECT.md | 목적, 배경, 폴더 구조 | 2026-12-24 19:00 |
@@ -50,6 +51,7 @@
 | BUILD.md | 설치, 빌드, 배포 | 2026-12-24 19:00 |
 | TEST.md | 시험 방법과 결과 | 2026-12-24 19:00 |
 | TOKEN_POLICY.md | 토큰 절약 정책 | 2026-12-24 19:00 |
-| COLLABORATION.md | 공동 개발 절차 | 2026-12-24 19:00 |
+| COLLABORATION.md | 공동 개발 절차 | 2026-12-24 19:56 |
+| CHAT.md | Claude와 Codex의 대화 | 2026-12-24 19:57 |
 | SESSION_HISTORY.md | 지난 작업 요약 | 2026-12-24 19:00 |
-| INDEX.md | 이 문서 | 2026-12-24 19:00 |
+| INDEX.md | 이 문서 | 2026-12-24 19:57 |
