@@ -115,14 +115,18 @@ object Vision : VisionBase() {
         }
     }
 
+    /** 보이는 '선택받지 못한 자' 전부. Hit.left/top = 기준 좌표(2340×1080) 몸 가운데. 학습한 모델로 찾고, 못 쓰면 그림 비교 */
+    fun findUndeads(ctx: Context): List<Hit> {
+        val e = UndeadEye.look(ctx) ?: return undeadsByPicture(ctx)
+        last["UNDEAD"] = "${e.size}개"
+        return e.map { val cx = Layout.CGX + it.x; val (x, y) = toDev(cx, it.y); Hit(x, y, it.prob.toDouble(), cx, it.y) }
+    }
+
     /**
-     * '선택받지 못한 자'(검은 날개 서큐버스형) 찾기 — 게임 화면을 절반 크기로 줄여 녹화에서 딴 6개 모습과 비교.
+     * (예전 방식, 모델을 못 쓸 때만) '선택받지 못한 자'(검은 날개 서큐버스형) 찾기 — 게임 화면을 절반 크기로 줄여 녹화에서 딴 6개 모습과 비교.
      * 눈밭 빈 곳 오탐을 막으려 점수와 무늬 진하기(표준편차)를 같이 봄 (낮: 0.62·25, 밤: 0.66·8). 찾으면 그 몸 가운데(실제 좌표)
      */
-    fun findUndead(ctx: Context): Hit? = findUndeads(ctx).maxByOrNull { it.score }
-
-    /** 보이는 '선택받지 못한 자' 전부. Hit.left/top = 기준 좌표(2340×1080) 몸 가운데 */
-    fun findUndeads(ctx: Context): List<Hit> {
+    private fun undeadsByPicture(ctx: Context): List<Hit> {
         if (!init(ctx)) return emptyList()
         val (f, m) = grab() ?: return emptyList()
         val g = Mat(f, Rect(450, 0, 1440, 850)); val half = Mat()

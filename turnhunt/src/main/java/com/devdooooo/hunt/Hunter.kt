@@ -1312,7 +1312,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val idleMs = pr.teleIdleSec.coerceIn(1, 60) * 1000L
         val maxMs = pr.teleMaxSec.coerceIn(0, 600) * 1000L   // 0 = 끔
         var lastMp = -1
-        var lastTu = 0L
+        var lastTu = 0L; UndeadEye.reset()
         var tus = 0
         val tried = ArrayList<Triple<Float, Float, Long>>()   // 최근 턴 건 자리 (기준 좌표, 시각) → 다른 대상 먼저
         var lastLog = 0L
@@ -1391,10 +1391,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 // 캐릭터(화면 가운데) 가까운 것부터, 방금 건 자리는 3초 동안 빼고 → 바로 다음 대상
                 tried.removeAll { now() - it.third > 3000 }
                 val all = withContext(Dispatchers.Default) { Vision.findUndeads(svc) }
-                val u = all.filter { h -> tried.none { abs(it.first - h.left) < 80 && abs(it.second - h.top) < 80 } }
-                    .map { it to Math.hypot((it.left - 1170f).toDouble(), (it.top - 390f).toDouble()) }
-                    .filter { it.second <= 520 }
-                    .minByOrNull { it.second }?.first
+                val u = UndeadEye.pick(all, tried)
                 if (u != null && press(Spot.TURN_UNDEAD, 100)) {
                     svc.tap(u.x, u.y)
                     tried += Triple(u.left, u.top, now())
