@@ -6,7 +6,7 @@ on:
     paths: ["keytest/**", ".github/workflows/build-keytest.yml"]
 
 permissions:
-  contents: read
+  contents: write   # 시험 APK 를 keytest-apk 브랜치에 올림
 
 jobs:
   build:
@@ -34,6 +34,16 @@ jobs:
       - run: cp keytest/app/build/outputs/apk/release/app-release.apk DuduKeyTest.apk
       - uses: actions/upload-artifact@v4
         with: { name: DuduKeyTest, path: DuduKeyTest.apk, retention-days: 14 }
+      # Actions 결과물은 로그인해야 받을 수 있어서, 최신 시험 APK 하나만 따로 둔 브랜치에 덮어씀 (릴리즈 아님)
+      - name: Put APK on keytest-apk branch
+        run: |
+          mkdir out && cp DuduKeyTest.apk out/ && cd out
+          sha256sum DuduKeyTest.apk | tee sha256.txt
+          git init -q -b keytest-apk
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add . && git commit -qm "시험 APK ${{ github.sha }}"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" keytest-apk
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
