@@ -1017,6 +1017,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 if (!waitImage("OPT_STEP", 1000) && seen(if (abyss) "OPT_ABYSS" else "OPT_LAND")) { DLog.i("  선택지 창이 그대로 → 다시 고름"); pickOption(abyss) }
                 setStatus("턴 ${turn + 1} · 발을 내딛는다")
                 click(Spot.OPT_STEP, 5000, 0)
+                portalClock.text(now())?.let { DLog.i("  $it") }
                 stepAt = now()
                 // 채팅에 이미 있던 '이용시간 초과' 줄 (예전 것) — 새로 뜬 것만 봄. 누르기 전에 읽느라 더 서 있지 않게 누른 직후 화면으로
                 val baseTO = withContext(Dispatchers.Default) { Vision.findAll(svc, "TIME_OVER") }.map { it.y }
@@ -1024,7 +1025,6 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 //  대화창이 닫힌 것을 보고 바로 ATS 켜기 → 'ATS 남은시간' 글자가 보이면 ATS 사냥터 입장 확인 → 곧바로 텔레포트
                 // [시간 필요] 누른 뒤 0.55초: 이동 직전에 누르면 씹힘. 아래에서 2.15초 지나도 안 켜지면 한 번 더 누름 (같은 키라 연달아 누르면 꺼짐)
                 confirmStep(550)
-                portalClock.text(now())?.let { DLog.i("  $it") }
                 setStatus("턴 ${turn + 1} · ATS 켜기 → 남은시간 확인")
                 val atsAt = now()
                 press(Spot.ATS, 100)

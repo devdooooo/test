@@ -1017,9 +1017,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 if (dg <= 1 && !waitImage("OPT_STEP", 1000) && seen(if (dg == 1) "OPT_ABYSS" else "OPT_LAND")) { DLog.i("  선택지 창이 그대로 → 다시 고름"); pickOption(dg == 1) }
                 setStatus("${turn + 1}사이클 · 발을 내딛는다")
                 click(Spot.OPT_STEP, 4000, 0)
+                portalClock.text(now())?.let { DLog.i("  $it") }
                 // ATS 시작 버튼을 눌러서 'ATS 남은시간' 글자가 뜨면 ATS 사냥터에 들어온 것 (대기 PK 때문에 최대한 빨리)
                 confirmStep(450)
-                portalClock.text(now())?.let { DLog.i("  $it") }
                 if (enteredByAts()) return
                 if (waitFor(5000) { it.zone == Zone.COMBAT || (it.ats && (it.atsTime || it.zone == Zone.UNKNOWN)) }) { pause(300); return }
             }
