@@ -51,15 +51,30 @@ class BarTest : BarTestBase() {
         CaptureService.active = false
     }
 
-    /** 오라클 이름표를 못 찾으면 [위치] 마커 자리를 한 번만. 여관에 막 내린 게 아니면 누르지 않음 (시험에는 화면이 없어 늘 못 찾음) */
+    /** 오라클 이름표를 찾으면 그 자리, 못 찾으면 [위치] 마커 자리를 한 번만. 여관에 막 내린 게 아니면 마커를 누르지 않음 */
     @Test fun oracleMarker() {
         val s = service()
+        val w = Util.screenSize(s).x
         var why: String? = null
-        check(taps(s) { why = s.hunter.openOracle(arrived = false) }.isEmpty()); check(why == "오라클을 못 찾음") { "$why" }
-        val def = taps(s) { why = s.hunter.openOracle(arrived = true) }
-        println("[오라클 기본 자리] $def · $why"); check(def == listOf(50)) { "$def" }; check(why!!.contains("마커 위치")) { "$why" }
+        /** [npc]·[title] = 그 이미지를 찾을 때마다 차례로 보이는지 (모자라면 안 보임) */
+        fun open(arrived: Boolean, npc: List<Boolean> = emptyList(), title: List<Boolean> = emptyList()): List<Int> {
+            val n = npc.iterator(); val t = title.iterator()
+            return taps(s) { why = s.hunter.openOracle(arrived) { name, _ ->
+                kotlinx.coroutines.delay(200)
+                val it = if (name == "ORA_NPC") n else t
+                if (it.hasNext() && it.next()) Hit(w * 0.7f, 300f, 0.95) else null
+            } }
+        }
+        check(open(true, npc = listOf(true), title = listOf(true)) == listOf(70)); check(why == null) { "$why" }
+        check(open(false).isEmpty()); check(why == "오라클을 못 찾음") { "$why" }
+        // 못 찾음 → 기본 마커 자리(화면 폭의 50%) → 대화창 열림
+        check(open(true, title = listOf(true)) == listOf(50)); check(why == null) { "$why" }
+        // 마커를 눌러도 안 열리면 한 번만 누르고 끝
+        check(open(true) == listOf(50)); check(why!!.contains("마커 위치")) { "$why" }
+        // 이름표를 한 번 눌러 걸어간 뒤 안 보이면 마커를 누르지 않음
+        check(open(true, npc = listOf(true)) == listOf(70)); check(why == "오라클을 못 찾음") { "$why" }
         Prefs(s).setPos(Spot.ORACLE, 0.3f, 0.6f)
-        check(taps(s) { s.hunter.openOracle(arrived = true) } == listOf(30))
+        check(open(true, title = listOf(true)) == listOf(30))
     }
 
     /** 앱을 켜 둔 채 접는 폰을 펴면 기본 위치도 편 화면의 게임(4:3)에 맞춰 다시 계산 */

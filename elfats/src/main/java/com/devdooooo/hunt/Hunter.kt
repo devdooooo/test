@@ -1001,12 +1001,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     /**
      * 오라클을 눌러 '오라클:' 대화창 열기. 열렸으면 null, 아니면 막힌 까닭.
      * 이름표를 못 찾으면 [위치] 마커 자리를 한 번 누름 — 말하는 두루마리로 막 내렸을 때([arrived])만.
-     * 다른 자리에 서 있거나 이미 오라클 쪽으로 걸어갔으면 마커 자리가 오라클이 아님
+     * 다른 자리에 서 있거나 이미 오라클 쪽으로 걸어갔으면 마커 자리가 오라클이 아님. [look] = 이미지 찾기 (시험에서 바꿔 넣음)
      */
-    internal suspend fun openOracle(arrived: Boolean): String? {
+    internal suspend fun openOracle(arrived: Boolean, look: suspend (String, Long) -> Hit? = { n, ms -> waitHit(n, ms) }): String? {
         var byMarker = false
         for (i in 0 until 3) {
-            val npc = waitHit("ORA_NPC", 3000)
+            val npc = look("ORA_NPC", 3000)
             if (npc != null) svc.tap(npc.x, npc.y)
             else {
                 DLog.i("  오라클 못 찾음 · 최고 ${Vision.last["ORA_NPC"]}"); DLog.shot("notfound_ORA_NPC")
@@ -1015,7 +1015,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 byMarker = true
                 svc.tapSpot(Spot.ORACLE)
             }
-            if (waitHit("ORA_TITLE", 2500) != null) { if (byMarker) DLog.i("  오라클 대화창 열림 (마커 위치)"); return null }
+            if (look("ORA_TITLE", 2500) != null) { if (byMarker) DLog.i("  오라클 대화창 열림 (마커 위치)"); return null }
         }
         return "오라클 대화창이 안 열림"
     }
