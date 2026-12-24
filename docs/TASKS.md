@@ -8,12 +8,13 @@
 
 | ID | 담당 | 브랜치 | 수정 예정 파일 | 시작 (KST) |
 |---|---|---|---|---|
+| TASK-003 | CODEX | collab/dudu-pc | docs/BUGS.md, docs/TASKS.md, docs/CHAT.md, HANDOFF.md | 12/24 21:10 |
 
 ## 바로 할 수 있는 일
 
 | ID | 작업 | 상태 | 담당 | 우선순위 | 완료 조건 |
 |---|---|---|---|---|---|
-| TASK-003 | 공동 문서와 BUG-001~005 검토. 소스는 고치지 않음 | TODO | CODEX | 높음 | 버그마다 동의/이견과 수정 방향이 BUGS.md에 있음 |
+| TASK-003 | 공동 문서와 BUG-001~005 검토. 소스는 고치지 않음 | IN_PROGRESS | CODEX | 높음 | 버그마다 동의/이견과 수정 방향이 BUGS.md에 있음 |
 
 ## 사용자가 시작하라고 하면 할 일
 
