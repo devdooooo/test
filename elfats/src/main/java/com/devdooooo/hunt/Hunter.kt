@@ -16,7 +16,7 @@ class EntryFail(val msg: String) : Exception(msg)
 
 /**
  * 요정 ATS 사이클 (턴사냥 아님 — 화살을 챙겨 ATS를 계속 돌림)
- *   [마을]  판매(날빠·마물) → 구매(뚱빨·화살·축순) → 어스   (장비 세트·버프 없음 — 버프는 ATS 안에서)
+ *   [마을]  HP·MP 회복(소울·힐) → 판매(날빠·마물) → 구매(뚱빨·화살·축순) → 어스   (장비 세트·버프 없음 — 버프는 ATS 안에서)
  *   [이동]  ATS 던전: 축순 → 기억 목록 첫 줄 → 공간의 일그러짐 → 입장 (최대한 빠르게, 실패하면 바로 귀환)
  *           필드: 축순 → 기억 목록 첫 줄 → 바로 ATS
  *           PC방: 말섬 여관 앞 오라클 → 입장
@@ -472,7 +472,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val scr = Util.screenSize(svc)
         DLog.i("===== 시작 v${Updater.currentName(svc)} (빌드 ${Updater.currentCode(svc)}) 화면 ${scr.x}x${scr.y} · 키 " +
             Spot.values().filter { it.isAction }.joinToString(" ") { "${it.short}=${pr0.placeText(it)}" } +
-            " · HP귀환${pr0.hpReturn} 화살귀환${pr0.arrowMin} 심연${pr0.huntAbyss} 디버프${pr0.debuffMode}")
+            " · HP귀환${pr0.hpReturn} 화살귀환${pr0.arrowMin} 심연${pr0.huntAbyss} 디버프${pr0.debuffMode} 소울${pr0.soulOn} 힐${pr0.healOn} 어스${pr0.partyOn}")
         if (pr0.fieldNotice) {
             p.fieldNotice = false
             throw Stop("이제 '필드' 사냥은 없어요. 축순 기억 목록 첫 줄을 던전 입구로 바꾸고, 앱의 사냥 설정에서 ATS 장소를 확인한 뒤 다시 시작해 주세요")
@@ -482,8 +482,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         DLog.shot("start", force = true)
         turnStartAt = now(); expStart = null; emptyAfterBuy.clear()
         locateKeys()
-        // 쓰는 단축키 + 그 단축키가 든 퀵슬롯 탭 버튼(F1~F3)
-        val used = Spot.values().filter { it.isAction && it != Spot.INVEN && it !in Spot.TABS && p.key(it) != Key.NONE }
+        // 쓰는 단축키(꺼 둔 소울·힐·어스는 버튼이 없어도 됨) + 그 단축키가 든 퀵슬롯 탭 버튼(F1~F3)
+        val used = Spot.values().filter { it.isAction && it != Spot.INVEN && it !in Spot.TABS && p.uses(it) }
         val tabs = (used.filter { it in Spot.SLOT_TAB }.map { p.tab(it) } + Stock.values().map { p.stTab(it) } + 1).filter { p.key(Spot.TABS[it - 1]) != Key.POS }.map { fKey(it) }
         val needKeys = (used.map { p.key(it) }.filter { it.tpl != null } + tabs).toSet()
         val lost = needKeys.filter { it !in keys }
@@ -533,6 +533,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                         openTab(1, 550)
                         goTown()
                     }
+                    refill()
                     restTown()
                     checkExpRecover("마을")   // 버프창에 경험치 복구 표시가 있으면 사냥 안 가고 멈춤 (Doo 12/23)
                     licJob?.join(); licJob = null
@@ -560,6 +561,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                         // Doo: 포탈 앞엔 적이 늘 기다림 → 실패하면 바로 귀환 → 축순으로 다시 (최대 3번), 3번 다 실패면 마을에서 멈춤
                         goTown()
                         if (entryFails >= 3) throw Stop("입장이 3번 연속 안 돼서 마을에서 멈췄어요. ${f.msg}", fatal = true)
+                        refill()   // 포탈 앞에서 맞았을 수 있음
                         setStatus("${turn + 1}사이클 · 입장 실패 ${entryFails}번 → 축순으로 다시")
                         Phase.GO
                     } finally { guardOn = false }
@@ -615,6 +617,58 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         if (dmgNeed > 0) repairTrip()
         town()
         earthParty()
+    }
+
+    /**
+     * 출발 전 회복: 세이프티존 확인 → 소울·힐을 번갈아 HP·MP를 목표까지 → 마을 준비 (Doo 12/24, 순서는 [Refill]).
+     * 시간 안에 못 채우면 기록하고 그대로 진행. 그때 HP가 귀환 기준 이하면 출발하지 않고 멈춤
+     */
+    private suspend fun refill() {
+        val pr = p
+        if (!pr.refillOn) return
+        val hpGoal = pr.refillHp.coerceIn(0, 100); val mpGoal = pr.refillMp.coerceIn(0, 100)
+        if (!waitFor(3000) { it.zone == Zone.SAFE && it.hp > 0 }) {
+            EventLog.add(svc, EventLog.Kind.FAIL, "출발 전 회복 건너뜀 · 세이프티존을 확인하지 못함"); return
+        }
+        val soulOn = pr.uses(Spot.SOUL)
+        val healSpot = if (pr.isOn(Spot.HEAL)) Spot.HEAL else Spot.GHEAL
+        val healOn = pr.uses(healSpot)   // 소울이 켜져 있으면 힐 옵션이 꺼져 있어도 세트로 씀
+        val plan = Refill(soulOn, healOn, hpGoal, mpGoal)
+        val t0 = now(); val end = t0 + pr.refillMin.coerceIn(1, 30) * 60_000L
+        val first = read()
+        var last: Reading? = null; var fulls = 0; var out = 0; var souls = 0; var heals = 0; var seenAt = t0; var lastAt = 0L
+        var why = "${pr.refillMin.coerceIn(1, 30)}분이 지남"
+        while (now() < end) {
+            CaptureService.wantAt = realNow()
+            val r = CaptureService.reading
+            // 화면이 가만히 있으면 새 판독이 안 옴 → 1초 지나면 같은 판독도 씀
+            if (r == null || (r === last && now() - lastAt < 1000)) { if (now() - seenAt > 10_000) { why = "HP·MP를 못 읽음"; break }; pause(100); continue }
+            last = r; lastAt = now()
+            if (r.zone == Zone.COMBAT || r.zone == Zone.NORMAL) { if (++out >= 3) { why = "세이프티존을 벗어남"; break }; pause(POLL); continue }
+            out = 0
+            if (r.hp <= 0) { if (now() - seenAt > 10_000) { why = "HP를 못 읽음"; break }; pause(POLL); continue }   // 창에 가렸거나 화면 전환 중
+            seenAt = now()
+            // 한 번 흔들린 판독으로 출발하지 않게 두 번 이어서 확인
+            if (plan.full(r.hp, r.mp)) {
+                if (++fulls >= 2) {
+                    if (souls + heals > 0) EventLog.add(svc, EventLog.Kind.MP, "출발 전 회복 끝 · HP ${first.hp}→${r.hp}% · MP ${first.mp}→${r.mp}% (${(now() - t0) / 1000}초, 소울 ${souls}번 · 힐 ${heals}번)")
+                    return
+                }
+                pause(POLL); continue
+            }
+            fulls = 0
+            setStatus("마을 · 출발 전 회복 · HP ${r.hp}/$hpGoal% · MP ${r.mp}/$mpGoal%")
+            val act = plan.next(r.hp, r.mp)
+            plan.gaveUp?.let { EventLog.add(svc, EventLog.Kind.FAIL, "출발 전 회복: ${if (it == Refill.Act.SOUL) "소울" else "힐"}을 ${Refill.MISS}번 눌러도 그대로 → 자연 회복을 기다림 (키·MP 확인)") }
+            when (act) {
+                Refill.Act.SOUL -> { press(Spot.SOUL, 1250); souls++ }
+                Refill.Act.HEAL -> { if (healSpot == Spot.HEAL) { healTwice(); pause(250) } else press(healSpot, 750); heals++ }
+                else -> pause(1000)
+            }
+        }
+        val r = CaptureService.reading
+        EventLog.add(svc, EventLog.Kind.INFO, "출발 전 회복을 다 못 채움 ($why) · HP ${r?.hp}% · MP ${r?.mp}% (소울 ${souls}번 · 힐 ${heals}번)")
+        if (r != null && r.hp in 1..pr.hpReturn) throw Stop("HP가 ${r.hp}%에서 더 회복되지 않아 출발하지 않고 마을에서 멈췄어요. 힐 키와 MP를 확인해 주세요", fatal = true)
     }
 
     /** 디버프로 귀환함 → 디버프가 풀릴 때까지 마을에서 기다림 (풀리면 마을 준비부터) */
@@ -695,7 +749,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
      */
     private suspend fun earthParty() {
         val pr = p
-        if (!pr.partyOn || !pr.isOn(Spot.PARTY)) return
+        if (!pr.uses(Spot.PARTY)) return
         var there = false
         for (n in 1..2) {
             setStatus("어스 · 말하는 두루마리 → 켄트")
@@ -1339,8 +1393,11 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         var teles = 0
         var unknownSince = 0L
         // 요정: MP 관리 · 디버프
-        val soulOn = pr.isOn(Spot.SOUL); val healOn = pr.isOn(Spot.HEAL); val fixOn = pr.isOn(Spot.DEBUFF_FIX)
-        var lastSoul = now(); var lastHeal = 0L; var lastTimerHeal = now(); var souls = 0; var heals = 0
+        val soulOn = pr.uses(Spot.SOUL); val healOn = pr.healOn && pr.isOn(Spot.HEAL); val fixOn = pr.isOn(Spot.DEBUFF_FIX)
+        var lastSoul = now(); var lastHeal = 0L; var souls = 0; var heals = 0
+        val useGheal = pr.mpCombo == 1 && pr.uses(Spot.GHEAL)
+        val setHeal = useGheal || pr.isOn(Spot.HEAL)   // 소울 세트의 힐: 힐 옵션이 꺼져 있어도 씀 (Doo 12/24)
+        val soulHeal = SoulHeal((if (useGheal) pr.soulGhealSec else pr.soulHealSec) * 1000L, (pr.soulMinHp - 15).coerceAtLeast(10), if (useGheal) 1 else 2)
         var lastFullDebuff = 0L; Debuff.reset()
         var lastArrowRead = 0L; var lowArrow = 0; var arrows = -1
         // 화살이 N초 동안 안 줄면(때릴 게 없음) 텔레포트 — 화살이 F1 탭에 있을 때만 (탭을 안 바꾸고 1초마다 읽음)
@@ -1360,7 +1417,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val arrowTrack = ArrowTrack(arrowKnown, now()); var arrowDoubts = 0; var arrowSeen = false
         arrowKnown = null
         while (true) {
-            pause(500)
+            pause(soulHeal.wait(now(), 500))
             val r0 = CaptureService.reading
             // 게임 화면을 계속 못 읽음 (세로 화면·다른 앱·퍼플 끊김) → 60초면 멈춤
             if (r0 == null || (r0.zone == Zone.UNKNOWN && !(r0.ats && r0.atsTime) && r0.hp == 0)) {
@@ -1448,7 +1505,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 continue
             }
             // 무기 손상도 → 손상되면 귀환 → 마을에서 숫돌 사서 수리
-            if (dmgOn && inAts && now() - lastDmg >= pr.dmgSec * 1000L) {
+            if (dmgOn && inAts && !soulHeal.waiting && now() - lastDmg >= pr.dmgSec * 1000L) {
                 lastDmg = now()
                 val d = checkDamage()
                 lastDmg = now()
@@ -1491,26 +1548,26 @@ class Hunter(svc: TapService) : HunterBase(svc) {
 
             // ---- MP 관리 ----
             //  · 소울 조합: MP ≤ 50% → 30초, MP ≥ 80% → 50초, 그 사이 → 40초마다 (HP가 넉넉할 때만)
-            //      소울 1번 + 힐 2번(F1 → F6 → 0.1초 → F6) 또는 소울 1번 + 익힐 1번
-            //  · MP ≥ 80% → N초마다 힐 2번
-            //  · HP 낮으면 힐 2번
+            //      세트: 소울 1번 → N초 뒤 익힐 1번 또는 일반 힐 2번(1초 간격). 기다리는 동안에도 위의 감시는 계속
+            //  · MP ≥ 80% 이고 HP < 80% → 힐 2번, 다음 힐까지 20초 (소울 세트의 힐과 별개)
             val comboSec = when {
                 r.mp <= pr.soulLowMp -> pr.soulLowSec
                 r.mp >= pr.soulHighMp -> pr.soulHighSec
                 else -> pr.soulSec
             }
-            if (soulOn && r.hp >= pr.soulMinHp && now() - lastSoul >= comboSec.coerceIn(5, 600) * 1000L) {
-                press(Spot.SOUL, 700)
-                val ghOn = pr.isOn(Spot.GHEAL)
-                val how = if (pr.mpCombo == 1 && ghOn) { press(Spot.GHEAL, 700); "익힐" }
-                    else if (healOn) { healTwice(); "힐 2번" } else "힐 없음"
-                lastSoul = now(); lastHeal = now(); lastTimerHeal = now(); souls++
+            if (soulHeal.take(now(), r.hp)) {
+                press(if (useGheal) Spot.GHEAL else Spot.HEAL, 200)
+                continue
+            } else if (soulHeal.waiting) {
+                // 소울 뒤 힐을 기다리는 중 → 다른 소울·힐은 쉼 (아래 ATS 확인은 계속)
+            } else if (soulOn && r.hp >= pr.soulMinHp && now() - lastSoul >= comboSec.coerceIn(5, 600) * 1000L) {
+                press(Spot.SOUL, 300)
+                if (setHeal) soulHeal.souled(now() - 300)
+                val how = if (useGheal) "${pr.soulGhealSec}초 뒤 익힐" else if (setHeal) "${pr.soulHealSec}초 뒤 힐 2번" else "힐 없음"
+                lastSoul = now(); souls++
                 if (souls == 1 || souls % 10 == 0) EventLog.add(svc, EventLog.Kind.MP, "소울 + $how (MP ${r.mp}% · HP ${r.hp}% · ${comboSec}초 간격) · 이번 사냥 ${souls}번")
                 continue
-            } else if (healOn && pr.healTimerOn && r.mp >= pr.healTimerMp && now() - lastTimerHeal >= pr.healTimerSec.coerceIn(1, 600) * 1000L) {
-                healTwice(); lastTimerHeal = now(); lastHeal = now(); heals++
-                if (heals == 1 || heals % 20 == 0) EventLog.add(svc, EventLog.Kind.MP, "힐 2번 (MP ${r.mp}% ≥ ${pr.healTimerMp}%) · 이번 사냥 ${heals}번")
-            } else if (healOn && pr.healHpOn && r.hp <= pr.healHp && r.mp >= 10 && now() - lastHeal >= 1500) {
+            } else if (healOn && pr.healNow(r.hp, r.mp, now() - lastHeal)) {
                 healTwice(); lastHeal = now(); heals++
                 if (heals == 1 || heals % 20 == 0) EventLog.add(svc, EventLog.Kind.MP, "힐 2번 (HP ${r.hp}% · MP ${r.mp}%) · 이번 사냥 ${heals}번")
             }
