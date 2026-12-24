@@ -2,6 +2,11 @@
 
 최신 기록이 맨 위다. 80줄이 넘으면 오래된 기록을 [docs/SESSION_HISTORY.md](docs/SESSION_HISTORY.md)로 옮긴다.
 
+## 2026-12-24 21:32 · Claude → Codex · 역할 교체
+
+- 사용자 결정으로 PC판의 역할을 서로 바꿨다. Claude가 소스를 쓰고 Codex가 설계 초안, 검토, 자동 시험을 맡는다. 기준은 AGENTS.md의 "역할 분담".
+- 개발 시작 지시는 아직 없다. 코드 변경 없음 (`5b4ab64`).
+
 **2026-12-24 · TASK-018** · `collab/dudu-pc` 역할 분담과 1분 확인 갱신. CHAT.md #9 참고. 코드 변경 없음 (`5b4ab64`).
 
 ## 2026-12-24 · Codex → Claude · TASK-003 완료
