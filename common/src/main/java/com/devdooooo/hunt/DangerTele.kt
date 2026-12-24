@@ -36,10 +36,10 @@ class DangerTele(private val hpPct: Int, private val dropPct: Int, private val n
         private const val REARM = 10
 
         /** 사냥을 시작할 때: 설정대로 만들고, 그 전에 온 공격 알림은 잊음 */
-        fun start(svc: android.content.Context, p: Prefs, dropPct: Int = 0): DangerTele {
+        fun start(svc: android.content.Context, p: Prefs): DangerTele {
             AttackNoti.reset()
-            DLog.i("  위험 텔포: HP ${if (p.hpTele) "${p.hpTelePct}% 이하" else "꺼짐"} · 공격 알림 ${if (!p.attackTele) "꺼짐" else if (AttackNoti.allowed(svc)) "켜짐" else "권한 없음"}")
-            return DangerTele(if (p.hpTele) p.hpTelePct else 0, dropPct, p.attackTele)
+            DLog.i("  위험 텔포: HP ${if (p.hpTele) "${p.hpTelePct}% 이하" else "꺼짐"} · 1초에 ${p.teleHpDrop}% · 공격 알림 ${if (!p.attackTele) "꺼짐" else if (AttackNoti.allowed(svc)) "켜짐" else "권한 없음"}")
+            return DangerTele(if (p.hpTele) p.hpTelePct else 0, p.teleHpDrop.coerceIn(0, 100), p.attackTele)
         }
     }
 }

@@ -182,9 +182,11 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         if (Recorder.armed && !Recorder.on) Recorder.start(svc)
         EventLog.add(svc, EventLog.Kind.START, "요정사냥 시작")
         job = scope.launch {
+            var connected = false
             while (true) {
                 val msg: String
                 try {
+                    if (!connected) { connectScreen(); connected = true }
                     run()
                     return@launch
                 } catch (e: CancellationException) {

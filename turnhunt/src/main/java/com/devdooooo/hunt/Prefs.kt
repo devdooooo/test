@@ -104,7 +104,8 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
 
     // ---- 턴 설정 ----
     var mpReturn: Int get() = i("mpReturn", 5); set(v) = pi("mpReturn", v)
-    var hpReturn: Int get() = i("hpReturn", 35); set(v) = pi("hpReturn", v)
+    /** HP가 이 % 이하면 귀환. 기본 30 (Doo 12/24, 요정사냥과 같음), 예전 기본값 35는 30으로 */
+    var hpReturn: Int get() = i("hpReturn2", i("hpReturn", 35).let { if (it == 35) 30 else it }); set(v) = pi("hpReturn2", v)
     /** 오렌 설벽(이동·입장 중)에서 HP가 이 % 이하로 떨어지면 베르 */
     var berHp: Int get() = i("berHp", 80); set(v) = pi("berHp", v)
     /** 말하는 두루마리로 여관 도착까지 대기(ms) */
@@ -112,8 +113,6 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
     var buffGap: Int get() = i("buffGap", 1500); set(v) = pi("buffGap", v)
     /** ATS 중 이 초 동안 MP가 안 줄면(= 싸우는 중 아님) 텔레포트 */
     var teleIdleSec: Int get() = i("teleIdleSec5", 5); set(v) = pi("teleIdleSec5", v)   // 기본 5초 (예전 3초 설정은 새 키로 초기화)
-    /** ATS 중 1초 안에 HP가 이 % 이상 깎이면 바로 텔레포트 (0 = 끔) */
-    var teleHpDrop: Int get() = i("teleHpDrop", 10); set(v) = pi("teleHpDrop", v)
     /** 마지막 텔레포트 후 이 초가 지나면 싸우는 중이어도 무조건 텔레포트 (0 = 끔) */
     var teleMaxSec: Int get() = i("teleMaxSec", 15); set(v) = pi("teleMaxSec", v)
     /** 입장할 사냥터: false = 버림받은 자들의 땅, true = 버림받은 자들의 땅:심연 */

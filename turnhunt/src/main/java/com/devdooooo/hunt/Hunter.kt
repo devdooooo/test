@@ -239,9 +239,11 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         if (!p.admin) Recorder.armed = false   // 녹화는 관리자만 (켜 둔 뒤 권한이 빠진 경우)
         if (Recorder.armed && !Recorder.on) Recorder.start(svc)
         job = scope.launch {
+            var connected = false
             while (true) {
                 val msg: String
                 try {
+                    if (!connected) { connectScreen(); connected = true }
                     run()
                     return@launch
                 } catch (e: CancellationException) {
@@ -1320,7 +1322,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             press(Spot.TELE, 300); lastTele = now(); lastDrop = now(); teles++
         }
         entryTeleAt = 0L
-        val danger = DangerTele.start(svc, pr, pr.teleHpDrop.coerceIn(0, 100))
+        val danger = DangerTele.start(svc, pr)
         while (true) {
             pause(500)   // [시간 필요] 사냥 중 판독 간격 (텔레포트 판단 3초/15초는 시각으로 계산)
             val r0 = CaptureService.reading

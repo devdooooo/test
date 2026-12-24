@@ -204,6 +204,31 @@ abstract class HunterBase(protected val svc: TapService) {
         }, fatal = true)
     }
 
+    /**
+     * 시작할 때 화면이 굳어 있으면(공유가 끊긴 채 ▶) 2번 다시 연결해 보고, 안 되면 멈춤 (Doo 12/24).
+     * 예전에는 시작 전에 굳어 있던 시간까지 세서 몇 초 만에 '30초 동안 멈춰 있어요'로 꺼졌음
+     */
+    protected suspend fun connectScreen() {
+        val tryMax = 2
+        if (!CaptureService.active) return
+        setStatus("화면 확인 중…")
+        val first = realNow() + 1500   // 멀쩡하면 로그창이 바뀐 것만으로도 새 화면이 들어옴
+        while (CaptureService.idleMs() > 2000 && realNow() < first) delay(100)
+        if (CaptureService.idleMs() <= 2000) return
+        DLog.i("📡 화면이 ${CaptureService.idleMs() / 1000}초 동안 멈춰 있었음 → 다시 연결")
+        CaptureService.relink()
+        val t0 = realNow()
+        while (CaptureService.active && realNow() - t0 < 25_000) {
+            delay(200)
+            if (CaptureService.frameAt > t0) { DLog.i("📡 다시 연결됨"); return }
+            val n = CaptureService.relinks
+            if (CaptureService.broken || n > tryMax) break
+            if (n > 0) setStatus("📡 화면 다시 연결 중 ($n/$tryMax)")
+        }
+        throw Stop(if (CaptureService.broken || !CaptureService.active) "📡 화면 공유를 2번 다시 연결했지만 안 돼서 멈췄어요. ▶ 를 누르면 다시 허용할 수 있어요"
+            else "📡 화면을 2번 다시 연결했지만 그대로 멈춰 있어요. 퍼플 연결을 확인해 주세요", fatal = true)
+    }
+
     /** Restart 를 누르고 창이 사라졌는지 확인 (3번까지). HP가 돌아와 있으면 누르지 않음 */
     protected suspend fun pressRestart(): Boolean {
         fun alive() = (CaptureService.reading?.hp ?: 0) > 3

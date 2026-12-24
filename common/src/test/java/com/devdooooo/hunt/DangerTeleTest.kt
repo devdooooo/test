@@ -67,10 +67,13 @@ class DangerTeleTest {
     }
 
     @Test fun settings() {
-        val p = Prefs(app); check(p.hpTele && p.hpTelePct == 65 && !p.attackTele && !AttackNoti.allowed(app))
+        val p = Prefs(app); check(p.teleHpDrop == 15 && p.hpReturn == 30)
+        app.getSharedPreferences("cfg", 0).edit().putInt("teleHpDrop", 25).commit(); check(p.teleHpDrop == 25)   // 직접 바꾼 값은 그대로
+        p.teleHpDrop = 10; check(p.teleHpDrop == 10); p.teleHpDrop = 15
+        check(p.hpTele && p.hpTelePct == 65 && !p.attackTele && !AttackNoti.allowed(app))
         val pg = SettingsPage(); pg.tab(2)
         val c = pg.card("위험할 때 텔레포트")
-        check(pg.texts(c).any { it == "HP 65% 이하 · 공격 알림 꺼짐" }) { pg.texts(c) }
+        check(pg.texts(c).any { it == "HP 65% 이하 · 1초에 15% · 공격 알림 꺼짐" }) { pg.texts(c) }
         p.attackTele = true
         Settings.Secure.putString(app.contentResolver, "enabled_notification_listeners", "a.b/.C:" + ComponentName(app, AttackNoti::class.java).flattenToString())
         check(AttackNoti.allowed(app))

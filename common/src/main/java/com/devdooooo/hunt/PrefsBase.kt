@@ -95,6 +95,8 @@ abstract class PrefsBase(ctx: Context) {
     /** ATS 사냥 중 HP가 hpTelePct % 이하면 텔레포트 */
     var hpTele: Boolean get() = b("hpTele", true); set(v) = pb("hpTele", v)
     var hpTelePct: Int get() = i("hpTelePct", 65); set(v) = pi("hpTelePct", v)
+    /** 1초 안에 HP가 이 % 이상 줄면 hpTelePct 까지 기다리지 않고 텔레포트 (0 = 끔). 기본 15 (Doo 12/24), 턴사냥의 예전 기본값 10은 15로 */
+    var teleHpDrop: Int get() = i("teleHpDrop2", i("teleHpDrop", 10).let { if (it == 10) 15 else it }); set(v) = pi("teleHpDrop2", v)
     /** 퍼플의 공격 알림이 오면 텔레포트 ('알림 접근' 권한이 있어야 해서 처음에는 꺼짐) */
     var attackTele: Boolean get() = b("attackTele", false); set(v) = pb("attackTele", v)
     /** 공격 알림이 이 시간(초) 동안 안 와야 다음 알림에 다시 텔레포트 */

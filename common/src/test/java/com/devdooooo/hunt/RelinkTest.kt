@@ -47,6 +47,14 @@ class RelinkTest {
     /** 게임이 보이다가 빈 까만 화면만 오는 것도 끊긴 것 */
     @Test fun blankPictureIsBroken() = assertEquals(19_000L, frozen(Relink(), 40_000) { true }.second)
 
+    /** ▶ 를 눌러 바로 다시 연결: 2번 해 보고 안 오면 끊김 */
+    @Test fun forcedAtStart() {
+        val r = Relink(); r.due(1000, 1000); assertTrue(r.force(2000)); assertEquals(1, r.tries)
+        assertFalse(r.due(6900, 1000)); assertTrue(r.due(7000, 1000)); assertEquals(2, r.tries); assertFalse(r.broken)
+        assertTrue(r.due(12_000, 1000)); assertTrue(r.broken)
+        r.force(20_000); assertFalse(r.broken); assertTrue(r.fresh(23_000)); assertFalse(r.due(23_100, 23_000)); assertEquals(0, r.tries)
+    }
+
     /** 한 번 놓쳐도 다음에 들어오면 끊긴 것이 아님 */
     @Test fun oneMissIsNotBroken() = assertNull(frozen(Relink(), 100_000) { if (it == 1) null else false }.second)
 

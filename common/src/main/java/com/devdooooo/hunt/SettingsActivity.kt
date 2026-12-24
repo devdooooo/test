@@ -547,11 +547,13 @@ abstract class SettingsActivity : Activity() {
     /** 위험할 때 텔레포트 (두 앱 공통, Doo 12/24) */
     protected fun dangerCard() {
         val c = fold("위험할 때 텔레포트") {
-            "HP " + (if (p.hpTele) "${p.hpTelePct}% 이하" else "꺼짐") + " · 공격 알림 " + if (p.attackTele && !AttackNoti.allowed(this)) "권한 필요" else onOff(p.attackTele)
+            "HP " + (if (p.hpTele) "${p.hpTelePct}% 이하" else "꺼짐") + (if (p.teleHpDrop > 0) " · 1초에 ${p.teleHpDrop}%" else "") + " · 공격 알림 " + if (p.attackTele && !AttackNoti.allowed(this)) "권한 필요" else onOff(p.attackTele)
         }
         toggle(c, "HP가 낮으면 텔레포트", p.hpTele) { p.hpTele = it }
         num(c, "텔레포트 HP (% 이하)", p.hpTelePct) { p.hpTelePct = it.coerceIn(1, 95) }
         c.addView(sub("한 번 이동한 뒤에는 HP가 10% 넘게 회복하거나 10% 더 줄면 다시 이동해요."))
+        num(c, "1초 안에 HP가 줄면 텔레포트\n(%, 0 = 끔)", p.teleHpDrop) { p.teleHpDrop = it.coerceIn(0, 100) }
+        c.addView(sub("귀환 HP 이하면 텔레포트하지 않고 귀환해요."))
         toggle(c, "공격 알림이 오면 텔레포트", p.attackTele) {
             p.attackTele = it; attackState?.text = attackText()
             if (it && !AttackNoti.allowed(this)) openNotiAccess()

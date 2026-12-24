@@ -99,9 +99,8 @@ class MainActivity : SettingsActivity() {
         toggle(back, "여관열쇠 쓰기 전 ATS 끄기", p.atsOffBeforeReturn) { p.atsOffBeforeReturn = it }
 
         dangerCard()
-        val tele = fold("텔레포트") { "MP 유지 ${p.teleIdleSec}초 · HP 감소 ${p.teleHpDrop}% · 최대 ${p.teleMaxSec}초" }
+        val tele = fold("텔레포트") { "MP 유지 ${p.teleIdleSec}초 · 최대 ${p.teleMaxSec}초" }
         num(tele, "MP가 줄지 않을 때 (초)", p.teleIdleSec) { p.teleIdleSec = it.coerceIn(1, 60) }
-        num(tele, "1초 안에 HP가 줄 때 (%, 0 = 끔)", p.teleHpDrop) { p.teleHpDrop = it.coerceIn(0, 100) }
         num(tele, "최대 간격 (초, 0 = 끔)", p.teleMaxSec) { p.teleMaxSec = it.coerceIn(0, 600) }
 
         val undead = fold("턴 언데드") { onOff(p.turnUndead) }

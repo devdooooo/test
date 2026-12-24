@@ -56,6 +56,16 @@ class CaptureService : Service() {
          */
         @Volatile var broken = false
             internal set
+        /** 이번 화면 공유를 시작한 시각 */
+        @Volatile private var startedAt = 0L
+        /** 굳은 뒤 다시 연결한 횟수 (화면이 살아나면 0) */
+        @Volatile var relinks = 0
+            private set
+        @Volatile private var relinkNow = false
+        /** 8초를 기다리지 않고 바로 다시 연결 (처음부터 셈) */
+        fun relink() { relinks = 0; relinkNow = true }
+        /** 새 화면이 안 들어온 시간 (ms). 방금 시작한 공유는 시작한 때부터 */
+        fun idleMs() = SystemClock.uptimeMillis() - maxOf(frameAt, startedAt)
         /** 앱이 스스로 끄는 이유 (끊긴 이유 기록용). null = 밖에서 끊음 */
         @Volatile private var closing: String? = null
 
@@ -114,6 +124,7 @@ class CaptureService : Service() {
             }, h)
         }
         closing = null; broken = false
+        frameAt = 0L; startedAt = SystemClock.uptimeMillis(); relinks = 0; relinkNow = false   // 지난 공유의 시각을 이어받지 않음
         ShareLog.started(this)
         setupDisplay()
         active = true
@@ -197,7 +208,9 @@ class CaptureService : Service() {
         val v = vd ?: return
         // 화면이 꺼져 있으면 새 화면이 없는 게 정상 → 켜진 뒤부터 다시 셈
         if (!getSystemService(android.os.PowerManager::class.java).isInteractive) { relink.reset(SystemClock.uptimeMillis()); return }
-        val due = relink.due(SystemClock.uptimeMillis(), frameAt)
+        val now = SystemClock.uptimeMillis()
+        val due = if (relinkNow) { relinkNow = false; relink.force(now) } else relink.due(now, frameAt)
+        relinks = relink.tries
         if (relink.broken != broken) {
             broken = relink.broken
             DLog.i(if (broken) "📡 다시 연결해도 화면이 안 들어옴 → 화면 공유가 끊긴 것으로 봄 (새로 허용해야 함)" else "📡 화면이 다시 들어옴")
@@ -344,6 +357,9 @@ class Relink {
         at = now; tries++; answered = false
         return true
     }
+
+    /** 기다리지 않고 지금 첫 번째로 다시 연결 */
+    fun force(now: Long): Boolean { at = now; tries = 1; misses = 0; answered = false; return true }
 
     /** 다시 연결한 직후 들어온 화면. [lost] = 전에는 보이던 화면이 새까맣게 옴 → 빈 화면이라 들어온 것으로 안 침 */
     fun seen(now: Long, lost: Boolean) { if (now - at >= OFF && !lost) answered = true }
