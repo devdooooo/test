@@ -34,7 +34,9 @@ abstract class VisionBase {
     protected val BASE_W = 2340
 
     /** 템플릿별 설정: 찾을 영역(2340 기준), 기준 일치율, 누를 곳(템플릿 안 좌표, null = 가운데), 맨 위 것 고르기 */
-    protected class Spec(val roi: IntArray?, val thr: Double, val tx: Int? = null, val ty: Int? = null, val topmost: Boolean = false)
+    protected class Spec(val roi: IntArray?, val thr: Double, val tx: Int? = null, val ty: Int? = null, val topmost: Boolean = false,
+        /** 사냥 중에 이 자리만 잘라 둔 것이 있으면 그것에서 찾음 ([roi]와 같은 자리) */
+        val cut: Cuts.Area? = null)
 
     protected val DIALOG = intArrayOf(430, 0, 1030, 720)     // 왼쪽 대화창·목록
     protected val GAME = intArrayOf(440, 0, 1900, 850)       // 게임 화면
@@ -87,8 +89,8 @@ abstract class VisionBase {
         put("ORA_LAND", Spec(DIALOG, 0.88))                   // '버림받은 자들의 땅 [Lv30~49]'
         put("ORA_ABYSS", Spec(DIALOG, 0.90))                  // '버림받은 자들의 땅:심연' (땅 줄과 0.80 정도라 구분됨)
         // 리스타트 창 (죽었을 때, 살아서 게임 종료를 눌러도 같은 창). 예전 녹화 23개에서 최고 0.53, Restart·Quit·Cancel 서로 0.47 이하
-        put("MENU_RESTART", Spec(GAME, 0.80))
-        put("MENU_CANCEL", Spec(GAME, 0.80))
+        put("MENU_RESTART", Spec(GAME, 0.80, cut = Cuts.MENU))
+        put("MENU_CANCEL", Spec(GAME, 0.80, cut = Cuts.MENU))
         Key.BUTTONS.forEach { put(it.tpl!!, Spec(null, 0.90)) }
     }
 
@@ -170,6 +172,20 @@ abstract class VisionBase {
         rgba.release()
         val rgb = Mat(); Imgproc.cvtColor(img, rgb, Imgproc.COLOR_RGBA2RGB); img.release()
         return rgb
+    }
+
+    /**
+     * 기준 좌표의 자리들만 컬러(RGB)로. 다 쓰면 release.
+     * 한 번 부르면 그 뒤 10초 동안은 새 화면마다 그 자리만 잘라 두므로([Cuts]) 화면 전체를 복사하지 않음
+     */
+    fun colorAreas(ctx: Context, vararg areas: Cuts.Area): List<Mat>? {
+        if (!init(ctx)) return null
+        areas.forEach { Cuts.need(it) }
+        val cuts = areas.map { Cuts.color(it) }
+        if (null !in cuts) return cuts.filterNotNull()
+        cuts.forEach { it?.release() }
+        val img = colorCanon(ctx) ?: return null
+        return areas.map { a -> Mat(img, Rect(a.x0, a.y0, a.w, a.h)).clone() }.also { img.release() }
     }
 
     /** HP 바가 보이는 높이 (기준 좌표). 채팅창 크기에 따라 자리가 달라짐 */
@@ -258,15 +274,24 @@ abstract class VisionBase {
         if (!init(ctx)) return null
         val spec = SPECS[name] ?: Spec(null, 0.85)
         val t = tpl(ctx, name) ?: return null
-        val (f, m) = grab() ?: return null
-        val roi = spec.roi?.let { r ->
-            val x0 = r[0].coerceIn(0, f.cols() - 1); val y0 = r[1].coerceIn(0, f.rows() - 1)
-            Rect(x0, y0, (r[2] - x0).coerceAtMost(f.cols() - x0), (r[3] - y0).coerceAtMost(f.rows() - y0))
-        } ?: Rect(0, 0, f.cols(), f.rows())
-        if (t.cols() > roi.width || t.rows() > roi.height) return null
-        val area = Mat(f, roi)
+        val cut = spec.cut?.let { Cuts.gray(it) }
+        val roi: Rect; val area: Mat; val m: Layout.M
+        if (cut != null) {
+            area = cut; roi = Rect(spec.cut.x0, spec.cut.y0, cut.cols(), cut.rows())
+            m = Cuts.layout(spec.cut) ?: frameMap
+        } else {
+            val (f, fm) = grab() ?: return null
+            m = fm
+            roi = spec.roi?.let { r ->
+                val x0 = r[0].coerceIn(0, f.cols() - 1); val y0 = r[1].coerceIn(0, f.rows() - 1)
+                Rect(x0, y0, (r[2] - x0).coerceAtMost(f.cols() - x0), (r[3] - y0).coerceAtMost(f.rows() - y0))
+            } ?: Rect(0, 0, f.cols(), f.rows())
+            if (t.cols() > roi.width || t.rows() > roi.height) return null
+            area = Mat(f, roi)
+        }
         val res = Mat()
         Imgproc.matchTemplate(area, t, res, Imgproc.TM_CCOEFF_NORMED)
+        cut?.release()
         val mm = Core.minMaxLoc(res)
         var best = mm.maxVal
         var lx = mm.maxLoc.x; var ly = mm.maxLoc.y
@@ -511,6 +536,7 @@ abstract class VisionBase {
     /** 퀵슬롯 F[k] 칸의 개수 (읽는 방법은 [SlotFont]) */
     fun readSlot(ctx: Context, k: Int): SlotNum {
         if (!init(ctx)) return SlotNum.NONE
+        Cuts.need(Cuts.SLOTS)
         val b = slotBox(k)
         val num = grayAt(b[0] - SlotFont.PAD.toFloat(), b[1].toFloat(), SlotFont.W, SlotFont.H) ?: return SlotNum.NONE
         val t = slotFont(ctx).read(num, k)
@@ -522,7 +548,12 @@ abstract class VisionBase {
     }
 
     /** 기준 좌표 영역을 원본 화질 그대로 잘라 냄 (숫자를 못 읽었을 때 보내는 그림) */
-    fun crop(x0: Float, y0: Float, x1: Float, y1: Float): android.graphics.Bitmap? = synchronized(CaptureService.lock) {
+    fun crop(x0: Float, y0: Float, x1: Float, y1: Float): android.graphics.Bitmap? = Cuts.piece(Cuts.SLOTS) { m ->
+        val l = m.x(x0).toInt(); val t = m.y(y0).toInt()
+        intArrayOf(l, t, m.x(x1).toInt() - l, m.y(y1).toInt() - t)
+    }?.let { p ->
+        android.graphics.Bitmap.createBitmap(p.cols(), p.rows(), android.graphics.Bitmap.Config.ARGB_8888).also { Utils.matToBitmap(p, it); p.release() }
+    } ?: synchronized(CaptureService.lock) {
         val b = CaptureService.bmp ?: return null
         val lm = Layout.of(CaptureService.bmpW, b.height)
         val l = lm.x(x0).toInt().coerceAtLeast(0); val t = lm.y(y0).toInt().coerceAtLeast(0)
@@ -547,25 +578,29 @@ abstract class VisionBase {
 
     /** 지금 화면에서 기준 좌표 ([cx],[cy]) 부터 [srcW]×[srcH] 를 [cw]×[ch] 크기의 min(R,G,B) 밝기로 ([max] = max(R,G,B)) */
     private fun grayAt(cx: Float, cy: Float, cw: Int, ch: Int, srcW: Int = cw, srcH: Int = ch, max: Boolean = false): PixelFont.Gray? {
-        val part: android.graphics.Bitmap
-        CaptureService.wantAt = android.os.SystemClock.uptimeMillis()
-        synchronized(CaptureService.lock) {
-            val b = CaptureService.bmp ?: return null
-            val lm = Layout.of(CaptureService.bmpW, b.height)
-            val x = Math.round(lm.x(cx)); val y = Math.round(lm.y(cy))
-            val w = Math.round(srcW * lm.s); val h = Math.round(srcH * lm.s)
-            if (x < 0 || y < 0 || w < 8 || h < 8 || x + w > CaptureService.bmpW.coerceAtMost(b.width) || y + h > b.height) return null
-            part = android.graphics.Bitmap.createBitmap(b, x, y, w, h)
-        }
-        val rgba = Mat(); Utils.bitmapToMat(part, rgba)
-        val how = if (part.width >= cw) Imgproc.INTER_AREA else Imgproc.INTER_LINEAR
-        part.recycle()
+        fun box(lm: Layout.M) = intArrayOf(Math.round(lm.x(cx)), Math.round(lm.y(cy)), Math.round(srcW * lm.s), Math.round(srcH * lm.s))
+        // 퀵슬롯은 HP와 같은 화면에서 잘라 둔 것이 있으면 그것으로
+        val rgba = Cuts.piece(Cuts.SLOTS, ::box) ?: bitmapPiece(::box) ?: return null
+        val how = if (rgba.cols() >= cw) Imgproc.INTER_AREA else Imgproc.INTER_LINEAR
         val small = Mat(); Imgproc.resize(rgba, small, Size(cw.toDouble(), ch.toDouble()), 0.0, 0.0, how); rgba.release()
         val px = ByteArray(cw * ch * 4); small.get(0, 0, px); small.release()
         return PixelFont.Gray(cw, ch, FloatArray(cw * ch) { i ->
             val r = px[i * 4].toInt() and 255; val g = px[i * 4 + 1].toInt() and 255; val b = px[i * 4 + 2].toInt() and 255
             (if (max) maxOf(r, g, b) else minOf(r, g, b)).toFloat()
         })
+    }
+
+    /** 복사해 둔 화면 전체에서 한 조각 (RGBA) */
+    private fun bitmapPiece(box: (Layout.M) -> IntArray): Mat? {
+        val part: android.graphics.Bitmap
+        CaptureService.wantAt = android.os.SystemClock.uptimeMillis()
+        synchronized(CaptureService.lock) {
+            val b = CaptureService.bmp ?: return null
+            val (x, y, w, h) = box(Layout.of(CaptureService.bmpW, b.height))
+            if (x < 0 || y < 0 || w < 8 || h < 8 || x + w > CaptureService.bmpW.coerceAtMost(b.width) || y + h > b.height) return null
+            part = android.graphics.Bitmap.createBitmap(b, x, y, w, h)
+        }
+        return Mat().also { Utils.bitmapToMat(part, it); part.recycle() }
     }
 
     /** 화면 왼쪽 아래 'LEV:56  45.2323%' 읽기 → 레벨 + 경험치 %. 레벨만 못 읽으면 level = null */

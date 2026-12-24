@@ -158,10 +158,14 @@ abstract class HunterBase(protected val svc: TapService) {
         if (r == null) return
         if (r.hp >= 10) hpSeen = true
         val t = now()
-        if (!hpSeen || !death.due(t, r.hp)) return
+        if (!hpSeen) return
+        // 창을 볼 때가 다가오면 새 화면에서 그 자리만 잘라 두게 함 (예전: 3초마다 보느라 화면 전체를 계속 복사)
+        if (death.left(t, r.hp) <= DeathWatch.LEAD_MS) Cuts.need(Cuts.MENU, 2 * DeathWatch.LEAD_MS)
+        if (!death.due(t, r.hp)) return
         // 채팅창이 커져 HP 바 자리가 달라졌으면 0 으로 읽혀도 살아 있음 → 창이 있어도 아무것도 누르지 않음
         val moved = r.hp == 0 && hpBarShown()
         val menu = if (moved) null else findMenu()
+        Cuts.done(Cuts.MENU)
         val stale = CaptureService.frameAt > 0 && realNow() - CaptureService.frameAt > 3000
         when (death.feed(t, r.hp, r.mp, menu != null, r.zone != Zone.UNKNOWN && !(stale && r.mp == 0))) {
             DeathWatch.Act.NONE -> {}

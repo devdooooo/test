@@ -537,7 +537,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                         Phase.REST
                     } finally { guardOn = false }
                 }
-                Phase.HUNT -> { hunt(); huntEndAt = now(); Phase.BACK }
+                Phase.HUNT -> { hunt(); huntEndAt = now(); CaptureService.wantAt = realNow(); Phase.BACK }
                 Phase.BACK -> {
                     // 무게 50% 이상이면 날빠 팔고 여관으로
                     var sold = false

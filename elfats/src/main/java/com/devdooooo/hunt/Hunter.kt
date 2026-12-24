@@ -548,7 +548,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 }
                 Phase.HUNT -> {
                     debuffBack = false
-                    hunt(); huntEndAt = now()
+                    hunt(); huntEndAt = now(); CaptureService.wantAt = realNow()   // 다음 단계가 옛 화면을 보지 않게
                     EventLog.add(svc, EventLog.Kind.RETURN, "귀환 · $backReason (사냥 ${(huntEndAt - huntStartAt) / 60_000}분)")
                     Phase.BACK
                 }
@@ -1299,7 +1299,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         // 요정: MP 관리 · 디버프
         val soulOn = pr.isOn(Spot.SOUL); val healOn = pr.isOn(Spot.HEAL); val fixOn = pr.isOn(Spot.DEBUFF_FIX)
         var lastSoul = now(); var lastHeal = 0L; var lastTimerHeal = now(); var souls = 0; var heals = 0
-        var lastDebuff = 0L
+        var lastFullDebuff = 0L; Debuff.reset()
         var lastArrowRead = 0L; var lowArrow = 0; var arrows = -1
         // 화살이 N초 동안 안 줄면(때릴 게 없음) 텔레포트 — 화살이 F1 탭에 있을 때만 (탭을 안 바꾸고 1초마다 읽음)
         val idleMs = pr.arrowIdleSec.coerceIn(0, 120) * 1000L
@@ -1420,12 +1420,15 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             // 사냥 시간 제한 → 말하는 섬 여관 + 'ATS 시간 확인' 알림
             if (huntMaxMs > 0 && now() - huntStartAt >= huntMaxMs) innAndStop("사냥 ${pr.huntMaxMin}분이 지났어요")
 
-            // 디버프 (2초에 한 번 확인, 커스는 판독마다 = 약 0.5초에 한 번 가볍게 훑어봄 — Doo 12/24)
+            // 디버프: HP와 같은 화면에서 버프 자리만 봄 (Doo 12/24). 반 크기로 훑고(커스 1초, 나머지 2초,
+            //  버프 자리에 뭔가 생기면 바로) 의심되는 것만 원래 크기로 확인. 놓치는 일이 없게 10초마다 한 번은 전부 원래 크기로
             //  옵션 1: 바로 귀환 → 마을에서 풀릴 때까지 기다림 → 마을 준비부터
             //  옵션 2: 텔레포트 → 바로 리무브 (최대 3번) → 안 풀렸으면 귀환
-            if (pr.debuffOn && (now() - lastDebuff >= 2000 || withContext(Dispatchers.Default) { Debuff.curseLikely(svc) })) {
-                lastDebuff = now()
-                val d = withContext(Dispatchers.Default) { Debuff.detect(svc) }
+            val fullDebuff = now() - lastFullDebuff >= 10_000
+            val maybe = if (!pr.debuffOn || fullDebuff) emptySet() else withContext(Dispatchers.Default) { Debuff.likely(svc, now()) }
+            if (pr.debuffOn && (fullDebuff || maybe.isNotEmpty())) {
+                if (fullDebuff) lastFullDebuff = now()
+                val d = withContext(Dispatchers.Default) { Debuff.detect(svc, if (fullDebuff) null else maybe) }
                 if (d != null) {
                     if (pr.debuffMode == 1 && fixOn) {
                         EventLog.add(svc, EventLog.Kind.DEBUFF, "$d 걸림 → 텔레포트 → 리무브")

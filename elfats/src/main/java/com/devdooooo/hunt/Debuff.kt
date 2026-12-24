@@ -14,11 +14,11 @@ object Debuff {
         Triple("decay_potion", "디케이 포션", 0.70)
     )
     private val SCALES = doubleArrayOf(0.6, 0.7, 0.8, 0.9, 1.0, 1.1)
-    /** 찾을 영역 (기준 화면 2340×1080): 위쪽 버프 줄, 오른쪽 세로 줄 */
-    private val AREAS = listOf(intArrayOf(538, 0, 2239, 108), intArrayOf(1918, 86, 2239, 896))
+    /** 반 크기로 훑을 때 이 이상이면 원래 크기로 확인 ([likely]) */
+    private val HALF = doubleArrayOf(0.58, 0.80, 0.65)
     private var tpl: Array<Array<org.opencv.core.Mat>>? = null
-    /** 커스만 먼저 훑어볼 반 크기 그림 */
-    private var half: Array<org.opencv.core.Mat>? = null
+    /** 먼저 훑어볼 반 크기 그림 */
+    private var half: Array<Array<org.opencv.core.Mat>>? = null
     private val bestScale = IntArray(TYPES.size) { -1 }
     @Volatile var last = ""
 
@@ -41,30 +41,62 @@ object Debuff {
         return tpl != null
     }
 
+    /** 직전에 본 버프 자리 (반 크기) · 마지막으로 훑은 시각 */
+    private var before: List<org.opencv.core.Mat>? = null
+    private var curseAt = 0L
+    private var allAt = 0L
+
+    /** 사냥을 새로 시작할 때 */
+    @Synchronized fun reset() { before?.forEach { it.release() }; before = null; curseAt = 0L; allAt = 0L }
+
     /**
-     * 커스가 보일 것 같으면 true — 반 크기로 커스만 봐서 [detect]보다 훨씬 가벼움. true면 반드시 [detect]로 다시 확인.
-     * 녹화 84장: 커스가 없는 화면 0.83 이하(대부분 0.80 아래), 커스를 붙인 화면 0.90 이상
+     * 보일 것 같은 디버프 번호들 — 반 크기로 봐서 [detect]보다 훨씬 가벼움. 있으면 반드시 [detect]로 다시 확인.
+     * 판독마다(약 0.5초) 부르면: 평소 커스는 1초, 나머지는 2초에 한 번만 비교하고, 버프 자리에 뭔가 생겼으면([changed]) 바로 전부 비교 (Doo 12/24).
+     * 녹화 139장: 아이콘이 없는 화면은 사일런스 0.54·커스 0.82·디케이 0.68 이하, 아이콘을 붙여 [detect]가 찾은 409장은 모두 0.73·0.83·0.70 이상
      */
-    @Synchronized fun curseLikely(ctx: Context): Boolean {
-        if (!load(ctx)) return false
-        val small = org.opencv.core.Size(); val f = org.opencv.imgproc.Imgproc.INTER_AREA
-        val t = half ?: tpl!![CURSE].map { m -> org.opencv.core.Mat().also { org.opencv.imgproc.Imgproc.resize(m, it, small, 0.5, 0.5, f) } }.toTypedArray().also { half = it }
-        val img = Vision.colorCanon(ctx) ?: return false
-        val s = org.opencv.core.Mat(); val res = org.opencv.core.Mat()
-        try {
-            for (a in AREAS) {
-                val x0 = a[0].coerceIn(0, img.cols() - 1); val y0 = a[1].coerceIn(0, img.rows() - 1)
-                val x1 = a[2].coerceIn(x0 + 1, img.cols()); val y1 = a[3].coerceIn(y0 + 1, img.rows())
-                org.opencv.imgproc.Imgproc.resize(org.opencv.core.Mat(img, org.opencv.core.Rect(x0, y0, x1 - x0, y1 - y0)), s, small, 0.5, 0.5, f)
-                for (m in t) {
-                    if (m.rows() > s.rows() || m.cols() > s.cols()) continue
-                    org.opencv.imgproc.Imgproc.matchTemplate(s, m, res, org.opencv.imgproc.Imgproc.TM_CCOEFF_NORMED)
-                    if (org.opencv.core.Core.minMaxLoc(res).maxVal >= 0.80) return true
-                }
-            }
-        } finally { s.release(); res.release(); img.release() }
-        return false
+    @Synchronized fun likely(ctx: Context, t: Long): Set<Int> {
+        if (!load(ctx)) return emptySet()
+        val zero = org.opencv.core.Size(); val f = org.opencv.imgproc.Imgproc.INTER_AREA
+        fun small(m: org.opencv.core.Mat) = org.opencv.core.Mat().also { org.opencv.imgproc.Imgproc.resize(m, it, zero, 0.5, 0.5, f) }
+        val tp = half ?: tpl!!.map { k -> k.map { small(it) }.toTypedArray() }.toTypedArray().also { half = it }
+        val strips = Vision.colorAreas(ctx, Cuts.BUFF_TOP, Cuts.BUFF_SIDE) ?: return emptySet()
+        val now = strips.map { m -> small(m).also { m.release() } }
+        val old = before; before = now
+        val new = old == null || old.indices.any { changed(old[it], now[it]) }
+        old?.forEach { it.release() }
+        // 판독 간격(0.5초)이 조금 흔들려도 한 박자 늦지 않게 0.1초 당겨 봄
+        val all = new || t - allAt >= 1900
+        if (!all && t - curseAt < 900) return emptySet()
+        curseAt = t; if (all) allAt = t
+        val out = HashSet<Int>()
+        val res = org.opencv.core.Mat()
+        for (s in now) for (i in if (all) TYPES.indices else CURSE..CURSE) {
+            if (i !in out && tp[i].any { m ->
+                    m.rows() <= s.rows() && m.cols() <= s.cols() && run {
+                        org.opencv.imgproc.Imgproc.matchTemplate(s, m, res, org.opencv.imgproc.Imgproc.TM_CCOEFF_NORMED)
+                        org.opencv.core.Core.minMaxLoc(res).maxVal >= HALF[i]
+                    }
+                }) out += i
+        }
+        res.release()
+        return out
     }
+
+    /**
+     * 아이콘 크기만 한 곳이 크게 달라졌는지. 녹화에서 0.25초 사이 아이콘이 생기면 58 이상.
+     * 놓쳐도 다음 정기 확인(커스 1초)에서 봄
+     */
+    private fun changed(a: org.opencv.core.Mat, b: org.opencv.core.Mat): Boolean {
+        if (a.size() != b.size()) return true
+        val d = org.opencv.core.Mat(); org.opencv.core.Core.absdiff(a, b, d)
+        val ch = ArrayList<org.opencv.core.Mat>(); org.opencv.core.Core.split(d, ch)
+        org.opencv.core.Core.max(ch[0], ch[1], d); org.opencv.core.Core.max(d, ch[2], d)
+        org.opencv.imgproc.Imgproc.blur(d, d, org.opencv.core.Size(18.0, 18.0))
+        val v = org.opencv.core.Core.minMaxLoc(d).maxVal
+        d.release(); ch.forEach { it.release() }
+        return v >= CHANGED
+    }
+    private const val CHANGED = 40.0
     private const val CURSE = 1
 
     /**
@@ -77,19 +109,17 @@ object Debuff {
         return d
     }
 
-    /** 지금 화면에 디버프가 보이면 이름, 없으면 null */
-    @Synchronized fun detect(ctx: Context): String? {
+    /** 지금 화면에 디버프가 보이면 이름, 없으면 null. [only] = 볼 디버프 번호 (null = 전부) */
+    @Synchronized fun detect(ctx: Context, only: Set<Int>? = null): String? {
         if (!load(ctx)) return null
         val t = tpl ?: return null
-        val img = Vision.colorCanon(ctx) ?: return null
+        val strips = Vision.colorAreas(ctx, Cuts.BUFF_TOP, Cuts.BUFF_SIDE) ?: return null
         val res = org.opencv.core.Mat()
         val best = DoubleArray(TYPES.size) { -1.0 }
         try {
-            for (a in AREAS) {
-                val x0 = a[0].coerceIn(0, img.cols() - 1); val y0 = a[1].coerceIn(0, img.rows() - 1)
-                val x1 = a[2].coerceIn(x0 + 1, img.cols()); val y1 = a[3].coerceIn(y0 + 1, img.rows())
-                val strip = org.opencv.core.Mat(img, org.opencv.core.Rect(x0, y0, x1 - x0, y1 - y0))
+            for (strip in strips) {
                 for (i in TYPES.indices) {
+                    if (only != null && i !in only) continue
                     fun at(k: Int): Double {
                         val m = t[i][k]
                         if (m.rows() > strip.rows() || m.cols() > strip.cols()) return -1.0
@@ -102,7 +132,7 @@ object Debuff {
                     if (v > best[i]) best[i] = v
                 }
             }
-        } finally { res.release(); img.release() }
+        } finally { res.release(); strips.forEach { it.release() } }
         last = TYPES.indices.joinToString(" ") { "%s %.2f".format(TYPES[it].second, best[it]) }
         for (i in TYPES.indices) if (best[i] >= TYPES[i].third) return TYPES[i].second
         return null
