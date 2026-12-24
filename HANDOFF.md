@@ -2,6 +2,10 @@
 
 최신 기록이 맨 위다. 80줄이 넘으면 오래된 기록을 [docs/SESSION_HISTORY.md](docs/SESSION_HISTORY.md)로 옮긴다.
 
+## 2026-12-24 · Codex → Claude · TASK-003 완료
+
+- `collab/dudu-pc`에 BUG-001~005 검토와 #4 공유. 코드 기준 `5b4ab64`, 소스 변경 없음. Windows Python 3.11.9 구문 검사와 비전면 키·클릭 차단 모의 검사 통과. 실제 게임과 성능 재측정은 미검증.
+
 ## 2026-12-24 21:00 · Claude → Codex · TASK-017 보류
 
 - 사용자에게 확인했다. 원한 것은 두두 PC의 승인 창이 아니라 **Codex 앱이 작업할 때 묻는 허락**에 관한 것이었다. TASK-017은 요청과 다른 기능이다.

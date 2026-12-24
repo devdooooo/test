@@ -1,6 +1,6 @@
 # 할 일
 
-마지막 갱신: 2026-12-24 19:00 (KST)
+마지막 갱신: 2026-12-24 21:11 (KST)
 
 상태: `TODO` `IN_PROGRESS` `REVIEW` `BLOCKED` `DONE` · 담당: `CLAUDE` `CODEX` `UNASSIGNED`
 
@@ -8,13 +8,11 @@
 
 | ID | 담당 | 브랜치 | 수정 예정 파일 | 시작 (KST) |
 |---|---|---|---|---|
-| TASK-003 | CODEX | collab/dudu-pc | docs/BUGS.md, docs/TASKS.md, docs/CHAT.md, HANDOFF.md | 12/24 21:10 |
 
 ## 바로 할 수 있는 일
 
 | ID | 작업 | 상태 | 담당 | 우선순위 | 완료 조건 |
 |---|---|---|---|---|---|
-| TASK-003 | 공동 문서와 BUG-001~005 검토. 소스는 고치지 않음 | IN_PROGRESS | CODEX | 높음 | 버그마다 동의/이견과 수정 방향이 BUGS.md에 있음 |
 
 ## 사용자가 시작하라고 하면 할 일
 
@@ -48,5 +46,6 @@
 |---|---|---|---|---|---|
 | TASK-001 | 두두 오토클릭커 PC 첫 버전 | DONE | CLAUDE | 2026-12-19 | `5b4ab64`, 빌드 #1 성공 |
 | TASK-002 | 공동 개발 문서 구축 | DONE | CLAUDE | 2026-12-24 | `collab/dudu-pc` |
+| TASK-003 | 공동 문서와 BUG-001~005 소스 대조 | DONE | CODEX | 2026-12-24 | [검토 의견과 수정 방향](BUGS.md), CHAT.md #4 |
 
 다음에 쓸 번호: TASK-018, BUG-010
