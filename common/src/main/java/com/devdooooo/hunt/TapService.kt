@@ -55,6 +55,8 @@ abstract class TapService : AccessibilityService() {
     val front by lazy { Front(this) }
     /** 다른 두두 앱과 바가 겹치지 않게 */
     val other by lazy { OtherBar(this) }
+    /** [퍼플 키 초기화] */
+    val purpleKeys by lazy { PurpleKeyRunner(this) }
 
     // ---------- 앱마다 다른 부분 ----------
     /** 정지 상태 바의 상태 글 너비 (dp) */
@@ -92,6 +94,7 @@ abstract class TapService : AccessibilityService() {
 
     override fun onDestroy() {
         h.removeCallbacksAndMessages(null)
+        purpleKeys.stop()
         hunter.stop()
         hideOverlay()
         front.stop()
@@ -120,6 +123,9 @@ abstract class TapService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
+        if (purpleKeys.running && event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && event.action == KeyEvent.ACTION_DOWN) {
+            purpleKeys.stop(); Notice.show(this, "퍼플 키 초기화를 멈췄어요"); return true
+        }
         if (hunter.running && !front.blocksVolumeKey() && event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && event.action == KeyEvent.ACTION_DOWN) {
             Controller.pause(this)
             Notice.ended(this, "${App.title} 정지")
@@ -137,6 +143,9 @@ abstract class TapService : AccessibilityService() {
         val km = getSystemService(KEYGUARD_SERVICE) as android.app.KeyguardManager
         return !km.isKeyguardLocked
     }
+
+    /** 멈춰 있고 퍼플 게임 화면에 이 앱의 바가 보임 (위치 편집 중 아님) */
+    internal fun idleOnGame() = bar != null && !hunter.running && !hideNow && !editor.isOpen && canTapNow()
 
     fun tapSpot(s: Spot) {
         val scr = Util.screenSize(this)
@@ -375,6 +384,7 @@ abstract class TapService : AccessibilityService() {
         override fun run() {
             front.onTick()
             other.onTick()
+            purpleKeys.onTick()
             updateStatusText()
             refreshPlay()
             h.postDelayed(this, 700)
@@ -711,7 +721,7 @@ abstract class TapService : AccessibilityService() {
     }
 
     /** 찾은 버튼 자리에 3초간 이름표 */
-    private fun showFound(found: Map<Key, Hit>) {
+    internal fun showFound(found: Map<Key, Hit>) {
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val views = found.map { (k, hit) ->
             val mv = MarkerView(this, k.label, 0xFF9BE7FF.toInt())
@@ -809,6 +819,7 @@ object Controller {
             return false
         }
         val svc = TapService.instance
+        if (svc?.purpleKeys?.running == true) return false
         if (svc == null) {
             Notice.show(ctx, "먼저 접근성에서 ${App.title}을 켜 주세요")
             return false

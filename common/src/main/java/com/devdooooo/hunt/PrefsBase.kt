@@ -74,6 +74,9 @@ abstract class PrefsBase(ctx: Context) {
 
     fun setOn(s: Spot, v: Boolean) = pb("on_${s.name}", v)
 
+    /** 처음 퍼플을 열었을 때의 [퍼플 키 초기화] 안내에 답함 */
+    var purpleKeyAsked: Boolean get() = b("purpleKeyAsked", false); set(v) = pb("purpleKeyAsked", v)
+
     // ---- 퍼플 버튼 위치 (키 찾기로 저장, 화면 비율) ----
     fun keyPos(k: Key): Pair<Float, Float>? {
         val x = sp.getFloat("kx_${k.name}", -1f); val y = sp.getFloat("ky_${k.name}", -1f)

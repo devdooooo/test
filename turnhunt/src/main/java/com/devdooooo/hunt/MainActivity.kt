@@ -73,6 +73,7 @@ class MainActivity : SettingsActivity() {
         // ===== 탭 2: 퍼플 버튼 =====
         root = pages[1]
         // ---- 퍼플 버튼 ----
+        purpleKeyCard()
         val keyCard = fold("퍼플 버튼", open = true)
         keyCard.addView(sub("버튼을 눌러 바꿔요. 쓰지 않으면 '안 씀'을 골라 주세요.\n* 표시는 꼭 필요한 버튼이에요."))
         keyCard.addView(sub("F5~F12 단축키는 퀵슬롯 탭 하나에 모아 주세요."))

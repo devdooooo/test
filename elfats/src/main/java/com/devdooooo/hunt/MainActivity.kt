@@ -62,6 +62,7 @@ class MainActivity : SettingsActivity() {
         // ===== 탭 2: 퍼플 버튼 =====
         root = pages[1]
         // ---- 퍼플 버튼 ----
+        purpleKeyCard()
         val keyCard = card("퍼플 버튼")   // 항목마다 접고 펼침 (Doo 12/24)
         keyCard.addView(sub("항목을 눌러 펼친 뒤 골라요. 고르면 바로 저장돼요.\n쓰지 않으면 '안 씀'을 골라 주세요.\n* 표시는 꼭 필요한 버튼이에요.\n자동 구매 물건의 개수도 여기서 고른 칸을 보고 확인해요."))
         keyCard.addView(sub("게임 화면의 [키설정]에서 하나씩 쉽게 정할 수도 있어요."))
