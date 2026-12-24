@@ -24,10 +24,9 @@ abstract class PrefsBase(ctx: Context) {
     protected fun defFy(s: Spot): Float { val (_, h, m) = lay(); return (m.y(s.py.toFloat()) / h).coerceIn(0f, 1f) }
 
     protected fun lay(): Triple<Int, Int, Layout.M> {
-        val c = cache
-        if (c != null) return c
         val p = Util.screenSize(app)
         val w = maxOf(p.x, p.y); val h = minOf(p.x, p.y)
+        cache?.let { if (it.first == w && it.second == h) return it }   // 접는 폰은 접고 펼 때 화면 크기가 바뀜
         return Triple(w, h, Layout.of(w, h)).also { cache = it }
     }
 

@@ -51,6 +51,45 @@ class BarTest : BarTestBase() {
         CaptureService.active = false
     }
 
+    /** 오라클 이름표를 찾으면 그 자리, 못 찾으면 [위치] 마커 자리를 한 번만. 여관에 막 내린 게 아니면 마커를 누르지 않음 */
+    @Test fun oracleMarker() {
+        val s = service()
+        val w = Util.screenSize(s).x
+        var why: String? = null
+        /** [npc]·[title] = 그 이미지를 찾을 때마다 차례로 보이는지 (모자라면 안 보임) */
+        fun open(arrived: Boolean, npc: List<Boolean> = emptyList(), title: List<Boolean> = emptyList()): List<Int> {
+            val n = npc.iterator(); val t = title.iterator()
+            return taps(s) { why = s.hunter.openOracle(arrived) { name, _ ->
+                kotlinx.coroutines.delay(200)
+                val it = if (name == "ORA_NPC") n else t
+                if (it.hasNext() && it.next()) Hit(w * 0.7f, 300f, 0.95) else null
+            } }
+        }
+        check(open(true, npc = listOf(true), title = listOf(true)) == listOf(70)); check(why == null) { "$why" }
+        check(open(false).isEmpty()); check(why == "오라클을 못 찾음") { "$why" }
+        // 못 찾음 → 기본 마커 자리(화면 폭의 50%) → 대화창 열림
+        check(open(true, title = listOf(true)) == listOf(50)); check(why == null) { "$why" }
+        // 마커를 눌러도 안 열리면 한 번만 누르고 끝
+        check(open(true) == listOf(50)); check(why!!.contains("마커 위치")) { "$why" }
+        // 이름표를 한 번 눌러 걸어간 뒤 안 보이면 마커를 누르지 않음
+        check(open(true, npc = listOf(true)) == listOf(70)); check(why == "오라클을 못 찾음") { "$why" }
+        Prefs(s).setPos(Spot.ORACLE, 0.3f, 0.6f)
+        check(open(true, title = listOf(true)) == listOf(30))
+    }
+
+    /** 앱을 켜 둔 채 접는 폰을 펴면 기본 위치도 편 화면의 게임(4:3)에 맞춰 다시 계산 */
+    @Test fun defaultSpotFollowsScreen() {
+        val s = service(); val p = Prefs(s)
+        fun near(a: Float, b: Float) = kotlin.math.abs(a - b) < 0.003f
+        val x0 = p.fx(Spot.ORACLE); val y0 = p.fy(Spot.ORACLE)
+        check(near(y0, 779 / 1080f)) { "$x0 $y0" }
+        org.robolectric.RuntimeEnvironment.setQualifiers("w1088dp-h906dp-land-xhdpi")
+        val z = Util.screenSize(s); println("[편 화면] $z ${p.fx(Spot.ORACLE)} ${p.fy(Spot.ORACLE)}")
+        check(z.x == 2176 && z.y == 1812) { "$z" }
+        // 접는 폰 캡처에서 이름표를 찾은 자리 (실제 화면 1089, 1264)
+        check(near(p.fx(Spot.ORACLE), 1089 / 2176f) && near(p.fy(Spot.ORACLE), 1264 / 1812f))
+    }
+
     /** 무기 칸을 연달아 눌러도 더블클릭(무기 벗겨짐)이 안 되게 1.5초 넘게 띄움 */
     @Test fun weaponNeverDoubleClicked() {
         val s = service()
