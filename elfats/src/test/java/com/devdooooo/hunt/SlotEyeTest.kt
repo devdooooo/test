@@ -38,7 +38,10 @@ class SlotEyeTest {
     }
 
     /** 무늬가 같은 축순과 순간이동 주문서를 나눔 */
-    @Test fun scrolls() = each { at, w, s -> if (w == "TELE" || w == "TP") assertEquals(at, w, s.icon?.name) }
+    @Test fun scrolls() = each { at, w, s -> 
+        if (w == "TELE") assertEquals(at, 0f, s.scores[Icon.TP])
+        if (w == "TP") assertEquals(at, 0f, s.scores[Icon.TELE])
+    }
 
     /** 재사용 대기로 어두운 것은 한 번 봐서는 빈 칸이라고 하지 않음 */
     @Test fun emptyTwice() {

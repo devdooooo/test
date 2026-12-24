@@ -124,7 +124,7 @@ class KeySetupTest {
             }
         }
     }
-    private fun wait(ms: Long) = ShadowLooper.idleMainLooper(ms, TimeUnit.MILLISECONDS)
+    private fun idle(ms: Long) = ShadowLooper.idleMainLooper(ms, TimeUnit.MILLISECONDS)
     private val good = mapOf(1 to "RED HEAL ARROW GREATER SOUL FEATHER TP RET", 2 to "PARTY - GREEN WAFER TALK IMP TELE WHET", 3 to "- - - - - - - -")
 
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -136,7 +136,7 @@ class KeySetupTest {
         val game = mutableMapOf(1 to "RED ARROW HEAL GREATER SOUL FEATHER TP -", 2 to "- - GREEN WAFER TALK IMP TELE HASTE", 3 to "- - - - - - - -")
         val k = looking(game); val p = Prefs(app)
         k.open(); seen("지금 키가 맞는지 보고 있어요"); picture("${size}7_보는중")
-        wait(8000); seen("빨간 칸 4개를 고쳐 주세요"); seen("노란색: 확인이 필요한 칸"); picture("${size}8_틀린목록")
+        idle(8000); seen("빨간 칸 4개를 고쳐 주세요"); seen("노란색: 확인이 필요한 칸"); picture("${size}8_틀린목록")
         tap("고칠 것만 보기")
         seen("화살  (5 / 12)"); seen("F7: '힐'이 있어요. 화살은 F1 탭 F6에 있어요."); picture("${size}9_틀린칸")
         // 힐이 아직 F6이라 겹침 → 바로 바꾸기는 안 보이고, 힐부터 고치면 보임
@@ -149,26 +149,26 @@ class KeySetupTest {
         seen("빨간 칸 2개를 고쳐 주세요")
         // 게임에서 서로 자리를 바꾸면 다시 볼 때 표시가 사라짐
         game[1] = good.getValue(1)
-        tap("고치기 화살"); wait(2500); check(texts().none { it.contains("있어요") }) { "${texts()}" }; tap("건너뛰기")
+        tap("고치기 화살"); idle(2500); check(texts().none { it.contains("있어요") }) { "${texts()}" }; tap("건너뛰기")
         seen("설정 완료"); tap("완료"); check(!k.isOpen)
     }
 
     @Test fun oneTapFix() {
         val k = looking((good + (2 to "PARTY WHET GREEN WAFER TALK IMP TELE HASTE")).toMutableMap()); val p = Prefs(app)
-        k.open(); wait(8000); seen("빨간 칸 1개를 고쳐 주세요"); tap("고칠 것만 보기")
+        k.open(); idle(8000); seen("빨간 칸 1개를 고쳐 주세요"); tap("고칠 것만 보기")
         seen("F12: '헤이스트'가 있어요. 숫돌은 F2 탭 F6에 있어요."); tap("F6으로 바꾸기")
         check(p.placeText(Spot.WHET) == "F2 탭 F6"); seen("설정 완료"); tap("완료")
     }
 
     @Test fun allRight() {
-        val k = looking(good.toMutableMap()); k.open(); wait(8000); seen("키가 모두 맞아요!"); tap("하나씩 보기"); seen("축순  (1 / 12)"); tap("종료")
+        val k = looking(good.toMutableMap()); k.open(); idle(8000); seen("키가 모두 맞아요!"); tap("하나씩 보기"); seen("축순  (1 / 12)"); tap("종료")
     }
 
     /** 퀵슬롯이 안 보이면 예전처럼 하나씩 물음. 보는 중에 닫아도 됨 */
     @Test fun cannotSee() {
-        val k = looking(mutableMapOf()); k.open(); wait(20000); seen("축순  (1 / 12)"); seen("현재 설정: F2 탭 F11"); tap("종료")
-        k.open(); tap("종료"); wait(5000); check(!k.isOpen)
-        k.open(); tap("건너뛰기"); wait(5000); seen("축순  (1 / 12)"); tap("종료")
+        val k = looking(mutableMapOf()); k.open(); idle(20000); seen("축순  (1 / 12)"); seen("현재 설정: F2 탭 F11"); tap("종료")
+        k.open(); tap("종료"); idle(5000); check(!k.isOpen)
+        k.open(); tap("건너뛰기"); idle(5000); seen("축순  (1 / 12)"); tap("종료")
     }
 
     /** 아래 버튼이 늘 화면 안에 있고 퀵슬롯(오른쪽 아래)을 가리지 않음 */
