@@ -17,9 +17,9 @@ class SwitchTest {
         val p = Prefs(app); p.setKey(Spot.SOUL, Key.F5); p.setKey(Spot.GHEAL, Key.F7)
         val all = listOf(Spot.SOUL, Spot.HEAL, Spot.GHEAL, Spot.PARTY)
         check(all.all { p.uses(it) })
-        p.healOn = false; check(p.uses(Spot.SOUL) && !p.uses(Spot.HEAL) && !p.uses(Spot.GHEAL))
+        p.healOn = false; check(all.all { p.uses(it) } && !p.healNow(50, 95, 60_000))   // 소울 세트의 힐은 힐 옵션과 별개
         p.healOn = true; p.soulOn = false; check(!p.uses(Spot.SOUL) && p.uses(Spot.HEAL) && !p.uses(Spot.GHEAL))
-        p.partyOn = false; check(!p.uses(Spot.PARTY) && p.uses(Spot.ATS))
+        p.healOn = false; check(!p.uses(Spot.HEAL)); p.partyOn = false; check(!p.uses(Spot.PARTY) && p.uses(Spot.ATS))
         p.soulOn = true; p.setKey(Spot.SOUL, Key.NONE); check(!p.uses(Spot.SOUL))
     }
 

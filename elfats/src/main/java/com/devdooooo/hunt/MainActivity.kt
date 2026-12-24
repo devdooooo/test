@@ -86,7 +86,7 @@ class MainActivity : SettingsActivity() {
         toggle(sw, "소울 (MP 회복)", p.soulOn) { p.soulOn = it; swShow() }
         toggle(sw, "힐", p.healOn) { p.healOn = it; swShow() }
         toggle(sw, "어스 받기", p.partyOn) { p.partyOn = it; swShow() }
-        sw.addView(sub("끄면 그 단계를 건너뛰어요. 힐을 끄면 소울 뒤에 쓰는 힐도 쓰지 않아요.\n자세한 값은 아래 각 칸에서 정해요."))
+        sw.addView(sub("끄면 그 단계를 건너뛰어요. 소울과 그 뒤의 힐은 한 세트라, 힐을 꺼도 함께 나가요.\n자세한 값은 아래 각 칸에서 정해요."))
         stockCard()
         // ---- 기능별로 접고 펼치는 칸 (Doo 12/23) ----
         val back = fold("귀환 · 사냥 시간") { "HP ${p.hpReturn}% 이하" + (if (p.arrowMin > 0) " · 화살 ${p.arrowMin}발 이하" else "") + "면 귀환" }
@@ -98,7 +98,7 @@ class MainActivity : SettingsActivity() {
 
         val refill = fold("출발 전 회복") { if (!p.refillOn) "꺼짐" else "HP ${p.refillHp}% · MP ${p.refillMp}% 이상이면 출발" }
         toggle(refill, "출발 전 회복", p.refillOn) { p.refillOn = it }
-        refill.addView(sub("마을에 도착하면 소울과 힐을 번갈아 써서 채운 뒤 준비를 시작해요.\n소울이 꺼져 있으면 MP는, 힐이 꺼져 있으면 HP와 MP 모두 저절로 차기를 기다려요."))
+        refill.addView(sub("마을에 도착하면 소울과 힐을 번갈아 써서 채운 뒤 준비를 시작해요.\n소울이 꺼져 있으면 MP는 저절로 차기를 기다려요."))
         num(refill, "HP (% 이상)", p.refillHp) { p.refillHp = it.coerceIn(0, 100) }
         num(refill, "MP (% 이상)", p.refillMp) { p.refillMp = it.coerceIn(0, 100) }
         num(refill, "최대 대기 (분)", p.refillMin) { p.refillMin = it.coerceIn(1, 30) }
@@ -118,10 +118,9 @@ class MainActivity : SettingsActivity() {
 
         dangerCard()
 
-        val heal = fold("힐") { if (!p.healOn) "꺼짐" else if (p.healHpOn) "MP ${p.healMp}% 이상 · HP ${p.healHp}% 미만 · ${p.healSec}초 간격" else "소울 뒤에만" }
+        val heal = fold("힐") { if (!p.healOn) "꺼짐" else "MP ${p.healMp}% 이상 · HP ${p.healHp}% 미만 · ${p.healSec}초 간격" }
         swFolds += lastFold
-        heal.addView(sub("MP가 넉넉하고 HP가 낮을 때 힐을 써요."))
-        toggle(heal, "HP가 낮으면 힐", p.healHpOn) { p.healHpOn = it }
+        heal.addView(sub("MP가 넉넉하고 HP가 낮을 때 써요. 소울 뒤에 나가는 힐과는 따로예요."))
         num(heal, "MP (% 이상)", p.healMp) { p.healMp = it.coerceIn(0, 100) }
         num(heal, "HP (% 미만)", p.healHp) { p.healHp = it.coerceIn(0, 100) }
         num(heal, "다음 힐까지 (초)", p.healSec) { p.healSec = it.coerceIn(1, 600) }
