@@ -35,7 +35,7 @@ jobs:
       - name: Report build errors
         if: failure()
         run: |
-          grep -E "^e: |error:|What went wrong|Test > .* FAILED|Test.* FAILED|Could not|minCompileSdk|IllegalState|requires libraries|Unsupported class|Error in|com.android.tools.r8|compile against|Caused by: com" -A2 build.log | sort -u | head -45 | while IFS= read -r l; do echo "::error::$l"; done
+          grep -E "^e: |error:|What went wrong|Test > .* FAILED|AssertionError|IllegalStateException|Caused by|Could not|minCompileSdk|IllegalState|requires libraries|Unsupported class|Error in|com.android.tools.r8|compile against|Caused by: com" -A2 build.log | sort -u | head -45 | while IFS= read -r l; do echo "::error::$l"; done
       - run: cp elfats/build/outputs/apk/release/elfats-release.apk ElfATS.apk
       - name: Check update over released APK (build number aside)
         run: |
