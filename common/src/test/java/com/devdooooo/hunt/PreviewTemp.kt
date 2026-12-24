@@ -17,10 +17,12 @@ class PreviewTemp {
         val c = g.card("처음 설정")
         if (g.all(c).any { it is SetupGuide } != open) g.fold(c, "처음 설정")
         g.tab(0); c.viewTreeObserver.dispatchOnPreDraw()
-        val c2 = g.card("상태"); val b = android.graphics.Bitmap.createBitmap(c2.width, c2.height, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(App.theme.bg) }
+        val c2 = g.a.findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0); val b = android.graphics.Bitmap.createBitmap(c2.width, c2.height, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(App.theme.bg) }
         c2.draw(android.graphics.Canvas(b)); val o = java.io.ByteArrayOutputStream()
         android.graphics.Bitmap.createScaledBitmap(b, c2.width / 2, c2.height / 2, true).compress(android.graphics.Bitmap.CompressFormat.PNG, 90, o)
         java.util.Base64.getEncoder().encodeToString(o.toByteArray()).chunked(3000).forEach { println("IMG|$name|$it") }
     }
     @Test fun folded() = shot("bar", a11y = true, open = false)
+    @Config(qualifiers = "w690dp-h829dp-port-xxhdpi") @Test fun fold() = shot("fold", a11y = true, open = false)
+    @Config(qualifiers = "w280dp-h653dp-port-xxhdpi") @Test fun narrow() = shot("narrow", a11y = true, open = false)
 }
