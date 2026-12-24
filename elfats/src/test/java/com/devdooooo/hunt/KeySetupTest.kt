@@ -136,20 +136,20 @@ class KeySetupTest {
         val game = mutableMapOf(1 to "RED ARROW HEAL GREATER SOUL FEATHER TP -", 2 to "- - GREEN WAFER TALK IMP TELE HASTE", 3 to "- - - - - - - -")
         val k = looking(game); val p = Prefs(app)
         k.open(); seen("지금 키가 맞는지 보고 있어요"); picture("${size}7_보는중")
-        idle(8000); seen("빨간 칸 4개를 고쳐 주세요"); seen("노란색: 확인이 필요한 칸"); picture("${size}8_틀린목록")
+        idle(8000); seen("빨간 칸 4개를 고쳐 주세요"); if (size.isEmpty()) seen("노란색: 확인이 필요한 칸"); picture("${size}8_틀린목록")
         tap("고칠 것만 보기")
         seen("화살  (5 / 12)"); seen("F7: '힐'이 있어요. 화살은 F1 탭 F6에 있어요."); picture("${size}9_틀린칸")
-        // 힐이 아직 F6이라 겹침 → 바로 바꾸기는 안 보이고, 힐부터 고치면 보임
-        check(texts().none { it.contains("바꾸기") })
-        tap("건너뛰기"); seen("힐  (7 / 12)"); seen("F6: '화살'이 있어요. 힐은 F1 탭 F7에 있어요."); tap("건너뛰기")
+        // 서로 바뀐 두 칸도 하나씩 눌러 바로 고침 (F6은 힐이 쓰고 있지만 힐도 틀린 칸)
+        tap("F6으로 바꾸기"); check(p.stPlace(Stock.ARROW) == "F1 탭 F6")
+        seen("힐  (7 / 12)"); seen("F6: '화살'이 있어요. 힐은 F1 탭 F7에 있어요."); tap("F7로 바꾸기"); check(p.placeText(Spot.HEAL) == "F1 탭 F7")
         seen("숫돌  (8 / 12)"); seen("F12: '헤이스트'가 있어요."); tap("안 씀"); tap("저장"); check(p.key(Spot.WHET) == Key.NONE)
         seen("파티 초대  (9 / 12)"); seen("F5: 빈 칸이에요."); tap("안 씀"); tap("저장")
         // 확인이 필요한 것은 그다음
         seen("귀환 주문서  (3 / 12)"); seen("F12: 빈 칸이에요. 다 썼는지 확인해 주세요."); picture("${size}10_확인"); tap("건너뛰기")
-        seen("빨간 칸 2개를 고쳐 주세요")
-        // 게임에서 서로 자리를 바꾸면 다시 볼 때 표시가 사라짐
-        game[1] = good.getValue(1)
-        tap("고치기 화살"); idle(2500); check(texts().none { it.contains("있어요") }) { "${texts()}" }; tap("건너뛰기")
+        seen("노란 칸 1개를 확인해 주세요")
+        // 게임에서 물건을 채워 넣으면 다시 볼 때 표시가 사라짐
+        game[1] = "RED ARROW HEAL GREATER SOUL FEATHER TP RET"
+        tap("고치기 귀환 주문서"); idle(2500); check(texts().none { it.contains("빈 칸") }) { "${texts()}" }; tap("건너뛰기")
         seen("설정 완료"); tap("완료"); check(!k.isOpen)
     }
 

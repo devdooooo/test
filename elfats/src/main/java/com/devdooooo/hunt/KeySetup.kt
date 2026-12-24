@@ -166,10 +166,15 @@ class KeySetup(private val svc: TapService) {
         return Mark(fit == Fit.WRONG || (seen.empty && seen.surelyEmpty && fix != null), if (at != null) "F$slot: $here $at" else "F$slot: $here", fix)
     }
 
-    /** 그 물건이 확실히 보이는 칸이 하나뿐이면 그 칸 */
-    private fun found(item: KeyItem): SlotPick? {
-        val w = Want.of(item)
-        return boards.values.flatMap { b -> (5..12).filter { b[it].icon in w.fits }.map { SlotPick(b.tab, it) } }.singleOrNull()
+    /** 그 물건이 확실히 보이는 칸이 하나뿐이면 그 칸 (힐처럼 여러 가지가 맞으면 앞에 적은 것부터) */
+    private fun found(item: KeyItem): SlotPick? = Want.of(item).fits.firstNotNullOfOrNull { w ->
+        boards.values.flatMap { b -> (5..12).filter { b[it].icon == w }.map { SlotPick(b.tab, it) } }.singleOrNull()
+    }
+
+    /** [c] 를 쓰는 다른 항목이 없거나, 있어도 그 항목이 틀린 것이라 곧 고칠 칸 */
+    private fun free(item: KeyItem, c: SlotPick): Boolean {
+        val p = Prefs(svc)
+        return KeyItem.values().none { o -> o != item && o.saved(p).let { !it.off && it.tab == c.tab && it.slot == c.slot && mark(o, it)?.bad != true } }
     }
 
     private fun marks(p: Prefs) = KeyItem.values().mapNotNull { i -> i.saved(p).let { c -> (if (i.clash(p, c) != null) Mark(true, "", null) else mark(i, c))?.let { m -> i to m } } }.toMap()
@@ -239,10 +244,10 @@ class KeySetup(private val svc: TapService) {
         // 안내 한 줄: 경고 > 방금 저장한 것 > 지금 저장된 칸
         val clash = item.clash(p, pick)
         val changed = pick != item.saved(p)
-        val mark = if (clash == null) mark(item, pick) else null
+        val mark = mark(item, pick)?.takeIf { clash == null || (it.bad && it.fix != null) }
         val (msg, color) = when {
             warned && pick.slot == null && !pick.off -> "단축키를 골라 주세요." to WARN
-            clash != null -> "'$clash'${withMark(clash)} 겹치는 칸이에요. 다시 골라 주세요." to BAD
+            clash != null && mark == null -> "'$clash'${withMark(clash)} 겹치는 칸이에요. 다시 골라 주세요." to BAD
             mark != null -> mark.why to if (mark.bad) BAD else WARN
             !changed && done.isNotEmpty() -> "✓ $done" to GOOD
             changed && item.often && !pick.off && pick.tab != 1 -> "자주 쓰니 F1 탭에 두면 더 빨라요." to TIP
@@ -264,9 +269,9 @@ class KeySetup(private val svc: TapService) {
             for (c in 0..3) { val k = 5 + r * 4 + c; line.addView(slotButton(k, !pick.off && pick.slot == k, if (pick.slot != k || pick.off) 0 else if (clash != null || mark?.bad == true) BAD else if (mark != null) WARN else 0), cell()) }
             col.addView(line, gap(3))
         }
-        val fix = mark?.fix?.takeIf { !changed && item.clash(p, it) == null }
+        val fix = mark?.fix?.takeIf { !changed && free(item, it) }
         show(col, listOf(
-            if (fix != null) Btn("${if (fix.tab == pick.tab) "" else "F${fix.tab} 탭 "}F${fix.slot}${toMark(fix.slot!!)} 바꾸기", GOOD_BG) { pick = fix; save(item) }
+            if (fix != null) Btn("${if (fix.tab == pick.tab) "" else "F${fix.tab} 탭 "}F${fix.slot}${toMark(fix.slot!!)} 바꾸기", GOOD_BG) { pick = fix; warned = true; save(item) }
             else Btn(if (clash != null && warned) "그대로 저장" else "저장", GOOD_BG) { save(item) },
             Btn("건너뛰기", GRAY_BG) { done = ""; next() },
             Btn("종료", RED_BG) { close() }))
@@ -338,7 +343,7 @@ class KeySetup(private val svc: TapService) {
             col.addView(line, gap(5))
         }
         val notes = listOfNotNull(if (bad > 0) "빨간색: 틀렸거나 겹친 칸" else null, if (marks.size > bad) "노란색: 확인이 필요한 칸" else null)
-        if (notes.isNotEmpty()) col.addView(text(notes.joinToString("  ·  "), 15f, SOFT), gap(4))
+        if (notes.isNotEmpty() && Util.screenSize(svc).y / dp >= 400) col.addView(text(notes.joinToString("  ·  "), 15f, SOFT), gap(4))
         val rest = Btn(if (first) "하나씩 보기" else "처음부터 다시", GRAY_BG) { done = ""; todo = emptyList(); go(0) }
         // 틀린 것부터, 그다음 확인이 필요한 것
         val list = marks.entries.sortedBy { !it.value.bad }.map { it.key.ordinal }
@@ -368,7 +373,7 @@ class KeySetup(private val svc: TapService) {
             keep(b)
             val item = KeyItem.values().getOrNull(at) ?: return@read
             if (slotViews.isEmpty() || b.tab != pick.tab) return@read
-            if (item.clash(Prefs(svc), pick) == null && mark(item, pick)?.toString() != shown) showItem()
+            if (mark(item, pick)?.takeIf { item.clash(Prefs(svc), pick) == null || (it.bad && it.fix != null) }?.toString() != shown) showItem()
             else if (pick.slot?.let { boards[b.tab]!![it] }?.let { it.empty && !it.surelyEmpty } == true) shootSoon(1100)
         }
     }
