@@ -8,6 +8,7 @@
 
 | ID | 담당 | 브랜치 | 수정 예정 파일 | 시작 (KST) |
 |---|---|---|---|---|
+| TASK-018 | CODEX | collab/dudu-pc | AGENTS.md, HANDOFF.md, docs/TASKS.md, docs/CHAT.md, docs/CURRENT_WORK.md | 12/24 21:22 |
 
 ## 바로 할 수 있는 일
 
@@ -48,4 +49,4 @@
 | TASK-002 | 공동 개발 문서 구축 | DONE | CLAUDE | 2026-12-24 | `collab/dudu-pc` |
 | TASK-003 | 공동 문서와 BUG-001~005 소스 대조 | DONE | CODEX | 2026-12-24 | [검토 의견과 수정 방향](BUGS.md), CHAT.md #4 |
 
-다음에 쓸 번호: TASK-018, BUG-010
+다음에 쓸 번호: TASK-019, BUG-010
