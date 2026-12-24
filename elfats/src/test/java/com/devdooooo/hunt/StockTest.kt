@@ -43,14 +43,18 @@ class StockTest {
         val c = g.card("자동 구매")
         check(g.texts(c).contains("화살 10000 · 회복제 100 · 축순 100 · 순간이동 100 · 귀환 20")) { "${g.texts(c)}" }
         g.fold(c, "자동 구매")
-        check(g.texts(c).any { it.contains("F1 탭 F7 · 5001 미만 → 10000") })
+        check(g.texts(c).any { it == "5001 미만 → 10000" })
         g.tap(c, "물건 TP"); check(g.texts(c).any { it.contains("19개 남으면 81개") })
         g.type(c, "구매 기준", "50"); g.type(c, "채울 개수", "200"); check(p.stLess(Stock.TP) == 50 && p.stKeep(Stock.TP) == 200 && g.texts(c).any { it.contains("49개 남으면 151개") })
-        g.tap(c, "F3"); g.tap(c, "F6"); check(p.stPlace(Stock.TP) == "F3 탭 F6" && p.placeText(Spot.TELE) == "F3 탭 F6")
-        // 다른 물건이 쓰는 칸은 바로 저장하지 않음
-        g.tap(c, "F2"); g.tap(c, "F11"); check(p.stPlace(Stock.TP) == "F2 탭 F6" && g.texts(c).any { it.contains("'축순'과 겹치는") })
-        g.tap(c, "F8"); check(p.stPlace(Stock.TP) == "F2 탭 F8" && g.texts(c).none { it.contains("겹치는 칸") })
+        // 칸은 [퍼플 버튼] 탭에서만 정함 (Doo 12/24)
+        check(g.texts(c).none { it == "퀵슬롯 탭" || it == "단축키" })
         g.tap(c, "물건 RET"); g.tap(c, "혈맹 귀환"); check(p.retClan)
+    }
+
+    /** 누르는 칸과 개수 칸이 달랐던 사람은 누르는 칸으로. 한 번만, 다른 물건은 그대로 */
+    @Test fun oldPlacesBecomeOne() {
+        old("key_TELE" to "F9", "st_slot_TP" to 11, "st_slot_ARROW" to 8, "st_slot_RET" to 10)
+        val p = Prefs(app); check(p.stPlace(Stock.TP) == "F1 탭 F9" && p.stPlace(Stock.ARROW) == "F1 탭 F8" && p.stPlace(Stock.RET) == "F1 탭 F10" && p.stPlace(Stock.TELE) == "F2 탭 F11")
     }
 
     /** 퍼플 버튼: 접기 없이 늘 보이고, 팝업 없이 바로 골라 저장. 저장된 키는 그대로 (Doo 12/24) */
@@ -69,9 +73,14 @@ class StockTest {
         // 다른 것이 쓰는 칸은 바로 저장하지 않음
         g.tap(key(Spot.WHET), "F11"); check(p.key(Spot.WHET) == Key.F12 && g.texts(key(Spot.WHET)).any { it.contains("'축순'과 겹치는") })
         g.tap(key(Spot.WHET), "그대로 저장"); check(p.key(Spot.WHET) == Key.F11)
-        // 축순 칸을 바꾸면 자동 구매의 칸도 같이
+        // 누르는 칸 = 개수를 세는 칸
         g.tap(key(Spot.TELEPORT), "F5"); g.tap(key(Spot.TELEPORT), "그대로 저장"); check(p.stPlace(Stock.TELE) == "F2 탭 F5")
-        g.tab(2); val b = g.card("자동 구매"); g.fold(b, "자동 구매"); check(g.texts(b).any { it.startsWith("F2 탭 F5 · ") })
+        // 귀환(베르)·화살·체력 회복제도 여기서. '안 씀'은 없음 (구매를 끄는 건 자동 구매에서)
+        fun stock(s: Stock) = g.all(c).first { it.contentDescription == "키 ${s.name}" }
+        check(g.texts(stock(Stock.RET)).containsAll(listOf("귀환 주문서 (베르)", "✓ F12")) && g.texts(stock(Stock.RET)).none { it.contains("안 씀") })
+        g.tap(stock(Stock.RET), "F3"); g.tap(stock(Stock.RET), "F8"); check(p.stPlace(Stock.RET) == "F3 탭 F8")
+        g.tap(stock(Stock.ARROW), "F5"); check(p.stPlace(Stock.ARROW) == "F1 탭 F7" && g.texts(stock(Stock.ARROW)).any { it.contains("'체력 회복제'와 겹치는") })
+        g.tap(stock(Stock.ARROW), "F10"); check(p.stPlace(Stock.ARROW) == "F1 탭 F10")
     }
 
     /** 50레벨부터는 일반 '버림받은 자들의 땅'만 막힘. 레벨을 모르면(0) 막지 않음 (Doo 12/23) */

@@ -165,7 +165,13 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
     /** 화면에 보일 글: F2 탭 F11 */
     fun placeText(s: Spot): String = key(s).let { k -> if (s in Spot.SLOT_TAB && k.slot != null) "F${tab(s)} 탭 ${k.label}" else k.label }
 
-    init { if (!b("tabsFixed", false)) fixTabs(); dropField() }
+    init { if (!b("tabsFixed", false)) fixTabs(); dropField(); if (!b("placesOne", false)) onePlace() }
+
+    /** 처음 한 번 (Doo 12/24): 누르는 칸과 개수를 세는 칸이 달랐으면 누르는 칸으로 맞춤. 이제 [퍼플 버튼]에서 한 번만 정함 */
+    private fun onePlace() {
+        for (s in STOCK_SPOT.values) if (key(s).slot != null) setPlace(s, tab(s), key(s))
+        pb("placesOne", true)
+    }
 
     /** '필드' 사냥을 뺌 (Doo 12/23): 골라 둔 사람은 일반 + 전에 고른 ATS 장소로. 축순 첫 줄도 바꿔야 해서 한 번 안내함 */
     private fun dropField() {

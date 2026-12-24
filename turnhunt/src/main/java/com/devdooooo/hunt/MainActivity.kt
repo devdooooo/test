@@ -73,12 +73,12 @@ class MainActivity : SettingsActivity() {
         // ===== 탭 2: 퍼플 버튼 =====
         root = pages[1]
         // ---- 퍼플 버튼 ----
-        val keyCard = card("퍼플 버튼")   // 접지 않고 늘 보임 (Doo 12/24)
-        keyCard.addView(sub("누르면 바로 저장돼요. 쓰지 않으면 '안 씀'을 골라 주세요.\n* 표시는 꼭 필요한 버튼이에요."))
+        val keyCard = fold("퍼플 버튼", open = true)
+        keyCard.addView(sub("버튼을 눌러 바꿔요. 쓰지 않으면 '안 씀'을 골라 주세요.\n* 표시는 꼭 필요한 버튼이에요."))
         keyCard.addView(sub("F5~F12 단축키는 퀵슬롯 탭 하나에 모아 주세요."))
         title(keyCard, "퀵슬롯 탭")
         pickOne(keyCard, listOf("F1", "F2", "F3"), p.slotTab - 1) { p.slotTab = it + 1 }
-        for (sp in Spot.values().filter { it.isAction }) keyItem(keyCard, sp)
+        for (sp in Spot.values().filter { it.isAction }) keyRow(keyCard, sp)
 
         // ===== 탭 3: 턴 설정 =====
         root = pages[2]

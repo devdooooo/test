@@ -63,10 +63,17 @@ class MainActivity : SettingsActivity() {
         root = pages[1]
         // ---- 퍼플 버튼 ----
         val keyCard = card("퍼플 버튼")   // 접지 않고 늘 보임 (Doo 12/24)
-        keyCard.addView(sub("누르면 바로 저장돼요. 쓰지 않으면 '안 씀'을 골라 주세요.\n* 표시는 꼭 필요한 버튼이에요."))
+        keyCard.addView(sub("누르면 바로 저장돼요. 쓰지 않으면 '안 씀'을 골라 주세요.\n* 표시는 꼭 필요한 버튼이에요.\n자동 구매 물건의 개수도 여기서 고른 칸을 보고 확인해요."))
         keyCard.addView(sub("게임 화면의 [키설정]에서 하나씩 쉽게 정할 수도 있어요."))
         // 탭 여는 버튼은 고정 (예전에 위치 마커로 정해 둔 것만 보임)
-        for (sp in Spot.values().filter { it.isAction && (it !in Spot.TABS || p.key(it) == Key.POS) }) keyItem(keyCard, sp)
+        for (sp in Spot.values().filter { it.isAction && (it !in Spot.TABS || p.key(it) == Key.POS) }) {
+            keyItem(keyCard, sp)
+            if (sp == Spot.TELE) {
+                stockItem(keyCard, Stock.RET, "귀환 주문서 (베르)")
+                stockItem(keyCard, Stock.ARROW, "화살")
+                stockItem(keyCard, Stock.RED, "체력 회복제")
+            }
+        }
 
         // ===== 탭 3: 턴 설정 =====
         root = pages[2]
@@ -228,9 +235,7 @@ class MainActivity : SettingsActivity() {
     override val subtitle = "리니지 클래식 요정 ATS 사냥"
     override fun barShownText() = "✓ 플로팅 바 켜짐 (퍼플에서만 표시)"
     override val barHiddenText = "플로팅 바 꺼짐 · 아래 [플로팅 바 다시 띄우기]"
-    /** 자동 구매 칸 다시 그리기 (퍼플 버튼 탭에서 같은 물건의 칸을 바꿨을 때) */
-    private var redrawStock: () -> Unit = {}
-    override fun onRefresh() { learnText.text = Learn.summary(this); redrawStock() }
+    override fun onRefresh() { learnText.text = Learn.summary(this); keyItems.forEach { it() } }
     override val tabs = listOf("🏠" to "홈", "🎮" to "퍼플 버튼", "⚙️" to "사냥 설정", "📊" to "기록", "🖼️" to "이미지")
 
     override fun onPause() { super.onPause(); Front.mainOpen = false }
@@ -278,17 +283,15 @@ class MainActivity : SettingsActivity() {
         render()
     }
 
-    /** 물건 개수 유지 (Doo 12/23): 물건 줄을 누르면 펼쳐져서 칸(큰 버튼)·미만·채울 개수를 고침. 바꾸면 바로 저장 */
+    /** 물건 개수 유지 (Doo 12/23): 물건 줄을 누르면 펼쳐져서 켜기·미만·채울 개수를 고침. 바꾸면 바로 저장. 칸은 [퍼플 버튼] 탭에서만 정함 (Doo 12/24) */
     private fun stockCard() {
         fun label(st: Stock) = KeyItem.values().first { it.stock == st }.label.removeSuffix(" 주문서").removePrefix("체력 ")
         val c = fold("자동 구매") { Stock.values().joinToString(" · ") { keepShort(label(it), p.buyOn(it), p.stLess(it), p.stKeep(it)) } }
-        c.addView(sub("마을에서 개수를 확인하고 부족한 만큼 구매해요."))
+        c.addView(sub("마을에서 개수를 확인하고 부족한 만큼 구매해요.\n물건을 넣어 둔 칸은 '퍼플 버튼' 탭에서 정해요."))
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         c.addView(list)
         var open: Stock? = Stock.values().firstOrNull { p.isOpen("물건_${it.name}", false) }
-        /** 다른 물건이 쓰는 칸을 골라서 아직 저장하지 않은 것 */
-        var pending: SlotPick? = null
-        fun summary(st: Stock) = p.stPlace(st) + " · " + keepText(p.buyOn(st), p.stLess(st), p.stKeep(st))
+        fun summary(st: Stock) = keepText(p.buyOn(st), p.stLess(st), p.stKeep(st))
         fun render() {
             list.removeAllViews()
             for (st in Stock.values()) {
@@ -311,31 +314,13 @@ class MainActivity : SettingsActivity() {
                         addView(sum)
                     }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                     addView(TextView(this@MainActivity).apply { text = if (isOpen) "접기 ▲" else "펼치기 ▼"; textSize = 13f; setTextColor(ACCENT); typeface = Typeface.DEFAULT_BOLD })
-                    setOnClickListener { open = if (isOpen) null else st; Stock.values().forEach { p.setOpen("물건_${it.name}", it == open) }; pending = null; render() }
+                    setOnClickListener { open = if (isOpen) null else st; Stock.values().forEach { p.setOpen("물건_${it.name}", it == open) }; render() }
                 })
                 if (!isOpen) continue
                 toggle(box, "자동 구매", p.buyOn(st)) { on -> p.setBuyOn(st, on); box.post { render() } }
                 if (st == Stock.RET) {
                     title(box, "주문서 종류")
                     segment(box, listOf("귀환", "혈맹 귀환"), if (p.retClan) 1 else 0) { i -> p.retClan = i == 1; render() }
-                }
-                // 칸: [키설정] 팝업과 같은 모양의 큰 버튼
-                val cur = pending ?: SlotPick(p.stTab(st), p.stSlot(st))
-                fun save(k: SlotPick) { if (item.spot != null) p.setPlace(item.spot, k.tab, fKey(k.slot!!)) else p.setStPlace(st, k.tab, k.slot!!) }
-                fun choose(k: SlotPick) {
-                    pending = if (item.clash(p, k) == null) { save(k); null } else k
-                    render(); refresh()
-                }
-                title(box, "퀵슬롯 탭")
-                segment(box, listOf("F1", "F2", "F3"), cur.tab - 1, top = 2) { choose(cur.copy(tab = it + 1)) }
-                title(box, "단축키")
-                for (r in 0..1) segment(box, List(4) { "F${5 + r * 4 + it}" }, cur.slot!! - 5 - r * 4, top = if (r == 0) 2 else 6) { choose(cur.copy(slot = 5 + r * 4 + it)) }
-                pending?.let { k ->
-                    box.addView(TextView(this).apply {
-                        text = "'${item.clash(p, k)}'${withMark(item.clash(p, k))} 겹치는 칸이라 저장하지 않았어요. 다시 골라 주세요."
-                        textSize = 15f; setTextColor(DANGER); typeface = Typeface.DEFAULT_BOLD; setPadding(0, px(8), 0, 0)
-                    })
-                    segment(box, listOf("그대로 저장"), -1) { save(k); pending = null; render(); refresh() }
                 }
                 title(box, "개수")
                 val per = if (st == Stock.ARROW) p.arrowPerUnit.coerceAtLeast(1) else 1
@@ -346,19 +331,83 @@ class MainActivity : SettingsActivity() {
             }
         }
         render()
-        var places = Stock.values().map { p.stPlace(it) }
-        redrawStock = { val now = Stock.values().map { p.stPlace(it) }; if (now != places) { places = now; pending = null; render() } }
     }
 
-    // ---------- 단축키: 퀵슬롯에 넣는 행동은 [탭 + 단축키] ----------
-    override fun keyText(sp: Spot) = p.placeText(sp)
+    // ---------- 퍼플 버튼 탭: 누르는 키와 개수를 세는 칸을 여기 한 곳에서만 정함 (Doo 12/24) ----------
+    /** 키를 바꾼 뒤 칸들을 다시 그림 */
+    private val keyItems = ArrayList<() -> Unit>()
+    private val TAB_KEYS = setOf(Key.F1, Key.F2, Key.F3)
 
-    override fun keyTab(sp: Spot) = if (sp in Spot.SLOT_TAB) p.tab(sp) else null
-    override fun saveKey(sp: Spot, tab: Int?, k: Key) = if (tab != null) p.setPlace(sp, tab, k) else super.saveKey(sp, tab, k)
-    override fun keyClash(sp: Spot, tab: Int?, k: Key): String? {
+    /** 그 칸을 이미 쓰는 다른 것 ("'축순'과"). null = 안 겹침 */
+    private fun keyClash(item: KeyItem?, tab: Int?, k: Key): String? {
         val slot = k.slot
-        val item = KeyItem.values().firstOrNull { it.spot == sp }
         if (tab == null || slot == null || item == null) return null
         return item.clash(p, SlotPick(tab, slot))?.let { "'$it'${withMark(it)}" }
+    }
+
+    /** 누르는 행동. 같은 물건의 개수도 이 칸에서 셈 */
+    private fun keyItem(parent: LinearLayout, sp: Spot) {
+        val slotted = sp in Spot.SLOT_TAB
+        val def = sp.key!!
+        val slots = Key.values().filter { it.slot != null }.chunked(4)
+        val etc = Key.values().filter { it.tpl != null && it.slot == null && it !in TAB_KEYS }
+        keyBox(parent, sp.name, sp.label + if (sp.required) " *" else "", KeyItem.values().firstOrNull { it.spot == sp },
+            now = { (if (slotted) p.tab(sp) else null) to p.key(sp) }, text = { p.placeText(sp) },
+            rows = { key ->
+                // 탭 여는 버튼(F1~F3)은 그 버튼과 위치 마커만. 퀵슬롯에 넣지 않는 행동(ATS·인벤토리)은 Alt+G·Tab 같은 버튼도
+                val main = if (def in TAB_KEYS) listOf(listOf(def)) else if (def != Key.NONE && def.slot == null) listOf(etc) + slots else slots
+                // 저장해 둔 키가 목록에 없던 것이면 그것도 보임
+                main + listOf((if (key in main.flatten() || key == Key.NONE || key == Key.POS) emptyList() else listOf(key)) + Key.NONE + Key.POS)
+            }) { tab, k ->
+                val was = p.key(sp)
+                if (tab != null) p.setPlace(sp, tab, k) else p.setKey(sp, k)
+                if (k == Key.POS && was != Key.POS) Notice.show(this, "게임 화면의 플로팅 바 [위치]에서 마커를 옮겨 주세요", long = true)
+            }
+    }
+
+    /** 사냥 순서에서 따로 누르는 행동이 없는 물건 (귀환 주문서·화살·체력 회복제): 이 칸을 보고 개수를 셈 */
+    private fun stockItem(parent: LinearLayout, st: Stock, label: String) = keyBox(parent, st.name, label, KeyItem.values().first { it.stock == st },
+        now = { p.stTab(st) to fKey(p.stSlot(st)) }, text = { p.stPlace(st) }, rows = { Key.values().filter { it.slot != null }.chunked(4) }) { tab, k -> p.setStPlace(st, tab!!, k.slot!!) }
+
+    /** 칸 하나: 팝업 없이 [퀵슬롯 탭]·[단축키] 큰 버튼을 늘 펼쳐 두고, 누르면 바로 저장. 겹치면 먼저 물음 */
+    private fun keyBox(parent: LinearLayout, id: String, label: String, item: KeyItem?, now: () -> Pair<Int?, Key>, text: () -> String, rows: (Key) -> List<List<Key>>, store: (Int?, Key) -> Unit) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(px(12), px(10), px(12), px(12)); contentDescription = "키 $id"
+            background = GradientDrawable().apply { setColor(CARD); cornerRadius = 14 * dp; setStroke(px(1), LINE) }
+        }
+        parent.addView(box, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = px(10) })
+        /** 겹쳐서 아직 저장하지 않은 것 */
+        var pending: Pair<Int?, Key>? = null
+        var shown: Any? = null
+        fun draw() {
+            val (tab, key) = pending ?: now()
+            val state = listOf(pending, tab, key, text())
+            if (state == shown) return
+            shown = state
+            box.removeAllViews()
+            fun save(t: Int?, k: Key) { store(t, k); pending = null; refresh() }
+            fun choose(t: Int?, k: Key) { if (keyClash(item, t, k) == null) save(t, k) else { pending = t to k; draw() } }
+
+            box.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                addView(TextView(this@MainActivity).apply { this.text = label; textSize = 18f; setTextColor(TEXT); typeface = Typeface.DEFAULT_BOLD },
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(TextView(this@MainActivity).apply { this.text = text(); textSize = 14f; setTextColor(SUB); setPadding(px(8), 0, 0, 0) })
+            })
+            if (tab != null) {
+                title(box, "퀵슬롯 탭")
+                segment(box, listOf("F1", "F2", "F3"), tab - 1, top = 2) { choose(it + 1, key) }
+            }
+            title(box, "단축키")
+            rows(key).forEachIndexed { i, r -> segment(box, r.map { it.label }, r.indexOf(key), top = if (i == 0) 2 else 6) { choose(tab, r[it]) } }
+            if (pending != null) {
+                box.addView(TextView(this).apply {
+                    this.text = "${keyClash(item, tab, key)} 겹치는 칸이라 저장하지 않았어요. 다시 골라 주세요."
+                    textSize = 15f; setTextColor(DANGER); typeface = Typeface.DEFAULT_BOLD; setPadding(0, px(8), 0, 0)
+                })
+                segment(box, listOf("그대로 저장"), -1) { save(tab, key) }
+            }
+        }
+        draw(); keyItems += ::draw
     }
 }
