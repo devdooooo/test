@@ -53,6 +53,27 @@ class StockTest {
         g.tap(c, "물건 RET"); g.tap(c, "혈맹 귀환"); check(p.retClan)
     }
 
+    /** 퍼플 버튼: 접기 없이 늘 보이고, 팝업 없이 바로 골라 저장. 저장된 키는 그대로 (Doo 12/24) */
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun keysArePickedInPlace() {
+        old("key_HEAL" to "F6", "key_SOUL" to "ESC")
+        val g = SettingsPage(); g.tab(1); val p = Prefs(app); val c = g.card("퍼플 버튼")
+        fun key(s: Spot) = g.all(c).first { it.contentDescription == "키 ${s.name}" }
+        check(g.texts(c).none { it.contains("접기") || it.contains("펼치기") })
+        check(g.texts(key(Spot.TELEPORT)).containsAll(listOf("F2 탭 F11", "✓ F2", "✓ F11")) && g.texts(key(Spot.ATS)).contains("✓ Alt+G") && g.texts(key(Spot.INVEN)).contains("✓ Tab"))
+        check(g.texts(key(Spot.SOUL)).contains("✓ ESC") && p.key(Spot.SOUL) == Key.ESC)      // 목록에 없던 키도 보이고 그대로
+        check(g.texts(key(Spot.ATS)).none { it == "퀵슬롯 탭" } && "Alt+G" !in g.texts(key(Spot.HEAL)))
+        g.tap(key(Spot.HEAL), "F3"); g.tap(key(Spot.HEAL), "F9"); check(p.placeText(Spot.HEAL) == "F3 탭 F9" && g.texts(key(Spot.HEAL)).contains("✓ F9"))
+        g.tap(key(Spot.HEAL), "안 씀"); check(p.key(Spot.HEAL) == Key.NONE && g.texts(key(Spot.HEAL)).contains("✓ 안 씀"))
+        g.tap(key(Spot.ATS), "ATS"); check(p.key(Spot.ATS) == Key.ATS)
+        // 다른 것이 쓰는 칸은 바로 저장하지 않음
+        g.tap(key(Spot.WHET), "F11"); check(p.key(Spot.WHET) == Key.F12 && g.texts(key(Spot.WHET)).any { it.contains("'축순'과 겹치는") })
+        g.tap(key(Spot.WHET), "그대로 저장"); check(p.key(Spot.WHET) == Key.F11)
+        // 축순 칸을 바꾸면 자동 구매의 칸도 같이
+        g.tap(key(Spot.TELEPORT), "F5"); g.tap(key(Spot.TELEPORT), "그대로 저장"); check(p.stPlace(Stock.TELE) == "F2 탭 F5")
+        g.tab(2); val b = g.card("자동 구매"); g.fold(b, "자동 구매"); check(g.texts(b).any { it.startsWith("F2 탭 F5 · ") })
+    }
+
     /** 50레벨부터는 일반 '버림받은 자들의 땅'만 막힘. 레벨을 모르면(0) 막지 않음 (Doo 12/23) */
     @Test fun landBlockedFrom50() {
         check(!Prefs.placeBlocked(0, 0) && !Prefs.placeBlocked(0, 49) && Prefs.placeBlocked(0, 50) && Prefs.placeBlocked(0, 55))
@@ -74,6 +95,7 @@ class StockTest {
         RuntimeEnvironment.setFontScale(1.5f)
         val g = SettingsPage(); g.tab(2); val c = g.card("사냥터"); g.oneLine(c)
         val s = g.card("자동 구매"); g.fold(s, "자동 구매"); g.tap(s, "물건 RET"); g.oneLine(s)
+        g.tab(1); g.oneLine(g.card("퍼플 버튼"))
     }
 
     /** 펼친 상태를 기억하고, 접히면 지금 값이 보임 */

@@ -31,7 +31,12 @@ class StockTest {
         g.type(c, "구매 기준", "10"); check(p.scrollMin == 10 && g.texts(c).any { it == "9개 남으면 91개 구매" })
         g.type(c, "채울 개수", "5"); check(g.texts(c).any { it.contains("이상으로") })
         g.tap(c, "마법"); check(p.tpMagic && g.texts(c).count { it == "개 미만" } == 2)
-        g.tap(g.card("퍼플 버튼"), "F2"); check(p.slotTab == 2)
+        // 퍼플 버튼: 접기 없이 바로 고르기 (Doo 12/24)
+        g.tab(1); val k = g.card("퍼플 버튼")
+        fun key(s: Spot) = g.all(k).first { it.contentDescription == "키 ${s.name}" }
+        g.tap(k, "F2"); check(p.slotTab == 2 && g.texts(k).none { it.contains("접기") })
+        check(g.texts(key(Spot.ATS)).contains("✓ Alt+G") && g.texts(key(Spot.INN_KEY)).contains("✓ F10") && g.texts(key(Spot.BUFF1)).contains("✓ 안 씀"))
+        g.tap(key(Spot.BER), "F8"); g.tap(key(Spot.RETURN), "안 씀"); check(p.key(Spot.BER) == Key.F8 && p.key(Spot.RETURN) == Key.NONE && p.key(Spot.TALK_SCROLL) == Key.F8)
     }
 
     /** 좁은 폰 + 글자를 크게 키운 폰에서도 버튼은 한 줄 */
@@ -41,6 +46,7 @@ class StockTest {
         RuntimeEnvironment.setFontScale(1.5f)
         val g = SettingsPage(); g.tab(2); val c = g.card("사냥터"); g.oneLine(c)
         val s = g.card("자동 구매"); g.fold(s, "자동 구매"); g.fold(s, "귀환"); g.fold(s, "순간이동"); g.oneLine(s)
+        g.tab(1); g.oneLine(g.card("퍼플 버튼"))
     }
 
     /** 펼친 상태를 기억하고, 접히면 지금 값이 보임 */

@@ -62,11 +62,11 @@ class MainActivity : SettingsActivity() {
         // ===== 탭 2: 퍼플 버튼 =====
         root = pages[1]
         // ---- 퍼플 버튼 ----
-        val keyCard = fold("퍼플 버튼", open = true)
-        keyCard.addView(sub("버튼을 눌러 바꿔요. 쓰지 않으면 '안 씀'을 골라 주세요.\n* 표시는 꼭 필요한 버튼이에요."))
+        val keyCard = card("퍼플 버튼")   // 접지 않고 늘 보임 (Doo 12/24)
+        keyCard.addView(sub("누르면 바로 저장돼요. 쓰지 않으면 '안 씀'을 골라 주세요.\n* 표시는 꼭 필요한 버튼이에요."))
         keyCard.addView(sub("게임 화면의 [키설정]에서 하나씩 쉽게 정할 수도 있어요."))
         // 탭 여는 버튼은 고정 (예전에 위치 마커로 정해 둔 것만 보임)
-        for (sp in Spot.values().filter { it.isAction && (it !in Spot.TABS || p.key(it) == Key.POS) }) keyRow(keyCard, sp)
+        for (sp in Spot.values().filter { it.isAction && (it !in Spot.TABS || p.key(it) == Key.POS) }) keyItem(keyCard, sp)
 
         // ===== 탭 3: 턴 설정 =====
         root = pages[2]
@@ -228,7 +228,9 @@ class MainActivity : SettingsActivity() {
     override val subtitle = "리니지 클래식 요정 ATS 사냥"
     override fun barShownText() = "✓ 플로팅 바 켜짐 (퍼플에서만 표시)"
     override val barHiddenText = "플로팅 바 꺼짐 · 아래 [플로팅 바 다시 띄우기]"
-    override fun onRefresh() { learnText.text = Learn.summary(this) }
+    /** 자동 구매 칸 다시 그리기 (퍼플 버튼 탭에서 같은 물건의 칸을 바꿨을 때) */
+    private var redrawStock: () -> Unit = {}
+    override fun onRefresh() { learnText.text = Learn.summary(this); redrawStock() }
     override val tabs = listOf("🏠" to "홈", "🎮" to "퍼플 버튼", "⚙️" to "사냥 설정", "📊" to "기록", "🖼️" to "이미지")
 
     override fun onPause() { super.onPause(); Front.mainOpen = false }
@@ -344,15 +346,19 @@ class MainActivity : SettingsActivity() {
             }
         }
         render()
+        var places = Stock.values().map { p.stPlace(it) }
+        redrawStock = { val now = Stock.values().map { p.stPlace(it) }; if (now != places) { places = now; pending = null; render() } }
     }
 
     // ---------- 단축키: 퀵슬롯에 넣는 행동은 [탭 + 단축키] ----------
     override fun keyText(sp: Spot) = p.placeText(sp)
 
-    override fun pickKey(sp: Spot) {
-        if (sp !in Spot.SLOT_TAB) return super.pickKey(sp)
-        android.app.AlertDialog.Builder(this).setTitle("${sp.label} · 넣어 둔 퀵슬롯 탭").setItems(arrayOf("F1 탭", "F2 탭", "F3 탭")) { _, t ->
-            pickKeyFrom(sp) { k -> p.setPlace(sp, t + 1, k) }
-        }.show()
+    override fun keyTab(sp: Spot) = if (sp in Spot.SLOT_TAB) p.tab(sp) else null
+    override fun saveKey(sp: Spot, tab: Int?, k: Key) = if (tab != null) p.setPlace(sp, tab, k) else super.saveKey(sp, tab, k)
+    override fun keyClash(sp: Spot, tab: Int?, k: Key): String? {
+        val slot = k.slot
+        val item = KeyItem.values().firstOrNull { it.spot == sp }
+        if (tab == null || slot == null || item == null) return null
+        return item.clash(p, SlotPick(tab, slot))?.let { "'$it'${withMark(it)}" }
     }
 }

@@ -29,6 +29,7 @@ import android.widget.TextView
  * 카드의 내용과 순서는 앱 폴더의 MainActivity 가 정함.
  */
 abstract class SettingsActivity : Activity() {
+    private val TAB_KEYS = setOf(Key.F1, Key.F2, Key.F3)
     /** 아래 탭: 아이콘 글자, 이름 */
     protected abstract val tabs: List<Pair<String, String>>
     /** 헤더의 앱 이름 아래 한 줄 */
@@ -105,7 +106,7 @@ abstract class SettingsActivity : Activity() {
             }
             "  ${s.label} · $st"
         }
-        keyButtons.forEach { (sp, tv) -> tv.text = keyText(sp) }
+        keyItems.forEach { it() }
         logText.text = DLog.sizeText()
         attackState?.text = attackText()
         if (p.attackTele && AttackNoti.allowed(this)) AttackNoti.rebind(this)   // 업데이트 뒤 끊겼을 수 있음
@@ -137,41 +138,75 @@ abstract class SettingsActivity : Activity() {
     /** 지금 화면을 그릴 때 관리자였는지 */
     protected var adminShown = false
 
-    protected val keyButtons = LinkedHashMap<Spot, TextView>()
+    /** 키를 바꾼 뒤 [퍼플 버튼] 칸들을 다시 그림 */
+    private val keyItems = ArrayList<() -> Unit>()
 
     /** 행동의 키를 보여 주는 글 */
     protected open fun keyText(sp: Spot): String = p.key(sp).label
+    /** 행동이 들어 있는 퀵슬롯 탭 (null = 행동마다 고르지 않음) */
+    protected open fun keyTab(sp: Spot): Int? = null
+    protected open fun saveKey(sp: Spot, tab: Int?, k: Key) = p.setKey(sp, k)
+    /** 그 칸을 이미 쓰는 다른 것 ("'축순'과"). null = 안 겹침 */
+    protected open fun keyClash(sp: Spot, tab: Int?, k: Key): String? = null
 
-    /** 행동의 키 고르기 */
-    protected open fun pickKey(sp: Spot) = pickKeyFrom(sp) { p.setKey(sp, it) }
-
-    protected fun pickKeyFrom(sp: Spot, save: (Key) -> Unit) {
-        val opts = Key.values()
-        android.app.AlertDialog.Builder(this)
-            .setTitle(sp.label)
-            .setItems(opts.map { it.label }.toTypedArray()) { _, i ->
-                save(opts[i])
-                if (opts[i] == Key.POS) Notice.show(this, "게임 화면의 플로팅 바 [위치]에서 마커를 옮겨 주세요", long = true)
-                refresh()
-            }.show()
-    }
-
-    protected fun keyRow(parent: LinearLayout, sp: Spot) {
-        if (parent.childCount > 0) divider(parent)
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(4), 0, px(4)) }
-        row.addView(TextView(this).apply { text = sp.label + if (sp.required) " *" else ""; textSize = 14f; setTextColor(TEXT) },
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        // 사냥 설정의 고르기 버튼(segment)과 같은 모양 — 큰 버튼, 둥근 모서리 12, 테두리, 굵은 글씨 (Doo 12/23)
-        val tv = TextView(this).apply {
-            text = keyText(sp); textSize = 15.5f; setTextColor(ACCENT_DARK); gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
-            maxLines = 1
-            background = GradientDrawable().apply { setColor(FIELD); cornerRadius = 12 * dp; setStroke(px(1), LINE) }
-            setPadding(px(10), px(8), px(10), px(8))
-            setOnClickListener { pickKey(sp) }
+    /**
+     * 행동 하나의 키 고르기 (Doo 12/24): 팝업 없이 자동 구매 칸처럼 [퀵슬롯 탭]·[단축키] 큰 버튼을 늘 펼쳐 두고 바로 누름.
+     * 퀵슬롯에 넣지 않는 행동(ATS·인벤토리)은 Alt+G·Tab 같은 버튼도 같이 보임. 저장해 둔 키가 목록에 없던 것이면 그것도 보임
+     */
+    protected fun keyItem(parent: LinearLayout, sp: Spot) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(px(12), px(10), px(12), px(12)); contentDescription = "키 ${sp.name}"
+            background = GradientDrawable().apply { setColor(CARD); cornerRadius = 14 * dp; setStroke(px(1), LINE) }
         }
-        keyButtons[sp] = tv
-        row.addView(tv, LinearLayout.LayoutParams(px(132), px(46)).apply { leftMargin = px(8) })
-        parent.addView(row)
+        parent.addView(box, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = px(10) })
+        /** 겹쳐서 아직 저장하지 않은 것 */
+        var pending: Pair<Int?, Key>? = null
+        var shown: Any? = null
+        fun draw() {
+            val (tab, key) = pending ?: (keyTab(sp) to p.key(sp))
+            val now = listOf(pending, tab, key, keyText(sp))
+            if (now == shown) return
+            shown = now
+            box.removeAllViews()
+            fun save(t: Int?, k: Key) {
+                saveKey(sp, t, k); pending = null
+                if (k == Key.POS && key != Key.POS) Notice.show(this, "게임 화면의 플로팅 바 [위치]에서 마커를 옮겨 주세요", long = true)
+                refresh()
+            }
+            fun choose(t: Int?, k: Key) { if (keyClash(sp, t, k) == null) save(t, k) else { pending = t to k; draw() } }
+            fun keys(list: List<Key>, top: Int) = segment(box, list.map { it.label }, list.indexOf(key), top = top) { choose(tab, list[it]) }
+
+            box.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                addView(TextView(this@SettingsActivity).apply { text = sp.label + if (sp.required) " *" else ""; textSize = 18f; setTextColor(TEXT); typeface = Typeface.DEFAULT_BOLD },
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(TextView(this@SettingsActivity).apply { text = keyText(sp); textSize = 14f; setTextColor(if (sp.required && p.key(sp) == Key.NONE) DANGER else SUB); setPadding(px(8), 0, 0, 0) })
+            })
+            if (tab != null) {
+                title(box, "퀵슬롯 탭")
+                segment(box, listOf("F1", "F2", "F3"), tab - 1, top = 2) { choose(it + 1, key) }
+            }
+            title(box, "단축키")
+            val slots = Key.values().filter { it.slot != null }
+            val etc = Key.values().filter { it.tpl != null && it.slot == null && it !in TAB_KEYS }
+            var top = 2
+            // 탭 여는 버튼(F1~F3)은 그 버튼과 위치 마커만
+            if (sp.key in TAB_KEYS) { keys(listOf(sp.key!!), top); top = 6 }
+            else {
+                if (sp.key!!.let { it != Key.NONE && it.slot == null }) { keys(etc, top); top = 6 }
+                for (row in slots.chunked(4)) { keys(row, top); top = 6 }
+            }
+            val more = if (sp.key in TAB_KEYS || key.slot != null || key == Key.NONE || key == Key.POS || (key in etc && sp.key!!.slot == null && sp.key != Key.NONE)) emptyList() else listOf(key)
+            keys(more + Key.NONE + Key.POS, top)
+            if (pending != null) {
+                box.addView(TextView(this).apply {
+                    text = "${keyClash(sp, tab, key)} 겹치는 칸이라 저장하지 않았어요. 다시 골라 주세요."
+                    textSize = 15f; setTextColor(DANGER); typeface = Typeface.DEFAULT_BOLD; setPadding(0, px(8), 0, 0)
+                })
+                segment(box, listOf("그대로 저장"), -1) { save(tab, key) }
+            }
+        }
+        draw(); keyItems += ::draw
     }
 
     protected fun isA11yOn(): Boolean {
