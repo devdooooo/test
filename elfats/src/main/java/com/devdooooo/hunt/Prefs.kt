@@ -224,7 +224,17 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
     /** 화면에 보일 글: F2 탭 F11 */
     fun placeText(s: Spot): String = key(s).let { k -> if (s in Spot.SLOT_TAB && k.slot != null) "F${tab(s)} 탭 ${k.label}" else k.label }
 
-    init { if (!b("tabsFixed", false)) fixTabs(); dropField(); if (!b("placesOne", false)) onePlace() }
+    init { if (!b("tabsFixed", false)) fixTabs(); dropField(); if (!b("placesOne", false)) onePlace(); debuffOnce() }
+
+    /** 업데이트 뒤 한 번만 디버프 감지를 켬 */
+    private fun debuffOnce() = synchronized(Prefs::class.java) {
+        if (sp.contains("debuffForced")) return@synchronized
+        val e = sp.edit()
+        val changed = !b("debuffOn", true)
+        if (changed) e.putBoolean("debuffOn", true)
+        e.putBoolean("debuffForced", true).apply()
+        if (changed) DLog.i("설정: 디버프 감지 끔 → 켬 (업데이트 뒤 한 번)")
+    }
 
     /** 처음 한 번 (Doo 12/24): 누르는 칸과 개수를 세는 칸이 달랐으면 누르는 칸으로 맞춤. 이제 [퍼플 버튼]에서 한 번만 정함 */
     private fun onePlace() {
