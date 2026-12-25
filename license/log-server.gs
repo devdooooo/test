@@ -2,7 +2,7 @@
 const ADMIN_KEY = 'CHANGE-ME-로그관리키';
 
 /**
- * 두두 로그 관리 서버 (구글 시트 + 드라이브 + Apps Script) — 요정사냥·턴사냥 공용
+ * 두두 로그 관리 서버 (구글 시트 + 드라이브 + Apps Script) — ATS 매니저·턴사냥 공용
  *
  * 하는 일
  *  - [최근 기록 보내기]의 글자 로그를 드라이브 '두두 로그' 폴더에 .txt로 보관 (7일)
@@ -22,7 +22,7 @@ const ADMIN_KEY = 'CHANGE-ME-로그관리키';
  *  [배포] → [새 배포] → 유형 '웹 앱' → 실행: 나 / 액세스 권한: 모든 사용자 → [배포] → 나오는 URL을 Claude에게 보내기
  *
  * Claude 분석용 주소 (관리자 키 필요)
- *  - 목록:  …/exec?key=관리자키&op=list&days=7   (&type=elfats 요정ATS만 · &type=turnhunt 턴ATS만)
+ *  - 목록:  …/exec?key=관리자키&op=list&days=7   (&type=elfats ATS매니저만 · &type=turnhunt 턴ATS만)
  *  - 내용:  …/exec?key=관리자키&op=get&id=파일ID
  *  - 최근 N개 한꺼번에: …/exec?key=관리자키&op=recent&n=5
  *  - 분석 메모 남기기: …/exec?key=관리자키&op=note&id=파일ID&text=메모
@@ -40,9 +40,11 @@ const FOLDER = '두두 로그';
 const SHEET = '로그';
 const HEAD = ['받은시간', '로그 종류', '버전', '기기코드', '메모', '줄수', '파일ID', '파일', 'Claude 분석', '이미지'];
 /** 앱이 보낸 app 값 → 로그 종류 (시트·파일 이름·목록에 그대로 보임) */
-const TYPES = { elfats: '요정ATS', turnhunt: '턴ATS' };
+const TYPES = { elfats: 'ATS매니저', turnhunt: '턴ATS' };
 /** 이 서버가 만든 이미지 이름 — 이 모양의 파일만 완전히 삭제함 */
 const OUR_IMAGE = /^\d{8}_\d{6}_.+_DUDU-[A-Z0-9]{4}-[A-Z0-9]{4}_실시간_\d\.(jpg|png)$/;
+/** 이름을 바꾸기 전에 받은 줄(요정ATS)도 같은 종류로 봄 */
+function same_(saved, want) { return !want || (saved === '요정ATS' ? TYPES.elfats : saved) === want; }
 function type_(app) { return TYPES[app] || app || '알 수 없음'; }
 function props_() { return PropertiesService.getScriptProperties(); }
 
@@ -194,7 +196,7 @@ function doGet(e) {
   if (p.op === 'list') {
     const days = Number(p.days) || KEEP_DAYS, from = Date.now() - days * 86400000;
     const want = p.type ? type_(p.type) : '';   // &type=elfats 또는 turnhunt 로 한 종류만
-    const list = rows.filter(r => new Date(r[0]).getTime() >= from && (!want || r[1] === want)).reverse()
+    const list = rows.filter(r => new Date(r[0]).getTime() >= from && same_(r[1], want)).reverse()
       .map(r => [fmt(r[0]), r[1], 'v' + r[2], r[3], r[5] + '줄', 'id=' + r[6], r[4] ? '메모: ' + r[4] : '', r[9] ? '이미지: ' + String(r[9]).split('\n').join(' ') : '', r[8] ? '분석: ' + r[8] : ''].filter(Boolean).join(' · '));
     return text_(list.length ? list.join('\n') : '받은 로그가 없어요');
   }
@@ -204,7 +206,7 @@ function doGet(e) {
   if (p.op === 'recent') {
     const n = Math.min(Number(p.n) || 3, 10);
     const want = p.type ? type_(p.type) : '';
-    const pick = rows.filter(r => !want || r[1] === want).slice(-n).reverse();
+    const pick = rows.filter(r => same_(r[1], want)).slice(-n).reverse();
     return text_(pick.map(r => {
       let body = '';
       try { body = DriveApp.getFileById(r[6]).getBlob().getDataAsString(); } catch (x) { body = '(파일 없음)'; }
