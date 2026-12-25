@@ -60,8 +60,51 @@ abstract class HunterBase(protected val svc: TapService) {
 
     // ---------- 위험하면 바로 (Doo 12/25) ----------
     /** 사냥하는 동안만 있음. pause() 가 기다리는 내내 확인해서 위험하면 [Urgent] */
+    @Volatile
+    var huntReady = false
+        protected set
+
     internal var huntGuard: HuntGuard? = null
-    protected fun checkUrgent() { huntGuard?.check(now(), CaptureService.reading, AttackNoti.waiting(realNow()))?.let { throw it } }
+        set(value) {
+            field = value
+            if (value == null) svc.live.sync()
+        }
+
+    protected var guardMaker: (() -> HuntGuard)? = null
+    private var guardVersion = 0L
+
+    protected fun startGuard(initial: HuntGuard, maker: () -> HuntGuard) {
+        guardVersion = svc.live.version
+        guardMaker = maker
+        huntGuard = initial
+    }
+
+    protected fun endGuard() {
+        huntReady = false
+        guardMaker = null
+        huntGuard = null
+        svc.live.sync()
+    }
+
+    protected fun checkUrgent() {
+        val live = svc.live
+        val version = live.version
+        if (huntGuard != null && guardVersion != version) {
+            guardMaker?.let { make ->
+                huntGuard = make()
+                guardVersion = version
+            }
+        }
+
+        val urgent = huntGuard?.check(
+            now(), CaptureService.reading, AttackNoti.waiting(realNow())
+        )
+        if (urgent != null) {
+            live.close()
+            throw urgent
+        }
+        live.sync()
+    }
 
     /**
      * 급하게 귀환을 누른 뒤 안전존에 왔는지. [stuckMs] 가 지나도 사냥터 그대로면 기다리지 않고 false → 바로 다음 방법

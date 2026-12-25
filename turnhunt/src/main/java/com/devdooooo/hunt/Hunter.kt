@@ -544,7 +544,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 }
                 Phase.HUNT -> {
                     huntStartAt = now()
-                    urgentBack = try { hunt(); false } catch (u: Urgent) { setStatus("${u.why} → 바로 귀환"); true } finally { huntGuard = null }
+                    urgentBack = try { hunt(); false } catch (u: Urgent) {
+                        setStatus("${u.why} → 바로 귀환"); true
+                    } finally { endGuard() }
                     huntEndAt = now(); CaptureService.wantAt = realNow(); Phase.BACK
                 }
                 Phase.BACK -> {
@@ -1376,7 +1378,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val teleOn = pr.isOn(Spot.TELE)
         var ready = false; var lastTele = 0L
         fun onField(r: Reading) = r.zone == Zone.COMBAT || (r.ats && r.atsTime) || r.zone == Zone.UNKNOWN
-        huntGuard = HuntGuard(pr.hpReturn, 2, DangerTele.start(svc, pr)) { ready && teleOn && it.ats && onField(it) && now() - lastTele >= 1500 }
+        fun makeGuard(danger: DangerTele) = HuntGuard(pr.hpReturn, 2, danger) {
+            ready && teleOn && it.ats && onField(it) && now() - lastTele >= 1500
+        }
+        startGuard(makeGuard(DangerTele.start(svc, pr))) {
+            makeGuard(DangerTele.of(pr))
+        }
         ensureAts()
         // ATS 켜면서 바로 지능 세트 (마나 세트로 바꿨던 턴만 — 같은 키 번갈아 바뀜 대비)
         if (manaSet) { setStatus("턴 ${turn + 1} · 지능 세트"); switchSet(1) }
@@ -1388,8 +1395,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         var outSince = 0L; var atsOffSince = 0L; var atsRetry = 0
         var last: Reading? = null
         // 적 찾기 텔레포트: ATS가 켜지면 바로 한 번, 그 뒤 N초 동안 MP가 안 줄면(안 싸우면) 또
-        val idleMs = pr.teleIdleSec.coerceIn(1, 60) * 1000L
-        val maxMs = pr.teleMaxSec.coerceIn(0, 600) * 1000L   // 0 = 끔
+        fun idleMs() = pr.teleIdleSec.coerceIn(1, 60) * 1000L
+        fun maxMs() = pr.teleMaxSec.coerceIn(0, 600) * 1000L   // 0 = 끔
         var lastMp = -1
         var lastTu = 0L; UndeadEye.reset()
         var tus = 0
@@ -1408,6 +1415,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         entryTeleAt = 0L
         val ettin = EttinTele(svc, pr)
         AttackNoti.reset(); ready = true
+        huntReady = true
+        svc.live.sync()
         while (true) try {
             pause(500)   // [시간 필요] 사냥 중 판독 간격 (텔레포트 판단 3초/15초는 시각으로 계산)
             val r0 = CaptureService.reading
@@ -1456,6 +1465,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 // 캐릭터(화면 가운데) 가까운 것부터, 방금 건 자리는 3초 동안 빼고 → 바로 다음 대상
                 tried.removeAll { now() - it.third > 3000 }
                 val all = withContext(Dispatchers.Default) { Vision.findUndeads(svc) }
+                    .filterNot { svc.live.covers(it.x, it.y) }
                 val u = UndeadEye.pick(all, tried)
                 if (u != null && press(Spot.TURN_UNDEAD, 100)) {
                     svc.tap(u.x, u.y)
@@ -1467,10 +1477,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             }
 
             // ATS 켜져 있는데 N초 동안 MP 그대로 → 텔레포트로 적 찾기
-            val idle = now() - lastDrop >= idleMs && now() - lastTele >= idleMs
-            val tooLong = maxMs > 0 && now() - lastTele >= maxMs
+            val idleLimit = idleMs()
+            val maxLimit = maxMs()
+            val idle = now() - lastDrop >= idleLimit && now() - lastTele >= idleLimit
+            val tooLong = maxLimit > 0 && now() - lastTele >= maxLimit
             if (teleOn && r.ats && inAts && (idle || tooLong)) {
-                DLog.i(if (idle) "  텔레포트: ${idleMs / 1000}초 동안 MP 그대로 (${r.mp}%)" else "  텔레포트: 마지막 텔포 후 ${maxMs / 1000}초 지남 (무조건)")
+                DLog.i(if (idle) "  텔레포트: ${idleLimit / 1000}초 동안 MP 그대로 (${r.mp}%)" else "  텔레포트: 마지막 텔포 후 ${maxLimit / 1000}초 지남 (무조건)")
                 press(Spot.TELE, 300)
                 lastTele = now(); lastDrop = now(); lastMp = -1; teles++
             }

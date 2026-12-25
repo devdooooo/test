@@ -39,7 +39,16 @@ class DangerTele(private val hpPct: Int, private val dropPct: Int, private val n
         fun start(svc: android.content.Context, p: Prefs): DangerTele {
             AttackNoti.reset()
             DLog.i("  위험 텔포: HP ${if (p.hpTele) "${p.hpTelePct}% 이하" else "꺼짐"} · 1초에 ${p.teleHpDrop}% · 공격 알림 ${if (!p.attackTele) "꺼짐" else if (AttackNoti.allowed(svc)) "켜짐" else "권한 없음"}")
-            return DangerTele(if (p.hpTele) p.hpTelePct else 0, p.teleHpDrop.coerceIn(0, 100), p.attackTele)
+            return of(p)
+        }
+
+        /** 설정을 다시 읽어도 대기 중인 공격 알림은 유지 */
+        fun of(p: Prefs): DangerTele {
+            return DangerTele(
+                if (p.hpTele) p.hpTelePct else 0,
+                p.teleHpDrop.coerceIn(0, 100),
+                p.attackTele
+            )
         }
     }
 }

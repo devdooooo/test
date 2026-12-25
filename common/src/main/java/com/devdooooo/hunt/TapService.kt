@@ -49,6 +49,7 @@ abstract class TapService : AccessibilityService() {
     }
 
     internal val h = Handler(Looper.getMainLooper())
+    val live by lazy { LivePanel(this) }
     val hunter by lazy { Hunter(this) }
     val editor by lazy { Editor(this) }
     /** 퍼플이 앞에 있는지 (앱마다 다름) */
@@ -93,6 +94,7 @@ abstract class TapService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        live.clear()
         h.removeCallbacksAndMessages(null)
         purpleKeys.stop()
         hunter.stop()
@@ -103,20 +105,42 @@ abstract class TapService : AccessibilityService() {
         super.onDestroy()
     }
 
-    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
-        super.onConfigurationChanged(newConfig)
-        h.postDelayed({
+    private var liveResizingBar = false
+
+    private val resizeOverlay = Runnable {
+        try {
             editor.refresh()
             val v = bar; val lp = barLp
             if (v != null && lp != null) {
-                if (compact) { if (builtFor != screenKey()) { removeBar(); showOverlay() } }   // 왼쪽 여백 폭이 바뀜
-                else {
+                if (compact) {
+                    if (builtFor != screenKey()) {
+                        liveResizingBar = true
+                        try {
+                            removeBar()
+                            showOverlay()
+                        } finally {
+                            liveResizingBar = false
+                        }
+                    }
+                } else {
                     lp.x = 0; lp.y = 0
                     Prefs(this).apply { overlayX = 0; overlayY = 0 }
-                    runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).updateViewLayout(v, lp) }
+                    runCatching {
+                        (getSystemService(WINDOW_SERVICE) as WindowManager)
+                            .updateViewLayout(v, lp)
+                    }
                 }
             }
-        }, 300)
+        } finally {
+            live.endResize()
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        live.beginResize()
+        h.removeCallbacks(resizeOverlay)
+        h.postDelayed(resizeOverlay, 300)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) { front.noteEvent(event); front.onEvent() }
@@ -154,13 +178,19 @@ abstract class TapService : AccessibilityService() {
     }
 
     fun tap(x: Float, y: Float) {
-        if (!canTapNow()) { DLog.i("  터치 안 함(퍼플·가로·화면켜짐·잠금해제 아님) (%.0f,%.0f)".format(x, y)); return }
-        DLog.i("  터치 (%.0f,%.0f)".format(x, y))
-        val path = Path().apply { moveTo(x, y) }
-        val g = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, 60))
-            .build()
-        dispatchGesture(g, null, null)
+        if (!canTapNow()) {
+            DLog.i("  터치 안 함(퍼플·가로·화면켜짐·잠금해제 아님) (%.0f,%.0f)".format(x, y))
+            return
+        }
+        live.gesture(x, y, x, y) {
+            if (!canTapNow()) return@gesture
+            DLog.i("  터치 (%.0f,%.0f)".format(x, y))
+            val path = Path().apply { moveTo(x, y) }
+            val g = GestureDescription.Builder()
+                .addStroke(GestureDescription.StrokeDescription(path, 0, 60))
+                .build()
+            dispatchGesture(g, null, null)
+        }
     }
 
     // ---------- 글자 입력 (화면 키보드를 누르지 않고 입력칸에 바로 넣기) ----------
@@ -228,16 +258,30 @@ abstract class TapService : AccessibilityService() {
      */
     fun swipeHold(x1: Float, y1: Float, x2: Float, y2: Float, ms: Long = 450, holdMs: Long = 200) {
         if (!canTapNow()) return
-        DLog.i("  끌고 멈춤 (%.0f,%.0f)→(%.0f,%.0f) %dms+%dms".format(x1, y1, x2, y2, ms, holdMs))
-        val move = GestureDescription.StrokeDescription(Path().apply { moveTo(x1, y1); lineTo(x2, y2) }, 0, ms, true)
-        val ok = dispatchGesture(GestureDescription.Builder().addStroke(move).build(), object : GestureResultCallback() {
-            override fun onCompleted(g: GestureDescription?) {
-                // 같은 손가락으로 끝 자리에 머물렀다가 뗌
-                val hold = move.continueStroke(Path().apply { moveTo(x2, y2); lineTo(x2, y2 + 0.5f) }, 0, holdMs, false)
-                dispatchGesture(GestureDescription.Builder().addStroke(hold).build(), null, null)
-            }
-        }, null)
-        if (!ok) swipe(x1, y1, x2, y2, ms)
+        live.gesture(x1, y1, x2, y2) {
+            if (!canTapNow()) return@gesture
+            DLog.i("  끌고 멈춤 (%.0f,%.0f)→(%.0f,%.0f) %dms+%dms".format(x1, y1, x2, y2, ms, holdMs))
+            val move = GestureDescription.StrokeDescription(
+                Path().apply { moveTo(x1, y1); lineTo(x2, y2) }, 0, ms, true
+            )
+            val ok = dispatchGesture(
+                GestureDescription.Builder().addStroke(move).build(),
+                object : GestureResultCallback() {
+                    override fun onCompleted(g: GestureDescription?) {
+                        if (!canTapNow()) return
+                        val hold = move.continueStroke(
+                            Path().apply { moveTo(x2, y2); lineTo(x2, y2 + 0.5f) },
+                            0, holdMs, false
+                        )
+                        dispatchGesture(
+                            GestureDescription.Builder().addStroke(hold).build(),
+                            null, null
+                        )
+                    }
+                }, null
+            )
+            if (!ok) swipe(x1, y1, x2, y2, ms)
+        }
     }
 
     /** 키보드 닫기 (뒤로) */
@@ -246,21 +290,35 @@ abstract class TapService : AccessibilityService() {
     /** 끌기 (목록 넘기기) */
     fun swipe(x1: Float, y1: Float, x2: Float, y2: Float, ms: Long = 450) {
         if (!canTapNow()) return
-        DLog.i("  끌기 (%.0f,%.0f)→(%.0f,%.0f)".format(x1, y1, x2, y2))
-        val path = Path().apply { moveTo(x1, y1); lineTo(x2, y2) }
-        dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, ms)).build(), null, null)
+        live.gesture(x1, y1, x2, y2) {
+            if (!canTapNow()) return@gesture
+            DLog.i("  끌기 (%.0f,%.0f)→(%.0f,%.0f)".format(x1, y1, x2, y2))
+            val path = Path().apply { moveTo(x1, y1); lineTo(x2, y2) }
+            dispatchGesture(
+                GestureDescription.Builder()
+                    .addStroke(GestureDescription.StrokeDescription(path, 0, ms))
+                    .build(),
+                null, null
+            )
+        }
     }
 
     /** 더블 터치: 한 동작 안에 두 번 (50ms 누름, 140ms 뒤 다시) */
     fun doubleTap(x: Float, y: Float) {
-        if (!canTapNow()) { DLog.i("  더블터치 안 함 (%.0f,%.0f)".format(x, y)); return }
-        DLog.i("  더블터치 (%.0f,%.0f)".format(x, y))
-        val path = Path().apply { moveTo(x, y) }
-        val g = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, 50))
-            .addStroke(GestureDescription.StrokeDescription(path, 140, 50))
-            .build()
-        dispatchGesture(g, null, null)
+        if (!canTapNow()) {
+            DLog.i("  더블터치 안 함 (%.0f,%.0f)".format(x, y))
+            return
+        }
+        live.gesture(x, y, x, y) {
+            if (!canTapNow()) return@gesture
+            DLog.i("  더블터치 (%.0f,%.0f)".format(x, y))
+            val path = Path().apply { moveTo(x, y) }
+            val g = GestureDescription.Builder()
+                .addStroke(GestureDescription.StrokeDescription(path, 0, 50))
+                .addStroke(GestureDescription.StrokeDescription(path, 140, 50))
+                .build()
+            dispatchGesture(g, null, null)
+        }
     }
 
     /** 마커 위치 (실제 화면 px) */
@@ -283,6 +341,7 @@ abstract class TapService : AccessibilityService() {
 
     /** 사냥이 멈춤 (오류 또는 목표 완료) → 알림 + 진동 */
     open fun onHuntEnded(msg: String, done: Boolean) {
+        live.clear()
         ShareLog.huntEnded()
         // 화면 공유가 끊겨서 멈췄으면 어떤 상태에서 끊겼는지도 알려 줌
         @Suppress("NAME_SHADOWING")
@@ -335,6 +394,7 @@ abstract class TapService : AccessibilityService() {
     /** 접기 — 정지 상태: 버튼 줄·상태 숨김 (이동 + 펼치기만 남음) / 동작 중: 로그 숨기고 종료·녹화·작은 ▲만 왼쪽 맨 아래로 */
     private fun applyFold() {
         val f = Prefs(this).let { if (compact) it.runLogHidden else it.barFolded }
+        liveBtn?.visibility = if (f && compact) View.GONE else View.VISIBLE
         if (compact) {
             logBox?.visibility = if (f || hideNow) View.GONE else View.VISIBLE
             // 접으면 버튼 줄이 로그 자리(왼쪽 맨 아래)로 내려가고, 펼치면 로그 위로
@@ -368,6 +428,7 @@ abstract class TapService : AccessibilityService() {
     private var playBtn: BarButton? = null
     private var editBtn: BarButton? = null
     private var recBtn: BarButton? = null
+    private var liveBtn: BarButton? = null
     private var statusView: TextView? = null
     private var fixedStatus: String? = null
     /** 지금 떠 있는 바가 동작 중 모양인지 */
@@ -375,6 +436,7 @@ abstract class TapService : AccessibilityService() {
     @Volatile private var barHidden = false
     /** 화면을 읽느라 잠깐 숨김, 퍼플이 아님, 다른 두두 앱의 바가 보임. [끄기]로 닫은 바는 아예 없으므로 여기서 다시 뜨지 않음 */
     private val hideNow get() = barHidden || front.hidesBar || other.hidesBar
+    internal val liveHidden get() = hideNow || !compact || bar == null
     /** 지금 바가 맞춰진 (왼쪽 여백, 화면 짧은 쪽) — 바뀌면 다시 만듦 */
     private var builtFor = 0 to 0
 
@@ -387,6 +449,7 @@ abstract class TapService : AccessibilityService() {
             purpleKeys.onTick()
             updateStatusText()
             refreshPlay()
+            live.sync()
             h.postDelayed(this, 700)
         }
     }
@@ -592,10 +655,12 @@ abstract class TapService : AccessibilityService() {
         val margin = leftMargin()
         val pad = (6 * dp).toInt()
         // 여백이 거의 없는 기기(태블릿 등): 대화창을 가리지 않게 맨 아래에 버튼 한 줄 + 오른쪽에 두 줄 로그
-        val narrow = margin < 3 * 30 * dp + pad
-        val btnW = if (narrow) (40 * dp).toInt() else minOf((44 * dp).toInt(), (margin - pad) / 3)
+        val slots = if (p.admin || Recorder.on) 4 else 3   // 녹화 버튼은 관리자만
+        val narrow = margin < slots * 30 * dp + pad
+        val btnW = if (narrow) (40 * dp).toInt()
+            else minOf((44 * dp).toInt(), (margin - pad) / slots)
         val btnH = (36 * dp).toInt()
-        val rowW = if (narrow) 3 * btnW + pad else margin
+        val rowW = if (narrow) slots * btnW + pad else margin
         val logW = if (narrow) (120 * dp).toInt() else margin + (4 * dp).toInt()
 
         statusView = TextView(this).apply {
@@ -633,6 +698,7 @@ abstract class TapService : AccessibilityService() {
             BarButton(this, icon, label, color, small = true).apply { setOnClickListener { onClick() } }
                 .also { layout.addView(it, LinearLayout.LayoutParams(btnW, btnH)) }
         playBtn = btn(BarIcon.STOP, "종료", 0xFFFF6B6B.toInt()) { togglePlay() }
+        liveBtn = btn(BarIcon.SETTINGS, "설정", App.barColor) { live.toggle() }   // 사냥은 계속하고 실시간 설정 창만 열고 닫음
         recBtn = btn(BarIcon.REC, "녹화", 0xFFFF5252.toInt()) { toggleRec() }
         Recorder.onChange = { h.post { refreshRec() } }
         foldBtn = btn(BarIcon.CHEVRON_L, "접기", App.barColor) { p.runLogHidden = !p.runLogHidden; applyFold() }
@@ -756,6 +822,8 @@ abstract class TapService : AccessibilityService() {
     }
 
     private fun removeBar() {
+        if (!liveResizingBar) live.clear()
+        liveBtn = null
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         // 바로 지움 (removeView 는 다음 차례로 미뤄져서 새 바와 잠깐 겹침). 실패하면 안 보이게라도 하고 기록
         for (v in barViews) runCatching { wm.removeViewImmediate(v) }.onFailure { e ->
@@ -790,6 +858,7 @@ abstract class TapService : AccessibilityService() {
         bar?.visibility = if (hideNow) View.INVISIBLE else View.VISIBLE
         if (front.hidesBar) clearFound()
         applyFold()
+        live.sync()
     }
 
     /** 상태에 맞는 바로 바꾸고, 위치 편집 중이면 노란 배경 */
