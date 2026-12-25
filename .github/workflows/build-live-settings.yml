@@ -31,7 +31,13 @@ jobs:
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           CODE=$("$BT/aapt2" dump badging released/ElfATS.apk | grep -oP "versionCode='\K\d+" | head -1)
           set -o pipefail
-          GITHUB_RUN_NUMBER=$CODE KS_PATH="$HOME/ks/autotapper.jks" KS_PASS=dudu-sign-key gradle --continue :elfats:assembleRelease 2>&1 | tee build.log
+          # 시험용 파일 서버가 잠깐 거절(429)하면 쉬었다가 다시. 다른 실패는 바로 멈춤
+          for n in 1 2 3; do
+            GITHUB_RUN_NUMBER=$CODE KS_PATH="$HOME/ks/autotapper.jks" KS_PASS=dudu-sign-key gradle --continue :elfats:assembleRelease 2>&1 | tee build.log && exit 0
+            grep -q "response code: 429" build.log || exit 1
+            sleep $((n * 90))
+          done
+          exit 1
       - name: Report build errors
         if: failure()
         run: |
