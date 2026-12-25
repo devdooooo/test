@@ -63,4 +63,7 @@ interface AppSpec {
     fun recordingLogs(ctx: Context, video: File): List<File>? = null
     /** 위치 편집: 공통에 없는 묶음의 안내 글 */
     fun groupHelp(g: Group): String? = null
+
+    /** 사냥 중 바꿀 수 있는 설정 */
+    fun liveItems(p: Prefs): List<LiveItem> = emptyList()
 }

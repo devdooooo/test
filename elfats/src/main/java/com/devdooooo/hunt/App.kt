@@ -27,6 +27,63 @@ object App : AppSpec {
     override val reportSendsVideo = true
     override val emptyReportHunt = "사냥"
 
+    override fun liveItems(p: Prefs): List<LiveItem> = buildList {
+        addAll(commonLiveItems())
+
+        add(liveToggle("힐",
+            get = { it.healOn }, set = { q, v -> q.healOn = v }))
+        add(liveNum("힐 HP", 0, 100, unit = "%",
+            get = { it.healHp }, set = { q, v -> q.healHp = v }))
+        add(liveNum("힐 MP", 0, 100, unit = "%",
+            get = { it.healMp }, set = { q, v -> q.healMp = v }))
+        add(liveNum("힐 간격", 1, 600, unit = "초",
+            get = { it.healSec }, set = { q, v -> q.healSec = v }))
+        add(liveToggle("소울",
+            get = { it.soulOn }, set = { q, v -> q.soulOn = v }))
+        add(liveToggle("디버프 감지",
+            get = { it.debuffOn }, set = { q, v -> q.debuffOn = v }))
+        add(liveToggle("무기 손상 확인",
+            get = { it.dmgOn }, set = { q, v -> q.dmgOn = v }))
+        add(liveNum("귀환 화살", 0, 99999, step = 50, unit = "발", zeroOff = true,
+            get = { it.arrowMin }, set = { q, v -> q.arrowMin = v }))
+        add(liveNum("화살 멈추면 텔레포트", 0, 120, unit = "초", zeroOff = true,
+            get = { it.arrowIdleSec }, set = { q, v -> q.arrowIdleSec = v }))
+
+        if (p.pcRoom) {
+            add(LiveItem(
+                "사냥터", false,
+                LiveKind.Pick(Prefs.PC_DUNGEONS.map { it.name }),
+                { it.pcDungeon },
+                { q, i -> q.pcDungeon = i }
+            ))
+        } else {
+            add(LiveItem(
+                "사냥터", false,
+                LiveKind.Pick(Prefs.PORTAL_DUNGEONS.toList()) { q, i ->
+                    !Prefs.placeBlocked(i, q.lastLevel)
+                },
+                { it.portalDungeon },
+                { q, i ->
+                    q.pcDungeon = q.pcDungeon
+                    q.portalDungeon = i
+                    q.huntAbyss = i == 1
+                }
+            ))
+        }
+
+        add(liveToggle("출발 전 회복", now = false,
+            get = { it.refillOn }, set = { q, v -> q.refillOn = v }))
+        add(liveToggle("어스 받기", now = false,
+            get = { it.partyOn }, set = { q, v -> q.partyOn = v }))
+
+        for (s in Stock.values()) {
+            if (!p.buyOn(s)) continue
+            add(liveNum("${s.label} 개수", 1, 99999, step = 10, now = false,
+                get = { it.stKeep(s) },
+                set = { q, v -> q.setStKeep(s, v) }))
+        }
+    }
+
     override fun recentEvents(ctx: Context) = EventLog.text(ctx, limit = 400)
 
     override fun activityCounts(ctx: Context, from: Long): String {

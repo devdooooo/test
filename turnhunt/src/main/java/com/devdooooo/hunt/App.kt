@@ -15,4 +15,36 @@ object App : AppSpec {
     override val clearAdminWhenRevoked = true
     override val startOnFirstFrame = true
     override val homeKeys = listOf(listOf(Spot.BER, Spot.RETURN), listOf(Spot.INN_KEY))
+
+    override fun liveItems(p: Prefs): List<LiveItem> = buildList {
+        addAll(commonLiveItems())
+
+        add(liveNum("귀환 MP", 0, 90, unit = "%",
+            get = { it.mpReturn }, set = { q, v -> q.mpReturn = v }))
+        add(liveNum("MP 안 줄면 텔레포트", 1, 60, unit = "초",
+            get = { it.teleIdleSec }, set = { q, v -> q.teleIdleSec = v }))
+        add(liveNum("텔레포트 최대 간격", 0, 600, unit = "초", zeroOff = true,
+            get = { it.teleMaxSec }, set = { q, v -> q.teleMaxSec = v }))
+        add(liveToggle("턴 언데드",
+            get = { it.turnUndead }, set = { q, v -> q.turnUndead = v }))
+
+        add(LiveItem(
+            "사냥터", false,
+            LiveKind.Pick(listOf("버림받은 자들의 땅", "버림받은 자들의 땅:심연")),
+            { if (it.huntAbyss) 1 else 0 },
+            { q, i -> q.huntAbyss = i == 1 }
+        ))
+        add(liveNum("출발 MP", 50, 100, unit = "%", now = false,
+            get = { it.mpFull }, set = { q, v -> q.mpFull = v }))
+        add(liveToggle("파란물약", now = false,
+            get = { it.potionOn }, set = { q, v -> q.potionOn = v }))
+        add(liveToggle("날빠 판매", now = false,
+            get = { it.sellNalppa }, set = { q, v -> q.sellNalppa = v }))
+        add(liveNum("축순 개수", 1, 9999, step = 10, now = false,
+            get = { it.buyCount }, set = { q, v -> q.buyCount = v }))
+        add(liveNum("순간이동 개수", 1, 9999, step = 10, now = false,
+            get = { it.tpKeep }, set = { q, v -> q.tpKeep = v }))
+        add(liveNum("귀환 주문서 개수", 1, 9999, step = 5, now = false,
+            get = { it.retKeep }, set = { q, v -> q.retKeep = v }))
+    }
 }

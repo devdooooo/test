@@ -650,7 +650,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     huntStartAt = now()
                     urgentBack = try { hunt(); false } catch (u: Urgent) {
                         backReason = u.why; setStatus("${u.why} → 바로 귀환"); true
-                    } finally { huntGuard = null }
+                    } finally { endGuard() }
                     huntEndAt = now(); CaptureService.wantAt = realNow()   // 다음 단계가 옛 화면을 보지 않게
                     EventLog.add(svc, EventLog.Kind.RETURN, "귀환 · $backReason (사냥 ${(huntEndAt - huntStartAt) / 60_000}분)")
                     Phase.BACK
@@ -1552,7 +1552,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val teleOn = pr.isOn(Spot.TELE)
         var ready = false; var lastTele = 0L; var dangers = 0
         fun onField(r: Reading) = r.zone == Zone.COMBAT || (r.ats && r.atsTime) || r.zone == Zone.UNKNOWN
-        huntGuard = HuntGuard(pr.hpReturn, 1, DangerTele.start(svc, pr)) { ready && teleOn && it.ats && onField(it) && now() - lastTele >= 1500 }
+        fun makeGuard(danger: DangerTele) = HuntGuard(pr.hpReturn, 1, danger) {
+            ready && teleOn && it.ats && onField(it) && now() - lastTele >= 1500
+        }
+        startGuard(makeGuard(DangerTele.start(svc, pr))) {
+            makeGuard(DangerTele.of(pr))
+        }
         if (resumeHunt) { resumeHunt = false; DLog.i("  이어서 사냥 (ATS 켜짐 확인 · 텔포 2번 건너뜀)") }
         else { ensureAts(); teleTwiceAfterAts() }
         // 리포트: 사냥 시작 경험치
@@ -1568,7 +1573,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         var teles = 0
         var unknownSince = 0L
         // 요정: MP 관리 · 디버프
-        val soulOn = pr.uses(Spot.SOUL); val healOn = pr.healOn && pr.isOn(Spot.HEAL); val fixOn = pr.isOn(Spot.DEBUFF_FIX)
+        fun soulOn() = pr.uses(Spot.SOUL)
+        fun healOn() = pr.healOn && pr.isOn(Spot.HEAL)
+        val fixOn = pr.isOn(Spot.DEBUFF_FIX)
         var lastSoul = now(); var lastHeal = 0L; var souls = 0; var heals = 0
         val useGheal = pr.mpCombo == 1 && pr.uses(Spot.GHEAL)
         val setHeal = useGheal || pr.isOn(Spot.HEAL)   // 소울 세트의 힐: 힐 옵션이 꺼져 있어도 씀 (Doo 12/24)
@@ -1576,21 +1583,25 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         var lastFullDebuff = 0L; Debuff.reset()
         var lastArrowRead = 0L; var lowArrow = 0; var arrows = -1
         // 화살이 N초 동안 안 줄면(때릴 게 없음) 텔레포트 — 화살이 F1 탭에 있을 때만 (탭을 안 바꾸고 1초마다 읽음)
-        val idleMs = pr.arrowIdleSec.coerceIn(0, 120) * 1000L
-        val arrowFast = pr.stTab(Stock.ARROW) == 1 && (pr.arrowMin > 0 || idleMs > 0)
+        fun idleMs() = pr.arrowIdleSec.coerceIn(0, 120) * 1000L
+        fun arrowFast() = pr.stTab(Stock.ARROW) == 1 &&
+            (pr.arrowMin > 0 || idleMs() > 0)
         var arrowMoveAt = now(); var idleTeles = 0
         val arrowTab1 = pr.stTab(Stock.ARROW) == 1
         var lastShot = 0L   // 화살이 실제로 줄어든 마지막 시각 (= 싸우는 중)
-        val huntMaxMs = pr.huntMaxMin.coerceIn(0, 600) * 60_000L
-        // 무기 손상도: N초마다 Tab → 인벤토리 첫 칸 → 손상도 (Tab 키가 있을 때만)
-        val dmgOn = pr.dmgOn && invReady()
-        if (pr.dmgOn && !dmgOn) DLog.i("  무기 손상도 확인 꺼짐 — 퍼플 'Tab' 버튼을 못 찾음 (설정의 인벤토리 키 확인)")
+        fun huntMaxMs() = pr.huntMaxMin.coerceIn(0, 600) * 60_000L
+        // 무기 손상도: 인벤토리 키 준비 여부는 한 번만 확인
+        val inventoryReady = invReady()
+        fun dmgOn() = pr.dmgOn && inventoryReady
+        if (pr.dmgOn && !dmgOn()) DLog.i("  무기 손상도 확인 꺼짐 — 퍼플 'Tab' 버튼을 못 찾음 (설정의 인벤토리 키 확인)")
         var lastDmg = now()
         backReason = "?"
         val ettin = EttinTele(svc, pr)
         val arrowTrack = ArrowTrack(arrowKnown, now()); var arrowDoubts = 0; var arrowSeen = false
         arrowKnown = null
         AttackNoti.reset(); ready = true
+        huntReady = true
+        svc.live.sync()
         while (true) try {
             pause(soulHeal.wait(now(), 500))
             val r0 = CaptureService.reading
@@ -1634,7 +1645,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 continue
             }
             // 화살 개수: 3초마다 읽어서 2번 연속 기준 이하면 보충하러. ATS가 꺼져 보이면 화살이 주는지 보려고 늘 1초마다
-            val arrowNow = arrowFast || (arrowTab1 && !r.ats)
+            val arrowNow = arrowFast() || (arrowTab1 && !r.ats)
             if ((pr.arrowMin > 0 || arrowNow) && now() - lastArrowRead >= (if (arrowNow) 1000L else 30_000L)) {
                 lastArrowRead = now()
                 val raw = if (arrowTab1) readSlotOnce(pr.stSlot(Stock.ARROW)) else readStock(Stock.ARROW).let { a -> if (a.empty) SlotNum.ZERO else a.exact?.let { n -> SlotNum("$n") } ?: SlotNum.NONE }
@@ -1659,14 +1670,16 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 }
             }
             // 화살이 N초 동안 그대로 = 쏠 몬스터가 없음 → 텔레포트
-            if (arrowFast && arrowSeen && idleMs > 0 && teleOn && inAts && r.ats && now() - arrowMoveAt >= idleMs && now() - lastTele >= idleMs) {
+            val arrowIdle = idleMs()
+            if (arrowFast() && arrowSeen && arrowIdle > 0 && teleOn && inAts &&
+                r.ats && now() - arrowMoveAt >= arrowIdle && now() - lastTele >= arrowIdle) {
                 press(Spot.TELE, 700)
                 lastTele = now(); arrowMoveAt = now(); teles++; idleTeles++
-                if (idleTeles == 1 || idleTeles % 20 == 0) EventLog.add(svc, EventLog.Kind.INFO, "화살이 ${idleMs / 1000}초 동안 안 줄어서 텔레포트 · 이번 사냥 ${idleTeles}번")
+                if (idleTeles == 1 || idleTeles % 20 == 0) EventLog.add(svc, EventLog.Kind.INFO, "화살이 ${arrowIdle / 1000}초 동안 안 줄어서 텔레포트 · 이번 사냥 ${idleTeles}번")
                 continue
             }
             // 무기 손상도 → 손상되면 귀환 → 마을에서 숫돌 사서 수리
-            if (dmgOn && inAts && !soulHeal.waiting && now() - lastDmg >= pr.dmgSec * 1000L) {
+            if (dmgOn() && inAts && !soulHeal.waiting && now() - lastDmg >= pr.dmgSec * 1000L) {
                 lastDmg = now()
                 val d = checkDamage()
                 lastDmg = now()
@@ -1678,7 +1691,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 continue
             }
             // 사냥 시간 제한 → 말하는 섬 여관 + 'ATS 시간 확인' 알림
-            if (huntMaxMs > 0 && now() - huntStartAt >= huntMaxMs) innAndStop("사냥 ${pr.huntMaxMin}분이 지났어요")
+            val huntLimit = huntMaxMs()
+            if (huntLimit > 0 && now() - huntStartAt >= huntLimit) innAndStop("사냥 ${pr.huntMaxMin}분이 지났어요")
 
             // 디버프: HP와 같은 화면에서 버프 자리만 봄 (Doo 12/24). 반 크기로 훑고(커스 1초 + 버프 자리에
             //  뭔가 생기면 바로, 나머지 2초) 의심되는 것만 원래 크기로 확인. 놓치는 일이 없게 10초마다 한 번은 전부 원래 크기로
@@ -1721,14 +1735,14 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 continue
             } else if (soulHeal.waiting) {
                 // 소울 뒤 힐을 기다리는 중 → 다른 소울·힐은 쉼 (아래 ATS 확인은 계속)
-            } else if (soulOn && r.hp >= pr.soulMinHp && now() - lastSoul >= comboSec.coerceIn(5, 600) * 1000L) {
+            } else if (soulOn() && r.hp >= pr.soulMinHp && now() - lastSoul >= comboSec.coerceIn(5, 600) * 1000L) {
                 press(Spot.SOUL, 300)
                 if (setHeal) soulHeal.souled(now() - 300)
                 val how = if (useGheal) "${pr.soulGhealSec}초 뒤 익힐" else if (setHeal) "${pr.soulHealSec}초 뒤 힐 2번" else "힐 없음"
                 lastSoul = now(); souls++
                 if (souls == 1 || souls % 10 == 0) EventLog.add(svc, EventLog.Kind.MP, "소울 + $how (MP ${r.mp}% · HP ${r.hp}% · ${comboSec}초 간격) · 이번 사냥 ${souls}번")
                 continue
-            } else if (healOn && pr.healNow(r.hp, r.mp, now() - lastHeal)) {
+            } else if (healOn() && pr.healNow(r.hp, r.mp, now() - lastHeal)) {
                 selfCast(Spot.HEAL); lastHeal = now(); heals++
                 if (heals == 1 || heals % 20 == 0) EventLog.add(svc, EventLog.Kind.MP, "힐 (HP ${r.hp}% · MP ${r.mp}%) · 이번 사냥 ${heals}번")
             }
