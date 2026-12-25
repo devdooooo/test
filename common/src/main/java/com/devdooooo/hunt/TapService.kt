@@ -950,7 +950,7 @@ object Controller {
         val svc = TapService.instance
         if (svc?.purpleKeys?.running == true) return false
         if (svc == null) {
-            Notice.show(ctx, "먼저 접근성에서 ${App.title}을 켜 주세요")
+            Notice.show(ctx, "먼저 접근성에서 ${App.titleObj} 켜 주세요")
             return false
         }
         val p = Prefs(ctx)

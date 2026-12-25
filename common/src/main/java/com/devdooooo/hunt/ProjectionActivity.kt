@@ -25,7 +25,7 @@ class ProjectionActivity : Activity() {
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
         } else {
             CaptureService.startAfterReady = false
-            Notice.show(this, "화면 녹화가 거부되어 ${App.hunt}을 시작할 수 없어요")
+            Notice.show(this, "화면 녹화가 거부되어 ${App.huntObj} 시작할 수 없어요")
         }
         finish()
     }

@@ -248,7 +248,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         normalStay.reset()
         // 녹화 켜 둔 상태면 처음부터 한 사이클 끝날 때까지 녹화
         if (Recorder.armed && !Recorder.on) Recorder.start(svc)
-        EventLog.add(svc, EventLog.Kind.START, "요정사냥 시작")
+        EventLog.add(svc, EventLog.Kind.START, "${App.hunt} 시작")
         job = scope.launch {
             var connected = false
             while (true) {

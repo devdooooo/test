@@ -10,7 +10,7 @@ object App : AppSpec {
     override val unit = "턴"
     override val barColor = 0xFF51CF66.toInt()   // 녹색 (Doo 12/22)
     override val otherId = "elfats"
-    override val otherHunt = "요정사냥"
+    override val otherHunt = "ATS 매니저"
 
     override val clearAdminWhenRevoked = true
     override val startOnFirstFrame = true

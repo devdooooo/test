@@ -26,6 +26,13 @@ interface AppSpec {
     val title: String
     /** 하는 일 (턴사냥) */
     val hunt: String
+    val titleObj: String get() = withObjectParticle(title)
+    val huntObj: String get() = withObjectParticle(hunt)
+
+    private fun withObjectParticle(name: String): String {
+        val last = name.last()
+        return name + if (last in '가'..'힣' && (last - '가') % 28 != 0) "을" else "를"
+    }
     /** 한 바퀴를 세는 말 (턴, 사이클) */
     val unit: String
     /** 플로팅 바 아이콘 색 — 두 앱을 색으로 구분 (녹화·종료·끄기는 빨강 그대로) */

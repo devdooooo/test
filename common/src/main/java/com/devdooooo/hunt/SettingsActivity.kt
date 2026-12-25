@@ -457,7 +457,7 @@ abstract class SettingsActivity : Activity() {
         val c = card("퍼플 키 초기화")
         c.addView(sub("F1~F12, Alt+G, Tab, ESC, ATS를 게임 오른쪽 검은 곳에 놓고, 안 쓰는 버튼은 왼쪽 위로 모아요.\n없는 버튼은 만들고 자리까지 저장해요. 버튼을 지우지는 않아요.\n누른 뒤 퍼플 게임 화면으로 돌아가면 확인 창이 떠요."))
         button(c, "퍼플 키 초기화", primary = true) {
-            if (TapService.instance == null) { Notice.show(this, "먼저 접근성에서 ${App.title}을 켜 주세요"); return@button }
+            if (TapService.instance == null) { Notice.show(this, "먼저 접근성에서 ${App.titleObj} 켜 주세요"); return@button }
             PurpleKeyRunner.ask()
             OtherBar.use(this)
             Notice.show(this, "퍼플 게임 화면을 열면 확인 창이 떠요", long = true)
@@ -581,9 +581,9 @@ abstract class SettingsActivity : Activity() {
 
     private var attackState: TextView? = null
     private fun attackText() = when {
-        !p.attackTele -> "켜면 '알림 접근' 화면이 열려요. ${App.title}을 찾아 허용해 주세요."
+        !p.attackTele -> "켜면 '알림 접근' 화면이 열려요. ${App.titleObj} 찾아 허용해 주세요."
         AttackNoti.allowed(this) -> "✓ 알림 접근 허용됨. 퍼플 앱의 알림도 켜 두세요."
-        else -> "✗ 알림 접근이 꺼져 있어요. 아래 버튼을 눌러 ${App.title}을 허용해 주세요."
+        else -> "✗ 알림 접근이 꺼져 있어요. 아래 버튼을 눌러 ${App.titleObj} 허용해 주세요."
     }
     private fun openNotiAccess() {
         runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }

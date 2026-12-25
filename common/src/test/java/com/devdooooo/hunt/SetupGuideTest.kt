@@ -36,7 +36,7 @@ class SetupGuideTest {
             val act = shadowOf(a).nextStartedActivity?.action
             c.pause().resume(); return act
         }
-        now(1); check(texts().any { it.startsWith("설치된 앱에서 ${App.title}을 꼭 한 번 눌러 주세요.") })
+        now(1); check(texts().any { it.startsWith("설치된 앱에서 ${App.titleObj} 꼭 한 번 눌러 주세요.") })
         check(press("1번 접근성 설정 열기") == Settings.ACTION_ACCESSIBILITY_SETTINGS); now(2)
         // 1번을 다시 눌러도 2번을 건너뛰지 않음
         press("1번 접근성 설정 열기"); now(2)

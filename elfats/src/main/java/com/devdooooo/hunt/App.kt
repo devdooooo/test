@@ -11,8 +11,8 @@ object App : AppSpec {
     override val id = "elfats"
     override val service = com.devdooooo.elfats.TapService::class.java
     override val folder = "ElfATS"
-    override val title = "두두 요정사냥"
-    override val hunt = "요정사냥"
+    override val title = "두두 ATS 매니저"
+    override val hunt = "ATS 매니저"
     override val unit = "사이클"
     override val barColor = 0xFF4DABF7.toInt()   // 파랑 (Doo 12/22)
     /** 아이콘의 하늘색(#0EA5E9) 계열 (Doo 12/23) */

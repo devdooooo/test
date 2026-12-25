@@ -78,7 +78,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: elfats-latest
-          name: 두두 요정사냥 v${{ steps.ver.outputs.v }}
+          name: 두두 ATS 매니저 v${{ steps.ver.outputs.v }}
           body: |
             version=${{ steps.ver.outputs.v }}
             versionCode=${{ github.run_number }}

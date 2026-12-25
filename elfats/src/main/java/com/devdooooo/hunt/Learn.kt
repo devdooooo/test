@@ -143,7 +143,7 @@ object Learn {
         val i = Intent(Intent.ACTION_SEND).apply {
             type = "application/zip"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_TEXT, "두두 요정사냥 몬스터 학습 사진 · 학습해줘")
+            putExtra(Intent.EXTRA_TEXT, "${App.title} 몬스터 학습 사진 · 학습해줘")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         ctx.startActivity(Intent.createChooser(i, "학습 사진 보내기").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

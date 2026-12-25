@@ -273,7 +273,7 @@ class MainActivity : SettingsActivity() {
         }
     }
 
-    override val subtitle = "리니지 클래식 요정 ATS 사냥"
+    override val subtitle = "리니지 클래식 ATS 자동 사냥"
     override fun barShownText() = "✓ 플로팅 바 켜짐 (퍼플에서만 표시)"
     override val barHiddenText = "플로팅 바 꺼짐 · 맨 위 [플로팅 바]를 눌러 주세요"
     override fun onRefresh() { learnText.text = Learn.summary(this); keyItems.forEach { it() } }

@@ -44,6 +44,13 @@ for k in old:
         ok = True
     elif k == "빌드 번호":
         ok = new[k] > old[k]
+    elif (
+        k == "앱 이름"
+        and old["패키지"] == new["패키지"] == "com.devdooooo.elfats"
+        and old[k] == "두두 요정사냥"
+        and new[k] == "두두 ATS 매니저"
+    ):
+        ok = True
     elif k == "권한":
         # 없어지면 안 되고, 새로 생기는 것은 우리 앱끼리 쓰는 권한이나 아래 '안전한 표준 권한'만
         #  (ACCESS_NETWORK_STATE: 와이파이 연결 여부 확인용. 설치 때 자동 허용되고 사용자에게 묻지 않음, 2026-12-23 추가)
