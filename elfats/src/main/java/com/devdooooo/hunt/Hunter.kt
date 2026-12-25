@@ -21,7 +21,7 @@ class EntryFail(val msg: String) : Exception(msg)
  *           필드: 축순 → 기억 목록 첫 줄 → 바로 ATS
  *           PC방: 말섬 여관 앞 오라클 → 입장
  *   [사냥]  ATS 켜기 → 화살·HP 감시, 디버프, 소울·힐
- *   [귀환]  HP 위험·화살 부족·디버프 → 말하는 두루마리 → 오렌 → [마을]
+ *   [귀환]  HP 위험 → 귀환 주문서 먼저 · 화살 부족·디버프 → 말하는 두루마리 → 오렌 → [마을]
  *   [멈춤]  ATS 꺼짐·사냥 시간 → 말하는 섬 여관 → 'ATS 시간 확인' 알림
  *   [사망]  HP 0 + 리스타트 창 → Restart → 15분 대기 → 처음부터
  */
@@ -108,12 +108,13 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         if (!CaptureService.active) throw Stop("화면 녹화가 꺼졌어요. ▶ 를 다시 눌러 녹화를 허용해 주세요")
         holdWhileAway()
         watchdog()
-        if (!guardOn) { delay(ms); return }
+        if (!guardOn && huntGuard == null) { delay(ms); return }
         val end = now() + ms
         while (true) {
             holdWhileAway()
             watchdog()
-            val r = CaptureService.reading
+            checkUrgent()   // 사냥 중: 무엇을 하던 중이든 위험하면 바로 귀환·텔레포트
+            val r = if (guardOn) CaptureService.reading else null
             // 이동·입장 중(여관 밖)에 진짜로 맞으면 → 여관으로 피신.
             // HP 바 판독은 축순·화면 전환 때 1~2% 흔들림 (v0.30.8 녹화: 실제 HP 398/518 그대로인데 78→76%로 읽혀 두 번 피신)
             //  → 기준 HP보다 6% 넘게 줄어든 판독이 3번 연속이거나, HP가 '피신 HP'(기본 50%) 이하일 때만
@@ -126,7 +127,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             } else lowHits = 0
             val left = end - now()
             if (left <= 0) return
-            delay(minOf(left, 250))
+            delay(minOf(left, if (huntGuard != null) 100 else 250))
         }
     }
     // ---------- 감시: 사망 · 퍼플 연결 끊김 ----------
@@ -568,12 +569,16 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 }
                 Phase.HUNT -> {
                     debuffBack = false
-                    hunt(); huntEndAt = now(); CaptureService.wantAt = realNow()   // 다음 단계가 옛 화면을 보지 않게
+                    huntStartAt = now()
+                    urgentBack = try { hunt(); false } catch (u: Urgent) {
+                        backReason = u.why; setStatus("${u.why} → 바로 귀환"); true
+                    } finally { huntGuard = null }
+                    huntEndAt = now(); CaptureService.wantAt = realNow()   // 다음 단계가 옛 화면을 보지 않게
                     EventLog.add(svc, EventLog.Kind.RETURN, "귀환 · $backReason (사냥 ${(huntEndAt - huntStartAt) / 60_000}분)")
                     Phase.BACK
                 }
                 Phase.BACK -> {
-                    goTown()
+                    goTown(urgent = urgentBack); urgentBack = false
                     if (debuffBack) waitDebuffGone()
                     turn++
                     if (Recorder.on && Recorder.armed) { Recorder.armed = false; Recorder.stop(); DLog.i("  🎥 한 사이클 완료 → 녹화 끝") }
@@ -603,12 +608,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         }
     }
 
-    /** 이동·입장 중 맞음 → 말하는 두루마리로 마을에 피신 */
+    /** 이동·입장 중 맞음 → 귀환 주문서로 마을에 피신 (안 되면 말하는 두루마리) */
     private suspend fun escape(hp: Int) {
-        setStatus("${turn + 1}사이클 · HP 감소(${hp}%) → 여관으로 피신")
-        DLog.i("  이동 중 HP ${hp}% → 여관으로 피신"); DLog.shot("escape", force = true)
+        setStatus("${turn + 1}사이클 · HP 감소(${hp}%) → 마을로 피신")
+        DLog.i("  이동 중 HP ${hp}% → 마을로 피신"); DLog.shot("escape", force = true)
         EventLog.add(svc, EventLog.Kind.HIT, "이동 중 공격받음 (HP ${hp}%) → 마을로 피신")
-        goTown()
+        goTown(urgent = true)
     }
 
     // ---------- 마을: 정리(판매·구매) + 어스 → 바로 출발 (버프는 ATS 안에서 하니까 안 씀) ----------
@@ -688,6 +693,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
 
     /** ATS 꺼짐·사냥 시간: ATS 끄기 → 말하는 두루마리 › 말하는 섬 여관 → 멈추고 알림 */
     private suspend fun innAndStop(why: String): Nothing {
+        huntGuard = null   // 이미 여관으로 피하는 중 → 끊지 않음
         val msg = "$why · ATS 시간을 확인해주세요"
         DLog.i("⛔ $msg → 말하는 섬 여관"); DLog.shot("inn_stop", force = true)
         EventLog.add(svc, EventLog.Kind.FAIL, "$msg (말하는 섬 여관으로 이동 후 멈춤)")
@@ -721,11 +727,13 @@ class Hunter(svc: TapService) : HunterBase(svc) {
 
     /** ATS가 꺼진 것으로 보임 → 다시 확인하고 켜져 있으면 그냥 돌아옴(사냥 계속), 꺼져 있으면 말하는 섬 여관에서 [msg] 알림 후 멈춤 */
     private suspend fun atsOffToInn(why: String, msg: String) {
+        val g = huntGuard; huntGuard = null   // 이미 여관으로 피하는 중 → 끊지 않음
         DLog.i("⛔ $why → 말하는 섬 여관"); DLog.shot("inn_stop", force = true)
         val r = moveToInn(recheck = true)
         if (r == Inn.ATS_ON) {
             EventLog.add(svc, EventLog.Kind.INFO, "ATS가 꺼진 줄 알았지만 다시 보니 켜져 있음 → 사냥 계속")
             setStatus("ATS 켜져 있음 → 사냥 계속")
+            huntGuard = g
             return
         }
         EventLog.add(svc, EventLog.Kind.FAIL, "$why (말하는 섬 여관 이동 ${if (r == Inn.MOVED) "후" else "실패,"} 멈춤)")
@@ -799,9 +807,23 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     /** 방금 두루마리로 오렌 텔레포터에 도착했는지 (비우스 좌표가 맞는 자리) */
     private var atOren = false
 
-    /** 사냥터 → 말하는 두루마리 → 화살 사는 마을 (안전존 확인) */
-    private suspend fun goTown() {
+    /** 이번 귀환이 HP 위험 때문인지 (귀환 주문서부터 누름) */
+    private var urgentBack = false
+
+    /** HP 위험: ATS 끄기·말하는 두루마리보다 귀환 주문서를 제일 먼저 (Doo 12/25). 그대로면 텔레포트로 자리를 피하고 평소 순서로 */
+    internal suspend fun homeFirst() {
+        setStatus("HP 위험 → 귀환 주문서")
+        val safe = pressBer("HP 위험") && reachedSafe()
+        DLog.i(if (safe) "  귀환 주문서로 안전존" else "  귀환 주문서로 안전존이 안 됨 (${CaptureService.reading?.text()})")
+        if (!safe && p.isOn(Spot.TELE) && CaptureService.reading?.zone != Zone.SAFE) press(Spot.TELE, 300)
+        tabReset()
+        if (invOpen) closeInv()
+    }
+
+    /** 사냥터 → 말하는 두루마리 → 화살 사는 마을 (안전존 확인). [urgent] = HP 위험 → 귀환 주문서 먼저 */
+    private suspend fun goTown(urgent: Boolean = false) {
         atOren = false
+        if (urgent) homeFirst()
         if (read().ats) { setStatus("ATS 끄기"); press(Spot.ATS, 300); waitFor(3000) { !it.ats } }
         repeat(3) { n ->
             setStatus("말하는 두루마리 → 화살 사는 마을 (${n + 1}/3)")
@@ -1375,21 +1397,24 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     private var resumeHunt = false
 
     private suspend fun hunt() {
+        // 위험 감시는 맨 처음부터 (ATS 켜기·경험치 읽기 중에도 귀환). 텔레포트는 사냥 준비가 끝난 뒤부터
+        val pr = p
+        val teleOn = pr.isOn(Spot.TELE)
+        var ready = false; var lastTele = 0L; var dangers = 0
+        fun onField(r: Reading) = r.zone == Zone.COMBAT || (r.ats && r.atsTime) || r.zone == Zone.UNKNOWN
+        huntGuard = HuntGuard(pr.hpReturn, 1, DangerTele.start(svc, pr)) { ready && teleOn && it.ats && onField(it) && now() - lastTele >= 1500 }
         if (resumeHunt) { resumeHunt = false; DLog.i("  이어서 사냥 (ATS 켜짐 확인 · 텔포 2번 건너뜀)") }
         else { ensureAts(); teleTwiceAfterAts() }
         // 리포트: 사냥 시작 경험치
         huntStartAt = now()
         expStart = readExpStable()
         DLog.i("  사냥 시작 경험치 ${expStart?.text() ?: "?"}")
-        val pr = p
-        var zeroHp = 0; var lowNear = 0
+        var zeroHp = 0
         var outSince = 0L; var atsOffSince = 0L
         var last: Reading? = null
-        val teleOn = pr.isOn(Spot.TELE)
         var lastMp = -1
         var lastLog = 0L
         var lastDrop = now()
-        var lastTele = 0L
         var teles = 0
         var unknownSince = 0L
         // 요정: MP 관리 · 디버프
@@ -1412,11 +1437,11 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         if (pr.dmgOn && !dmgOn) DLog.i("  무기 손상도 확인 꺼짐 — 퍼플 'Tab' 버튼을 못 찾음 (설정의 인벤토리 키 확인)")
         var lastDmg = now()
         backReason = "?"
-        val danger = DangerTele.start(svc, pr); var dangers = 0
         val ettin = EttinTele(svc, pr)
         val arrowTrack = ArrowTrack(arrowKnown, now()); var arrowDoubts = 0; var arrowSeen = false
         arrowKnown = null
-        while (true) {
+        AttackNoti.reset(); ready = true
+        while (true) try {
             pause(soulHeal.wait(now(), 500))
             val r0 = CaptureService.reading
             // 게임 화면을 계속 못 읽음 (세로 화면·다른 앱·퍼플 끊김) → 60초면 멈춤
@@ -1434,35 +1459,21 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             // HP 0: 사망인지는 pause()의 감시가 리스타트 창과 같이 확인 → 그동안 귀환·텔레포트를 하지 않음
             if (r.hp <= 3) {
                 if (++zeroHp >= 40) throw Stop("HP를 계속 읽지 못했어요. 게임 화면을 확인해 주세요")
-                // 1~3%로 3초 넘게 읽히면 진짜로 위험한 것 → 귀환
-                if (r.hp == 0) { lowNear = 0; continue }
-                if (++lowNear < 6) continue
-                backReason = "HP 위험 ${r.hp}%"; setStatus("HP 위험 → 바로 귀환"); return
-            } else { zeroHp = 0; lowNear = 0 }
+                continue   // 1~3%가 이어지면 HuntGuard 가 귀환
+            } else zeroHp = 0
 
             // MP가 줄었으면 싸우는 중
             if (lastMp >= 0 && r.mp < lastMp) lastDrop = now()
             lastMp = r.mp
 
             // ATS 사냥터 안 = 전투존 글자 또는 ATS 남은시간 글자 (존 글자를 못 읽으면 일단 안으로 봄)
-            val inAts = r.zone == Zone.COMBAT || (r.ats && r.atsTime) || r.zone == Zone.UNKNOWN
+            val inAts = onField(r)
             if (inAts) outSince = 0
             else if (outSince == 0L) outSince = now()
             else if (now() - outSince > 5000) throw Stop("사냥터 밖으로 나왔어요 (${r.zone.label}). 이용 시간 종료·사망 여부를 확인해 주세요")
 
             // ---- 귀환 조건 (귀환 후 마을 준비부터 다시) ----
-            // HP 위험: 바로 귀환 (판독 한 번 흔들림만 거름)
-            if (r.hp in 4..pr.hpReturn) { backReason = "HP 위험 ${r.hp}%"; setStatus("HP 위험 → 바로 귀환"); return }
-            // 위험하면 바로 텔레포트: HP 기준 · 퍼플 공격 알림 (위의 HP 귀환이 먼저, 힐은 그다음 판독부터)
-            val why = danger.feed(now(), r.hp, teleOn && r.ats && inAts && now() - lastTele >= 1500, AttackNoti.waiting(realNow()))
-            if (why != null) {
-                AttackNoti.take()
-                DLog.i("  텔레포트: $why → 바로 텔포")
-                if (++dangers == 1 || dangers % 10 == 0) EventLog.add(svc, EventLog.Kind.HIT, "$why → 텔레포트 · 이번 사냥 ${dangers}번")
-                press(Spot.TELE, 300)
-                lastTele = now(); lastDrop = now(); lastMp = -1; arrowMoveAt = now(); teles++
-                continue
-            }
+            // HP 위험 → 귀환, HP·공격 알림 → 텔레포트는 여기까지 오기 전에 HuntGuard 가 함 (맨 아래 catch)
             // 에틴(상대가 데려온 방해 몬스터)이 보이면 텔레포트
             val seen = ettin.check(now(), lastTele, teleOn && r.ats && inAts, now() - lastTele >= 1500)
             if (seen != null) {
@@ -1585,6 +1596,16 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     atsOffSince = 0; lastDrop = now(); lastMp = -1
                 }
             } else atsOffSince = 0
+        } catch (u: Urgent) {
+            // 하던 일을 그만두고 바로. 귀환은 run() 이 이어서
+            if (u.home) throw u
+            AttackNoti.take()
+            lastTele = now()
+            DLog.i("  텔레포트: ${u.why} → 바로 텔포")
+            press(Spot.TELE, 300)
+            lastTele = now(); lastDrop = now(); lastMp = -1; arrowMoveAt = now(); teles++
+            if (++dangers == 1 || dangers % 10 == 0) EventLog.add(svc, EventLog.Kind.HIT, "${u.why} → 텔레포트 · 이번 사냥 ${dangers}번")
+            if (invOpen) closeInv()   // 손상도 확인 중이었으면 인벤토리가 열려 있음
         }
     }
 
@@ -1602,6 +1623,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     /** Tab 키를 정해 두었고 퍼플 화면에서 찾았는지 */
     private fun invReady(): Boolean { val k = p.key(Spot.INVEN); return k == Key.POS || (k != Key.NONE && keys.containsKey(k)) }
 
+    /** 사냥 중 손상도를 보느라 인벤토리를 연 상태 (위험해서 중간에 끊기면 닫아야 함) */
+    private var invOpen = false
+
     private suspend fun openInv(): Boolean {
         if (find("INV_CLOSE") != null) return true
         repeat(2) {
@@ -1615,6 +1639,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
 
     /** 인벤토리 닫기: Tab 한 번 (Doo 12/22). 열려 있을 때만 누름, 안 닫히면 'Close'를 누름 */
     private suspend fun closeInv() {
+        invOpen = false
         if (find("INV_CLOSE") == null) return
         press(Spot.INVEN, 300)
         val end = now() + 1200
@@ -1707,7 +1732,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
 
     /** 사냥 중 확인: Tab → 맨 위 → 무기 한 번 → 손상도 → Tab으로 닫기 */
     private suspend fun checkDamage(): Int? {
-        if (!openInv()) return null
+        invOpen = true
+        if (!openInv()) { invOpen = false; return null }
         val d = readWeaponDamage()
         closeInv()
         return d

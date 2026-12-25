@@ -169,4 +169,37 @@ class BarTest : BarTestBase() {
         check(go(Spot.GHEAL) == listOf(20 to 1, 60 to 2, 10 to 1))
         check(go(Spot.DEBUFF_FIX) == listOf(10 to 1, 70 to 2))
     }
+
+    /** 위험하면 하던 일을 끊음 → 귀환 주문서를 제일 먼저 누름, 그대로면 텔레포트 (Doo 12/25) */
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun dangerFirst() {
+        val s = service(); val p = Prefs(s)
+        for ((sp, x) in mapOf(Spot.TAB_RESET to 10, Spot.TALK_TAB to 20, Spot.TAB3 to 30, Spot.TELE to 50, Spot.TALK_SCROLL to 60, Spot.ATS to 70)) { p.setKey(sp, Key.POS); p.setPos(sp, x / 100f, 0.5f) }
+        val scr = Util.screenSize(s)
+        HunterBase::class.java.getDeclaredField("keys").apply { isAccessible = true }.set(s.hunter, mapOf(fKey(p.stSlot(Stock.RET)) to Hit(scr.x * 0.9f, scr.y * 0.5f, 1.0)))
+        fun screen(z: Zone, hp: Int) { CaptureService.reading = Reading(z, 50, hp, z == Zone.COMBAT, false); CaptureService.frameAt = android.os.SystemClock.uptimeMillis() }
+        // 10초짜리 일을 하는 중에 HP가 떨어짐 → 0.2초 안에 끊김
+        screen(Zone.COMBAT, 90)
+        s.hunter.huntGuard = HuntGuard(35, 1, DangerTele(65, 0, false)) { true }
+        var got: Urgent? = null; var took = 0L
+        val t = taps(s) {
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch { kotlinx.coroutines.delay(1000); screen(Zone.COMBAT, 30); took = android.os.SystemClock.uptimeMillis() }
+            try { s.hunter.press(Spot.ATS, 9000) } catch (u: Urgent) { got = u; took = android.os.SystemClock.uptimeMillis() - took }
+        }
+        println("[위험] ${got?.why} · ${took}ms"); check(got!!.home && took <= 200 && t == listOf(70))
+        s.hunter.huntGuard = null
+        // 귀환 주문서로 안전존에 옴: ATS·말하는 두루마리는 누르지 않음
+        val tab = listOf(10, 20, 30)[p.stTab(Stock.RET) - 1]
+        screen(Zone.COMBAT, 30)
+        val ok = taps(s) {
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch { kotlinx.coroutines.delay(1500); screen(Zone.SAFE, 30) }
+            s.hunter.homeFirst()
+        }
+        println("[귀환 됨] $ok"); check(ok.take(2) == listOf(tab, 90) && ok.none { it in listOf(50, 60, 70) })
+        // 주문서가 없어 그대로 → 텔레포트로 자리를 피함
+        screen(Zone.COMBAT, 30)
+        val no = taps(s) { s.hunter.homeFirst() }
+        println("[귀환 안 됨] $no"); check(no.take(2) == listOf(tab, 90) && 50 in no && 70 !in no)
+        CaptureService.reading = null
+    }
 }

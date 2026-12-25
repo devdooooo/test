@@ -243,8 +243,8 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
     }
 
     // ---- 턴 설정 ----
-    /** HP가 이 % 이하면 바로 귀환 */
-    var hpReturn: Int get() = i("hpReturn2", 30); set(v) = pi("hpReturn2", v)
+    /** HP가 이 % 이하면 바로 귀환. 기본 35 (Doo 12/25), 직접 바꾼 값은 그대로 */
+    var hpReturn: Int get() = i("hpReturn2", 35); set(v) = pi("hpReturn2", v)
     /** 말하는 두루마리로 여관 도착까지 대기(ms) */
     var talkWait: Int get() = i("talkWait", 1500); set(v) = pi("talkWait", v)
 

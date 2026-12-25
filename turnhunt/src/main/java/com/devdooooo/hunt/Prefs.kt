@@ -110,8 +110,8 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
 
     // ---- 턴 설정 ----
     var mpReturn: Int get() = i("mpReturn", 5); set(v) = pi("mpReturn", v)
-    /** HP가 이 % 이하면 귀환. 기본 30 (Doo 12/24, 요정사냥과 같음), 예전 기본값 35는 30으로 */
-    var hpReturn: Int get() = i("hpReturn2", i("hpReturn", 35).let { if (it == 35) 30 else it }); set(v) = pi("hpReturn2", v)
+    /** HP가 이 % 이하면 귀환. 기본 35 (Doo 12/25, 요정사냥과 같음), 직접 바꾼 값은 그대로 */
+    var hpReturn: Int get() = i("hpReturn2", i("hpReturn", 35)); set(v) = pi("hpReturn2", v)
     /** 오렌 설벽(이동·입장 중)에서 HP가 이 % 이하로 떨어지면 베르 */
     var berHp: Int get() = i("berHp", 80); set(v) = pi("berHp", v)
     /** 말하는 두루마리로 여관 도착까지 대기(ms) */

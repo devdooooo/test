@@ -58,6 +58,29 @@ abstract class HunterBase(protected val svc: TapService) {
     /** 사냥 중 상태 한 줄 — 좁은 로그창에 다 보이게 짧게 */
     protected fun liveRow(r: Reading, extra: String = "") = "MP${r.mp} HP${r.hp}$extra ATS ${if (r.ats) "ON" else "OFF"}"
 
+    // ---------- 위험하면 바로 (Doo 12/25) ----------
+    /** 사냥하는 동안만 있음. pause() 가 기다리는 내내 확인해서 위험하면 [Urgent] */
+    internal var huntGuard: HuntGuard? = null
+    protected fun checkUrgent() { huntGuard?.check(now(), CaptureService.reading, AttackNoti.waiting(realNow()))?.let { throw it } }
+
+    /**
+     * 급하게 귀환을 누른 뒤 안전존에 왔는지. [stuckMs] 가 지나도 사냥터 그대로면 기다리지 않고 false → 바로 다음 방법
+     * (화면이 바뀌는 중이라 존을 못 읽으면 [ms] 까지 기다림: 이미 이동 중인데 또 누르지 않게)
+     */
+    protected suspend fun reachedSafe(ms: Long = 6000, stuckMs: Long = 3000): Boolean {
+        CaptureService.fastUntil = realNow() + ms
+        try {
+            val t0 = now(); var since = 0L
+            while (now() - t0 < ms) {
+                val z = CaptureService.reading?.zone; val t = now()
+                if (z == Zone.SAFE) { if (since == 0L) since = t; if (t - since >= 300) return true }
+                else { since = 0L; if (t - t0 >= stuckMs && (z == Zone.COMBAT || z == Zone.NORMAL)) return false }
+                pause(80)
+            }
+            return false
+        } finally { CaptureService.fastUntil = 0L }
+    }
+
     // ---------- 도우미 ----------
     protected suspend fun read(): Reading {
         val end = now() + 3000

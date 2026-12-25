@@ -100,4 +100,23 @@ class BarTest : BarTestBase() {
         // F3 탭이 안 열림 → F10 을 안 누름
         val t = go { 1 }; check(70 !in t && t.last() == 10 && ok == false) { "$t" }
     }
+
+    /** HP 위험: ATS를 끄지 않고 여관열쇠부터. 안 되면 귀환 키 → 텔레포트 (Doo 12/25) */
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun dangerFirst() {
+        val s = service(); val p = Prefs(s)
+        for ((sp, x) in mapOf(Spot.INN_KEY to 40, Spot.TELE to 50, Spot.ATS to 70, Spot.BER to 80, Spot.RETURN to 90)) { p.setKey(sp, Key.POS); p.setPos(sp, x / 100f, 0.5f) }
+        fun screen(z: Zone) { CaptureService.reading = Reading(z, 50, 30, z == Zone.COMBAT, false); CaptureService.frameAt = android.os.SystemClock.uptimeMillis() }
+        fun safeAfter(ms: Long) = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch { kotlinx.coroutines.delay(ms); screen(Zone.SAFE) }
+        screen(Zone.COMBAT); check(p.atsOffBeforeReturn)
+        val inn = taps(s) { safeAfter(1500); s.hunter.goBackNow() }
+        println("[여관열쇠 됨] $inn"); check(inn == listOf(40))
+        screen(Zone.COMBAT)
+        val ber = taps(s) { safeAfter(1500); s.hunter.berHome(urgent = true) }
+        println("[베르 됨] $ber"); check(ber == listOf(80))
+        screen(Zone.COMBAT)
+        val no = taps(s) { s.hunter.berHome(urgent = true) }
+        println("[다 안 됨] $no"); check(no == listOf(80, 90, 50))
+        CaptureService.reading = null
+    }
 }

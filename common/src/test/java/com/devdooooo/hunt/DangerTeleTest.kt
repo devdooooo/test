@@ -67,7 +67,7 @@ class DangerTeleTest {
     }
 
     @Test fun settings() {
-        val p = Prefs(app); check(p.teleHpDrop == 10 && p.hpReturn == 30)
+        val p = Prefs(app); check(p.teleHpDrop == 10 && p.hpReturn == 35)
         app.getSharedPreferences("cfg", 0).edit().putInt("teleHpDrop", 25).commit(); check(p.teleHpDrop == 25)   // 직접 바꾼 값은 그대로
         p.teleHpDrop = 15; check(p.teleHpDrop == 15); p.teleHpDrop = 10
         check(p.hpTele && p.hpTelePct == 65 && p.attackTele && !AttackNoti.allowed(app))
