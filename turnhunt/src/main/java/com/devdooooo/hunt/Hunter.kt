@@ -1165,8 +1165,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         if (read().ats) { press(Spot.ATS, 0) }   // 귀환을 서두름 — 꺼진 건 확인하지 않음
         // 1) 베르(설정돼 있으면 바로)  2) 귀환 주문서  3) 여관열쇠
         // 키설정에서 정한 키만 누름, F12로 고정하지 않음 (Doo 12/24)
-        if (p.key(Spot.BER) != Key.NONE) berNow()
-        else if (!press(Spot.RETURN, 0)) press(Spot.INN_KEY, 0)
+        if (!berNow() && !press(Spot.RETURN, 0)) press(Spot.INN_KEY, 0)
         // 안전존이 보이면 바로. 안 되면 귀환 주문서·여관열쇠로 다시 (최대 2번 더)
         var safe = waitFor(8000) { it.zone == Zone.SAFE }
         repeat(2) { n ->
