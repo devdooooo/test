@@ -74,6 +74,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     /** 체험 사이클 서버 기록 (백그라운드) */
     private var licJob: Job? = null
 
+    /** 한 번의 start()에서 실행횟수는 한 번만 기록 */
+    private var runCounted = false
+
     /** 오류가 이어진 시작 시각 (단계를 하나 끝내면 0으로) */
     private var errSince = 0L
     private val ERR_LIMIT_MS = 30_000L
@@ -238,6 +241,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
 
     fun start() {
         if (running) return
+        runCounted = false
         turn = 0
         death.reset(); lostSince = 0L; hpSeen = false
         errSince = 0L; deaths = 0; entryFails = 0
@@ -664,6 +668,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             if (!License.canRun(svc)) throw Stop("🔑 ${License.statusText(svc)}")
             EventLog.add(svc, EventLog.Kind.INFO, "시작: ATS가 사냥터에서 돌고 있음 → 바로 사냥 관리")
             resumeHunt = true
+        }
+        if (!runCounted) {
+            runCounted = true
+            scope.launch(Dispatchers.IO) { runCatching { License.addRun(svc) } }
         }
         var fromInn = false
         var phase = if (resume) Phase.HUNT else when (first.zone) {

@@ -68,12 +68,17 @@ object License {
         if (!isLicensed(ctx)) sp(ctx).edit().putInt("trial", sp(ctx).getInt("trial", 0) + 1).apply()
     }
 
+    /** 요정사냥 실행횟수 기록. 예전 서버는 모르는 op를 check처럼 답함 */
+    fun addRun(ctx: Context) {
+        if (hasServer(ctx)) serverCall(ctx, "run")
+    }
+
     // ---------- 구글 시트 서버 ----------
     fun serverUrl(ctx: Context): String = sp(ctx).getString("serverUrl", "") ?: ""
     fun hasServer(ctx: Context) = serverUrl(ctx).startsWith("https://")
 
     /**
-     * 서버에 물어보기 (op = check | turn). 응답: {ok, blocked, expiry:"yyyyMMdd", trialLeft, admin, now}
+     * 서버에 물어보기 (op = check | turn | run). 응답: {ok, blocked, expiry:"yyyyMMdd", trialLeft, admin, now}
      * 성공하면 결과와 시각을 저장. 실패하면 false (저장된 결과는 유지 → 24시간 여유)
      */
     fun serverCall(ctx: Context, op: String): Boolean {
