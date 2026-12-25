@@ -33,6 +33,9 @@ data class PortalPick(val x: Float, val y: Float, val free: Float, val vis: Floa
 abstract class VisionBase {
     protected val BASE_W = 2340
 
+    /** 빈 칸을 판정할 때 네 변에서 제외할 픽셀 수 */
+    protected open val slotEdge = 0
+
     /** 템플릿별 설정: 찾을 영역(2340 기준), 기준 일치율, 누를 곳(템플릿 안 좌표, null = 가운데), 맨 위 것 고르기 */
     protected class Spec(val roi: IntArray?, val thr: Double, val tx: Int? = null, val ty: Int? = null, val topmost: Boolean = false,
         /** 사냥 중에 이 자리만 잘라 둔 것이 있으면 그것에서 찾음 ([roi]와 같은 자리) */
@@ -552,7 +555,7 @@ abstract class VisionBase {
         val num = grayAt(b[0] - SlotFont.PAD.toFloat(), b[1].toFloat(), SlotFont.W, SlotFont.H) ?: return SlotNum.NONE
         val t = slotFont(ctx).read(num, k)
         val r = if (t.trimStart('?').isNotEmpty()) SlotNum(t)
-            else if (grayAt(b[0] - 2f, b[1] - 36f, SlotFont.FW, SlotFont.FH, max = true)?.let { SlotFont.isEmpty(it) } == true) SlotNum.ZERO
+            else if (grayAt(b[0] - 2f, b[1] - 36f, SlotFont.FW, SlotFont.FH, max = true)?.let { SlotFont.isEmpty(it, slotEdge) } == true) SlotNum.ZERO
             else SlotNum(t)
         last["SLOT"] = r.toString()
         return r
