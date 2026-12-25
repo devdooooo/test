@@ -13,9 +13,9 @@
  *  - 만료일: 이 날짜까지 정식 사용 (비어 있으면 체험)
  *  - 30일 연장: 체크하면 만료일이 30일 늘어남 (오늘 또는 남은 만료일 기준) 후 체크 해제
  *  - 체험턴: 인증 전 쓴 턴 수 (10이 되면 체험 끝) — 0으로 고치면 체험 다시
- *  - 총턴, 첫사용, 마지막사용, 버전: 자동 기록
+ *  - 실행횟수: 턴사냥은 턴마다, 요정사냥은 [시작]으로 사냥이 시작될 때 1번
+ *  - 첫사용, 마지막사용, 버전: 자동 기록
  *  - 관리자: 체크한 기기만 앱에서 관리자 모드를 열 수 있음 (새 기기는 꺼짐). 칸이 없으면 맨 끝에 자동으로 생김
- *  - 실행횟수: 요정사냥에서 시작 점검을 통과하고 사냥을 시작한 횟수 (한 번의 시작당 1회)
  *
  * 코드를 고친 뒤 다시 배포: [배포] → [배포 관리] → 연필(수정) → 버전 '새 버전' → [배포]  (주소 그대로)
  */
@@ -23,14 +23,11 @@
 const SHEET_ID = '1sBkwpwVMyM72dyYxxagRAdwE94zftEgQqnsOhmGZdX0';
 const TRIAL = 10;
 const SHEET = '사용자';
-const HEAD = ['기기코드', '상태', '만료일', '30일 연장', '체험턴', '총턴', '첫사용', '마지막사용', '버전', '메모'];
+const HEAD = ['기기코드', '상태', '만료일', '30일 연장', '체험턴', '실행횟수', '첫사용', '마지막사용', '버전', '메모'];
 const ADMIN = '관리자';
-const RUNS = '실행횟수';
 
 function setup() {
-  const sh = sheet_();
-  adminCol_(sh);
-  runCol_(sh);
+  adminCol_(sheet_());
   // '30일 연장' 체크용 트리거 (한 번만)
   if (!ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'onSheetEdit')) {
     ScriptApp.newTrigger('onSheetEdit').forSpreadsheet(SHEET_ID).onEdit().create();
@@ -50,30 +47,23 @@ function sheet_() {
     sh.getRange('C2:C1000').setNumberFormat('yyyy-mm-dd');
     sh.getRange('G2:H1000').setNumberFormat('yyyy-mm-dd hh:mm');
     sh.setColumnWidth(1, 150);
+  } else {
+    const f1 = sh.getRange('F1');
+    if (f1.getValue() === '총턴') f1.setValue('실행횟수');
   }
   return sh;
 }
 
-/** 이름으로 칸을 찾고 없으면 맨 끝에 만듦 (기존 칸과 내용은 그대로) */
-function extraCol_(sh, name) {
+/** '관리자' 칸 번호. 없으면 맨 끝에 체크칸으로 만듦 (다른 칸과 내용은 건드리지 않음) */
+function adminCol_(sh) {
   const last = Math.max(sh.getLastColumn(), HEAD.length);
-  const i = sh.getRange(1, 1, 1, last).getValues()[0].findIndex(v => String(v).trim() === name);
+  const i = sh.getRange(1, 1, 1, last).getValues()[0].findIndex(v => String(v).trim() === ADMIN);
   if (i >= 0) return i + 1;
   const col = last + 1;
   if (sh.getMaxColumns() < col) sh.insertColumnsAfter(sh.getMaxColumns(), col - sh.getMaxColumns());
-  const cells = sh.getRange(2, col, sh.getMaxRows() - 1, 1);
-  if (name === ADMIN) cells.insertCheckboxes();
-  else cells.clearDataValidations().setNumberFormat('0');
-  sh.getRange(1, col).setValue(name).setFontWeight('bold').setBackground('#e4f3ea');
+  sh.getRange(1, col).setValue(ADMIN).setFontWeight('bold').setBackground('#e4f3ea');
+  sh.getRange(2, col, sh.getMaxRows() - 1, 1).insertCheckboxes();
   return col;
-}
-
-function adminCol_(sh) {
-  return extraCol_(sh, ADMIN);
-}
-
-function runCol_(sh) {
-  return extraCol_(sh, RUNS);
 }
 
 function doGet(e) {
@@ -102,17 +92,11 @@ function doGet(e) {
     const licensed = !!exp && !isNaN(exp) && exp.getTime() + 86400000 > now.getTime();
     let trial = Number(row[4]) || 0, total = Number(row[5]) || 0;
     if (p.op === 'turn') {
-      total++;
+      if (p.app !== 'elfats') total++;
       if (!licensed) trial++;
       sh.getRange(r, 5, 1, 2).setValues([[trial, total]]);
-    }
-    if (p.op === 'run' && p.app === 'elfats') {
-      try {
-        const cell = sh.getRange(r, runCol_(sh));
-        cell.setValue((Number(cell.getValue()) || 0) + 1);
-      } catch (err) {
-        console.error('실행횟수 기록 실패', err);
-      }
+    } else if (p.op === 'run' && p.app === 'elfats') {
+      sh.getRange(r, 6).setValue(total + 1);
     }
     sh.getRange(r, 8, 1, 2).setValues([[now, p.v || row[8]]]);
     const admin = !blocked && sh.getRange(r, ac).getValue() === true;
