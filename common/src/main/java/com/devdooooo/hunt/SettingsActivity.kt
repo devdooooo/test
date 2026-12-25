@@ -753,8 +753,9 @@ abstract class SettingsActivity : Activity() {
             this.hint = hint
             setSingleLine()
             inputType = InputType.TYPE_CLASS_TEXT or
-                (if (code) InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS else InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
-            if (!code) filters = arrayOf(InputFilter.LengthFilter(20))
+                (if (code) InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS else InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+            if (code) imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_FORCE_ASCII  // 한글 자판이면 코드가 한글로 쳐짐
+            else filters = arrayOf(InputFilter.LengthFilter(20))
             setPadding(px(20), px(12), px(20), px(12))
         }
         val dialog = AlertDialog.Builder(this).setTitle(title).setView(input)
