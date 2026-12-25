@@ -855,6 +855,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
 
     // ---------- 이동 ----------
     private suspend fun teleport() {
+        icons = emptyList()   // 지난번 이동 때 기억한 것은 쓰지 않음
         var noList = 0
         var bought = false
         repeat(4) {
@@ -1255,8 +1256,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     /** 접는 폰: 출발 전 마을 화면에도 있던 보라색 (화면 위에 떠 있는 퍼플 공유 아이콘 등). 포탈이 아니므로 후보에서 뺌 */
     private var icons: List<Hit> = emptyList()
     private suspend fun noteIcons() {
-        if (!Vision.fold) icons = emptyList()
-        else if (CaptureService.reading?.zone == Zone.SAFE) icons = withContext(Dispatchers.Default) { Vision.portalBlobs(svc, wide = true) }
+        if (Vision.fold && CaptureService.reading?.zone == Zone.SAFE) icons = withContext(Dispatchers.Default) { Vision.portalBlobs(svc, wide = true) }
     }
     private fun onScreenIcon(b: Hit) = icons.any { sameIcon(it, b) }
 
