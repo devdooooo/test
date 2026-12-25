@@ -165,13 +165,14 @@ abstract class SettingsActivity : Activity() {
 
     protected fun pickKeyFrom(sp: Spot, save: (Key) -> Unit) {
         val opts = Key.values()
-        android.app.AlertDialog.Builder(this)
-            .setTitle(sp.label)
-            .setItems(opts.map { it.label }.toTypedArray()) { _, i ->
-                save(opts[i])
-                if (opts[i] == Key.POS) Notice.show(this, "게임 화면의 플로팅 바 [위치]에서 마커를 옮겨 주세요", long = true)
-                refresh()
-            }.show()
+        val dialog = ThemeWindow(this, R.drawable.win_keyboard, sp.label)
+        dialog.keyGrid(opts.map { it.label }, keyText(sp)) { i ->
+            save(opts[i])
+            if (opts[i] == Key.POS) Notice.show(this, "게임 화면의 플로팅 바 [위치]에서 마커를 옮겨 주세요", long = true)
+            refresh()
+        }
+        dialog.buttons(left = "닫기")
+        showProfileWindow(dialog)
     }
 
     protected fun keyRow(parent: LinearLayout, sp: Spot) {
@@ -258,19 +259,22 @@ abstract class SettingsActivity : Activity() {
             "④ 브라우저로 직접 받기 (다운로드 후 파일 눌러 설치)",
             "⑤ 다시 받아서 설치",
         )
-        android.app.AlertDialog.Builder(this)
-            .setTitle((reason?.let { "$it\n" } ?: "") + "설치가 안 될 때")
-            .setItems(items) { _, i -> runCatching {
-                when (i) {
-                    0 -> Updater.openInstallPermission(this)
-                    1 -> startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
-                    2 -> startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-                    3 -> startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Updater.APK)))
-                    else -> { newCode = 0; checkUpdate(install = true) }
-                }
-            }.onFailure { Notice.show(this, "그 화면을 열 수 없어요. 설정에서 직접 찾아 주세요", long = true) } }
-            .setNegativeButton("닫기", null)
-            .show()
+        val dialog = ThemeWindow(this, R.drawable.win_build, "설치가 안 될 때", reason.orEmpty())
+        items.forEachIndexed { i, item ->
+            dialog.option(item) {
+                runCatching {
+                    when (i) {
+                        0 -> Updater.openInstallPermission(this)
+                        1 -> startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
+                        2 -> startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                        3 -> startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Updater.APK)))
+                        else -> { newCode = 0; checkUpdate(install = true) }
+                    }
+                }.onFailure { Notice.show(this, "그 화면을 열 수 없어요. 설정에서 직접 찾아 주세요", long = true) }
+            }
+        }
+        dialog.buttons(left = "닫기")
+        showProfileWindow(dialog)
     }
 
     protected var newCode = 0L
@@ -730,6 +734,11 @@ abstract class SettingsActivity : Activity() {
         super.onDestroy()
     }
 
+    /** 자식 화면에서도 같은 창 교체와 종료 처리를 사용 */
+    internal fun showSettingsWindow(dialog: ThemeWindow) {
+        showProfileWindow(dialog)
+    }
+
     private var profileSending = false
     /** 화면을 다시 그린 뒤 보여 줄 안내 (recreate 하면 지금 화면의 안내는 사라짐) */
     private companion object { var profileNotice: String? = null }
@@ -763,9 +772,10 @@ abstract class SettingsActivity : Activity() {
         message: String,
         ok: String,
         danger: Boolean = false,
+        icon: Int = R.drawable.win_save,
         action: () -> Unit
     ) {
-        val dialog = ThemeWindow(this, title)
+        val dialog = ThemeWindow(this, icon, title)
         dialog.text(message)
         dialog.buttons("취소", ok, danger, action = action)
         showProfileWindow(dialog)
@@ -779,7 +789,7 @@ abstract class SettingsActivity : Activity() {
         done: (String) -> Unit
     ) {
         if (isFinishing || isDestroyed) return
-        val dialog = ThemeWindow(this, title)
+        val dialog = ThemeWindow(this, if (code) R.drawable.win_download else R.drawable.win_save, title)
         val input = dialog.input(hint, code).apply {
             inputType = InputType.TYPE_CLASS_TEXT or
                 (if (code) InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS else InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
@@ -857,7 +867,7 @@ abstract class SettingsActivity : Activity() {
     }
 
     internal fun profileCodeWindow(code: String) {
-        val dialog = ThemeWindow(this, "공유 코드")
+        val dialog = ThemeWindow(this, R.drawable.win_share, "공유 코드")
         dialog.codeBox(code)
         dialog.text("볼 수 있어요: 사냥·구매·위험 설정\n안 보여요: 버튼 위치, 키설정, 기기코드")
         dialog.buttons("닫기", "복사") {
@@ -891,7 +901,7 @@ abstract class SettingsActivity : Activity() {
     }
 
     internal fun profileSavedWindow(id: Int, name: String, share: String) {
-        val dialog = ThemeWindow(this, "저장했어요")
+        val dialog = ThemeWindow(this, R.drawable.win_check_circle, "저장했어요")
         dialog.name(name)
         if (share.isNotBlank()) dialog.codeBox(share)
         dialog.buttons("닫기", if (share.isBlank()) "공유 코드 만들기" else "공유 코드 보기") {
@@ -905,7 +915,7 @@ abstract class SettingsActivity : Activity() {
     }
 
     internal fun profileSaveWindow(items: List<SavedProfile>) {
-        val dialog = ThemeWindow(this, "프로필 저장", "${items.size}/3 사용 중")
+        val dialog = ThemeWindow(this, R.drawable.win_save, "프로필 저장", "${items.size}/3 사용 중")
         val format = SimpleDateFormat("yyyy.MM.dd", Locale.KOREA)
         for (id in 1..3) {
             val item = items.firstOrNull { it.id == id }
@@ -973,7 +983,7 @@ abstract class SettingsActivity : Activity() {
         mine: Boolean,
         apply: () -> Unit
     ) {
-        val dialog = ThemeWindow(this, name, "바뀌는 설정 ${changes.size}개")
+        val dialog = ThemeWindow(this, R.drawable.win_tune, name, "바뀌는 설정 ${changes.size}개")
         if (!mine && changes.isEmpty()) {
             dialog.text("바뀌는 설정이 없어요.")
             dialog.buttons(right = "확인")
@@ -1001,7 +1011,7 @@ abstract class SettingsActivity : Activity() {
     }
 
     internal fun profileMenuWindow(item: SavedProfile) {
-        val dialog = ThemeWindow(this, item.name)
+        val dialog = ThemeWindow(this, R.drawable.win_bookmark, item.name)
         dialog.action("불러오기", primary = true) {
             if (profileReady(load = true)) {
                 profileCall("profileGet", JSONObject().put("id", item.id)) {
@@ -1020,7 +1030,8 @@ abstract class SettingsActivity : Activity() {
                         "공유 끄기",
                         "공유를 끄면 지금 코드는 더 이상 쓸 수 없어요. 공유를 끌까요?",
                         "공유 끄기",
-                        danger = true
+                        danger = true,
+                        icon = R.drawable.win_link_off
                     ) {
                         profileShare(item.id, false)
                     }
@@ -1038,7 +1049,8 @@ abstract class SettingsActivity : Activity() {
                 "프로필 지우기",
                 "‘${item.name}’ 프로필을 지울까요? 지우면 되돌릴 수 없어요.",
                 "지우기",
-                danger = true
+                danger = true,
+                icon = R.drawable.win_delete
             ) {
                 profileCall("profileDelete", JSONObject().put("id", item.id)) {
                     Notice.show(this@SettingsActivity, "프로필을 지웠어요")
@@ -1060,7 +1072,7 @@ abstract class SettingsActivity : Activity() {
     }
 
     internal fun profileListWindow(items: List<SavedProfile>) {
-        val dialog = ThemeWindow(this, "내 프로필")
+        val dialog = ThemeWindow(this, R.drawable.win_folder_open, "내 프로필")
         val format = SimpleDateFormat("yyyy.MM.dd", Locale.KOREA)
         for (item in items) {
             val date = format.format(Date(item.savedAt))
@@ -1128,7 +1140,7 @@ abstract class SettingsActivity : Activity() {
         if (Profile.canUndo(this)) {
             button(body, "↩ 되돌리기") {
                 if (!profileReady(load = true)) return@button
-                profileConfirmWindow("되돌리기", "마지막으로 불러오기 전 설정으로 돌아가요.", "되돌리기") {
+                profileConfirmWindow("되돌리기", "마지막으로 불러오기 전 설정으로 돌아가요.", "되돌리기", icon = R.drawable.win_undo) {
                     if (profileReady(load = true)) {
                         profileFinished(Profile.undo(this), "이전 설정으로 돌아왔어요")
                     }
@@ -1187,6 +1199,16 @@ abstract class SettingsActivity : Activity() {
         setup.addView(sub("▶ 를 누르고 화면 녹화 창이 나오면 '전체 화면'을 허용해 주세요."))
     }
 
+    internal fun reportWindow(okLabel: String, send: (String) -> Unit) {
+        val dialog = ThemeWindow(this, R.drawable.win_report_problem, "문제 신고")
+        val et = dialog.input("어떤 문제였나요? (선택)", code = false, multiline = true)
+        dialog.buttons("취소", okLabel, dismissOnClick = false) {
+            send(et.text.toString())
+            dialog.dismiss()
+        }
+        showProfileWindow(dialog)
+    }
+
     /** 문제 신고 카드 (기록 탭) */
     protected fun addReportCard(okLabel: String) {
         // ---- 문제 신고 (모두) — 로그 관리 서버로 글자 로그만 (이미지·영상 X, 7일 보관) ----
@@ -1194,12 +1216,10 @@ abstract class SettingsActivity : Activity() {
             val fb = fold("문제 신고", open = true)
             fb.addView(sub("최근 기록(글자)만 관리자에게 보내요. 화면·영상은 보내지 않고, 7일 뒤 지워져요."))
             button(fb, "📤 문제 신고", primary = true) {
-                val et = android.widget.EditText(this).apply { hint = "어떤 문제였나요? (선택)"; val d = resources.displayMetrics.density; setPadding((16 * d).toInt(), (12 * d).toInt(), (16 * d).toInt(), (12 * d).toInt()) }
-                android.app.AlertDialog.Builder(this).setTitle("문제 신고").setView(et)
-                    .setPositiveButton(okLabel) { _, _ ->
-                        Notice.show(this, "보내는 중…")
-                        LogUpload.send(this, et.text.toString()) { _, msg -> ui.post { Notice.show(this, msg, long = true) } }
-                    }.setNegativeButton("취소", null).show()
+                reportWindow(okLabel) { message ->
+                    Notice.show(this, "보내는 중…")
+                    LogUpload.send(this, message) { _, msg -> ui.post { Notice.show(this, msg, long = true) } }
+                }
             }
         }
     }

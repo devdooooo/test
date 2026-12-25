@@ -28,9 +28,10 @@ import android.widget.ScrollView
 import android.widget.TextView
 import kotlin.math.roundToInt
 
-/** 두 앱의 설정 프로필 창 */
+/** 두 앱의 설정 창 */
 internal class ThemeWindow(
     private val activity: Activity,
+    icon: Int,
     title: String,
     description: String = ""
 ) : Dialog(activity) {
@@ -101,9 +102,13 @@ internal class ThemeWindow(
         setPadding(px(18), px(16), px(18), px(16))
 
         addView(ImageView(activity).apply {
-            setImageResource(activity.applicationInfo.icon)
+            // 창이 하는 일을 나타내는 흰 아이콘 (앱 아이콘은 색 띠와 비슷해 묻힘, Doo 12/25)
+            setImageResource(icon)
+            imageTintList = ColorStateList.valueOf(Color.WHITE)
+            background = shape(0x33FFFFFF, 12)
+            setPadding(px(8), px(8), px(8), px(8))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, LinearLayout.LayoutParams(px(34), px(34)).apply {
+        }, LinearLayout.LayoutParams(px(40), px(40)).apply {
             rightMargin = px(12)
         })
 
@@ -303,6 +308,43 @@ internal class ThemeWindow(
         })
     }
 
+    /** 세 칸씩 배치하고 긴 이름은 줄을 바꿔 표시 */
+    fun keyGrid(values: List<String>, selected: String, choose: (Int) -> Unit) {
+        values.indices.chunked(3).forEach { indices ->
+            val row = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                weightSum = 3f
+                isBaselineAligned = false
+            }
+            indices.forEachIndexed { column, index ->
+                val value = values[index]
+                val button = makeButton(value, value == selected, false) {
+                    choose(index)
+                    dismiss()
+                }.apply {
+                    isSelected = value == selected
+                    setPadding(px(4), px(10), px(4), px(10))
+                }
+                row.addView(button, LinearLayout.LayoutParams(0, wrap, 1f).apply {
+                    if (column > 0) leftMargin = px(6)
+                })
+            }
+            add(row, 6)
+        }
+    }
+
+    /** 여러 줄을 허용하는 목록 항목 */
+    fun option(value: String, action: () -> Unit) {
+        add(makeButton(value, false, false) {
+            action()
+            dismiss()
+        }.apply {
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            setPadding(px(14), px(12), px(14), px(12))
+            setLineSpacing(0f, 1.12f)
+        }, 8)
+    }
+
     fun actions(left: String, right: String, first: () -> Unit, second: () -> Unit) {
         val row = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -448,7 +490,7 @@ internal class ThemeWindow(
         add(row, 0)
     }
 
-    fun input(hintText: String, code: Boolean): EditText {
+    fun input(hintText: String, code: Boolean, multiline: Boolean = false): EditText {
         fun field(active: Boolean) = shape(tone.field, 12).apply {
             if (active) setStroke(px(2), tone.accent)
             else setStroke(px(1), tone.line)
@@ -457,13 +499,22 @@ internal class ThemeWindow(
         val view = EditText(activity).apply {
             hint = hintText
             contentDescription = hintText
-            setSingleLine()
+            if (multiline) {
+                setSingleLine(false)
+                minLines = 3
+            } else {
+                setSingleLine()
+            }
             textSize = if (code) 22f else 15f
             setTextColor(tone.text)
             setHintTextColor(tone.sub)
             if (android.os.Build.VERSION.SDK_INT >= 29) textCursorDrawable = shape(tone.accent, 1).apply { setSize(px(2), 0) }
-            minHeight = px(52)
-            gravity = if (code) Gravity.CENTER else Gravity.START or Gravity.CENTER_VERTICAL
+            if (!multiline) minHeight = px(52)
+            gravity = when {
+                code -> Gravity.CENTER
+                multiline -> Gravity.START or Gravity.TOP
+                else -> Gravity.START or Gravity.CENTER_VERTICAL
+            }
             background = StateListDrawable().apply {
                 addState(intArrayOf(android.R.attr.state_pressed), field(true))
                 addState(intArrayOf(android.R.attr.state_focused), field(true))

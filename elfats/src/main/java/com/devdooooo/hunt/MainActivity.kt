@@ -261,9 +261,16 @@ class MainActivity : SettingsActivity() {
 
         selectTab(p.lastTab.coerceIn(0, tabs.size - 1))
 
-        if (p.fieldNotice) android.app.AlertDialog.Builder(this).setTitle("사냥터 설정이 바뀌었어요")
-            .setMessage("'필드'가 없어지고 '일반'으로 바뀌었어요.\n\n1. 축순 기억 목록 첫 줄을 던전 입구로 바꿔 주세요.\n2. 사냥 설정에서 ATS 장소를 확인해 주세요.")
-            .setPositiveButton("확인") { _, _ -> p.fieldNotice = false; selectTab(2) }.show()
+        if (p.fieldNotice) {
+            val dialog = ThemeWindow(this, R.drawable.win_place, "사냥터 설정이 바뀌었어요")
+            dialog.text("'필드'가 없어지고 '일반'으로 바뀌었어요.\n\n1. 축순 기억 목록 첫 줄을 던전 입구로 바꿔 주세요.\n2. 사냥 설정에서 ATS 장소를 확인해 주세요.")
+            dialog.buttons(right = "확인", dismissOnClick = false) {
+                p.fieldNotice = false
+                selectTab(2)
+                dialog.dismiss()
+            }
+            showSettingsWindow(dialog)
+        }
     }
 
     override val subtitle = "리니지 클래식 요정 ATS 사냥"

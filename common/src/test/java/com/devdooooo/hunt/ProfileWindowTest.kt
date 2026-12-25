@@ -54,7 +54,7 @@ class ProfileWindowTest {
         idle()
         val current = ShadowDialog.getLatestDialog()
         check(current is ThemeWindow && current.isShowing) {
-            "프로필 창이 열리지 않았어요"
+            "ThemeWindow가 열리지 않았어요"
         }
         return current
     }
@@ -77,6 +77,22 @@ class ProfileWindowTest {
     }
 
     private fun input() = page.all(root()).filterIsInstance<EditText>().single()
+
+    private fun openKeys(save: (Key) -> Unit = {}) {
+        val method = SettingsActivity::class.java.getDeclaredMethod(
+            "pickKeyFrom", Spot::class.java, Function1::class.java
+        )
+        method.isAccessible = true
+        method.invoke(activity, Spot.values().first(), save)
+    }
+
+    private fun openInstall(reason: String? = "업데이트 설치를 완료하지 못했어요") {
+        val method = SettingsActivity::class.java.getDeclaredMethod(
+            "installHelp", String::class.java
+        )
+        method.isAccessible = true
+        method.invoke(activity, reason)
+    }
 
     private fun redError(message: String) {
         val error = page.all(root()).filterIsInstance<TextView>().single {
@@ -278,6 +294,115 @@ class ProfileWindowTest {
     }
 
     @Test
+    fun keyWindowSelectAndCancel() {
+        val saved = mutableListOf<Key>()
+        val key = Key.values().first { it != Key.POS }
+
+        openKeys { saved.add(it) }
+        val first = dialog()
+        val buttons = page.all(root()).filterIsInstance<TextView>().filter {
+            it.hasOnClickListeners() && it.text.toString() != "닫기"
+        }
+        check(buttons.map { it.text.toString() } == Key.values().map { it.label })
+
+        val method = SettingsActivity::class.java.getDeclaredMethod(
+            "keyText", Spot::class.java
+        )
+        method.isAccessible = true
+        val selected = method.invoke(activity, Spot.values().first()) as String
+        buttons.forEach {
+            check(it.isSelected == (it.text.toString() == selected))
+        }
+
+        tapRow(key.label)
+        check(!first.isShowing && saved == listOf(key))
+
+        openKeys { saved.add(it) }
+        val second = dialog()
+        tap("닫기")
+        check(!second.isShowing && saved == listOf(key))
+
+        openKeys { saved.add(it) }
+        val third = dialog()
+        third.onBackPressed()
+        idle()
+        check(!third.isShowing && saved == listOf(key))
+    }
+
+    @Test
+    fun installWindowOpensSettingsAndCloses() {
+        val reason = "설치 권한을 확인해 주세요"
+        openInstall(reason)
+        val first = dialog()
+        check("설치가 안 될 때" in texts())
+        check(reason in texts())
+        listOf("①", "②", "③", "④", "⑤").forEach { number ->
+            check(texts().count { it.startsWith(number) } == 1)
+        }
+
+        tapRow("②")
+        check(!first.isShowing)
+        val intent = Shadows.shadowOf(activity).nextStartedActivity
+        check(intent?.action == android.provider.Settings.ACTION_SECURITY_SETTINGS)
+
+        openInstall(null)
+        val second = dialog()
+        check(reason !in texts())
+        tap("닫기")
+        check(!second.isShowing)
+        check(Shadows.shadowOf(activity).nextStartedActivity == null)
+    }
+
+    @Test
+    fun reportWindowSendsOriginalTextOnlyOnConfirm() {
+        val sent = mutableListOf<String>()
+        val message = "  첫 줄\n두 번째 줄  "
+
+        activity.reportWindow("보내기") { sent.add(it) }
+        val first = dialog()
+        check("문제 신고" in texts())
+        check(input().hint.toString() == "어떤 문제였나요? (선택)")
+        check(input().inputType and android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0)
+        input().setText(message)
+        tap("취소")
+        check(!first.isShowing && sent.isEmpty())
+
+        activity.reportWindow("보내기") { sent.add(it) }
+        val second = dialog()
+        input().setText(message)
+        second.onBackPressed()
+        idle()
+        check(!second.isShowing && sent.isEmpty())
+
+        activity.reportWindow("보내기") { sent.add(it) }
+        val third = dialog()
+        input().setText(message)
+        tap("보내기")
+        check(!third.isShowing && sent == listOf(message))
+
+        activity.reportWindow("신고") { sent.add(it) }
+        val fourth = dialog()
+        tap("신고")
+        check(!fourth.isShowing && sent == listOf(message, ""))
+    }
+
+    @Test
+    fun settingsWindowsReplacePreviousWindow() {
+        openKeys()
+        val keys = dialog()
+        openInstall()
+        val install = dialog()
+        check(!keys.isShowing && install.isShowing)
+
+        activity.reportWindow("보내기") {}
+        val report = dialog()
+        check(!install.isShowing && report.isShowing)
+
+        activity.profileListWindow(items)
+        check(dialog().isShowing && !report.isShowing)
+    }
+
+    @Test
     fun replacingWindowClosesPrevious() {
         activity.profileListWindow(items)
         val first = dialog()
@@ -385,6 +510,36 @@ class ProfileWindowTest {
             }
         }
 
+        if (name == "keys" || name == "install") {
+            val options = page.all(scroll).filterIsInstance<TextView>().filter {
+                it.hasOnClickListeners()
+            }
+            check(options.size == if (name == "keys") Key.values().size else 5)
+            for (option in options) {
+                check(option.height >= px(48)) {
+                    "$name/$device ${option.text} 항목 높이가 작아요."
+                }
+                val layout = checkNotNull(option.layout)
+                check(layout.height <= option.height - option.paddingTop - option.paddingBottom + 1) {
+                    "$name/$device ${option.text} 글자가 잘려요."
+                }
+                check(layout.getLineEnd(layout.lineCount - 1) == option.text.length)
+                for (line in 0 until layout.lineCount) {
+                    check(layout.getEllipsisCount(line) == 0)
+                    check(layout.getLineWidth(line) <=
+                        option.width - option.paddingLeft - option.paddingRight + 1) {
+                        "$name/$device ${option.text} 글자가 칸을 벗어나요."
+                    }
+                }
+            }
+            if (name == "keys") {
+                options.chunked(3).forEach { row ->
+                    check(row.all { it.parent === row.first().parent })
+                    check((row.first().parent as ViewGroup).childCount == row.size)
+                }
+            }
+        }
+
         if (name == "preview_long") {
             check(scroll.getChildAt(0).height > scroll.height)
             val before = footer.top
@@ -465,6 +620,15 @@ class ProfileWindowTest {
     private fun pictures(device: String) {
         cardPicture(device)
 
+        openKeys()
+        picture("keys", device, "닫기")
+
+        openInstall()
+        picture("install", device, "닫기")
+
+        activity.reportWindow("보내기") {}
+        picture("report", device, "취소", "보내기")
+
         activity.profileSaveWindow(items)
         picture("save", device, "닫기")
 
@@ -534,14 +698,14 @@ class ProfileWindowTest {
         activity.profileConfirmWindow(
             "프로필 지우기",
             "‘평소 사냥’ 프로필을 지울까요? 지우면 되돌릴 수 없어요.",
-            "지우기", true
+            "지우기", true, R.drawable.win_delete
         ) {}
         picture("delete", device, "취소", "지우기")
 
         activity.profileConfirmWindow(
             "공유 끄기",
             "공유를 끄면 지금 코드는 더 이상 쓸 수 없어요. 공유를 끌까요?",
-            "공유 끄기", true
+            "공유 끄기", true, R.drawable.win_link_off
         ) {}
         picture("share_off", device, "취소", "공유 끄기")
     }
