@@ -27,6 +27,82 @@ object App : AppSpec {
     override val reportSendsVideo = true
     override val emptyReportHunt = "사냥"
 
+    override val profileButtons: Map<String, IntRange?> = buildMap {
+        for (s in Stock.values()) {
+            put("st_tab_${s.name}", 1..3)
+            put("st_slot_${s.name}", 5..12)
+        }
+    }
+
+    override val profileItems: List<ProfItem> by lazy {
+        buildList {
+            addAll(commonProfileItems(500))
+            add(profNum(Prefs::pcDungeon, "PC방 사냥터", Prefs.PC_DUNGEONS.indices)
+                .copy(show = { Prefs.PC_DUNGEONS.getOrNull(it)?.name ?: "$it" }))
+            add(profNum(Prefs::portalDungeon, "일그러짐 사냥터", Prefs.PORTAL_DUNGEONS.indices)
+                .copy(
+                    set = { p, v ->
+                        p.portalDungeon = v
+                        p.huntAbyss = v == 1
+                    },
+                    show = { Prefs.PORTAL_DUNGEONS.getOrNull(it) ?: "$it" },
+                    allowed = { p, v -> !Prefs.placeBlocked(v, p.lastLevel) }
+                ))
+
+            add(profSwitch(Prefs::soulOn, "소울"))
+            add(profSwitch(Prefs::healOn, "힐"))
+            add(profSwitch(Prefs::partyOn, "어스 파티"))
+            add(profSwitch(Prefs::refillOn, "출발 전 회복"))
+            add(profSwitch(Prefs::debuffOn, "디버프 감지"))
+            add(profSwitch(Prefs::dmgOn, "무기 손상 확인"))
+            add(profSwitch(Prefs::townOn, "마을 정리"))
+            add(profSwitch(Prefs::silverArrow, "은 화살"))
+            add(profNum(Prefs::arrowMin, "귀환 화살", 0..99999, "발"))
+            add(profNum(Prefs::arrowIdleSec, "화살 멈추면 텔레포트", 0..120, "초"))
+            add(profNum(Prefs::huntMaxMin, "최대 사냥 시간", 0..600, "분"))
+            add(profNum(Prefs::refillHp, "출발 HP", 0..100, "%"))
+            add(profNum(Prefs::refillMp, "출발 MP", 0..100, "%"))
+            add(profNum(Prefs::refillMin, "출발 전 최대 대기", 1..30, "분"))
+            add(profNum(Prefs::mpCombo, "소울 조합", 0..1)
+                .copy(show = { if (it == 0) "소울 + 힐 2번" else "소울 + 익힐" }))
+            add(profNum(Prefs::soulGhealSec, "소울 후 익힐", 0..30, "초"))
+            add(profNum(Prefs::soulHealSec, "소울 후 힐", 0..30, "초"))
+            add(profNum(Prefs::soulLowMp, "소울 낮은 MP", 0..100, "%"))
+            add(profNum(Prefs::soulLowSec, "낮은 MP 소울 간격", 5..600, "초"))
+            add(profNum(Prefs::soulHighMp, "소울 높은 MP", 0..100, "%"))
+            add(profNum(Prefs::soulHighSec, "높은 MP 소울 간격", 5..600, "초"))
+            add(profNum(Prefs::soulSec, "소울 기본 간격", 5..600, "초"))
+            add(profNum(Prefs::soulMinHp, "소울 최소 HP", 0..100, "%"))
+            add(profNum(Prefs::healMp, "힐 MP", 0..100, "%"))
+            add(profNum(Prefs::healHp, "힐 HP", 0..100, "%"))
+            add(profNum(Prefs::healSec, "힐 간격", 1..600, "초"))
+            add(profNum(Prefs::debuffMode, "디버프 대처", 0..1)
+                .copy(show = { if (it == 0) "바로 귀환" else "텔레포트 후 리무브" }))
+            add(profNum(Prefs::debuffWaitMin, "디버프 최대 대기", 1..60, "분"))
+            add(profNum(Prefs::dmgSec, "무기 손상 확인 간격", 30..600, "초"))
+            add(profNum(Prefs::dmgMin, "수리할 손상도", 1..99))
+            add(profNum(Prefs::partyWaitSec, "어스 파티 대기", 5..300, "초"))
+            add(profNum(Prefs::buyWaferCnt, "와퍼 구매", 1..9999, "개"))
+            add(profNum(Prefs::shopGap, "상점 대기", 300..10000, "ms"))
+
+            add(profSwitch("sellNalppa", "날빠 판매",
+                { it.isOn(Spot.SELL_NALPPA) }, { p, v -> p.setOn(Spot.SELL_NALPPA, v) }))
+            add(profSwitch("sellMamul", "마물의 기운 판매",
+                { it.isOn(Spot.SELL_MAMUL) }, { p, v -> p.setOn(Spot.SELL_MAMUL, v) }))
+
+            for (s in Stock.values()) {
+                val max = if (s == Stock.ARROW) 99999 else BIUS_MAX
+                val unit = if (s == Stock.ARROW) "발" else "개"
+                add(profSwitch("buyOn_${s.name}", "${s.label} 구매",
+                    { it.buyOn(s) }, { p, v -> p.setBuyOn(s, v) }))
+                add(profNum("st_less_${s.name}", "${s.label} 구매 기준", 0..99999, "$unit 미만",
+                    { it.stLess(s) }, { p, v -> p.setStLess(s, v) }))
+                add(profNum("st_keep_${s.name}", "${s.label} 유지", 1..max, unit,
+                    { it.stKeep(s) }, { p, v -> p.setStKeep(s, v) }))
+            }
+        }
+    }
+
     override fun liveItems(p: Prefs): List<LiveItem> = buildList {
         addAll(commonLiveItems())
         huntTimeItems()

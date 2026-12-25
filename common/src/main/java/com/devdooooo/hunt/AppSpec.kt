@@ -64,6 +64,12 @@ interface AppSpec {
     /** 위치 편집: 공통에 없는 묶음의 안내 글 */
     fun groupHelp(g: Group): String? = null
 
+    /** 프로필로 공유할 설정 */
+    val profileItems: List<ProfItem> get() = emptyList()
+
+    /** 내 프로필에만 저장할 버튼 설정. null은 켜기·끄기 */
+    val profileButtons: Map<String, IntRange?> get() = emptyMap()
+
     /** 사냥 중 바꿀 수 있는 설정 */
     fun liveItems(p: Prefs): List<LiveItem> = emptyList()
 }

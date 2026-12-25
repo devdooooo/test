@@ -57,6 +57,7 @@ class MainActivity : SettingsActivity() {
         // ---- 사용 순서 ----
         val guide = fold("사용 순서")
         guide.addView(sub("1. '퍼플 버튼' 탭에서 버튼을 정해요.\n2. 축순 기억 목록 첫 줄에 사냥터를 저장해요.\n   이름이 '##버땅12시'가 아니면 [위치] › 📷 로 등록해요.\n3. 퍼플 게임 화면에서 ▶ 를 눌러요.\n4. 멈출 때는 ■ 또는 볼륨 다운 키를 눌러요.\n\n사냥 순서\n마을 정리 → 입장 → ATS 사냥 → 귀환 → 반복\nATS 시간이 끝나면 말하는 섬 여관에서 멈추고, 사망하면 잠시 뒤 다시 시작해요."))
+        addProfileCard()
         addLicenseCard()
 
         // ===== 탭 2: 퍼플 버튼 =====

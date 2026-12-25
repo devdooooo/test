@@ -16,6 +16,42 @@ object App : AppSpec {
     override val startOnFirstFrame = true
     override val homeKeys = listOf(listOf(Spot.BER, Spot.RETURN), listOf(Spot.INN_KEY))
 
+    override val profileButtons: Map<String, IntRange?> = mapOf(
+        "slotTab" to (1..3),
+        "potionTab" to (1..3),
+        "intSetIs2" to null,
+        "tpMagic" to null
+    )
+
+    override val profileItems: List<ProfItem> by lazy {
+        commonProfileItems(1000) + listOf(
+            profSwitch(Prefs::huntAbyss, "심연 사냥"),
+            profNum(Prefs::mpReturn, "귀환 MP", 0..90, "%"),
+            profNum(Prefs::berHp, "긴급 귀환 HP", 10..99, "%"),
+            profNum(Prefs::mpFull, "출발 MP", 50..100, "%"),
+            profNum(Prefs::restMaxMin, "최대 회복 시간", 1..120, "분"),
+            profSwitch(Prefs::atsOffBeforeReturn, "귀환 전 ATS 끄기"),
+            profNum(Prefs::teleIdleSec, "MP 안 줄면 텔레포트", 1..60, "초"),
+            profNum(Prefs::teleMaxSec, "텔레포트 최대 간격", 0..600, "초"),
+            profSwitch(Prefs::turnUndead, "턴 언데드"),
+            profNum(Prefs::tuGapMs, "턴 언데드 간격", 500..10000, "ms"),
+            profSwitch(Prefs::sellNalppa, "날빠 판매"),
+            profSwitch(Prefs::sellMamul, "마물의 기운 판매"),
+            profNum(Prefs::buffGap, "세트·버프 간격", 300..10000, "ms"),
+            profSwitch(Prefs::potionOn, "파란물약"),
+            profNum(Prefs::buyGap, "방 대여 후 터치 간격", 300..10000, "ms"),
+            profSwitch(Prefs::autoBuy, "축순 구매"),
+            profNum(Prefs::scrollMin, "축순 구매 기준", 0..99999, "개 미만"),
+            profNum(Prefs::buyCount, "축순 유지", 1..9999, "개"),
+            profSwitch(Prefs::tpOn, "순간이동 주문서 구매"),
+            profNum(Prefs::tpMin, "순간이동 주문서 구매 기준", 0..99999, "개 미만"),
+            profNum(Prefs::tpKeep, "순간이동 주문서 유지", 1..999, "개"),
+            profSwitch(Prefs::retOn, "귀환 주문서 구매"),
+            profNum(Prefs::retMin, "귀환 주문서 구매 기준", 0..99999, "개 미만"),
+            profNum(Prefs::retKeep, "귀환 주문서 유지", 1..999, "개")
+        )
+    }
+
     override fun liveItems(p: Prefs): List<LiveItem> = buildList {
         addAll(commonLiveItems())
         huntTimeItems()

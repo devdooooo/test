@@ -2,6 +2,14 @@ package com.devdooooo.hunt
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.text.InputFilter
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -78,6 +86,7 @@ abstract class SettingsActivity : Activity() {
             recreate()
             return
         }
+        profileNotice?.let { profileNotice = null; Notice.show(this, it) }
         OtherBar.use(this)
         if (!isA11yOn()) setupFold.show(true)   // 아직 할 설정이 있으면 접어 두었어도 보이게
         refresh()
@@ -699,6 +708,280 @@ abstract class SettingsActivity : Activity() {
         setContentView(outer)
         root = pages[0]
         return header
+    }
+
+    // ---- 설정 프로필 ----
+    private data class SavedProfile(val id: Int, val name: String, val savedAt: Long, val share: String)
+
+    private var profileSending = false
+    /** 화면을 다시 그린 뒤 보여 줄 안내 (recreate 하면 지금 화면의 안내는 사라짐) */
+    private companion object { var profileNotice: String? = null }
+
+    private fun profileReady(load: Boolean = false): Boolean {
+        when {
+            profileSending -> Notice.show(this, "잠시만 기다려 주세요")
+            load && Profile.busy() -> Notice.show(this, "사냥을 멈춘 뒤 불러와 주세요")
+            else -> return true
+        }
+        return false
+    }
+
+    private fun profileCall(op: String, fields: JSONObject = JSONObject(), done: (JSONObject) -> Unit) {
+        if (!profileReady()) return
+        profileSending = true
+        Notice.show(this, "잠시만 기다려 주세요")
+        Thread {
+            val result = Profile.call(applicationContext, op, fields)
+            ui.post {
+                profileSending = false
+                if (isFinishing || isDestroyed) return@post
+                if (result.optBoolean("ok")) done(result)
+                else Notice.show(this, result.optString("msg").ifBlank { "프로필을 처리하지 못했어요" }, true)
+            }
+        }.start()
+    }
+
+    private fun profileConfirm(title: String, message: String, ok: String, action: () -> Unit) {
+        AlertDialog.Builder(this).setTitle(title).setMessage(message)
+            .setPositiveButton(ok) { _, _ -> action() }
+            .setNegativeButton("취소", null).show()
+    }
+
+    private fun profileInput(title: String, hint: String, ok: String, code: Boolean = false,
+                             done: (String) -> Unit) {
+        val input = EditText(this).apply {
+            this.hint = hint
+            setSingleLine()
+            inputType = InputType.TYPE_CLASS_TEXT or
+                (if (code) InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS else InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+            if (!code) filters = arrayOf(InputFilter.LengthFilter(20))
+            setPadding(px(20), px(12), px(20), px(12))
+        }
+        val dialog = AlertDialog.Builder(this).setTitle(title).setView(input)
+            .setPositiveButton(ok, null).setNegativeButton("취소", null).show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            var value = input.text.toString().trim()
+            if (code) {
+                value = value.replace("-", "").uppercase(Locale.ROOT)
+                if (!value.matches(Regex("[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}"))) {
+                    input.error = "공유 코드 8자리를 확인해 주세요"
+                    return@setOnClickListener
+                }
+                value = value.take(4) + "-" + value.drop(4)
+            } else if (value.isBlank()) {
+                input.error = "이름을 입력해 주세요"
+                return@setOnClickListener
+            }
+            dialog.dismiss()
+            done(value)
+        }
+    }
+
+    private fun profileList(done: (List<SavedProfile>) -> Unit) {
+        profileCall("profileList") { result ->
+            val array = result.optJSONArray("items")
+            if (array == null) {
+                Notice.show(this, "프로필 목록을 읽지 못했어요")
+                return@profileCall
+            }
+            val items = buildList {
+                for (i in 0 until array.length()) {
+                    val obj = array.optJSONObject(i) ?: continue
+                    val id = obj.optInt("id")
+                    if (id in 1..3) add(SavedProfile(id, obj.optString("name"),
+                        obj.optLong("savedAt"), obj.optString("share")))
+                }
+            }
+            done(items)
+        }
+    }
+
+    private fun profileCode(code: String) {
+        if (code.isBlank()) {
+            Notice.show(this, "공유 코드를 받지 못했어요")
+            return
+        }
+        AlertDialog.Builder(this).setTitle("공유 코드")
+            .setMessage("$code\n\n코드를 아는 사람은 이 프로필의 사냥·구매·위험 설정을 볼 수 있어요. 버튼 위치, 키설정, 기기코드는 보이지 않아요.")
+            .setPositiveButton("복사") { _, _ ->
+                val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("공유 코드", code))
+                Notice.show(this, "공유 코드를 복사했어요")
+            }.setNegativeButton("닫기", null).show()
+    }
+
+    private fun profileShare(id: Int, on: Boolean) {
+        profileCall("profileShare", JSONObject().put("id", id).put("on", on)) {
+            if (on) profileCode(it.optString("share"))
+            else Notice.show(this, "공유를 껐어요")
+        }
+    }
+
+    private fun profileSave(id: Int, name: String) {
+        if (!profileReady()) return
+        val fields = JSONObject().put("id", id).put("name", name)
+            .put("shared", Profile.shared(p)).put("buttons", Profile.buttons(this))
+        profileCall("profileSave", fields) { result ->
+            val savedId = result.optInt("id")
+            val share = result.optString("share")
+            if (savedId !in 1..3) {
+                Notice.show(this, "저장한 프로필 번호를 확인하지 못했어요")
+                return@profileCall
+            }
+            AlertDialog.Builder(this).setTitle("저장했어요")
+                .setMessage(if (share.isBlank()) name else "$name\n\n공유 코드  $share")
+                .setPositiveButton(if (share.isBlank()) "공유 코드 만들기" else "공유 코드 보기") { _, _ ->
+                    if (share.isBlank()) profileShare(savedId, true) else profileCode(share)
+                }.setNegativeButton("닫기", null).show()
+        }
+    }
+
+    private fun profileSaveMenu() {
+        profileList { items ->
+            val canAdd = items.size < 3
+            val labels = buildList {
+                if (canAdd) add("새로 저장")
+                for (item in items) add("${item.name}에 덮어쓰기")
+            }
+            AlertDialog.Builder(this).setTitle("프로필 저장 (${items.size}/3)")
+                .setItems(labels.toTypedArray()) { _, index ->
+                    if (canAdd && index == 0) {
+                        profileInput("새 프로필", "이름을 입력해 주세요 (최대 20자)", "저장") {
+                            profileSave(0, it)
+                        }
+                    } else {
+                        val item = items[index - (if (canAdd) 1 else 0)]
+                        val extra = if (item.share.isEmpty()) "" else "\n공유 코드는 그대로 유지돼요."
+                        profileConfirm("프로필 덮어쓰기", "‘${item.name}’에 지금 설정을 덮어쓸까요?$extra", "덮어쓰기") {
+                            profileSave(item.id, item.name)
+                        }
+                    }
+                }.setNegativeButton("취소", null).show()
+        }
+    }
+
+    private fun profileFinished(ok: Boolean, message: String) {
+        if (ok) {
+            profileNotice = message
+            recreate()
+        } else if (Profile.busy()) {
+            Notice.show(this, "사냥을 멈춘 뒤 불러와 주세요")
+        } else {
+            Notice.show(this, "설정을 저장하지 못했어요. 다시 시도해 주세요")
+        }
+    }
+
+    private fun profilePreview(result: JSONObject, mine: Boolean) {
+        if (!profileReady(load = true)) return
+        val shared = result.optJSONObject("shared")
+        val buttons = if (mine) result.optJSONObject("buttons") else null
+        if (shared == null || (mine && buttons == null)) {
+            Notice.show(this, "프로필 내용을 읽지 못했어요")
+            return
+        }
+        val changes = Profile.changes(p, shared)
+        val name = result.optString("name")
+        if (!mine && changes.isEmpty()) {
+            AlertDialog.Builder(this).setTitle(name).setMessage("바뀌는 설정이 없어요.")
+                .setPositiveButton("확인", null).show()
+            return
+        }
+        val message = buildString {
+            if (changes.isEmpty()) append("사냥·구매·위험 설정은 지금과 같아요.")
+            else append(changes.joinToString("\n") { "${it.label}: ${it.from} → ${it.to}" })
+            append("\n\n")
+            if (mine) {
+                append("버튼 위치와 키설정도 저장할 때로 돌아가요.")
+                append("\n진동, 소리, 퍼플 화면에서만 실행 설정도 함께 불러와요.")
+            } else {
+                append("버튼 위치와 키설정은 바뀌지 않아요.")
+            }
+        }
+        profileConfirm(name, message, "적용") {
+            if (profileReady(load = true)) {
+                profileFinished(Profile.apply(this, shared, buttons), "설정을 불러왔어요")
+            }
+        }
+    }
+
+    private fun profileMenu(item: SavedProfile) {
+        val sharing = item.share.isNotEmpty()
+        val actions = buildList<Pair<String, () -> Unit>> {
+            add("불러오기" to {
+                if (profileReady(load = true)) {
+                    profileCall("profileGet", JSONObject().put("id", item.id)) {
+                        profilePreview(it, true)
+                    }
+                }
+            })
+            if (sharing) {
+                add("공유 코드 보기" to { profileCode(item.share) })
+                add("공유 끄기" to {
+                    profileConfirm("공유 끄기", "공유를 끄면 지금 코드는 더 이상 쓸 수 없어요. 공유를 끌까요?", "공유 끄기") {
+                        profileShare(item.id, false)
+                    }
+                })
+            } else {
+                add("공유 코드 만들기" to { profileShare(item.id, true) })
+            }
+            add("지우기" to {
+                profileConfirm("프로필 지우기", "‘${item.name}’ 프로필을 지울까요? 지우면 되돌릴 수 없어요.", "지우기") {
+                    profileCall("profileDelete", JSONObject().put("id", item.id)) {
+                        Notice.show(this@SettingsActivity, "프로필을 지웠어요")
+                    }
+                }
+            })
+        }
+        AlertDialog.Builder(this).setTitle(item.name)
+            .setItems(actions.map { it.first }.toTypedArray()) { _, i -> actions[i].second() }
+            .setNegativeButton("닫기", null).show()
+    }
+
+    private fun profileLoadMenu() {
+        profileList { items ->
+            if (items.isEmpty()) {
+                Notice.show(this, "아직 저장한 프로필이 없어요")
+                return@profileList
+            }
+            val format = SimpleDateFormat("yyyy.MM.dd", Locale.KOREA)
+            val labels = items.map {
+                val date = format.format(Date(it.savedAt))
+                "${it.name} · $date" + if (it.share.isNotEmpty()) " · 공유 중" else ""
+            }
+            AlertDialog.Builder(this).setTitle("내 프로필 불러오기")
+                .setItems(labels.toTypedArray()) { _, i -> profileMenu(items[i]) }
+                .setNegativeButton("취소", null).show()
+        }
+    }
+
+    protected fun addProfileCard() {
+        val body = fold("설정 프로필", open = false) { "저장 · 불러오기 · 공유" }
+        button(body, "프로필 저장", primary = true) {
+            if (profileReady()) profileSaveMenu()
+        }
+        button(body, "내 프로필 불러오기") {
+            if (profileReady()) profileLoadMenu()
+        }
+        button(body, "공유 코드로 불러오기") {
+            if (!profileReady(load = true)) return@button
+            profileInput("공유 코드로 불러오기", "XXXX-XXXX", "불러오기", code = true) { code ->
+                if (profileReady(load = true)) {
+                    profileCall("profileRead", JSONObject().put("share", code)) {
+                        profilePreview(it, false)
+                    }
+                }
+            }
+        }
+        if (Profile.canUndo(this)) {
+            button(body, "되돌리기") {
+                if (!profileReady(load = true)) return@button
+                profileConfirm("되돌리기", "마지막으로 불러오기 전 설정으로 돌아가요.", "되돌리기") {
+                    if (profileReady(load = true)) {
+                        profileFinished(Profile.undo(this), "이전 설정으로 돌아왔어요")
+                    }
+                }
+            }
+        }
     }
 
     private lateinit var licCard: LinearLayout
