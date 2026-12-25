@@ -95,8 +95,7 @@ class LivePanel(private val svc: TapService) {
     }
 
     private fun ready(): Boolean =
-        svc.hunter.huntReady &&
-            svc.hunter.huntGuard != null &&
+        ((svc.hunter.huntReady && svc.hunter.huntGuard != null) || svc.hunter.restReady) &&
             (CaptureService.reading?.hp ?: 0) > 3 &&
             !svc.liveHidden
 
@@ -106,7 +105,7 @@ class LivePanel(private val svc: TapService) {
         } else {
             open = true
             if (!ready()) {
-                Notice.show(svc, "사냥이 시작되면 설정 창이 열려요")
+                Notice.show(svc, App.liveWait)
             }
             sync()
         }

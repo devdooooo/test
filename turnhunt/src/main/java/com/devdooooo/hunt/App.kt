@@ -8,6 +8,7 @@ object App : AppSpec {
     override val title = "두두 턴사냥"
     override val hunt = "턴사냥"
     override val unit = "턴"
+    override val liveWait = "사냥하거나 여관에서 MP를 채울 때 설정 창이 열려요"
     override val barColor = 0xFF51CF66.toInt()   // 녹색 (Doo 12/22)
     override val otherId = "elfats"
     override val otherHunt = "ATS 매니저"
@@ -25,12 +26,17 @@ object App : AppSpec {
 
     override val profileItems: List<ProfItem> by lazy {
         commonProfileItems(1000) + listOf(
-            profSwitch(Prefs::huntAbyss, "심연 사냥"),
+            profNum(Prefs::pcDungeon, "PC방 사냥터", 0..4).copy(
+                show = { v -> HuntPlaces.PC[v].name }
+            ),
+            profNum(Prefs::portalDungeon, "일그러짐 사냥터", 0..4).copy(
+                show = { v -> HuntPlaces.PORTAL[v] },
+                allowed = { p, v -> !HuntPlaces.blocked(v, p.lastLevel) }
+            ),
             profNum(Prefs::mpReturn, "귀환 MP", 0..90, "%"),
             profNum(Prefs::berHp, "긴급 귀환 HP", 10..99, "%"),
             profNum(Prefs::mpFull, "출발 MP", 50..100, "%"),
             profNum(Prefs::restMaxMin, "최대 회복 시간", 1..120, "분"),
-            profSwitch(Prefs::atsOffBeforeReturn, "귀환 전 ATS 끄기"),
             profNum(Prefs::teleIdleSec, "MP 안 줄면 텔레포트", 1..60, "초"),
             profNum(Prefs::teleMaxSec, "텔레포트 최대 간격", 0..600, "초"),
             profSwitch(Prefs::turnUndead, "턴 언데드"),
@@ -67,8 +73,9 @@ object App : AppSpec {
         ).copy(group = LiveGroup.DANGER))
         add(liveToggle("턴 언데드",
             get = { it.turnUndead }, set = { q, v -> q.turnUndead = v }
-        ).copy(group = LiveGroup.ETC))
+        ).copy(group = LiveGroup.ASSIST))
 
+        val modeIndex = size
         add(LiveItem(
             "던전", false,
             LiveKind.Pick(listOf("일반 · 축순", "PC방 · 오라클")),
@@ -78,10 +85,21 @@ object App : AppSpec {
         ))
         add(LiveItem(
             "사냥터", false,
-            LiveKind.Pick(listOf("버림받은 자들의 땅", "버림받은 자들의 땅:심연")),
-            { if (it.huntAbyss) 1 else 0 },
-            { q, i -> q.huntAbyss = i == 1 },
-            group = LiveGroup.PLACE
+            LiveKind.Pick(HuntPlaces.PC.map { it.name }),
+            { it.pcDungeon },
+            { q, i -> q.pcDungeon = i },
+            group = LiveGroup.PLACE,
+            visible = { d -> d[modeIndex] == 1 },
+            dependsOn = modeIndex
+        ))
+        add(LiveItem(
+            "사냥터", false,
+            LiveKind.Pick(HuntPlaces.PORTAL) { q, i -> !HuntPlaces.blocked(i, q.lastLevel) },
+            { it.portalDungeon },
+            { q, i -> q.portalDungeon = i },
+            group = LiveGroup.PLACE,
+            visible = { d -> d[modeIndex] == 0 },
+            dependsOn = modeIndex
         ))
         add(liveNum("출발 MP", 50, 100, unit = "%", now = false,
             get = { it.mpFull }, set = { q, v -> q.mpFull = v }

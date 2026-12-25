@@ -17,11 +17,12 @@ import kotlin.math.abs
  *   [이동] 축순 키(F6) → 목록에서 '##버땅12시' 찾기 → 노멀존 확인
  *   [입장] 공간의 일그러짐 → '버림받은 자들의 땅' → '발을 내딛는다' → 전투존 확인
  *   [사냥] ATS 켜기 → MP·HP·존·ATS 감시
- *   [귀환] (ATS 끄기) → 여관열쇠 키 → 안전존 확인
+ *   [귀환] 여관열쇠 키 → 안전존 확인
  *          안 되면: 귀환 → 말하는 두루마리 → '말하는 섬 여관' → 셀레나 → '방을 대여한다'
  *                  → (이미 빌렸으면 그대로) → 셀레나 → '방 또는 홀로 들어간다'
  */
 class Hunter(svc: TapService) : HunterBase(svc) {
+    override val dialogTpls = super.dialogTpls + "SHADOW_HDR"
     override fun noteQty(failed: Boolean, msg: String) = DLog.i("  $msg" + if (failed) " → 이 물건만 취소하고 다시" else "")
     override fun noteBuy(msg: String) = DLog.i("  $msg")
     override fun noteFail(msg: String, crops: List<android.graphics.Bitmap>) { svc.logRow("⚠ $msg"); LiveLog.fail(svc, msg, crops) }
@@ -142,6 +143,17 @@ class Hunter(svc: TapService) : HunterBase(svc) {
 
     /** 경험치 % (같은 값이 두 번 읽힌 것) */
     private suspend fun readExpStable(): Report.Exp? = withBarHidden { readExpVoted() }
+
+    /** 레벨을 못 읽으면 그대로 진행 */
+    private suspend fun checkLevel() {
+        if (p.pcRoom) return
+        val lv = readExpStable()?.level
+        DLog.i("  레벨 확인: ${lv ?: "못 읽음"} · 사냥터 ${p.portalDungeon}")
+        if (lv == null) return
+        p.lastLevel = lv
+        if (HuntPlaces.blocked(p.portalDungeon, lv))
+            throw Stop("지금 ${lv}레벨이라 '${HuntPlaces.PORTAL[0]}'에 못 들어가요 (${HuntPlaces.LAND_MAX_LEVEL}레벨부터 입장 불가). 사냥 설정 › 사냥터에서 다른 곳을 골라 주세요")
+    }
 
     val running get() = job?.isActive == true
     /** 사냥터 밖(이동·입장 중) HP 감시 켜짐 */
@@ -528,7 +540,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val scr = Util.screenSize(svc)
         DLog.i("===== 시작 v${Updater.currentName(svc)} (빌드 ${Updater.currentCode(svc)}) 화면 ${scr.x}x${scr.y} · 키 " +
             Spot.values().filter { it.isAction }.joinToString(" ") { "${it.short}=${pr0.key(it).label}" } +
-            " · 탭F${pr0.slotTab} MP귀환${pr0.mpReturn} HP귀환${pr0.hpReturn} 베르HP${pr0.berHp} 가득${pr0.mpFull} 심연${pr0.huntAbyss} 텔포${pr0.teleIdleSec}s/${pr0.teleMaxSec}s HP텔포${pr0.teleHpDrop}%" +
+            " · 탭F${pr0.slotTab} MP귀환${pr0.mpReturn} HP귀환${pr0.hpReturn} 베르HP${pr0.berHp} 가득${pr0.mpFull} 장소${if (pr0.pcRoom) HuntPlaces.PC[pr0.pcDungeon].name else HuntPlaces.PORTAL[pr0.portalDungeon]} 텔포${pr0.teleIdleSec}s/${pr0.teleMaxSec}s HP텔포${pr0.teleHpDrop}%" +
             " 시간귀환${if (pr0.huntLoopOn) "${pr0.huntLoopMin}분" else "끔"}" +
             " · 파란물약 ${if (pr0.potionOn) "탭F${pr0.potionTab}" else "끔"}" +
             " · 구매: 축순 ${if (pr0.autoBuy) "${pr0.scrollMin}미만→${pr0.buyCount}" else "끔"} 순간이동 ${if (pr0.tpMagic) "마법" else if (pr0.tpOn) "${pr0.tpMin}미만→${pr0.tpKeep}" else "끔"} ${if (pr0.retClan) "혈맹귀환" else "귀환"} ${if (pr0.retOn) "${pr0.retMin}미만→${pr0.retKeep}" else "끔"}")
@@ -557,6 +569,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         if (!waitFor(3000) { it.zone != Zone.UNKNOWN }) { DLog.i("  시작 존 못 읽음 — 점수 ${ZoneReader.last}"); DLog.shot("zone_unknown", force = true) }
         val here = read()
         DLog.i("  시작 판독: ${here.text()}")
+        if (here.zone != Zone.COMBAT && !(here.zone == Zone.UNKNOWN && here.ats)) checkLevel()
         var phase = when (here.zone) {
             // 말하는 섬 오라클 앞도 'Combat zone' (12/22 녹화) → 오라클이 보이고 ATS가 꺼져 있으면 사냥터가 아니라 마을
             Zone.COMBAT -> if (!here.ats && find("ORA_NPC") != null) { DLog.i("  전투존이지만 오라클 앞(마을)"); goBack(fromTown = true); Phase.REST }
@@ -639,10 +652,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     val urgent = urgentBack; urgentBack = false
                     var sold = false
                     if (p.sellNalppa && !urgent) {
-                        if (read().ats) { setStatus("ATS 끄기"); press(Spot.ATS, 0); waitFor(4000) { !it.ats } }
                         val w = withBarHidden { withContext(Dispatchers.Default) { Vision.readWeight() } }
                         DLog.i("  무게 ${w ?: "?"}% (${Vision.last["WEIGHT"]})")
-                        if (w != null && w >= 50) { sellNalppa(); sold = true }
+                        if (w != null && w >= 50) {
+                            if (read().ats) { setStatus("ATS 끄기"); press(Spot.ATS, 0); waitFor(4000) { !it.ats } }
+                            sellNalppa(); sold = true
+                        }
                     }
                     goBack(fromTown = sold || backFromTown, urgent = urgent)
                     backFromTown = false
@@ -675,6 +690,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                         DLog.i("  리포트 실패 → 기록 없이 계속: $e")
                     }
                     turnStartAt = now(); expStart = null
+                    checkLevel()
                     if (p.maxTurns in 1..turn) throw Stop("목표 ${turn}턴 완료", done = true)
                     Phase.REST
                 }
@@ -696,6 +712,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     }
 
     // ---------- 정비 ----------
+    private var restRoom = false
+
     private suspend fun rest() {
         val pr = p
         // 시작은 지능 세트로 가정. MP가 가득이면 세트 안 바꾸고 바로 출발,
@@ -714,6 +732,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             var bestAt = now()
             var recast = 0
             var lastLog = 0L
+            restRoom = inRoom()
+            try {
+                restReady = true
+                svc.live.sync()
             while (true) {
                 pause(1000)   // [시간 필요] MP 회복 확인 간격 (메디테이션)
                 checkPotion()
@@ -735,6 +757,11 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 }
                 if (now() > end) throw Stop("MP가 ${pr.restMaxMin}분 안에 다 차지 않았어요")
             }
+            } finally {
+                restReady = false
+                restRoom = false
+                svc.live.sync()
+            }
             // 가득 참 → 지능 세트로 되돌리고 출발
             if (manaSet) { setStatus("턴 ${turn + 1} · 지능 세트"); switchSet(1) }
         }
@@ -752,7 +779,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val pr = p
         if (!pr.potionOn || pr.key(Spot.BLUE_POTION) == Key.NONE || now() < potionNext) return
         potionNext = now() + 5_000
-        if (!potionOff() || !inRoom()) return
+        if (!potionOff() || !(restRoom || inRoom())) return
         if (!drinkPotion()) potionNext = now() + 60_000
     }
 
@@ -1107,15 +1134,17 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     }
 
     // ---------- PC방: 오라클로 이동 ----------
-    /** 말하는 두루마리 → 말하는 섬 여관(앞) → 오라클 → 버땅/심연 → ATS 남은시간으로 입장 확인. 사냥터 안이면 true */
+    /** 오라클에서 고른 장소로 이동하고 ATS 남은시간으로 입장 확인 */
     private suspend fun pcGo(): Boolean {
-        val abyss = p.huntAbyss
+        val place = HuntPlaces.PC[p.pcDungeon]
+        val dName = place.name
+        var why = ""
         repeat(3) { tries ->
             // 오라클이 안 보이면(여관 방 안 등) 말하는 두루마리로 여관 앞으로
             if (find("ORA_NPC") == null) {
                 setStatus("턴 ${turn + 1} · PC방 · 말하는 두루마리 → 말하는 섬 여관")
                 val from = placeNow()
-                val inn = openTalk("TALK_INN") ?: run { closeWindows(); return@repeat }
+                val inn = openTalk("TALK_INN") ?: run { why = "말하는 섬 여관을 못 찾았어요"; closeWindows(); return@repeat }
                 svc.tap(inn.x, inn.y)
                 arriveAt(Place.TALK, from)
                 // 도착 후 오라클이 보이면 바로 (예전: 0.8초 고정)
@@ -1130,55 +1159,107 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 svc.tap(npc.x, npc.y)
                 if (waitHit("ORA_TITLE", 2500) != null) { opened = true; break }
             }
-            if (!opened) { closeWindows(); return@repeat }
-            // 버림받은 자들의 땅 / 심연
-            val name = if (abyss) "ORA_ABYSS" else "ORA_LAND"
-            setStatus("턴 ${turn + 1} · PC방 · ${if (abyss) "버림받은 자들의 땅:심연" else "버림받은 자들의 땅"}")
-            val opt = waitHit(name, 2500)
-            if (opt == null) { DLog.i("  오라클 목록에서 못 찾음 — 최고 ${Vision.last[name]}"); DLog.shot("notfound_$name"); closeWindows(); return@repeat }
+            if (!opened) { why = "오라클 대화창을 못 열었어요"; closeWindows(); return@repeat }
+            // ATS가 가능한 노란 줄을 먼저 선택
+            val name = place.tpl
+            setStatus("턴 ${turn + 1} · PC방 · $dName")
+            var opt: Hit? = null
+            val oEnd = now() + 2500
+            while (opt == null && now() < oEnd) {
+                val hits = withContext(Dispatchers.Default) { Vision.findAll(svc, name) }
+                opt = hits.firstOrNull { Vision.isYellow(it) } ?: hits.firstOrNull()
+                if (opt == null) pause(200)
+            }
+            if (opt == null) {
+                DLog.i("  오라클 목록에서 못 찾음 — 최고 ${Vision.last[name]}"); DLog.shot("notfound_$name")
+                why = "오라클 목록에 '$dName'이 안 보여요"
+                closeWindows(); return@repeat
+            }
             svc.tap(opt.x, opt.y)
-            // 이동 기다림 (여관 앞을 벗어남). '발을 내딛는다'가 나오면 누름
-            val end = now() + 10_000
+            var end = now() + 10_000
+            var floorTaps = 0
             while (now() < end) {
+                if (find("ORA_FLOOR_ASK") != null) {
+                    if (place.floor == 0) {
+                        DLog.i("  '$dName' 다음에 예상하지 못한 층 선택 창"); DLog.shot("pc_floor_$name", force = true)
+                        closeWindows()
+                        throw Stop("PC방 '$dName'에서 층을 고르는 창이 나와서 멈췄어요. 그 창을 캡처해서 보내 주세요", fatal = true)
+                    }
+                    if (floorTaps >= 3) break
+                    setStatus("턴 ${turn + 1} · PC방 · $dName 선택")
+                    if (tapFloor(place.floor)) {
+                        floorTaps++
+                        end = now() + 10_000
+                        pause(1200)
+                    } else pause(250)
+                    continue
+                }
                 // 오라클 앞도 'Combat zone'이라 존만으로는 이동했는지 모름 → 오라클이 안 보여야 이동한 것
                 if (read().zone != Zone.SAFE && find("ORA_NPC") == null) break
                 find("OPT_STEP")?.let { svc.tap(it.x, it.y); waitUntil(2000) { find("OPT_STEP") == null } }   // 창이 닫히면 바로 (예전: 1초 고정)
                 pause(250)
             }
             DLog.i("  PC방 이동 후 ${read().text()} (시도 ${tries + 1})")
-            if (read().zone == Zone.SAFE || find("ORA_NPC") != null) { closeWindows(); return@repeat }
+            val floorOpen = find("ORA_FLOOR_ASK") != null
+            if (floorOpen || read().zone == Zone.SAFE || find("ORA_NPC") != null) {
+                why = when {
+                    floorOpen -> "층 선택 창에서 ${place.floor}층으로 이동하지 못했어요"
+                    find("ORA_TITLE") != null -> "'$dName'을 눌렀지만 오라클 창이 그대로예요"
+                    else -> "'$dName'을 눌렀지만 이동하지 못했어요"
+                }
+                DLog.i("  PC방 이동 실패: $why"); DLog.shot("pc_stuck_$name")
+                closeWindows(); return@repeat
+            }
             pause(1200)   // [시간 필요] 던전에 내린 직후 ATS를 누르면 씹힘 (enteredByAts가 남은시간 글자로 다시 확인)
             if (enteredByAts()) return true
             if (waitFor(6000) { it.zone == Zone.COMBAT || (it.ats && (it.atsTime || it.zone == Zone.UNKNOWN)) }) return true
             return false   // 노멀존 등에 내림 → 원래 입장 과정(일그러짐)으로
         }
-        throw Stop("PC방 오라클로 이동이 안 돼요. 여관 앞 오라클이 보이는지, PC방 혜택이 켜져 있는지 확인해 주세요")
+        throw Stop("PC방 오라클로 이동이 안 돼요${if (why.isEmpty()) "" else " ($why)"}. 여관 앞 오라클이 보이는지, PC방 혜택이 켜져 있는지 확인해 주세요")
     }
 
     // ---------- 입장 ----------
     private suspend fun enter() {
+        pickWhy = null
         var portalFails = 0
+        suspend fun retryPortal() {
+            val why = pickWhy
+            portalFails++
+            quickReturn("포탈 실패 ${portalFails}/3")
+            if (portalFails >= 3) throw Stop("🌀 입장에 3번 실패해서 마을로 귀환하고 멈췄어요. ${why ?: "포탈 주변·이미지를 확인해 주세요"}", fatal = true)
+            setStatus("턴 ${turn + 1} · 귀환 → 축순으로 다시 (${portalFails + 1}/3)")
+            teleport()
+            guardOn = true; guardHp = -1
+        }
         repeat(3) {
-            // 남은시간 글자는 ATS 아이콘이 켜져 있을 때만 믿음 (축순 이동 중 화면에서 잘못 잡힌 적 있음)
-            read().let { if (it.zone == Zone.COMBAT || (it.ats && it.atsTime)) { DLog.i("  이미 사냥터 안 (${it.text()}) → 입장 건너뜀"); return } }
-            if (!openPortal()) {
-                // 포탈 앞엔 적이 늘 기다림 → 그 자리에서 헤매지 않고 바로 빠른 귀환 → 축순으로 다시 (Doo 12/22, 최대 3번)
-                portalFails++
-                quickReturn("포탈 실패 ${portalFails}/3")
-                if (portalFails >= 3) throw Stop("🌀 공간의 일그러짐을 3번 못 열어서 마을로 귀환하고 멈췄어요. 포탈 주변·이미지를 확인해 주세요", fatal = true)
-                setStatus("턴 ${turn + 1} · 귀환 → 축순으로 다시 (${portalFails + 1}/3)")
-                teleport()
-                guardOn = true; guardHp = -1   // 다시 오렌 설벽 → HP 감시 켜기
-                return@repeat
+            read().let {
+                if (it.zone == Zone.COMBAT || (it.ats && it.atsTime && it.zone != Zone.NORMAL && it.zone != Zone.SAFE)) {
+                    DLog.i("  이미 사냥터 안 (${it.text()}) → 입장 건너뜀"); return
+                }
             }
+            pickWhy = null
+            if (!openPortal()) { retryPortal(); return@repeat }
             normalStay.reset()
-            val abyss = p.huntAbyss
-            setStatus("턴 ${turn + 1} · ${if (abyss) "버림받은 자들의 땅:심연" else "버림받은 자들의 땅"} 선택")
-            if (pickOption(abyss)) {
-                // 선택지를 누른 게 씹혔으면(다음 글이 안 나오고 목록이 그대로) 바로 한 번 더 — 예전엔 5초 기다린 뒤 마커 자리를 누름
-                if (!waitImage("OPT_STEP", 1000) && seen(if (abyss) "OPT_ABYSS" else "OPT_LAND")) { DLog.i("  선택지 창이 그대로 → 다시 고름"); pickOption(abyss) }
+            val dg = p.portalDungeon
+            val shadow = dg >= 2
+            setStatus("턴 ${turn + 1} · ${HuntPlaces.PORTAL[dg]} 선택")
+            pickWhy = null
+            val picked = if (shadow) pickShadow(dg - 2) else pickOption(dg == 1)
+            if (shadow && !picked) { retryPortal(); return@repeat }
+            if (picked) {
+                if (!waitImage("OPT_STEP", 1000)) {
+                    if (shadow && seen("SHADOW_HDR")) {
+                        DLog.i("  그림자 신전 목록이 그대로 → 다시 고름")
+                        pickWhy = null
+                        if (!pickShadow(dg - 2, scroll = false)) { retryPortal(); return@repeat }
+                    } else if (!shadow && seen(if (dg == 1) "OPT_ABYSS" else "OPT_LAND")) {
+                        DLog.i("  선택지 창이 그대로 → 다시 고름")
+                        pickWhy = null
+                        pickOption(dg == 1)
+                    }
+                }
                 setStatus("턴 ${turn + 1} · 발을 내딛는다")
-                click(Spot.OPT_STEP, 5000, 0)
+                click(Spot.OPT_STEP, if (shadow) 1500 else 5000, 0)
                 portalClock.text(now())?.let { DLog.i("  $it") }
                 stepAt = now()
                 // 채팅에 이미 있던 '이용시간 초과' 줄 (예전 것) — 새로 뜬 것만 봄. 누르기 전에 읽느라 더 서 있지 않게 누른 직후 화면으로
@@ -1189,7 +1270,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 confirmStep(550)
                 setStatus("턴 ${turn + 1} · ATS 켜기 → 남은시간 확인")
                 val atsAt = now()
-                press(Spot.ATS, 100)
+                if (read().ats) DLog.i("  ATS가 이미 켜져 있어요") else press(Spot.ATS, 100)
                 var atsOk = false
                 run {
                     val end = now() + 5000
@@ -1637,7 +1718,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     /** 이번 귀환이 HP 위험 때문인지 */
     private var urgentBack = false
 
-    /** HP 위험: ATS 끄기·날빠 판매 없이 여관열쇠부터 → 그대로면 귀환 키 → 텔레포트로 피하고 말하는 두루마리 (Doo 12/25) */
+    /** HP 위험: 날빠 판매 없이 여관열쇠부터 → 그대로면 귀환 키 → 텔레포트로 피하고 말하는 두루마리 (Doo 12/25) */
     internal suspend fun goBackNow() = goingHome { goBackNowBody() }
 
     private suspend fun goBackNowBody() {
@@ -1645,7 +1726,6 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val k = p.key(Spot.INN_KEY)
         if ((k == Key.POS || keyHit(k) != null) && press(Spot.INN_KEY, 0) && reachedSafe()) {
             DLog.i("  여관열쇠로 안전존")
-            if (p.atsOffBeforeReturn && read().ats && waitFor(1500, 800) { it.ats }) press(Spot.ATS, 300)
             return
         }
         DLog.i("  여관열쇠 안 됨: ${CaptureService.reading?.text()}"); DLog.shot("innkey_fail")
@@ -1658,11 +1738,6 @@ class Hunter(svc: TapService) : HunterBase(svc) {
 
     private suspend fun goBackBody(fromTown: Boolean, urgent: Boolean) {
         if (urgent) { goBackNow(); return }
-        if (p.atsOffBeforeReturn && read().ats) {
-            setStatus("ATS 끄기")
-            press(Spot.ATS, 0)
-            waitFor(4000) { !it.ats }
-        }
         setStatus("여관열쇠 사용")
         val before = if (fromTown) withContext(Dispatchers.Default) { Vision.thumb() } else null
         press(Spot.INN_KEY, 0)

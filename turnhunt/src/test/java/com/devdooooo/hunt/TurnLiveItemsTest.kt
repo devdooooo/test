@@ -30,7 +30,7 @@ class TurnLiveItemsTest {
     @Test
     fun huntTimeDefaultsAndBounds() {
         val p = prefs()
-        assertTrue(p.huntLoopOn)
+        assertFalse(p.huntLoopOn)
         assertEquals(20, p.huntLoopMin)
 
         p.huntLoopMin = -1
@@ -38,10 +38,10 @@ class TurnLiveItemsTest {
         p.huntLoopMin = 999
         assertEquals(600, p.huntLoopMin)
 
-        p.huntLoopOn = false
+        p.huntLoopOn = true
         p.huntLoopMin = 45
         val saved = prefs()
-        assertFalse(saved.huntLoopOn)
+        assertTrue(saved.huntLoopOn)
         assertEquals(45, saved.huntLoopMin)
     }
 
@@ -97,43 +97,111 @@ class TurnLiveItemsTest {
     }
 
     @Test
-    fun bothModesShareOnePlace() {
+    fun eachModeKeepsItsOwnPlace() {
         val p = prefs()
         p.pcRoom = false
         p.huntAbyss = false
-
+        assertEquals(0, p.portalDungeon)
+        assertEquals(0, p.pcDungeon)
         val items = App.liveItems(p)
         val d = draft(items, p)
         val mode = items.indexOfFirst { it.name == "던전" }
-        val place = items.indexOfFirst { it.name == "사냥터" }
-
+        val pc = mode + 1
+        val portal = mode + 2
         assertTrue(mode >= 0)
-        assertEquals(mode + 1, place)
-        assertEquals(1, items.count { it.name == "사냥터" })
-        assertEquals(
-            listOf("일반 · 축순", "PC방 · 오라클"),
-            (items[mode].kind as LiveKind.Pick).names
-        )
-        assertEquals(2, (items[place].kind as LiveKind.Pick).names.size)
+        assertEquals(2, items.count { it.name == "사냥터" })
+        assertEquals("사냥터", items[pc].name)
+        assertEquals("사냥터", items[portal].name)
+        assertEquals(mode, items[pc].dependsOn)
+        assertEquals(mode, items[portal].dependsOn)
+        assertEquals(listOf("일반 · 축순", "PC방 · 오라클"), (items[mode].kind as LiveKind.Pick).names)
+        val pcPick = items[pc].kind as LiveKind.Pick
+        val portalPick = items[portal].kind as LiveKind.Pick
+        assertEquals(5, pcPick.names.size)
+        assertEquals(5, portalPick.names.size)
+        assertEquals(HuntPlaces.PC.map { it.name }, pcPick.names)
+        assertEquals(HuntPlaces.PORTAL, portalPick.names)
+        assertTrue(d.visible(items, portal))
+        assertFalse(d.visible(items, pc))
+        d.put(portal, 3)
+        assertEquals(1, save(items, d, p))
+        assertEquals(3, p.portalDungeon)
+        assertEquals(0, p.pcDungeon)
 
-        d.put(place, 1)
-        d.put(mode, 1)
-        assertTrue(d.visible(items, place))
-        assertEquals(1, d[place])
-        assertFalse(p.pcRoom)
+        val next = draft(items, p)
+        next.put(mode, 1)
+        assertTrue(next.visible(items, pc))
+        assertFalse(next.visible(items, portal))
+        next.put(pc, 4)
+        assertEquals(2, save(items, next, p))
+        assertTrue(p.pcRoom)
+        assertEquals(4, prefs().pcDungeon)
+        assertEquals(3, prefs().portalDungeon)
         assertFalse(p.huntAbyss)
 
-        d.put(mode, 0)
-        assertEquals(1, d[place])
-        d.put(mode, 1)
-        assertEquals(2, save(items, d, p))
-        assertTrue(p.pcRoom)
-        assertTrue(p.huntAbyss)
-
-        d.put(mode, 0)
-        assertEquals(1, save(items, d, p))
+        val back = draft(items, p)
+        back.put(mode, 0)
+        assertEquals(3, back[portal])
+        assertEquals(4, back[pc])
+        assertTrue(back.visible(items, portal))
+        assertFalse(back.visible(items, pc))
+        assertEquals(1, save(items, back, p))
         assertFalse(p.pcRoom)
+        assertEquals(4, p.pcDungeon)
+    }
+
+    @Test
+    fun oldAbyssAppliesToBothPlaces() {
+        val p = prefs()
+        p.huntAbyss = true
+        assertEquals(1, prefs().portalDungeon)
+        assertEquals(1, prefs().pcDungeon)
+        p.portalDungeon = 2
+        assertEquals(1, prefs().pcDungeon)
         assertTrue(p.huntAbyss)
+        p.pcDungeon = 3
+        assertEquals(2, prefs().portalDungeon)
+        assertEquals(3, prefs().pcDungeon)
+        assertTrue(p.huntAbyss)
+    }
+
+    @Test
+    fun dungeonBoundsAndLevelLimit() {
+        val p = prefs()
+        assertEquals(0, p.lastLevel)
+        p.portalDungeon = -1
+        p.pcDungeon = 5
+        assertEquals(0, prefs().portalDungeon)
+        assertEquals(4, prefs().pcDungeon)
+        val items = App.liveItems(p)
+        val mode = items.indexOfFirst { it.name == "던전" }
+        val pc = items[mode + 1].kind as LiveKind.Pick
+        val portal = items[mode + 2].kind as LiveKind.Pick
+        p.lastLevel = 49
+        assertTrue(portal.allowed(p, 0))
+        p.lastLevel = 50
+        assertEquals(50, prefs().lastLevel)
+        assertFalse(portal.allowed(p, 0))
+        assertTrue(pc.allowed(p, 0))
+        assertTrue(portal.allowed(p, 1))
+    }
+
+    @Test
+    fun turnUndeadIsInFirstGroup() {
+        val item = App.liveItems(prefs()).single { it.name == "턴 언데드" }
+        assertEquals(LiveGroup.ASSIST, LiveGroup.values().first())
+        assertEquals(LiveGroup.ASSIST, item.group)
+        assertEquals("턴사냥 보조", item.group.title)
+        assertEquals("바로", item.group.timing)
+        assertTrue(item.now)
+    }
+
+    @Test
+    fun deathWaitDefaultsToTenAndKeepsSavedValue() {
+        val p = prefs()
+        assertEquals(10, p.deathWaitMin)
+        p.deathWaitMin = 15
+        assertEquals(15, prefs().deathWaitMin)
     }
 
     @Test

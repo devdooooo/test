@@ -152,7 +152,7 @@ object Profile {
                 addAll(listOf("huntMode", "pcPlace", "huntAbyss", "autoBuy",
                     "soulSec2", "soulLowMp2", "soulLowSec2", "healHp2"))
             } else {
-                addAll(listOf("atsOff", "teleIdleSec5"))
+                addAll(listOf("huntAbyss", "teleIdleSec5"))
             }
         }
     }

@@ -326,6 +326,10 @@ abstract class HunterBase(protected val svc: TapService) {
     var huntReady = false
         protected set
 
+    @Volatile
+    var restReady = false
+        protected set
+
     private val hpMeter = HpMeter()
     private var previousHp: Int? = null
     private var zeroAt: Long? = null
@@ -1476,6 +1480,102 @@ abstract class HunterBase(protected val svc: TapService) {
     protected suspend fun closeDialog() {
         keys[Key.ESC]?.let { svc.tap(it.x, it.y); pause(400) }   // [시간 필요] 키 입력 간격
     }
+
+    // ---------- 그림자 신전 고르기 (두 앱 공통) ----------
+    /**
+     * 층 선택 창에서 [floor]층 줄 누르기. '1층'과 '2층'은 숫자 하나만 달라서 줄 순서(위 = 1층)로 고르고,
+     * 그 줄의 숫자를 '1층'·'2층' 그림 둘과 비교해 다른 층에 더 가까우면 누르지 않음. 눌렀으면 true
+     */
+    protected suspend fun tapFloor(floor: Int): Boolean {
+        val rows = withContext(Dispatchers.Default) { Vision.findAll(svc, "ORA_FLOOR_ROW") }
+        if (rows.size != 2) { DLog.i("  층 줄이 2개가 아님: ${Vision.last["ORA_FLOOR_ROW"]}"); return false }
+        val row = rows[floor - 1]
+        val (one, two) = withContext(Dispatchers.Default) {
+            fun best(n: String) = Vision.findAll(svc, n).filter { kotlin.math.abs(it.y - row.y) < row.h / 2 && it.x > row.x }.maxOfOrNull { it.score } ?: 0.0
+            best("ORA_FL1") to best("ORA_FL2")
+        }
+        val ok = if (floor == 1) one > two else two > one
+        DLog.i("  층 고르기: ${floor}층 = ${floor}번째 줄 (%.0f,%.0f) · 숫자 1층 %.2f / 2층 %.2f → %s".format(row.x, row.y, one, two, if (ok) "누름" else "안 맞아서 다시 봄"))
+        if (ok) svc.tap(row.x, row.y)
+        return ok
+    }
+
+    /**
+     * 그림자 신전 줄 고르기 (Doo 12/25): 대화창을 끝까지 내린 뒤 맨 아래에서부터 심연 · 2층 · 1층. [idx] = 0 1층, 1 2층, 2 심연.
+     * 제목과 세 줄이 줄 간격대로 다 보이고, 제목이나 '그림자 신전:심연' 글자가 제자리에 있을 때만 누름. 아니면 다시 읽음.
+     * 고를 줄이 두 번 이어서 흰색이면 고를 수 없는 것 → 다른 줄을 누르지 않고 그만둠 ([pickWhy])
+     */
+    protected suspend fun pickShadow(idx: Int, scroll: Boolean = true): Boolean {
+        val name = HuntPlaces.PORTAL[idx + 2]
+        val whiteWhy = "'$name' 줄이 흰색이라 고를 수 없어요. 오늘 이용 시간이나 레벨을 확인해 주세요"
+        val end = now() + 2500
+        var bars = 0; var barAt = now(); var white = 0; var lastY = Float.NaN
+        // 처음에는 바로 맨 아래로, 다시 고를 때는 현재 목록부터 확인
+        fun toBottom() {
+            val (x, y) = Vision.toDev(ShadowMenu.BAR_X, ShadowMenu.BAR_Y)
+            DLog.i("  목록 맨 아래로: 스크롤바 누름 (%.0f,%.0f)".format(x, y))
+            svc.tap(x, y); bars++; barAt = now()
+        }
+        var seq = CaptureService.seq
+        var lastSeq = seq
+        if (scroll) toBottom()
+        while (now() < end) {
+            nextFrame(seq); seq = CaptureService.seq
+            val fresh = seq != lastSeq
+            var hs: List<Hit> = emptyList(); var ay: List<Float> = emptyList()
+            val (ls, at) = withContext(Dispatchers.Default) {
+                hs = Vision.findAll(svc, "SHADOW_HDR")
+                ay = Vision.findAll(svc, "ORA_SHADOW_ABYSS", 0.75).map { it.y }
+                Vision.dialogLines()
+            }
+            val hy = hs.map { it.y }
+            val sc = Vision.scale
+            // 글자 그림으로 네 줄을 찾고, 그림이 모자라면 밝은 글자 줄로 (제목·1층·2층·심연 순서와 간격이 맞을 때만)
+            val t = ShadowMenu.rowsByText(hy, ay, sc)
+            val g = if (t != null) null else ShadowMenu.rows(ls, sc)?.takeIf { g ->
+                fun near(ys: List<Float>, l: ShadowMenu.Line) = ys.any { kotlin.math.abs(it - at.second - l.y) <= 8 * sc }
+                near(hy, g[0]) || near(ay, g[3])
+            }
+            DLog.i("  그신 고르기: 글자 줄 ${ls.takeLast(6).joinToString(" ") { "%.0f(%.2f)".format(it.y + at.second, it.yellow) }} · " +
+                "그림 ${hy.joinToString(" ") { "%.0f".format(it) }.ifEmpty { "없음" }} · ${if (t != null) "글자 그림으로 확인" else if (g != null) "글자 줄로 확인" else "묶음 못 찾음"} · 스크롤바 ${bars}번")
+            if (t == null && g == null) {
+                white = 0; lastY = Float.NaN
+                if (bars < 3 && now() - barAt >= 500) toBottom()
+                continue
+            }
+            // 목록이 아직 움직이는 중이면 엉뚱한 줄이 눌림 → 맨 아래 자리에 있거나, 두 번 같은 자리일 때만
+            val bottom = t?.get(3) ?: (g!![3].y + at.second)
+            val still = ShadowMenu.still(Vision.toCanon(0f, bottom).second, bottom, lastY, fresh, sc)
+            lastY = bottom; lastSeq = CaptureService.seq
+            if (!still) continue
+            val x: Float; val y: Float; val on: Boolean
+            if (t != null) {
+                y = t[idx + 1]
+                val h = hs.minByOrNull { kotlin.math.abs(it.y - y) }!!
+                x = h.x; on = !Vision.rowWhite(h, y)
+            } else {
+                // 누를 곳: 글자 시작에서 조금 안쪽 (가운데를 누르면 글자 끝을 지나 빈 곳이 눌릴 수 있음)
+                val l = g!![idx + 1]
+                x = at.first + l.left + minOf((l.right - l.left) * 0.3f, 50f * sc); y = at.second + l.y; on = l.on
+            }
+            if (on) {
+                DLog.i("  $name 줄 누름 (%.0f,%.0f · 아래에서 ${3 - idx}번째)".format(x, y))
+                svc.tap(x, y)
+                return true
+            }
+            if (++white >= 2) {
+                DLog.i("  $name 줄이 흰색 → 고를 수 없음 (%.0f)".format(y)); DLog.shot("shadow_white")
+                pickWhy = whiteWhy
+                return false
+            }
+        }
+        DLog.shot("shadow_fail")
+        pickWhy = "목록에서 '$name' 줄을 확실히 못 찾았어요"
+        return false
+    }
+
+    /** 사냥터를 못 고른 까닭 (입장 실패 기록에 씀) */
+    protected var pickWhy: String? = null
 }
 
 /** [read] 를 [gapMs] 간격으로 읽어 두 번 이어서 같은 값(null 포함)이면 확정. [tries]번 안에 안 되면 sure = false */

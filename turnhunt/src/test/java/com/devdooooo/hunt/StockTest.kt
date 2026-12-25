@@ -34,6 +34,59 @@ class StockTest {
         g.tap(g.card("퍼플 버튼"), "F2"); check(p.slotTab == 2)
     }
 
+    /** 일반과 PC방은 사냥터 5곳을 각각 보여 주고 선택한 장소도 따로 기억함 */
+    @Test fun huntingPlaceCard() {
+        val p = Prefs(app)
+        p.lastLevel = 49
+        val g = SettingsPage(); g.tab(2); val c = g.card("사냥터")
+        fun rows() = g.all(c).filterIsInstance<android.widget.RadioButton>().filter {
+            it.text.toString() !in listOf("PC방 · 오라클", "일반 · 축순") && it.isShown
+        }
+        fun places() = rows().also { r ->
+            check(r.size == 5) { "${r.map { it.text }}" }
+            check(r.all { it.isEnabled })
+            check(r.count { it.isChecked } == 1)
+        }
+        g.tap(c, "일반 · 축순"); check(!p.pcRoom)
+        val normal = places()[1].text.toString()
+        places()[1].performClick()
+        check(places().single { it.isChecked }.text.toString() == normal)
+        g.tap(c, "PC방 · 오라클"); check(p.pcRoom)
+        val pc = places()[2].text.toString()
+        places()[2].performClick()
+        check(places().single { it.isChecked }.text.toString() == pc)
+        g.tap(c, "일반 · 축순"); check(!p.pcRoom)
+        check(places().single { it.isChecked }.text.toString() == normal)
+        g.tap(c, "PC방 · 오라클"); check(p.pcRoom)
+        check(places().single { it.isChecked }.text.toString() == pc)
+    }
+
+    /** 50레벨부터 일반의 버림받은 자들의 땅만 막히고 PC방은 들어갈 수 있음 */
+    @Test fun huntingPlaceBlockedFrom50() {
+        val p = Prefs(app)
+        p.lastLevel = 50
+        val land = "버림받은 자들의 땅"
+        val blocked = "버림받은 자들의 땅 (50레벨부터 못 들어가요)"
+        val g = SettingsPage(); g.tab(2); val c = g.card("사냥터")
+        fun rows() = g.all(c).filterIsInstance<android.widget.RadioButton>().filter {
+            it.text.toString() !in listOf("PC방 · 오라클", "일반 · 축순") && it.isShown
+        }
+        g.tap(c, "일반 · 축순"); check(!p.pcRoom)
+        val normal = rows()
+        check(normal.size == 5) { "${normal.map { it.text }}" }
+        check(normal.single { !it.isEnabled }.text.toString() == blocked)
+        check(normal.none { it.text.toString() == land })
+        g.tap(c, "PC방 · 오라클"); check(p.pcRoom)
+        val pc = rows()
+        check(pc.size == 5) { "${pc.map { it.text }}" }
+        check(pc.all { it.isEnabled })
+        check(pc.none { it.text.toString() == blocked })
+        pc.single { it.text.toString() == land }.performClick()
+        check(rows().single { it.isChecked }.text.toString() == land)
+        g.tap(c, "일반 · 축순")
+        check(rows().single { !it.isEnabled }.text.toString() == blocked)
+    }
+
     /** 좁은 폰 + 글자를 크게 키운 폰에서도 버튼은 한 줄 */
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(qualifiers = "w320dp-h640dp-port-xhdpi")

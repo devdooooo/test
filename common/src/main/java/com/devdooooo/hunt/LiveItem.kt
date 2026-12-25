@@ -32,6 +32,7 @@ sealed class LiveKind {
 }
 
 enum class LiveGroup(val title: String, val timing: String) {
+    ASSIST("턴사냥 보조", "바로"),
     PLACE("사냥터", "다음 이동부터"),
     HUNT("사냥 시간", "바로"),
     BUY("구매", "다음 구매부터"),

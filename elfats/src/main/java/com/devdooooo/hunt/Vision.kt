@@ -48,13 +48,6 @@ object Vision : VisionBase() {
             put("PARTY_LEFT", Spec(intArrayOf(560, 920, 1600, 1070), 0.85))        // '파티를 떠났습니다.'
             put("PARTY_END", Spec(intArrayOf(560, 920, 1600, 1070), 0.88))         // '파티를 해산했습니다.'
             put("ROW_RED", Spec(DIALOG, 0.90))                                     // 구매 목록 '체력 회복제'(뚱빨) 줄: 빨간 물약 그림 + 이름
-            put("ORA_SHADOW", Spec(DIALOG, 0.90))                 // '그림자 신전 [Lv40~59]'
-            put("ORA_SHADOW_ABYSS", Spec(DIALOG, 0.90))           // '그림자 신전:심연'
-            put("ORA_FLOOR_ASK", Spec(DIALOG, 0.80))              // 층 선택 창 '이동할 층을 선택해 주세요.' (목록 창에선 0.55 이하)
-            put("ORA_FLOOR_ROW", Spec(DIALOG, 0.82))              // 층 줄의 '그림자 신전' (1층·2층 두 줄 다 맞음)
-            put("ORA_FL1", Spec(DIALOG, 0.60))                    // 줄 끝 '1층' / '2층' — 서로 0.84 까지 맞으므로 같은 줄에서 둘을 비교만 함
-            put("ORA_FL2", Spec(DIALOG, 0.60))
-            put("SHADOW_HDR", Spec(DIALOG, 0.72))                 // 일그러짐 대화의 흰 제목 '그림자 신전' (오라클 글자에서 잘라냄)
             put("ROW_WHET", Spec(DIALOG, 0.88))                   // 비우스 구매 목록 '숫돌' 줄
             put("INV_CLOSE", Spec(intArrayOf(1430, 0, 1570, 60), 0.80))   // 인벤토리 창 왼쪽 위 'Close'
             put("INV_WHET", Spec(intArrayOf(1530, 30, 1900, 720), 0.80))  // 인벤토리 안 숫돌 그림
@@ -80,18 +73,6 @@ object Vision : VisionBase() {
         img.release()
         if (ok.size < all.size) last["LABEL"] = (if (ok.isEmpty()) "없음" else "${ok.size}개") + " · 보라색 몸통이 없는 흐린 이름표 ${all.size - ok.size}개 뺌"
         return ok
-    }
-
-    /** '그림자 신전' 글자 줄 [hit] 자리의 글자가 흰색인지 (고를 수 없는 줄). [y] = 실제 화면 높이 */
-    fun rowWhite(hit: Hit, y: Float): Boolean {
-        val hw = hit.w * 0.45f; val hh = 9 * scale
-        synchronized(CaptureService.lock) {
-            val b = CaptureService.bmp ?: return false
-            val x0 = (hit.x - hw).toInt().coerceIn(0, b.width - 1); val y0 = (y - hh).toInt().coerceIn(0, b.height - 1)
-            val w = (hw * 2).toInt().coerceIn(1, b.width - x0); val h = (hh * 2).toInt().coerceIn(1, b.height - y0)
-            val px = IntArray(w * h); b.getPixels(px, 0, w, x0, y0, w, h)
-            return ShadowMenu.white(px)
-        }
     }
 
 
@@ -214,22 +195,4 @@ object Vision : VisionBase() {
         last["ARROW"] = txt
         return Regex("\\d{1,5}").find(txt)?.value?.toIntOrNull()
     }
-
-    /** 왼쪽 대화창의 글자 줄들 (위→아래, 실제 화면 좌표). score = 노란 점 비율. 오른쪽 스크롤바와 아래 테두리는 뺌 */
-    fun dialogLines(): Pair<List<ShadowMenu.Line>, Pair<Int, Int>> {
-        val (ax, ay) = toDev(DIALOG[0].toFloat(), DIALOG[1].toFloat())
-        val (bx, by) = toDev(DIALOG[0] + (DIALOG[2] - DIALOG[0]) * 0.72f, ShadowMenu.TEXT_BOTTOM)
-        val px: IntArray; val x0: Int; val y0: Int; val w: Int; val h: Int
-        synchronized(CaptureService.lock) {
-            val b = CaptureService.bmp ?: return emptyList<ShadowMenu.Line>() to (0 to 0)
-            x0 = ax.toInt().coerceIn(0, b.width - 1); y0 = ay.toInt().coerceIn(0, b.height - 1)
-            w = (bx.toInt().coerceIn(0, b.width) - x0).coerceAtLeast(1); h = (by.toInt().coerceIn(0, b.height) - y0).coerceAtLeast(1)
-            px = IntArray(w * h); b.getPixels(px, 0, w, x0, y0, w, h)
-        }
-        return ShadowMenu.lines(px, w, h, frameMap.s) to (x0 to y0)
-    }
-
-    /** 지금 화면 배율 (실제 px / 기준 px) */
-    val scale get() = frameMap.s
-    val fold get() = frameMap.fold
 }

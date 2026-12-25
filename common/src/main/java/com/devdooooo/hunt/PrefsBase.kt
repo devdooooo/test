@@ -114,9 +114,12 @@ abstract class PrefsBase(ctx: Context) {
     /** 공격 알림이 이 시간(초) 동안 안 와야 다음 알림에 다시 텔레포트 */
     var attackQuietSec: Int get() = i("attackQuietSec", 60); set(v) = pi("attackQuietSec", v)
 
+    protected open val huntLoopDefault get() = true
+    protected open val deathWaitDefault get() = 15
+
     /** 사냥 시간이 지나면 귀환하고 마을 준비부터 다시 시작 */
     var huntLoopOn: Boolean
-        get() = b("huntLoopOn", true)
+        get() = b("huntLoopOn", huntLoopDefault)
         set(v) {
             val old = huntLoopOn
             if (old == v) return
@@ -142,7 +145,7 @@ abstract class PrefsBase(ctx: Context) {
     var restMaxMin: Int get() = i("restMaxMin", 15); set(v) = pi("restMaxMin", v)
     var buyGap: Int get() = i("buyGap", 1500); set(v) = pi("buyGap", v)
     /** 죽으면 리스타트 후 기다리는 분 */
-    var deathWaitMin: Int get() = i("deathWaitMin", 15); set(v) = pi("deathWaitMin", v)
+    var deathWaitMin: Int get() = i("deathWaitMin", deathWaitDefault); set(v) = pi("deathWaitMin", v)
     var maxTurns: Int get() = i("maxTurns", 0); set(v) = pi("maxTurns", v)
 
     /** F12(베르) 귀환: false = 귀환 주문서, true = 혈맹 귀환 주문서 */
@@ -152,7 +155,6 @@ abstract class PrefsBase(ctx: Context) {
     var qtyMode: Int get() = i("qtyMode4", 1); set(v) = pi("qtyMode4", v)
 
     var huntAbyss: Boolean get() = b("huntAbyss", false); set(v) = pb("huntAbyss", v)
-    var atsOffBeforeReturn: Boolean get() = b("atsOff", true); set(v) = pb("atsOff", v)
 
     /** 디버그 기록 (로그 + 실패 화면) */
     var debugLog: Boolean get() = b("debugLog", true); set(v) = pb("debugLog", v)

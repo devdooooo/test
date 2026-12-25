@@ -109,9 +109,21 @@ class BarTest : BarTestBase() {
         for ((sp, x) in mapOf(Spot.INN_KEY to 40, Spot.TELE to 50, Spot.ATS to 70, Spot.BER to 80, Spot.RETURN to 90)) { p.setKey(sp, Key.POS); p.setPos(sp, x / 100f, 0.5f) }
         fun screen(z: Zone) { CaptureService.reading = Reading(z, 50, 30, z == Zone.COMBAT, false); CaptureService.frameAt = android.os.SystemClock.uptimeMillis() }
         fun safeAfter(ms: Long) = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch { kotlinx.coroutines.delay(ms); screen(Zone.SAFE) }
-        screen(Zone.COMBAT); check(p.atsOffBeforeReturn)
+        screen(Zone.COMBAT)
         val inn = taps(s) { safeAfter(1500); s.hunter.goBackNow() }
         println("[여관열쇠 됨] $inn"); check(inn == listOf(40))
+        // 여관열쇠로 안전존에 도착해도 ATS가 켜져 있으면 그대로 둠
+        screen(Zone.COMBAT)
+        val innAts = taps(s) {
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                kotlinx.coroutines.delay(1500)
+                CaptureService.reading = Reading(Zone.SAFE, 50, 30, true, false)
+                CaptureService.frameAt = android.os.SystemClock.uptimeMillis()
+            }
+            s.hunter.goBackNow()
+        }
+        println("[여관열쇠 됨 · ATS 켜짐] $innAts")
+        check(70 !in innAts && innAts == listOf(40)) { "$innAts" }
         screen(Zone.COMBAT)
         val ber = taps(s) { safeAfter(1500); s.hunter.berHome(urgent = true) }
         println("[베르 됨] $ber"); check(ber == listOf(80))

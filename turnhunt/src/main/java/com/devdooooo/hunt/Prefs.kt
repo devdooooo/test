@@ -100,6 +100,8 @@ enum class Spot(
 /** 모든 설정값 저장소 */
 
 class Prefs(ctx: Context) : PrefsBase(ctx) {
+    override val huntLoopDefault get() = false
+    override val deathWaitDefault get() = 10
     /** 단축키를 모두 넣어 둔 퀵슬롯 탭 (1~3 = F1~F3). 기능마다 이 탭을 먼저 누름 (Doo 12/23: 잘못 터치해 다른 탭이 열려 있어도 동작하게) */
     var slotTab: Int get() = i("slotTab", 1).coerceIn(1, 3); set(v) = pi("slotTab", v.coerceIn(1, 3))
 
@@ -121,7 +123,9 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
     var teleIdleSec: Int get() = i("teleIdleSec5", 5); set(v) = pi("teleIdleSec5", v)   // 기본 5초 (예전 3초 설정은 새 키로 초기화)
     /** 마지막 텔레포트 후 이 초가 지나면 싸우는 중이어도 무조건 텔레포트 (0 = 끔) */
     var teleMaxSec: Int get() = i("teleMaxSec", 15); set(v) = pi("teleMaxSec", v)
-    /** 입장할 사냥터: false = 버림받은 자들의 땅, true = 버림받은 자들의 땅:심연 */
+    var lastLevel: Int get() = i("lastLevel", 0); set(v) = pi("lastLevel", v)
+    var portalDungeon: Int get() = i("portalDungeon", if (huntAbyss) 1 else 0).coerceIn(0, 4); set(v) = pi("portalDungeon", v)
+    var pcDungeon: Int get() = i("pcDungeon", if (huntAbyss) 1 else 0).coerceIn(0, 4); set(v) = pi("pcDungeon", v)
     /** 장비 세트 번호: false = 지능 1번·엠틱 2번 (기본), true = 지능 2번·엠틱 1번 */
     var intSetIs2: Boolean get() = b("intSetIs2", false); set(v) = pb("intSetIs2", v)
     // ---- 물건 개수 유지 (여관 회복 뒤 · 축순 이동 전): …Min 개 미만이면 …Keep 개까지 (축순은 [scrollMin] · [buyCount]) ----

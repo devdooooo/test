@@ -85,10 +85,7 @@ class MainActivity : SettingsActivity() {
         // ===== 탭 3: 턴 설정 =====
         root = pages[2]
         // ---- 사냥터 설정 (요정사냥과 같은 모양) ----
-        val dungeons = listOf("버림받은 자들의 땅", "버림받은 자들의 땅:심연")
-        val place = fold("사냥터", open = true) { AREAS[if (p.pcRoom) 1 else 0] + " · " + dungeons[if (p.huntAbyss) 1 else 0] }
-        pickOne(place, AREAS, if (p.pcRoom) 1 else 0) { p.pcRoom = it == 1 }
-        choice(place, "ATS 장소", dungeons, if (p.huntAbyss) 1 else 0) { p.huntAbyss = it == 1 }
+        huntPlaceCard()
         stockCard()
         // ---- 기능별로 접고 펼치는 칸 (Doo 12/23) ----
         val back = fold("귀환 · MP 회복") {
@@ -103,7 +100,6 @@ class MainActivity : SettingsActivity() {
         num(back, "출발 MP (% 이상)", p.mpFull) { p.mpFull = it.coerceIn(50, 100) }
         num(back, "MP 회복 제한 시간 (분)", p.restMaxMin) { p.restMaxMin = it.coerceIn(1, 120) }
         num(back, "사망 후 대기 (분)", p.deathWaitMin) { p.deathWaitMin = it.coerceIn(0, 120) }
-        toggle(back, "여관열쇠 쓰기 전 ATS 끄기", p.atsOffBeforeReturn) { p.atsOffBeforeReturn = it }
 
         dangerCard()
         val tele = fold("텔레포트") { "MP 유지 ${p.teleIdleSec}초 · 최대 ${p.teleMaxSec}초" }
@@ -243,20 +239,46 @@ class MainActivity : SettingsActivity() {
         }
     }
 
-    /** 제목 + 하나만 켜지는 스위치들. 하나를 켜면 나머지는 꺼지고, 켜진 것을 눌러도 꺼지지 않음 */
-    private fun choice(parent: LinearLayout, title: String, options: List<String>, selected: Int, save: (Int) -> Unit) {
-        parent.addView(TextView(this).apply {
-            text = title; textSize = 14.5f; setTextColor(ACCENT); typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, px(14), 0, px(2))
-        })
-        var cur = selected
-        val sws = ArrayList<Switch>()
-        options.forEachIndexed { i, label ->
-            toggle(parent, label, i == cur) { on ->
-                if (on && i != cur) { cur = i; save(i) }
-                sws.forEachIndexed { k, sw -> if (sw.isChecked != (k == cur)) sw.isChecked = k == cur }
-            }
-            sws += parent.getChildAt(parent.childCount - 1) as Switch
+    /** 던전마다 ATS 장소를 따로 선택 */
+    private fun huntPlaceCard() {
+        val c = fold("사냥터", open = true) {
+            AREAS[if (p.pcRoom) 1 else 0] + " · " + if (p.pcRoom) HuntPlaces.PC[p.pcDungeon].name
+                else HuntPlaces.PORTAL[p.portalDungeon]
         }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        c.addView(box)
+        val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+        fun place(label: String, on: Boolean, enabled: Boolean = true, pick: () -> Unit) {
+            box.addView(android.widget.RadioButton(this).apply {
+                text = label; textSize = 16f; isChecked = on
+                setTextColor(if (on) ACCENT_DARK else TEXT); typeface = if (on) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                buttonTintList = android.content.res.ColorStateList(states, intArrayOf(ACCENT, 0xFF9AA8A0.toInt()))
+                setPadding(px(8), px(11), 0, px(11))
+                isEnabled = enabled; if (!enabled) alpha = 0.45f
+                setOnClickListener { pick() }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            divider(box)
+        }
+        fun render() {
+            box.removeAllViews()
+            segment(box, AREAS, if (p.pcRoom) 1 else 0) { i -> p.pcRoom = i == 1; render() }
+            title(box, "ATS 장소")
+            if (p.pcRoom) {
+                val cur = p.pcDungeon
+                HuntPlaces.PC.forEachIndexed { i, d ->
+                    place(d.name, i == cur) { p.pcDungeon = i; render() }
+                }
+            } else {
+                val cur = p.portalDungeon
+                HuntPlaces.PORTAL.forEachIndexed { i, name ->
+                    val blocked = HuntPlaces.blocked(i, p.lastLevel)
+                    place(if (blocked) "$name (${HuntPlaces.LAND_MAX_LEVEL}레벨부터 못 들어가요)" else name, i == cur, !blocked) {
+                        p.portalDungeon = i
+                        render()
+                    }
+                }
+            }
+        }
+        render()
     }
 }
