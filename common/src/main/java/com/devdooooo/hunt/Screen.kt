@@ -15,7 +15,8 @@ data class Reading(
     val atsTime: Boolean = false,   // ATS 아이콘 아래 '남은시간: n시간 n분' (ATS 사냥터에서 ATS를 켜면 잠깐 뜸)
     val at: Long = SystemClock.uptimeMillis(),
     val place: Place? = null,       // 왼쪽 아래 지역 이름 (못 읽으면 null)
-    val townCombat: Boolean = false // 마을 안 전투존. zone 은 안전존으로 다룸
+    val townCombat: Boolean = false, // 마을 안 전투존. zone 은 안전존으로 다룸
+    val zoneSeen: Boolean = true    // 이번 화면에서 존을 실제로 읽음
 ) {
     /** 기록에 남길 곳: '안전존 (오렌 마을)' */
     fun where() = (if (townCombat) "마을 안 전투존" else zone.label) + (place?.let { " (${it.label})" } ?: "")
@@ -32,7 +33,43 @@ data class Reading(
 object Screen {
     private const val SAMPLES = 60
 
-    fun read(img: Image, p: Prefs): Reading {
+    /** 전체 판독과 HP 단독 판독이 같은 계산을 씀 */
+    private fun hpPct(w: Int, h: Int, p: Prefs, avg: (Int, Int) -> Int): Int {
+        val hx0 = p.fx(Spot.HP_L) * w; val hx1 = p.fx(Spot.HP_R) * w
+        val hy0 = p.fy(Spot.HP_L) * h; val hy1 = p.fy(Spot.HP_R) * h
+        var red = 0
+        for (i in 0 until SAMPLES) {
+            val t = (i + 0.5f) / SAMPLES
+            val c = avg((hx0 + (hx1 - hx0) * t).toInt(), (hy0 + (hy1 - hy0) * t).toInt())
+            if (isRed(c)) red++
+        }
+        return red * 100 / SAMPLES
+    }
+
+    fun hp(img: Image, p: Prefs): Int {
+        val w = img.width; val h = img.height
+        val plane = img.planes[0]
+        val buf = plane.buffer
+        val rs = plane.rowStride; val ps = plane.pixelStride
+
+        fun avg(x: Int, y: Int): Int {
+            var r = 0; var g = 0; var b = 0
+            for (dy in -1..1) for (dx in -1..1) {
+                val xx = (x + dx).coerceIn(0, w - 1)
+                val yy = (y + dy).coerceIn(0, h - 1)
+                val o = yy * rs + xx * ps
+                r += buf.get(o).toInt() and 0xff
+                g += buf.get(o + 1).toInt() and 0xff
+                b += buf.get(o + 2).toInt() and 0xff
+            }
+            return ((r / 9) shl 16) or ((g / 9) shl 8) or (b / 9)
+        }
+        return hpPct(w, h, p, ::avg)
+    }
+
+    fun read(img: Image, p: Prefs): Reading = read(img, p, null)
+
+    fun read(img: Image, p: Prefs, knownHp: Int?): Reading {
         val w = img.width; val h = img.height
         val plane = img.planes[0]
         val buf = plane.buffer
@@ -58,15 +95,7 @@ object Screen {
         val mp = mpPct(mx0, mx1, my0, my1, Layout.of(w, h).s, ::avg)
 
         // ---- HP: 빨간 칸 비율 ----
-        val hx0 = p.fx(Spot.HP_L) * w; val hx1 = p.fx(Spot.HP_R) * w
-        val hy0 = p.fy(Spot.HP_L) * h; val hy1 = p.fy(Spot.HP_R) * h
-        var red = 0
-        for (i in 0 until SAMPLES) {
-            val t = (i + 0.5f) / SAMPLES
-            val c = avg((hx0 + (hx1 - hx0) * t).toInt(), (hy0 + (hy1 - hy0) * t).toInt())
-            if (isRed(c)) red++
-        }
-        val hp = red * 100 / SAMPLES
+        val hp = knownHp ?: Screen.hp(img, p)
 
         // ---- 존 글자 색 (가운데 ±4% 폭, ±1.5% 높이) ----
         val zx = (p.fx(Spot.ZONE) * w).toInt(); val zy = (p.fy(Spot.ZONE) * h).toInt()

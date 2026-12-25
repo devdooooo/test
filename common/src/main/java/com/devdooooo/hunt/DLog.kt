@@ -62,13 +62,13 @@ object DLog {
         lines.joinToString("\n")
     }.getOrDefault("")
 
-    /** 플로팅 바 로그 칸에 보일 줄 (새것이 앞, 한 기록 = 한 줄). 디버그 기록과 달리 사용자가 읽는 글만 */
+    /** 플로팅 바에 보일 기록. 새것이 앞 */
     private val steps = ArrayDeque<String>()
     private val hf = SimpleDateFormat("HH:mm:ss", Locale.KOREA)
 
     fun step(msg: String) = synchronized(steps) {
         steps.addFirst("${hf.format(Date())} ${msg.replace('\n', ' ')}")
-        while (steps.size > 20) steps.removeLast()
+        while (steps.size > 60) steps.removeLast()
     }
 
     fun recentSteps(): List<String> = synchronized(steps) { steps.toList() }

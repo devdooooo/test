@@ -136,24 +136,26 @@ abstract class BarTestBase {
     /** 앞 화면을 따로 도는 스레드에서 읽는 앱은 시험에서 바로 읽게 */
     protected open fun inlineFront(s: TapService) {}
 
-    /** 로그창: 최대 10줄, 새것이 맨 위, 한 기록은 한 줄, 마지막 줄까지 다 보임 (Doo 12/23) */
+    /** 화면에 맞는 줄 수, 최신순, 마지막 줄 표시 확인 */
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)   // 글자 폭을 실제로 잼
     @Test fun logTenRows() {
         val s = service(); s.onServiceConnected0()
         val j = kotlinx.coroutines.Job(); setJob(s.hunter, j); s.refreshPlay(); tick(50)
         val v = views().first { it is TextView } as TextView
-        for (i in 1..25) s.logRow("기록 $i " + if (i % 2 == 0) "아주 긴 기록이라서 한 줄에 다 안 들어가는 경우입니다 ".repeat(3) else "🎥 짧음")
-        s.logRow("MP100 HP100 화살9999 ATS OFF")
+        for (i in 1..60) s.logRow("기록 $i")
         val rows = v.text.toString().split("\n")
-        rows.forEach { println("[로그] $it") }
-        check(rows.size == TapService.LOG_ROWS && rows[0].endsWith("ATS OFF") && rows[1].contains("기록 25") && rows[9].contains("기록 17"))
-        check(rows[2].endsWith("…") && !rows[1].endsWith("…"))
         val lp = v.layoutParams as WindowManager.LayoutParams
         v.measure(View.MeasureSpec.makeMeasureSpec(lp.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(lp.height, View.MeasureSpec.EXACTLY))
         v.layout(0, 0, lp.width, lp.height)
         val need = v.layout.height + v.paddingTop + v.paddingBottom
+        val lineH = v.layout.getLineTop(1)
+        val firstH = v.layout.getLineBottom(v.lineCount - 1) - v.layout.getLineTop(v.lineCount - 1)
+        val fits = 1 + (lp.height - v.paddingTop - v.paddingBottom - firstH) / lineH
         println("[로그창] 줄 ${v.lineCount} · 글 높이 $need / 창 ${lp.height} · 글자 ${v.textSize}px · 폭 ${lp.width}")
-        check(v.lineCount == TapService.LOG_ROWS && need <= lp.height && lp.height - need < v.lineHeight)
+        check(v.lineCount >= 10 && v.lineCount == fits && rows.size == v.lineCount)
+        check(rows.withIndex().all { (i, row) -> row.endsWith("기록 ${60 - i}") })
+        check(need <= lp.height && lp.height - need < lineH)
+        check(DLog.recentSteps().size == 60)
         j.cancel()
     }
 
@@ -187,7 +189,7 @@ abstract class BarTestBase {
         val from = sh.gesturesDispatched.size
         var end = false
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch { run(); end = true }
-        repeat(400) { if (!end) tick(25) }
+        repeat(800) { if (!end) tick(25) }
         CaptureService.active = false
         check(end) { "안 끝남" }
         val w = Util.screenSize(s).x

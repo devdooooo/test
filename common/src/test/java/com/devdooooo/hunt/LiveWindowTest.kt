@@ -83,7 +83,8 @@ class LiveWindowTest {
         p.hpReturn = 35; p.hpTele = false; p.teleHpDrop = 8; p.attackTele = false
         hunting(s); screen(95); ready(s); bar().performClick(); tick(50); check(shown())
         cell("귀환 HP", 3).performClick(); tick(20)
-        urgent(s.hunter); screen(80); val u = urgent(s.hunter)
+        // 한 장만 떨어진 값은 잘못 읽은 것일 수 있어 다음 화면까지 봄
+        urgent(s.hunter); screen(80); check(urgent(s.hunter) == null); tick(150); screen(80); val u = urgent(s.hunter)
         check(u != null && !u.home) { "텔레포트가 아님" }; tick(50)
         check(shown() && cell("귀환 HP", 2).text == "36%") { "텔레포트에 창이 닫힘" }
         screen(30); val r = urgent(s.hunter); check(r != null && r.home); tick(50); check(!shown())
@@ -124,6 +125,7 @@ class LiveWindowTest {
             }
             java.io.File("build/live").apply { mkdirs() }.resolve("${App.id}_${name}_$part.png").outputStream().use { out.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
         }
+        for (i in 1..40) s.logRow(if (i % 6 == 0) "[텔레포트] 퍼플 F8 누름 · 남은 화살 4411개" else "MP93 HP83 화살${4400 + i} ATS ON"); tick(20)
         repeat(5) { cell("귀환 HP", 3).performClick() }; tick(20); draw("1"); draw("2")
         CaptureService.reading = null
     }
@@ -131,4 +133,6 @@ class LiveWindowTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE) @Test fun drawPhoneAdmin() = picture("phone_admin", true)
     @GraphicsMode(GraphicsMode.Mode.NATIVE) @Config(qualifiers = "w870dp-h725dp-land-400dpi") @Test fun drawFold() = picture("fold")
     @GraphicsMode(GraphicsMode.Mode.NATIVE) @Config(qualifiers = "w1400dp-h876dp-land-xhdpi") @Test fun drawTablet() = picture("tablet")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) @Config(qualifiers = "w1400dp-h876dp-land-xhdpi") @Test fun drawTabletAdmin() = picture("tablet_admin", true)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) @Config(qualifiers = "w870dp-h725dp-land-400dpi") @Test fun drawFoldAdmin() = picture("fold_admin", true)
 }

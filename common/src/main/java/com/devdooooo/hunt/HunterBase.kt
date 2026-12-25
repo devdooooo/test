@@ -1,9 +1,16 @@
 package com.devdooooo.hunt
 
 import android.os.SystemClock
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * 사냥을 멈춰야 하는 상황 (msg = 사용자에게 보여줄 이유).
@@ -39,6 +46,253 @@ abstract class HunterBase(protected val svc: TapService) {
     protected val p get() = Prefs(svc)
     protected fun realNow() = SystemClock.uptimeMillis()
 
+    protected val normalStay = NormalStay()
+    protected val teleGate = TeleGate()
+    protected var homing = false
+    protected var searching = false
+    private var normalBusy = false
+    private var normalRetryAt = 0L
+    private var normalMissingLogged = false
+    private val townStay = TownFight()
+    private var townHomeAt = -60_000L
+    private var errorWait = false
+    protected var normalUsedInn = false
+
+    /** 귀환 직후에도 마을 안 전투존이면 한 번만 더 */
+    protected suspend fun leaveTownCombat(press: suspend () -> Boolean) {
+        if (now() - townHomeAt < 30_000L) return
+        if (outOfGame() || ReportActivity.covering() || dying) return
+        if (!townFight(CaptureService.reading)) return
+        val before = normalBusy
+        normalBusy = true
+        try {
+            pause(300)
+            if (outOfGame() || ReportActivity.covering() || dying) return
+            if (!townFight(CaptureService.reading)) return
+            if (now() - townHomeAt < 30_000L) return
+            DLog.i("  마을 안 컴뱃존 → 귀환 한 번 더")
+            if (press()) {
+                townHomeAt = now()
+                reachedSafe()
+            }
+        } finally {
+            townStay.reset()
+            normalBusy = before
+        }
+    }
+
+    /** 노멀존 귀환: 정해 둔 귀환 버튼을 저장된 자리로라도 누름 ([n]번째 시도). 자리를 모르면 false */
+    protected abstract suspend fun normalHome(n: Int): Boolean
+    /** 다른 앱이 앞에 있음 */
+    protected abstract fun outOfGame(): Boolean
+    /** 전체를 찾아도 안 보인 버튼은 저장된 자리를 씀 */
+    protected open val keepSavedKeys = true
+
+    /** 포탈 대화창. 보이는 동안은 노멀존 3초를 세지 않음 */
+    protected open val dialogTpls = listOf("PORTAL_TITLE", "OPT_STEP")
+
+    /** 노멀존에 오래 있으면 정해 둔 버튼으로 귀환 */
+    protected suspend fun checkNormal(): LeftNormal? {
+        if (homing || normalBusy || dying || ReportActivity.covering() || outOfGame()) {
+            normalStay.reset()
+            townStay.reset()
+            return null
+        }
+        val t = now()
+        if (huntGuard == null && !errorWait) {
+            townStay.reset()
+        } else if (townStay.feed(CaptureService.reading, t) && t - townHomeAt >= 30_000L) {
+            normalStay.reset()
+            normalBusy = true
+            try {
+                currentCoroutineContext().ensureActive()
+                if (outOfGame() || ReportActivity.covering() || dying) return null
+                if (!townFight(CaptureService.reading)) return null
+                normalUsedInn = false
+                if (!normalHome(0)) return null
+                townHomeAt = now()
+                return LeftNormal(reachedSafe(), "마을 안 컴뱃존이라 귀환을 한 번 더 눌렀어요")
+            } finally {
+                townStay.reset()
+                normalBusy = false
+            }
+        }
+        if (t < normalRetryAt) return null
+        if (!normalStay.feed(CaptureService.reading, t)) return null
+
+        for (name in dialogTpls) {
+            if (find(name) != null) {
+                normalStay.reset()
+                return null
+            }
+        }
+
+        // 이미지 확인 중 존이 바뀌었을 수 있음
+        if (outOfGame() || !normalStay.feed(CaptureService.reading, now())) return null
+
+        normalBusy = true
+        var keepSince = false
+        try {
+            setStatus("노멀존 3초 → 귀환")
+            repeat(2) { n ->
+                currentCoroutineContext().ensureActive()
+                if (outOfGame() || ReportActivity.covering() || dying) return null
+                if (CaptureService.reading?.zone == Zone.SAFE) return LeftNormal(true)
+                normalUsedInn = false
+                if (!normalHome(n)) {
+                    if (!normalMissingLogged) {
+                        DLog.i("  귀환 버튼 자리를 모름 → 0.5초 뒤 다시 확인")
+                        normalMissingLogged = true
+                    }
+                    normalRetryAt = now() + 500
+                    keepSince = true
+                    return null
+                }
+                normalMissingLogged = false
+                normalRetryAt = 0L
+                if (reachedSafe()) {
+                    if (!normalUsedInn) leaveTownCombat { normalHome(n) }
+                    return LeftNormal(true)
+                }
+            }
+            return LeftNormal(false)
+        } finally {
+            normalBusy = false
+            if (!keepSince) normalStay.reset()
+        }
+    }
+
+    /** 일반 대기 중에도 노멀존 확인 */
+    protected suspend fun calmDelay(ms: Long) {
+        val end = now() + ms.coerceAtLeast(0L)
+        while (true) {
+            val left = end - now()
+            if (left <= 0L) return
+            delay(minOf(250L, left))
+            if (outOfGame()) normalStay.reset() else checkNormal()?.let { throw it }
+        }
+    }
+
+    /** 오류 뒤 대기 중에는 귀환해도 원래 재시도 흐름을 유지 */
+    protected suspend fun guardedDelay(ms: Long) {
+        val end = realNow() + ms.coerceAtLeast(0L)
+        val before = errorWait
+        errorWait = true
+        try {
+            while (true) {
+                try {
+                    if (outOfGame()) {
+                        normalStay.reset()
+                        townStay.reset()
+                    } else checkNormal()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    DLog.i("  오류 대기 중 노멀존 확인 실패: $e")
+                }
+                val left = end - realNow()
+                if (left <= 0L) return
+                delay(minOf(100L, left))
+            }
+        } finally {
+            errorWait = before
+            townStay.reset()
+        }
+    }
+
+    /** 귀환 절차가 다른 귀환으로 끊기지 않게 함 */
+    protected suspend fun <T> goingHome(block: suspend () -> T): T {
+        val before = homing
+        homing = true
+        try {
+            return block()
+        } finally {
+            homing = before
+            normalStay.reset()
+        }
+    }
+
+    /** 접근성 → 저장 자리 확인 → 필요한 경우에만 전체 찾기 */
+    protected suspend fun findKeys(need: Set<Key>, optional: Set<Key>, full: Boolean) {
+        if (searching) throw Stop("퍼플 버튼을 찾는 중이에요")
+        searching = true
+        val started = realNow()
+        try {
+            setStatus("퍼플 버튼 찾는 중…")
+            val pr = p
+            val scr = Util.screenSize(svc)
+            val screen = "${scr.x}x${scr.y}"
+            val saved = Key.BUTTONS.mapNotNull { k ->
+                pr.keyPos(k)?.let { (fx, fy) ->
+                    k to Hit(fx * scr.x, fy * scr.y, 0.0)
+                }
+            }.toMap()
+            if (keys.isEmpty()) keys = saved
+
+            coroutineScope {
+                val task = async {
+                    val named = withTimeoutOrNull(3000L) {
+                        svc.purpleKeys.named()
+                    }.orEmpty()
+                    currentCoroutineContext().ensureActive()
+                    keys = keys + named
+
+                    if (!full) {
+                        val wanted = keysToFind(need, optional, saved.keys)
+                        val scale = pr.keyScale.toDouble()
+                        val canCheck = pr.keyScreen == screen && scale > 0.0
+                        val checked = if (canCheck) {
+                            val positions = saved.filterKeys { it !in named }
+                                .mapValues { (_, h) -> h.x to h.y }
+                            withContext(Dispatchers.Default) {
+                                val ctx = currentCoroutineContext()
+                                Vision.checkKeys(svc, positions, scale) { ctx.isActive }
+                            }
+                        } else emptyMap()
+                        currentCoroutineContext().ensureActive()
+                        val verified = checked + named
+                        if (wanted.all { it in verified }) {
+                            keys = verified
+                            DLog.i("  저장된 자리 그대로 → 바로 시작")
+                            return@async
+                        }
+                    }
+
+                    val (visual, scale) = withContext(Dispatchers.Default) {
+                        val ctx = currentCoroutineContext()
+                        val found = Vision.locateKeys(svc) { ctx.isActive }
+                        ctx.ensureActive()
+                        found to Vision.keyScale.toFloat()
+                    }
+                    currentCoroutineContext().ensureActive()
+                    val found = visual + named
+                    if (found.isNotEmpty()) {
+                        pr.saveKeyPos(found.mapValues { (_, h) ->
+                            h.x / scr.x to h.y / scr.y
+                        })
+                        pr.keyScale = scale
+                        pr.keyScreen = screen
+                    } else {
+                        DLog.i("  퍼플 버튼 못 찾음 → 저장된 위치 ${saved.size}개 사용")
+                    }
+                    keys = if (keepSavedKeys || found.isEmpty()) saved + found else found
+                }
+
+                while (!task.isCompleted) {
+                    if (outOfGame()) normalStay.reset() else checkNormal()
+                    if (!task.isCompleted) delay(100L)
+                }
+                task.await()
+            }
+            DLog.i("  퍼플 버튼: " + keys.entries.joinToString(" ") { (k, h) ->
+                "%s=%.2f@(%.0f,%.0f)".format(k.label, h.score, h.x, h.y)
+            })
+            DLog.i("  퍼플 버튼 찾기 ${realNow() - started}ms")
+        } finally {
+            searching = false
+        }
+    }
+
     /** 퍼플을 벗어나 있던 시간은 빼고 가는 시계 → 돌아왔을 때 기다리던 단계가 시간 초과로 실패하지 않음 */
     protected fun now() = realNow() - awayMs
 
@@ -64,10 +318,49 @@ abstract class HunterBase(protected val svc: TapService) {
     var huntReady = false
         protected set
 
+    private val hpMeter = HpMeter()
+    private var lastFeedAt: Long? = null
+    private var lastCheckAt: Long? = null
+    private var lastFeedFrame = 0L
+    private var countedAt = -1L
+    private var fallbackReading: Reading? = null
+    private var hpPaused = false
+    protected var dangerSince = 0L
+
+    protected fun resetHp() {
+        CaptureService.hpFeed.clear()
+        hpMeter.reset()
+        lastFeedAt = null
+        lastCheckAt = null
+        lastFeedFrame = 0L
+        countedAt = -1L
+        fallbackReading = null
+        huntGuard?.resetSamples()
+        townStay.reset()
+    }
+
+    protected fun noteDangerTap() {
+        val since = dangerSince
+        if (since == 0L) return
+        dangerSince = 0L
+        DLog.i("  위험 → 누름: ${(now() - since).coerceAtLeast(0L)} ms")
+    }
+
     internal var huntGuard: HuntGuard? = null
         set(value) {
+            val starting = field == null && value != null
+            if (starting) {
+                resetHp()
+                hpPaused = false
+                dangerSince = 0L
+            }
             field = value
-            if (value == null) svc.live.sync()
+            CaptureService.hpFast = value != null
+            if (value == null) {
+                resetHp()
+                hpPaused = false
+                svc.live.sync()
+            }
         }
 
     protected var guardMaker: (() -> HuntGuard)? = null
@@ -96,15 +389,79 @@ abstract class HunterBase(protected val svc: TapService) {
             }
         }
 
-        val urgent = huntGuard?.check(
-            now(), CaptureService.reading, AttackNoti.waiting(realNow())
-        )
+        val guard = huntGuard
+        val urgent = if (guard != null) checkHpFeed(guard) else null
         if (urgent != null) {
-            // 귀환할 때만 닫음. 텔레포트는 사냥이 이어지므로 열어 둠 (12/25 태블릿 시험: 맞을 때마다 닫혀서 고치기 어려웠음)
+            dangerSince = urgent.since
+            if (urgent.since != 0L) {
+                DLog.i("  위험 확인: 처음 읽고 ${(now() - urgent.since).coerceAtLeast(0L)} ms")
+            }
+            // 귀환할 때만 닫음. 텔레포트는 사냥이 이어짐
             if (urgent.home) live.close()
             throw urgent
         }
         live.sync()
+    }
+
+    private fun seconds(ms: Long) =
+        String.format(java.util.Locale.US, "%.1f", ms / 1000.0)
+
+    private fun checkHpFeed(guard: HuntGuard): Urgent? {
+        if (outOfGame() || ReportActivity.covering()) {
+            resetHp()
+            hpPaused = true
+            return null
+        }
+        if (hpPaused) {
+            resetHp()
+            hpPaused = false
+            // 가려지기 전 전체 판독을 다시 세지 않음
+            fallbackReading = CaptureService.reading
+            countedAt = fallbackReading?.at ?: -1L
+        }
+
+        val real = realNow()
+        val previousCheck = lastCheckAt
+        lastCheckAt = real
+        val samples = CaptureService.hpFeed.drain(real - 1500L)
+        val attack = AttackNoti.waiting(real)
+
+        if (previousCheck != null && real - previousCheck > 1000L &&
+            samples.any { it.at > previousCheck }) {
+            DLog.i("⚠ 위험 확인이 ${seconds(real - previousCheck)}초 밀림 ($status)")
+        }
+
+        for (s in samples) {
+            val prev = lastFeedAt
+            if (prev != null && s.at <= prev) continue
+            if (prev != null && s.at - prev > 1000L) {
+                val screen = if (CaptureService.frameAt > lastFeedFrame) "새로 옴" else "안 옴"
+                DLog.i("⚠ HP 확인이 ${seconds(s.at - prev)}초 끊김 (화면 $screen, $status)")
+            }
+            lastFeedAt = s.at
+            lastFeedFrame = CaptureService.frameAt
+            hpMeter.sample(s.at)?.let { DLog.i("  $it") }
+
+            val r = CaptureService.reading ?: continue
+            // 전체 판독으로 이미 센 그림은 다시 세지 않음
+            if (s.at <= countedAt) continue
+            countedAt = s.at
+            val urgent = guard.checkHp(s.at - awayMs, s.hp, r, attack)
+            if (urgent != null) return urgent
+        }
+
+        val r = CaptureService.reading ?: return null
+        val last = lastFeedAt
+        if (last == null || real - last > 1000L) {
+            // 피드가 없는 시험과 캡처 지연 때만 전체 판독을 대신 사용
+            if (r !== fallbackReading && (last == null || r.at > countedAt)) {
+                fallbackReading = r
+                countedAt = maxOf(countedAt, r.at)
+                return guard.check(now(), r, attack)
+            }
+        }
+        // 공격 알림 때문에 같은 HP를 한 번 더 세지 않음
+        return if (attack) guard.checkAttack(r) else null
     }
 
     /**
@@ -155,13 +512,23 @@ abstract class HunterBase(protected val svc: TapService) {
     /** 이름이 보이는데 [target]이 아님 → 그 마을에서만 맞는 자리를 누르면 안 됨 */
     protected fun elsewhere(target: Place) = placeNow().let { it != null && it != target }
 
-    protected suspend fun find(name: String): Hit? = withContext(Dispatchers.Default) { Vision.find(svc, name) }
+    /** 화면에서 그림 찾기 (시험에서 바꿔 끼움) */
+    internal var seeTpl: suspend (String) -> Hit? = { name -> withContext(Dispatchers.Default) { Vision.find(svc, name) } }
+    protected suspend fun find(name: String): Hit? {
+        val hit = seeTpl(name)
+        if (huntGuard != null) checkUrgent()
+        return hit
+    }
 
     /** 퀵슬롯 탭(F1~F3)을 누른 뒤 칸을 누르기까지 — 탭이 이미 열려 있을 때. 터치 한 번이 60ms 라 그보다 길어야 함 */
     protected val TAB_GAP = 120L
 
     // ---------- 퀵슬롯 개수 ----------
-    protected suspend fun readSlotOnce(k: Int): SlotNum = withContext(Dispatchers.Default) { Vision.readSlot(svc, k) }
+    protected suspend fun readSlotOnce(k: Int): SlotNum {
+        val result = withContext(Dispatchers.Default) { Vision.readSlot(svc, k) }
+        if (huntGuard != null) checkUrgent()
+        return result
+    }
 
     /** 퀵슬롯 F[k] 개수: 확실한 값이 두 번 이어서 같으면 바로, 아니면 0.5초 간격으로 4번까지 읽고 범위로 */
     protected suspend fun readSlotRange(k: Int, what: String): SlotNum.Range {
@@ -941,8 +1308,8 @@ abstract class HunterBase(protected val svc: TapService) {
             when (w.feed(now(), h != null)) {
                 StepWatch.Act.WAIT -> {}
                 StepWatch.Act.AGAIN -> if (h != null) { DLog.i("  '발을 내딛는다' 창이 그대로 → 한 번 더 누름"); svc.tap(h.x, h.y) }
-                StepWatch.Act.GONE -> { pause(w.left(now(), settle)); return true }
-                StepWatch.Act.STUCK -> { DLog.i("  '발을 내딛는다'를 두 번 눌러도 창이 안 닫힘"); return false }
+                StepWatch.Act.GONE -> { pause(w.left(now(), settle)); normalStay.reset(); return true }
+                StepWatch.Act.STUCK -> { DLog.i("  '발을 내딛는다'를 두 번 눌러도 창이 안 닫힘"); normalStay.reset(); return false }
             }
         }
     }

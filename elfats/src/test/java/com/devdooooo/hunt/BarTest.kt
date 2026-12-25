@@ -203,4 +203,38 @@ class BarTest : BarTestBase() {
         println("[귀환 안 됨] $no"); check(no.take(2) == listOf(tab, 90) && 50 in no && 70 !in no)
         CaptureService.reading = null
     }
+
+    /** 절대 조건 (Doo 12/25): 안전존에서는 순간이동을 안 누르고, 노멀존에 3초 있으면 귀환 */
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun zoneRules() {
+        val s = service(); val p = Prefs(s)
+        var dialog = false
+        s.hunter.seeTpl = { if (dialog && it == "PORTAL_TITLE") Hit(1f, 1f, 1.0) else null }
+        for ((sp, x) in mapOf(Spot.TAB_RESET to 10, Spot.TALK_TAB to 20, Spot.TAB3 to 30, Spot.TELE to 50, Spot.ATS to 70, Spot.TELEPORT to 75)) { p.setKey(sp, Key.POS); p.setPos(sp, x / 100f, 0.5f) }
+        val scr = Util.screenSize(s)
+        HunterBase::class.java.getDeclaredField("keys").apply { isAccessible = true }.set(s.hunter, mapOf(fKey(p.stSlot(Stock.RET)) to Hit(scr.x * 0.9f, scr.y * 0.5f, 1.0)))
+        val tab = listOf(10, 20, 30)[p.stTab(Stock.RET) - 1]
+        fun screen(z: Zone, seen: Boolean = true) { CaptureService.reading = Reading(z, 50, 90, false, false, zoneSeen = seen); CaptureService.frameAt = android.os.SystemClock.uptimeMillis() }
+        val main = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main)
+        screen(Zone.SAFE); val safe = taps(s) { s.hunter.press(Spot.TELE, 100) }
+        screen(Zone.COMBAT); val fight = taps(s) { s.hunter.press(Spot.TELE, 100) }
+        println("[순간이동] 안전존 $safe · 전투존 $fight"); check(50 !in safe && 50 in fight)
+        // 축순은 안전존에서도 누름
+        screen(Zone.SAFE); check(75 in taps(s) { s.hunter.press(Spot.TELEPORT, 100) })
+        fun wait(ms: Long, change: suspend () -> Unit = {}): Pair<List<Int>, LeftNormal?> {
+            var left: LeftNormal? = null
+            screen(Zone.SAFE); taps(s) { s.hunter.press(Spot.ATS, 600) }   // 앞 시험에서 세던 시간을 지움
+            screen(Zone.NORMAL)
+            val t = taps(s) { main.launch { change() }; try { s.hunter.press(Spot.ATS, ms) } catch (e: LeftNormal) { left = e } }
+            return t to left
+        }
+        val short = wait(2500); println("[2.5초] $short"); check(short.first == listOf(70) && short.second == null)
+        val moved = wait(6000) { kotlinx.coroutines.delay(2000); screen(Zone.NORMAL, false); kotlinx.coroutines.delay(1900); screen(Zone.COMBAT) }
+        println("[입장] $moved"); check(moved.first == listOf(70) && moved.second == null)
+        val back = wait(20_000) { kotlinx.coroutines.delay(4500); screen(Zone.SAFE) }
+        println("[귀환 됨] $back"); check(back.first == listOf(70, tab, 90) && back.second!!.safe)
+        dialog = true; val talk = wait(8000); println("[대화창] $talk"); check(talk.first == listOf(70) && talk.second == null); dialog = false
+        val fail = wait(30_000); println("[안 먹음] $fail"); check(fail.first == listOf(70, tab, 90, tab, 90) && !fail.second!!.safe)
+        CaptureService.reading = null
+    }
 }

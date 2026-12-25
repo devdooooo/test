@@ -85,18 +85,36 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     /** 오류가 이어진 시작 시각 (단계를 하나 끝내면 0으로) */
     private var errSince = 0L
     private val ERR_LIMIT_MS = 30_000L
+    private var normalFails = 0
+    private var backFromTown = false
+
+    override fun outOfGame() = svc.front.leftGame
+
+    override suspend fun normalHome(n: Int): Boolean {
+        val choices = listOf(Spot.BER, Spot.RETURN, Spot.INN_KEY).filter { s ->
+            val k = p.key(s)
+            k != Key.NONE && (k == Key.POS || keyHit(k) != null)
+        }
+        if (choices.isEmpty()) return false
+        val choice = choices[n % choices.size]
+        normalUsedInn = choice == Spot.INN_KEY
+        return homeTap(choice)
+    }
 
     /** 30초 동안 계속 오류 → ATS 끄고 말하는 두루마리로 말하는 섬 여관 → 매크로 종료 */
     private suspend fun safeExit(msg: String) {
         DLog.i("⛔ 30초 동안 오류가 계속됨 → 말하는 두루마리 › 여관 › 종료"); DLog.shot("safe_exit", force = true)
-        val moved = runCatching {
+        val moved = runCatching { goingHome {
             setStatus("30초 동안 오류 → 말하는 섬 여관으로 이동")
             if (CaptureService.reading?.ats == true) { press(Spot.ATS, 0); waitFor(4000) { !it.ats } }
             val from = placeNow()
             val inn = openTalk("TALK_INN", required = false)
             if (inn == null) false
             else { svc.tap(inn.x, inn.y); arriveAt(Place.TALK, from) != null }
-        }.getOrElse { DLog.i("  피신 중 오류: $it"); false }
+        } }.getOrElse {
+            if (it is CancellationException) throw it
+            DLog.i("  피신 중 오류: $it"); false
+        }
         svc.onHuntEnded((if (moved) "30초 동안 오류가 계속돼서 말하는 섬 여관으로 이동하고 멈췄어요"
             else "30초 동안 오류가 계속돼서 멈췄어요 (여관 이동도 실패. 캐릭터 위치를 확인해 주세요)") + "\n마지막 오류: $msg", false)
     }
@@ -129,12 +147,14 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         if (!CaptureService.active) throw Stop("화면 녹화가 꺼졌어요. ▶ 를 다시 눌러 녹화를 허용해 주세요")
         waitGame()
         checkUrgent()
+        checkNormal()?.let { throw it }
         watchdog()
-        if (!guardOn && huntGuard == null) { delay(ms); waitGame(); return }
+        if (!guardOn && huntGuard == null) { calmDelay(ms); waitGame(); return }
         val end = now() + ms
         while (true) {
             waitGame()
             checkUrgent()   // 사냥 중: 무엇을 하던 중이든 위험하면 바로 귀환·텔레포트 (watchdog 의 창 찾기보다 먼저)
+            checkNormal()?.let { throw it }
             watchdog()
             val r = if (guardOn) CaptureService.reading else null
             // 오렌 대기(이동·입장 중) HP가 설정값(기본 80%) 이하로 떨어지면 → 바로 베르(정한 키) 누르고 여관으로 피신
@@ -150,7 +170,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             }
             val left = end - now()
             if (left <= 0) return
-            delay(minOf(left, 80))
+            delay(minOf(left, if (huntGuard != null) 50 else 80))
         }
     }
     /** 버튼 자리: 이번에 찾은 것, 없으면 저장된 위치 */
@@ -169,16 +189,22 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     }
     private suspend fun openTab() { if (tapTab()) pause(TAB_GAP) }
 
-    /** 베르 키를 바로 누름: 퀵슬롯 탭 → 0.1초 → 베르 (위치 모드면 마커, 키를 못 찾았으면 저장된 위치). 누를 자리를 몰라 못 눌렀으면 false */
-    private suspend fun berNow(): Boolean {
-        val k = p.key(Spot.BER)
+    /** 귀환 중 다시 귀환을 부르지 않도록 pause를 쓰지 않음 */
+    private suspend fun homeTap(s: Spot): Boolean {
+        val k = p.key(s)
         if (k == Key.NONE) return false
         val h = if (k == Key.POS) null else keyHit(k) ?: return false
-        if (inSlot(Spot.BER, k) && tapTab()) delay(TAB_GAP)   // pause 는 다시 베르로 들어올 수 있어 delay
-        if (h == null) svc.tapSpot(Spot.BER) else svc.tap(h.x, h.y)
-        berAt = now()
+        if (inSlot(s, k) && tapTab()) delay(TAB_GAP)
+        if (outOfGame() || ReportActivity.covering()) return false
+        if (h == null) svc.tapSpot(s) else svc.tap(h.x, h.y)
+        noteDangerTap()
+        teleGate.home(realNow())
+        if (s == Spot.BER) berAt = now()
+        DLog.i("  ${s.short} 누름")
         return true
     }
+
+    private suspend fun berNow(): Boolean = homeTap(Spot.BER)
     private var berAt = 0L
 
     // ---------- 감시: 사망 · 퍼플 연결 끊김 ----------
@@ -230,7 +256,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             CaptureService.wantAt = realNow()
             while (CaptureService.seq < s0 + 2 && realNow() < end) delay(50)
             if (shown) setStatus(st)
-        } finally { awayMs += realNow() - t0 }
+        } finally {
+            awayMs += realNow() - t0
+            resetHp()
+        }
     }
 
     fun start() {
@@ -240,6 +269,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         warned.clear(); emptyAfterBuy.clear()
         death.reset(); lostSince = 0L; hpSeen = false; deaths = 0
         errSince = 0L
+        normalStay.reset()
+        normalFails = 0
+        backFromTown = false
         // 녹화 켜 둔 상태면 처음부터 한 사이클 끝날 때까지 녹화
         if (!p.admin) Recorder.armed = false   // 녹화는 관리자만 (켜 둔 뒤 권한이 빠진 경우)
         if (Recorder.armed && !Recorder.on) Recorder.start(svc)
@@ -260,6 +292,14 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     errSince = 0L; lostSince = 0L; recovering = false; mediOn = false
                     svc.logRow("사망 대기 끝 → 처음부터 다시")
                     continue
+                } catch (e: LeftNormal) {
+                    guardOn = false
+                    if (e.safe) {
+                        errSince = 0L
+                        DLog.i("  노멀존에서 안전존으로 귀환 → 처음부터 다시")
+                        continue
+                    }
+                    msg = e.message.orEmpty()
                 } catch (e: Stop) {
                     // 목표 달성·인증·화면 녹화 꺼짐은 다시 시도하지 않고 바로 멈춤
                     if (e.done || e.fatal || e.msg.startsWith("🔑") || !CaptureService.active) { svc.onHuntEnded(e.msg, e.done); return@launch }
@@ -277,7 +317,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     return@launch
                 }
                 setStatus("⚠ $msg → 다시 시도 (${sec}초/30초)")
-                delay(3000)   // [시간 필요] 오류 뒤 다시 시도 간격 (30초 한도)
+                guardedDelay(3000)   // 오류 뒤에도 노멀존 확인
             }
         }
     }
@@ -360,24 +400,25 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         return null
     }
 
-    /** 퍼플 버튼 위치 찾기 (시작할 때 + 못 찾았을 때 한 번 더) */
-    private suspend fun locateKeys() {
-        setStatus("퍼플 버튼 찾는 중…")
-        val found = withContext(Dispatchers.Default) { Vision.locateKeys(svc) } + svc.purpleKeys.named()
-        if (found.isNotEmpty()) {
-            val scr = Util.screenSize(svc)
-            val pr = Prefs(svc)
-            pr.saveKeyPos(found.mapValues { (_, h) -> h.x / scr.x to h.y / scr.y })
-            // 이번에 못 찾은 버튼은 [키찾기]로 저장해 둔 위치를 씀
-            val saved = Key.BUTTONS.filter { it !in found }.mapNotNull { k -> pr.keyPos(k)?.let { (fx, fy) -> k to Hit(fx * scr.x, fy * scr.y, 0.0) } }
-            keys = found + saved
-        } else {
-            // 지금 화면에서 못 찾으면 [키찾기]로 저장해 둔 위치
-            val scr = Util.screenSize(svc); val pr = Prefs(svc)
-            keys = Key.BUTTONS.mapNotNull { k -> pr.keyPos(k)?.let { (fx, fy) -> k to Hit(fx * scr.x, fy * scr.y, 0.0) } }.toMap()
-            DLog.i("  퍼플 버튼 못 찾음 → 저장된 위치 ${keys.size}개 사용")
+    private fun needKeys(): Set<Key> =
+        Spot.values().filter {
+            it.isAction && it != Spot.BER && it != Spot.RETURN && it != Spot.BLUE_POTION
+        }.map { p.key(it) }.filter { it.tpl != null }.toSet()
+
+    private suspend fun locateKeys(full: Boolean = false) {
+        val optional = mutableSetOf(fKey(p.slotTab))
+        if (p.potionOn) optional.add(fKey(p.potionTab))
+        for (s in listOf(Spot.BER, Spot.RETURN, Spot.BLUE_POTION)) {
+            val k = p.key(s)
+            if (k.tpl != null) optional.add(k)
         }
-        DLog.i("  퍼플 버튼: " + keys.entries.joinToString(" ") { (k, h) -> "%s=%.2f@(%.0f,%.0f)".format(k.label, h.score, h.x, h.y) })
+        findKeys(needKeys(), optional, full)
+    }
+
+    private fun teleBlocked(s: Spot): Boolean {
+        if (s != Spot.TELE || teleGate.allow(CaptureService.reading, realNow())) return false
+        DLog.i("  안전존 또는 귀환 직후 → 순간이동 건너뜀")
+        return true
     }
 
     /**
@@ -387,16 +428,29 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     internal suspend fun press(s: Spot, after: Long = 700): Boolean {
         when (val k = p.key(s)) {
             Key.NONE -> return false
-            Key.POS -> { if (inSlot(s, k)) openTab(); DLog.i("  [${s.short}] 위치 마커"); svc.tapSpot(s) }
+            Key.POS -> {
+                if (inSlot(s, k)) openTab()
+                if (teleBlocked(s)) return false
+                svc.tapSpot(s)
+                if (s == Spot.TELE) noteDangerTap()
+                DLog.i("  [${s.short}] 위치 마커")
+            }
             else -> {
                 var h = keys[k]
-                if (h == null) { locateKeys(); h = keys[k] }
+                if (h == null && !searching) { locateKeys(full = true); h = keys[k] }
                 if (h == null && s == Spot.RETURN) return false   // 귀환 버튼이 없으면 여관열쇠로 (부른 쪽에서)
                 if (h == null) throw Stop("퍼플 '${k.label}' 버튼을 화면에서 못 찾았어요. 퍼플 버튼 배치에 ${k.label}가 있는지, 설정의 ${s.label} 버튼을 확인해 주세요")
                 if (inSlot(s, k)) openTab()
-                DLog.i("  [${s.short}] 퍼플 ${k.label}")
+                if (teleBlocked(s)) return false
                 svc.tap(h.x, h.y)
+                if (s == Spot.TELE) noteDangerTap()
+                DLog.i("  [${s.short}] 퍼플 ${k.label}")
             }
+        }
+        if (s == Spot.RETURN || s == Spot.INN_KEY || s == Spot.BER) {
+            noteDangerTap()
+            teleGate.home(realNow())
+            if (s == Spot.BER) berAt = now()
         }
         pause(after)
         return true
@@ -466,16 +520,17 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             " · 탭F${pr0.slotTab} MP귀환${pr0.mpReturn} HP귀환${pr0.hpReturn} 베르HP${pr0.berHp} 가득${pr0.mpFull} 심연${pr0.huntAbyss} 텔포${pr0.teleIdleSec}s/${pr0.teleMaxSec}s HP텔포${pr0.teleHpDrop}%" +
             " · 파란물약 ${if (pr0.potionOn) "탭F${pr0.potionTab}" else "끔"}" +
             " · 구매: 축순 ${if (pr0.autoBuy) "${pr0.scrollMin}미만→${pr0.buyCount}" else "끔"} 순간이동 ${if (pr0.tpMagic) "마법" else if (pr0.tpOn) "${pr0.tpMin}미만→${pr0.tpKeep}" else "끔"} ${if (pr0.retClan) "혈맹귀환" else "귀환"} ${if (pr0.retOn) "${pr0.retMin}미만→${pr0.retKeep}" else "끔"}")
-        val first = read()
+        var first = read()
         DLog.i("  첫 판독: ${first.text()}")
         DLog.shot("start", force = true)
         turnStartAt = now(); expStart = null
         locateKeys()
+        first = read()
+        DLog.i("  버튼 확인 뒤 판독: ${first.text()}")
         // 시작하면 먼저 ESC로 열린 창 모두 닫기
         setStatus("ESC로 창 모두 닫기")
         closeWindows()
-        val needKeys = Spot.values().filter { it.isAction && it != Spot.BER && it != Spot.RETURN && it != Spot.BLUE_POTION }.map { p.key(it) }.filter { it.tpl != null }.toSet()
-        val lost = needKeys.filter { it !in keys }
+        val lost = needKeys().filter { it !in keys }
         if (lost.isNotEmpty()) {
             throw Stop("퍼플 버튼을 못 찾았어요: ${lost.joinToString(", ") { it.label }}. 퍼플 버튼 배치를 확인하거나 설정에서 다른 키를 골라 주세요")
         }
@@ -531,7 +586,20 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                         val inside = phase == Phase.GO && p.pcRoom && pcGo()
                         if (phase == Phase.GO && !p.pcRoom) teleport()
                         if (!inside) enter()
+                        normalFails = 0
                         Phase.HUNT
+                    } catch (e: LeftNormal) {
+                        guardOn = false
+                        normalFails++
+                        DLog.i("  노멀존 3초 → 입장 다시 시도 (연속 ${normalFails}번)")
+                        if (!e.safe) quickReturn("노멀존")
+                        if (normalFails >= 3) {
+                            val msg = if (e.safe || CaptureService.reading?.zone == Zone.SAFE)
+                                "입장이 3번 연속 안 돼서 마을로 귀환하고 멈췄어요"
+                            else "입장이 3번 연속 안 돼서 귀환을 시도하고 멈췄어요. 캐릭터 위치를 확인해 주세요"
+                            throw Stop(msg, fatal = true)
+                        }
+                        Phase.GO
                     } catch (d: Danger) {
                         guardOn = false
                         // '발을 내딛는다'를 누르고 2.5초~10초가 지났는데도 아직 오렌 설벽(노멀존)에서 맞는 중 = 들어가지 못함 → ATS 이용 시간 끝
@@ -544,8 +612,13 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 }
                 Phase.HUNT -> {
                     huntStartAt = now()
+                    backFromTown = false
                     urgentBack = try { hunt(); false } catch (u: Urgent) {
                         setStatus("${u.why} → 바로 귀환"); true
+                    } catch (e: LeftNormal) {
+                        backFromTown = e.safe
+                        setStatus("사냥터 밖 노멀존 → 귀환")
+                        false
                     } finally { endGuard() }
                     huntEndAt = now(); CaptureService.wantAt = realNow(); Phase.BACK
                 }
@@ -559,7 +632,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                         DLog.i("  무게 ${w ?: "?"}% (${Vision.last["WEIGHT"]})")
                         if (w != null && w >= 50) { sellNalppa(); sold = true }
                     }
-                    goBack(fromTown = sold, urgent = urgent)
+                    goBack(fromTown = sold || backFromTown, urgent = urgent)
+                    backFromTown = false
                     // 여관 도착 즉시 마나 세트 + 메디 (경험치 기록·서버 확인은 그 다음)
                     startRecover()
                     turn++
@@ -598,7 +672,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     }
 
     /** 이동·입장 중 맞음 → 여관으로 피신 (여관열쇠 → 없으면 말하는 두루마리로 말섬 여관 가서 열쇠 사서 방으로) */
-    private suspend fun escape(hp: Int) {
+    private suspend fun escape(hp: Int) = goingHome { escapeBody(hp) }
+
+    private suspend fun escapeBody(hp: Int) {
         setStatus("턴 ${turn + 1} · HP 감소(${hp}%) → 여관으로 피신")
         DLog.i("  이동 중 HP ${hp}% → 여관으로 피신"); DLog.shot("escape", force = true)
         // 베르를 눌렀으면 마을(안전존)에 도착 → 마을에서 여관열쇠 쓰는 흐름으로
@@ -1083,6 +1159,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 guardOn = true; guardHp = -1   // 다시 오렌 설벽 → HP 감시 켜기
                 return@repeat
             }
+            normalStay.reset()
             val abyss = p.huntAbyss
             setStatus("턴 ${turn + 1} · ${if (abyss) "버림받은 자들의 땅:심연" else "버림받은 자들의 땅"} 선택")
             if (pickOption(abyss)) {
@@ -1127,8 +1204,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     DLog.i("  ATS 남은시간 보임 → ATS 사냥터 입장 ✓ (내딛고 %.1f초)".format((now() - stepAt) / 1000f))
                     if (p.isOn(Spot.TELE)) {
                         setStatus("턴 ${turn + 1} · 입장 확인 → 바로 텔레포트")
-                        press(Spot.TELE, 150); entryTeleAt = now()
-                        DLog.i("  입장 확인 → 바로 텔레포트")
+                        if (press(Spot.TELE, 150)) {
+                            entryTeleAt = now()
+                            DLog.i("  입장 확인 → 바로 텔레포트")
+                        }
                     }
                     return
                 }
@@ -1148,33 +1227,59 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     private var stepAt = 0L
 
     /** 빠른 귀환: 베르 → 귀환 주문서 → 여관열쇠 순으로, 안전존이 보이면 끝 (각 6초) */
-    private suspend fun quickReturn(why: String) {
+    private suspend fun quickReturn(why: String) = goingHome { quickReturnBody(why) }
+
+    private suspend fun quickReturnBody(why: String) {
         guardOn = false
         setStatus("턴 ${turn + 1} · $why → 빠른 귀환")
         DLog.i("  $why → 빠른 귀환"); DLog.shot("portal_fail", force = true)
-        if (berNow() && waitFor(6000) { it.zone == Zone.SAFE }) return
-        if (press(Spot.RETURN, 0) && waitFor(6000) { it.zone == Zone.SAFE }) return
+        if (berNow() && waitFor(6000) { it.zone == Zone.SAFE }) {
+            leaveTownCombat { berNow() }
+            return
+        }
+        if (press(Spot.RETURN, 0) && waitFor(6000) { it.zone == Zone.SAFE }) {
+            leaveTownCombat { press(Spot.RETURN, 0) }
+            return
+        }
         if (press(Spot.INN_KEY, 0) && waitFor(6000) { it.zone == Zone.SAFE }) return
         noteFail("빠른 귀환 실패 → 말하는 두루마리로 여관")
         goInnByScroll()
     }
 
     /** ATS 이용 시간을 다 씀 → 빨리 귀환(베르/귀환 주문서/여관열쇠)하고 프로그램 종료 */
-    private suspend fun timeOver(): Nothing {
+    private suspend fun timeOver(): Nothing = goingHome { timeOverBody() }
+
+    private suspend fun timeOverBody(): Nothing {
         guardOn = false
         setStatus("ATS 이용 시간 끝 → 귀환하고 종료")
         DLog.i("  발을 내딛었는데 그대로 오렌 설벽 → ATS 이용 시간 초과로 봄"); DLog.shot("time_over", force = true)
         if (read().ats) { press(Spot.ATS, 0) }   // 귀환을 서두름 — 꺼진 건 확인하지 않음
         // 1) 베르(설정돼 있으면 바로)  2) 귀환 주문서  3) 여관열쇠
         // 키설정에서 정한 키만 누름, F12로 고정하지 않음 (Doo 12/24)
-        if (!berNow() && !press(Spot.RETURN, 0)) press(Spot.INN_KEY, 0)
+        var used = when {
+            berNow() -> Spot.BER
+            press(Spot.RETURN, 0) -> Spot.RETURN
+            else -> {
+                press(Spot.INN_KEY, 0)
+                Spot.INN_KEY
+            }
+        }
         // 안전존이 보이면 바로. 안 되면 귀환 주문서·여관열쇠로 다시 (최대 2번 더)
         var safe = waitFor(8000) { it.zone == Zone.SAFE }
         repeat(2) { n ->
             if (safe) return@repeat
             DLog.i("  귀환이 안 됨 → 귀환 주문서·여관열쇠 다시 (${n + 1}/2)")
-            if (n == 1 || !press(Spot.RETURN, 0)) press(Spot.INN_KEY, 0)
+            used = if (n == 0 && press(Spot.RETURN, 0)) {
+                Spot.RETURN
+            } else {
+                press(Spot.INN_KEY, 0)
+                Spot.INN_KEY
+            }
             safe = waitFor(8000) { it.zone == Zone.SAFE }
+        }
+        if (safe) {
+            if (used == Spot.BER) leaveTownCombat { berNow() }
+            if (used == Spot.RETURN) leaveTownCombat { press(Spot.RETURN, 0) }
         }
         if (!safe) DLog.shot("time_over_noreturn", force = true)
         throw Stop("오늘 ATS 이용 시간을 다 썼어요 (매일 오전 6시 초기화) · 귀환하고 멈췄어요", done = true)
@@ -1378,7 +1483,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val teleOn = pr.isOn(Spot.TELE)
         var ready = false; var lastTele = 0L
         fun onField(r: Reading) = r.zone == Zone.COMBAT || (r.ats && r.atsTime) || r.zone == Zone.UNKNOWN
-        fun makeGuard(danger: DangerTele) = HuntGuard(pr.hpReturn, 2, danger) {
+        fun makeGuard(danger: DangerTele) = HuntGuard(pr.hpReturn, 2, danger, minMs = 120L) {
             ready && teleOn && it.ats && onField(it) && now() - lastTele >= 1500
         }
         startGuard(makeGuard(DangerTele.start(svc, pr))) {
@@ -1502,7 +1607,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             AttackNoti.take()
             lastTele = now()
             DLog.i("  텔레포트: ${u.why} → 바로 텔포")
-            press(Spot.TELE, 300)
+            dangerSince = u.since
+            try {
+                press(Spot.TELE, 300)
+            } finally {
+                if (dangerSince == u.since) dangerSince = 0L
+            }
             lastTele = now(); lastDrop = now(); lastMp = -1; teles++
         }
     }
@@ -1512,7 +1622,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     private var urgentBack = false
 
     /** HP 위험: ATS 끄기·날빠 판매 없이 여관열쇠부터 → 그대로면 귀환 키 → 텔레포트로 피하고 말하는 두루마리 (Doo 12/25) */
-    internal suspend fun goBackNow() {
+    internal suspend fun goBackNow() = goingHome { goBackNowBody() }
+
+    private suspend fun goBackNowBody() {
         setStatus("HP 위험 → 여관열쇠 바로 사용")
         val k = p.key(Spot.INN_KEY)
         if ((k == Key.POS || keyHit(k) != null) && press(Spot.INN_KEY, 0) && reachedSafe()) {
@@ -1525,7 +1637,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         goInnByScroll()
     }
 
-    private suspend fun goBack(fromTown: Boolean = false, urgent: Boolean = false) {
+    private suspend fun goBack(fromTown: Boolean = false, urgent: Boolean = false) =
+        goingHome { goBackBody(fromTown, urgent) }
+
+    private suspend fun goBackBody(fromTown: Boolean, urgent: Boolean) {
         if (urgent) { goBackNow(); return }
         if (p.atsOffBeforeReturn && read().ats) {
             setStatus("ATS 끄기")
@@ -1561,14 +1676,24 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     internal suspend fun berHome(urgent: Boolean = false) {
         suspend fun safe() = if (urgent) reachedSafe() else waitFor(6000) { it.zone == Zone.SAFE }
         setStatus("여관열쇠 안 됨 → 베르로 귀환")
-        if (berNow() && safe()) { DLog.i("  베르로 안전존"); return }
-        if (press(Spot.RETURN, 0) && safe()) { DLog.i("  귀환 주문서로 안전존"); return }
+        if (berNow() && safe()) {
+            leaveTownCombat { berNow() }
+            DLog.i("  베르로 안전존")
+            return
+        }
+        if (press(Spot.RETURN, 0) && safe()) {
+            leaveTownCombat { press(Spot.RETURN, 0) }
+            DLog.i("  귀환 주문서로 안전존")
+            return
+        }
         DLog.i("  베르로도 안전존이 안 됨: ${CaptureService.reading?.text()}")
         if (urgent && p.isOn(Spot.TELE) && CaptureService.reading?.zone != Zone.SAFE) press(Spot.TELE, 300)   // 말하는 두루마리를 여는 동안 맞지 않게
     }
 
     /** 시작할 때 존을 못 찾음 → 말하는 두루마리 → 말하는 섬 여관 → 여관열쇠로 방에 (없으면 사서) */
-    private suspend fun startAtInn() {
+    private suspend fun startAtInn() = goingHome { startAtInnBody() }
+
+    private suspend fun startAtInnBody() {
         setStatus("존을 못 찾음 → 말하는 두루마리 → 말하는 섬 여관")
         // 목록이 닫힐 때까지 = 눌림 (안 눌렸으면 다시, 최대 3번)
         val gone = retryUntil("말하는 섬 여관 이동", 4000, act = {
@@ -1593,7 +1718,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         return b in 0.32..0.90 && (CaptureService.reading?.hp ?: 0) > 0
     }
 
-    private suspend fun goInnByScroll() {
+    private suspend fun goInnByScroll() = goingHome { goInnByScrollBody() }
+
+    private suspend fun goInnByScrollBody() {
         // 사냥터에서도 말하는 두루마리로 바로 (귀환 주문서 안 씀)
         if (read().ats) { press(Spot.ATS, 0); waitFor(4000) { !it.ats } }
         setStatus("여관열쇠 없음 → 말하는 두루마리 → 말하는 섬 여관")

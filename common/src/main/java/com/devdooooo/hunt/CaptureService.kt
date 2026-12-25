@@ -82,6 +82,8 @@ class CaptureService : Service() {
         }
         private val zones = ZoneMemory()
         private var keptAt = 0L
+        val hpFeed = HpFeed()
+        @Volatile var hpFast = false
     }
 
     private lateinit var thread: HandlerThread
@@ -89,6 +91,23 @@ class CaptureService : Service() {
     private var projection: MediaProjection? = null
     private var vd: VirtualDisplay? = null
     private var reader: ImageReader? = null
+    private val captureLock = Any()
+    @Volatile private var stopping = false
+    private var held: android.media.Image? = null
+    private var heldAt = 0L
+    private var heldHp: Int? = null
+    private var heldCovered = false
+    private var fullAt = 0L
+
+    private fun closeHeld() {
+        val img = held
+        held = null
+        heldAt = 0L
+        heldHp = null
+        heldCovered = false
+        img?.close()
+    }
+
     private var curW = 0
     private var curH = 0
     private val relink = Relink()
@@ -174,7 +193,8 @@ class CaptureService : Service() {
         val size = Util.screenSize(this)
         if (size.x == curW && size.y == curH && vd != null) return
         curW = size.x; curH = size.y
-        val newReader = ImageReader.newInstance(curW, curH, PixelFormat.RGBA_8888, 2)
+        val newReader = ImageReader.newInstance(curW, curH, PixelFormat.RGBA_8888, 3)
+        closeHeld()
         val old = reader
         reader = newReader
         val dpi = Util.densityDpi(this)
@@ -218,54 +238,120 @@ class CaptureService : Service() {
         DLog.i("📡 새 화면이 안 들어옴 → 화면 다시 연결 (${relink.tries}번째)")
         // 껐다가 바로 켜면 시스템이 꺼진 걸 모르고 굳은 화면을 그대로 이어 줌 (v0.47.1 태블릿: 0.01초 간격, 4번 다 실패)
         // → 잠깐 꺼 둔 뒤 켜서 화면 복사를 처음부터 다시 시작하게 함
+        closeHeld()
         v.surface = null
         val stuck = reader
         h.postDelayed({
-            // 그사이 화면이 돌아가 setupDisplay 가 새로 연결했으면 그대로 둠
-            if (vd === v && reader === stuck) {
-                val newReader = ImageReader.newInstance(curW, curH, PixelFormat.RGBA_8888, 2)
-                v.surface = newReader.surface
-                reader = newReader
-                stuck?.close()
+            synchronized(captureLock) {
+                // 그사이 화면이 돌아가 새로 연결했으면 그대로 둠
+                if (!stopping && vd === v && reader === stuck) {
+                    try {
+                        val newReader = ImageReader.newInstance(curW, curH, PixelFormat.RGBA_8888, 3)
+                        closeHeld()
+                        try {
+                            v.surface = newReader.surface
+                            reader = newReader
+                        } catch (e: Exception) {
+                            newReader.close()
+                            throw e
+                        }
+                        stuck?.close()
+                    } catch (e: Exception) {
+                        DLog.i("  화면 다시 연결 실패: $e")
+                    }
+                }
             }
         }, Relink.OFF)
     }
 
+    private fun fullInterval() = if (fast()) 50L else if (Recorder.on) 100L else 250L
+
+    /** HP만 읽은 그림은 다음 전체 판독까지 보관 */
+    private fun captureOnce(full: Boolean) {
+        if (full) {
+            setupDisplay()
+            relinkIfStuck()
+        }
+
+        val fresh = reader?.acquireLatestImage()
+        if (fresh != null) {
+            val at = SystemClock.uptimeMillis()
+            closeHeld()
+            held = fresh
+            heldAt = at
+            heldCovered = ReportActivity.covering()
+            if (hpFast && fresh.width > fresh.height && !heldCovered) {
+                try {
+                    val hp = Screen.hp(fresh, Prefs(this))
+                    heldHp = hp
+                    if (hpFast && !ReportActivity.covering()) hpFeed.add(at, hp)
+                } catch (_: Exception) { }
+            }
+        }
+
+        if (!full) return
+        val img = held ?: return
+        val at = heldAt
+        try {
+            val blank = isBlank(img)
+            if (relink.fresh(at)) {
+                frameAt = at
+                wasBlank = blank
+            } else relink.seen(at, blank && !wasBlank)
+
+            // 가려진 동안 받은 그림도 게임 판독에 쓰지 않음
+            val next = if (heldCovered || ReportActivity.covering()) reading
+            else if (img.width > img.height) {
+                val pr = Prefs(this)
+                val r = Screen.read(img, pr, heldHp)
+                val z = ZoneReader.read(this, img, pr)
+                val name = PlaceReader.read(this, img)
+                val zr = zones.feed(z, name, at)
+                r.copy(
+                    zone = zr.zone, place = name?.place,
+                    townCombat = zr.townCombat, zoneSeen = zones.seen, at = at
+                )
+            } else null
+
+            img.planes[0].let {
+                Cuts.feed(it.buffer, it.rowStride, it.pixelStride, img.width, img.height)
+            }
+            keepFrame(img, Recorder.on || fast() || (next?.hp == 0 && Cuts.live()))
+            reading = next
+            if (Recorder.on && TapService.instance?.front?.skipsRecording != true) {
+                synchronized(lock) { bmp?.let { Recorder.onFrame(it, bmpW) } }
+            }
+        } finally {
+            closeHeld()
+        }
+    }
+
     private val loop = object : Runnable {
         override fun run() {
-            try {
-                setupDisplay()
-                relinkIfStuck()
-                val img = reader?.acquireLatestImage()
-                if (img != null) {
-                    val at = SystemClock.uptimeMillis()
-                    val blank = isBlank(img)
-                    if (relink.fresh(at)) { frameAt = at; wasBlank = blank } else relink.seen(at, blank && !wasBlank)
-                    try {
-                        // 세로 화면(다른 앱)에서는 판독하지 않음
-                        // 리포트 창이 게임을 가리는 동안은 판독을 바꾸지 않음 (가려진 화면을 HP 0 등으로 읽지 않게)
-                        val next = if (ReportActivity.covering()) reading else if (img.width > img.height) {
-                            val pr = Prefs(this@CaptureService)
-                            val r = Screen.read(img, pr)
-                            // 존은 글자 모양으로 (색만 보면 눈밭·얼음에서 틀림). 애매하면 '존?'
-                            val z = ZoneReader.read(this@CaptureService, img, pr)
-                            // 지역 이름(왼쪽 아래)으로 마을을 알아보고, 이름 색으로 존을 한 번 더 확인 (Doo 12/24)
-                            val name = PlaceReader.read(this@CaptureService, img)
-                            val zr = zones.feed(z, name, SystemClock.uptimeMillis())
-                            r.copy(zone = zr.zone, place = name?.place, townCombat = zr.townCombat)
-                        } else null
-                        // 디버프·퀵슬롯·리스타트 창 자리를 HP와 같은 화면에서 잘라 둠
-                        img.planes[0].let { Cuts.feed(it.buffer, it.rowStride, it.pixelStride, img.width, img.height) }
-                        // HP 0 = 사망일 수 있음 → 창과 HP 바를 바로 확인하게 화면 전체도 복사
-                        keepFrame(img, Recorder.on || fast() || (next?.hp == 0 && Cuts.live()))
-                        reading = next
-                        if (Recorder.on && TapService.instance?.front?.skipsRecording != true) synchronized(lock) { bmp?.let { Recorder.onFrame(it, bmpW) } }
-                    } finally { img.close() }
+            synchronized(captureLock) {
+                if (stopping) return
+                val started = SystemClock.uptimeMillis()
+                val full = fullAt == 0L || started - fullAt >= fullInterval()
+                if (full) fullAt = started
+                try {
+                    captureOnce(full)
+                    if (full) {
+                        aliveAt = SystemClock.uptimeMillis()
+                        if (aliveAt - markedAt > 60_000L) {
+                            markedAt = aliveAt
+                            ShareLog.alive(this@CaptureService)
+                        }
+                    }
+                } catch (_: Exception) {
+                    if (full) runCatching { closeHeld() }
                 }
-                aliveAt = SystemClock.uptimeMillis()
-                if (aliveAt - markedAt > 60_000) { markedAt = aliveAt; ShareLog.alive(this@CaptureService) }
-            } catch (_: Exception) { }
-            h.postDelayed(this, if (fast()) 50 else if (Recorder.on) 100 else 250)
+                if (!stopping) {
+                    val now = SystemClock.uptimeMillis()
+                    val nextFull = fullAt + fullInterval()
+                    val next = if (hpFast) minOf(started + 70L, nextFull) else nextFull
+                    h.postDelayed(this, (next - now).coerceAtLeast(1L))
+                }
+            }
         }
     }
 
@@ -315,13 +401,23 @@ class CaptureService : Service() {
 
     override fun onDestroy() {
         noteEnd(if (closing != null) "앱이 끔" else "화면 감지 서비스가 꺼짐")
-        if (::h.isInitialized) runCatching { h.removeCallbacksAndMessages(null); h.post { Recorder.close() } }
-        synchronized(lock) { bmp?.recycle(); bmp = null }
-        active = false; broken = false
-        reading = null
-        vd?.release(); vd = null
-        reader?.close(); reader = null
-        projection?.stop(); projection = null
+        stopping = true
+        if (::h.isInitialized) runCatching { h.removeCallbacksAndMessages(null) }
+        synchronized(captureLock) {
+            if (::h.isInitialized) runCatching {
+                h.removeCallbacksAndMessages(null)
+                h.post { Recorder.close() }
+            }
+            runCatching { closeHeld() }
+            synchronized(lock) { bmp?.recycle(); bmp = null }
+            active = false; broken = false
+            reading = null
+            hpFast = false
+            hpFeed.clear()
+            vd?.release(); vd = null
+            reader?.close(); reader = null
+            projection?.stop(); projection = null
+        }
         if (::thread.isInitialized) thread.quitSafely()
         super.onDestroy()
     }

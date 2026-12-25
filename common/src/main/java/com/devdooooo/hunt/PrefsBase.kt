@@ -77,6 +77,14 @@ abstract class PrefsBase(ctx: Context) {
     var purpleKeyAsked: Boolean get() = b("purpleKeyAsked", false); set(v) = pb("purpleKeyAsked", v)
 
     // ---- 퍼플 버튼 위치 (키 찾기로 저장, 화면 비율) ----
+    var keyScale: Float
+        get() = sp.getFloat("keyScale", 0f)
+        set(value) { sp.edit().putFloat("keyScale", value).apply() }
+
+    var keyScreen: String
+        get() = sp.getString("keyScreen", "") ?: ""
+        set(value) { sp.edit().putString("keyScreen", value).apply() }
+
     fun keyPos(k: Key): Pair<Float, Float>? {
         val x = sp.getFloat("kx_${k.name}", -1f); val y = sp.getFloat("ky_${k.name}", -1f)
         return if (x < 0 || y < 0) null else x to y

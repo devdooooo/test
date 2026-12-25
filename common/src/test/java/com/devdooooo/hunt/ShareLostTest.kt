@@ -19,6 +19,8 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], qualifiers = "w1040dp-h480dp-land-xxhdpi")
 class ShareLostTest {
     private class Game(svc: TapService, val works: (Spot) -> Boolean) : HunterBase(svc) {
+        override suspend fun normalHome(n: Int) = false
+        override fun outOfGame() = false
         val pressed = ArrayList<Spot>()
         /** 정해 둔 버튼이 없을 때 앱별 방법 (요정사냥 = 귀환 주문서) */
         var blind: String? = "귀환 주문서"; var blindN = 0
