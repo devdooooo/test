@@ -19,7 +19,7 @@ class HuntGuardTest {
     }
 
     @Test fun twoReadingsForTurn() {
-        val g = HuntGuard(35, 2, DangerTele(65, 0, true)) { true }
+        val g = HuntGuard(35, 2, DangerTele(0, 0, true)) { true }
         val r = hp(30)
         check(g.check(0, r, true) == null); check(g.check(100, r, true) == null)   // 같은 판독은 한 번으로 침, 귀환 기준 이하면 텔레포트 안 함
         check(g.check(250, hp(60), false) == null); check(g.check(500, hp(30), false) == null)   // 이어지지 않으면 다시 셈

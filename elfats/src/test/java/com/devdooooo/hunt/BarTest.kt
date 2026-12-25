@@ -174,6 +174,7 @@ class BarTest : BarTestBase() {
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     @Test fun dangerFirst() {
         val s = service(); val p = Prefs(s)
+        HunterBase::class.java.getDeclaredField("dying").apply { isAccessible = true }.set(s.hunter, true)   // 사망 감시(그림 찾기)는 여기서 뺌
         for ((sp, x) in mapOf(Spot.TAB_RESET to 10, Spot.TALK_TAB to 20, Spot.TAB3 to 30, Spot.TELE to 50, Spot.TALK_SCROLL to 60, Spot.ATS to 70)) { p.setKey(sp, Key.POS); p.setPos(sp, x / 100f, 0.5f) }
         val scr = Util.screenSize(s)
         HunterBase::class.java.getDeclaredField("keys").apply { isAccessible = true }.set(s.hunter, mapOf(fKey(p.stSlot(Stock.RET)) to Hit(scr.x * 0.9f, scr.y * 0.5f, 1.0)))

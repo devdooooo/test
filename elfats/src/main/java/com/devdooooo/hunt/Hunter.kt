@@ -107,13 +107,14 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         // 화면 녹화가 꺼지면(알림에서 녹화 중지 등) 아무것도 못 보므로 바로 멈춤
         if (!CaptureService.active) throw Stop("화면 녹화가 꺼졌어요. ▶ 를 다시 눌러 녹화를 허용해 주세요")
         holdWhileAway()
+        checkUrgent()
         watchdog()
         if (!guardOn && huntGuard == null) { delay(ms); return }
         val end = now() + ms
         while (true) {
             holdWhileAway()
+            checkUrgent()   // 사냥 중: 무엇을 하던 중이든 위험하면 바로 귀환·텔레포트 (watchdog 의 창 찾기보다 먼저)
             watchdog()
-            checkUrgent()   // 사냥 중: 무엇을 하던 중이든 위험하면 바로 귀환·텔레포트
             val r = if (guardOn) CaptureService.reading else null
             // 이동·입장 중(여관 밖)에 진짜로 맞으면 → 여관으로 피신.
             // HP 바 판독은 축순·화면 전환 때 1~2% 흔들림 (v0.30.8 녹화: 실제 HP 398/518 그대로인데 78→76%로 읽혀 두 번 피신)

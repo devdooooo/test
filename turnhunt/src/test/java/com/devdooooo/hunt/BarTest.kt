@@ -105,6 +105,7 @@ class BarTest : BarTestBase() {
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     @Test fun dangerFirst() {
         val s = service(); val p = Prefs(s)
+        HunterBase::class.java.getDeclaredField("dying").apply { isAccessible = true }.set(s.hunter, true)   // 사망 감시(그림 찾기)는 여기서 뺌
         for ((sp, x) in mapOf(Spot.INN_KEY to 40, Spot.TELE to 50, Spot.ATS to 70, Spot.BER to 80, Spot.RETURN to 90)) { p.setKey(sp, Key.POS); p.setPos(sp, x / 100f, 0.5f) }
         fun screen(z: Zone) { CaptureService.reading = Reading(z, 50, 30, z == Zone.COMBAT, false); CaptureService.frameAt = android.os.SystemClock.uptimeMillis() }
         fun safeAfter(ms: Long) = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch { kotlinx.coroutines.delay(ms); screen(Zone.SAFE) }

@@ -128,13 +128,14 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         // 화면 녹화가 꺼지면(알림에서 녹화 중지 등) 아무것도 못 보므로 바로 멈춤
         if (!CaptureService.active) throw Stop("화면 녹화가 꺼졌어요. ▶ 를 다시 눌러 녹화를 허용해 주세요")
         waitGame()
+        checkUrgent()
         watchdog()
         if (!guardOn && huntGuard == null) { delay(ms); waitGame(); return }
         val end = now() + ms
         while (true) {
             waitGame()
+            checkUrgent()   // 사냥 중: 무엇을 하던 중이든 위험하면 바로 귀환·텔레포트 (watchdog 의 창 찾기보다 먼저)
             watchdog()
-            checkUrgent()   // 사냥 중: 무엇을 하던 중이든 위험하면 바로 귀환·텔레포트
             val r = if (guardOn) CaptureService.reading else null
             // 오렌 대기(이동·입장 중) HP가 설정값(기본 80%) 이하로 떨어지면 → 바로 베르(정한 키) 누르고 여관으로 피신
             //  (12/21: 조금만 줄어도 베르했더니 몹 한 대에 입장 직전 베르 → '시간 초과'로 잘못 끝남)
