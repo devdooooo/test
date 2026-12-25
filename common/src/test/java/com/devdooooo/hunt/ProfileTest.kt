@@ -94,7 +94,7 @@ class ProfileTest {
         for (t in listOf("프로필 저장", "내 프로필 불러오기", "공유 코드로 불러오기")) check(g.texts(c).contains(t)) { t }
         check(!g.texts(c).contains("되돌리기"))
         g.all(c).filterIsInstance<android.widget.TextView>().first { it.text.toString() == "공유 코드로 불러오기" }.performClick()
-        check(org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()?.isShowing == true)
+        check((org.robolectric.shadows.ShadowDialog.getLatestDialog() as? ThemeWindow)?.isShowing == true)
         val home = c.parent as android.view.ViewGroup
         check(home.indexOfChild(c) == home.indexOfChild(g.card("인증")) - 1)
     }
