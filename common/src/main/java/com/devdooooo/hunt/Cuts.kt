@@ -27,7 +27,8 @@ object Cuts {
     }
 
     /** 위쪽 버프 줄 · 오른쪽 세로 줄 · 퀵슬롯 F5~F12 */
-    val BUFF_TOP = Area(538, 0, 2239, 108)
+    // 첫 줄이 차면 커스가 둘째 줄 맨 왼쪽에 뜸
+    val BUFF_TOP = Area(Layout.CGX, 0, 2239, 108)
     val BUFF_SIDE = Area(1918, 86, 2239, 896)
     val SLOTS = Area(1572, 864, 1896, 1024)
     /** 몬스터를 찾는 게임 부분 · 리스타트 창을 찾는 부분 (쓰는 때가 달라 따로 둠) */

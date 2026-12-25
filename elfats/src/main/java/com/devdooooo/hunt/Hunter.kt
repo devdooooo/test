@@ -629,7 +629,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val scr = Util.screenSize(svc)
         DLog.i("===== 시작 v${Updater.currentName(svc)} (빌드 ${Updater.currentCode(svc)}) 화면 ${scr.x}x${scr.y} · 키 " +
             Spot.values().filter { it.isAction }.joinToString(" ") { "${it.short}=${pr0.placeText(it)}" } +
-            " · HP귀환${pr0.hpReturn} 화살귀환${pr0.arrowMin} 심연${pr0.huntAbyss} 디버프${pr0.debuffMode} 소울${pr0.soulOn} 힐${pr0.healOn} 어스${pr0.partyOn}" +
+            " · HP귀환${pr0.hpReturn} 화살귀환${pr0.arrowMin} 심연${pr0.huntAbyss} 디버프감지${if (pr0.debuffOn) "켬" else "끔"} 방식${pr0.debuffMode} 소울${pr0.soulOn} 힐${pr0.healOn} 어스${pr0.partyOn}" +
             " 시간귀환${if (pr0.huntLoopOn) "${pr0.huntLoopMin}분" else "끔"}")
         if (pr0.fieldNotice) {
             p.fieldNotice = false
@@ -1639,6 +1639,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         tabReset()
     }
 
+    private enum class DebuffResult { NONE, CONTINUE, BACK }
+
     /** 시작할 때 ATS가 이미 사냥 중이었음 → 이번 사냥은 ATS 켜기·텔포 2번 건너뜀 */
     private var resumeHunt = false
 
@@ -1697,6 +1699,36 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         AttackNoti.reset(); ready = true
         huntReady = true
         svc.live.sync()
+
+        // 버프 자리를 반 크기로 훑고 10초마다 원래 크기로 전부 확인
+        suspend fun checkDebuff(): DebuffResult {
+            if (!pr.debuffOn) return DebuffResult.NONE
+            val fullDebuff = now() - lastFullDebuff >= 10_000
+            val maybe = if (fullDebuff) emptySet() else withContext(Dispatchers.Default) { Debuff.likely(svc, now()) }
+            if (!fullDebuff && maybe.isEmpty()) return DebuffResult.NONE
+            if (fullDebuff) lastFullDebuff = now()
+            val d = withContext(Dispatchers.Default) { Debuff.detect(svc, if (fullDebuff) null else maybe) }
+                ?: return DebuffResult.NONE
+            if (pr.debuffMode == 1 && fixOn) {
+                EventLog.add(svc, EventLog.Kind.DEBUFF, "$d 걸림 → 텔레포트 → 리무브")
+                if (teleOn) { press(Spot.TELE, 300); lastTele = now(); lastDrop = now(); arrowMoveAt = now(); teles++ }
+                val still = Debuff.remove({ selfCast(Spot.DEBUFF_FIX) }) {
+                    CaptureService.wantAt = realNow(); pause(350)
+                    withContext(Dispatchers.Default) { Debuff.detect(svc) }
+                }
+                if (still == null) {
+                    EventLog.add(svc, EventLog.Kind.DEBUFF, "$d 풀림 → 사냥 계속")
+                    lastMp = -1
+                    return DebuffResult.CONTINUE
+                }
+                EventLog.add(svc, EventLog.Kind.DEBUFF, "$still 안 풀림 → 귀환")
+            } else EventLog.add(svc, EventLog.Kind.DEBUFF, "$d 걸림 → 바로 귀환" + if (pr.debuffMode == 1) " (리무브 키가 없음)" else "")
+            debuffBack = true
+            backReason = "디버프 $d"
+            setStatus("디버프($d) → 귀환")
+            return DebuffResult.BACK
+        }
+
         while (true) try {
             pause(soulHeal.wait(now(), 500))
             val r0 = CaptureService.reading
@@ -1712,8 +1744,15 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             setStatus("${turn + 1}사이클 · 사냥 · MP ${r.mp}% HP ${r.hp}%${if (arrows >= 0) " · 화살 $arrows" else ""}${if (r.ats) "" else " · ATS 꺼짐"}",
                 liveRow(r, if (arrows >= 0) " 화살$arrows" else ""))
 
-            // HP 0: 사망인지는 pause()의 감시가 리스타트 창과 같이 확인 → 그동안 귀환·텔레포트를 하지 않음
+            // 커스에 걸리면 HP바가 회색이 되어 0으로 읽힐 수 있음
             if (r.hp <= 3) {
+                if (onField(r) && r.zone == Zone.COMBAT) {
+                    when (checkDebuff()) {
+                        DebuffResult.NONE -> Unit
+                        DebuffResult.CONTINUE -> continue
+                        DebuffResult.BACK -> return
+                    }
+                }
                 if (++zeroHp >= 40) throw Stop("HP를 계속 읽지 못했어요. 게임 화면을 확인해 주세요")
                 continue   // 1~3%가 이어지면 HuntGuard 가 귀환
             } else zeroHp = 0
@@ -1803,31 +1842,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 return
             }
 
-            // 디버프: HP와 같은 화면에서 버프 자리만 봄 (Doo 12/24). 반 크기로 훑고(커스 1초 + 버프 자리에
-            //  뭔가 생기면 바로, 나머지 2초) 의심되는 것만 원래 크기로 확인. 놓치는 일이 없게 10초마다 한 번은 전부 원래 크기로
-            //  옵션 1: 바로 귀환 → 마을에서 풀릴 때까지 기다림 → 마을 준비부터
-            //  옵션 2: 텔레포트 → 바로 리무브 (최대 3번) → 안 풀렸으면 귀환
-            val fullDebuff = now() - lastFullDebuff >= 10_000
-            val maybe = if (!pr.debuffOn || fullDebuff) emptySet() else withContext(Dispatchers.Default) { Debuff.likely(svc, now()) }
-            if (pr.debuffOn && (fullDebuff || maybe.isNotEmpty())) {
-                if (fullDebuff) lastFullDebuff = now()
-                val d = withContext(Dispatchers.Default) { Debuff.detect(svc, if (fullDebuff) null else maybe) }
-                if (d != null) {
-                    if (pr.debuffMode == 1 && fixOn) {
-                        EventLog.add(svc, EventLog.Kind.DEBUFF, "$d 걸림 → 텔레포트 → 리무브")
-                        if (teleOn) { press(Spot.TELE, 300); lastTele = now(); lastDrop = now(); arrowMoveAt = now(); teles++ }
-                        val still = Debuff.remove({ selfCast(Spot.DEBUFF_FIX) }) {
-                            CaptureService.wantAt = realNow(); pause(350)
-                            withContext(Dispatchers.Default) { Debuff.detect(svc) }
-                        }
-                        if (still == null) { EventLog.add(svc, EventLog.Kind.DEBUFF, "$d 풀림 → 사냥 계속"); lastMp = -1; continue }
-                        EventLog.add(svc, EventLog.Kind.DEBUFF, "$still 안 풀림 → 귀환")
-                    } else EventLog.add(svc, EventLog.Kind.DEBUFF, "$d 걸림 → 바로 귀환" + if (pr.debuffMode == 1) " (리무브 키가 없음)" else "")
-                    debuffBack = true
-                    backReason = "디버프 $d"
-                    setStatus("디버프($d) → 귀환")
-                    return
-                }
+            when (checkDebuff()) {
+                DebuffResult.NONE -> Unit
+                DebuffResult.CONTINUE -> continue
+                DebuffResult.BACK -> return
             }
 
             // ---- MP 관리 ----
