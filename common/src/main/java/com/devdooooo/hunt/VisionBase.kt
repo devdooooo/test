@@ -309,7 +309,7 @@ abstract class VisionBase {
         }
         res.release()
         last[name] = "%.2f@(%d,%d)/기준%.2f".format(best, (roi.x + lx).toInt(), (roi.y + ly).toInt(), spec.thr)
-        if (best < spec.thr) return if (cut == null) wideHits(ctx, name, area, t, roi, m).firstOrNull() else null
+        if (best < spec.thr) return if (cut == null) wideHits(ctx, name, area, t, roi, m).maxByOrNull { it.score } else null
         val tx = spec.tx?.takeIf { !hasUser(ctx, name) } ?: (t.cols() / 2)
         val ty = spec.ty?.takeIf { !hasUser(ctx, name) } ?: (t.rows() / 2)
         val bx = roi.x + lx + tx; val by = roi.y + ly + ty
