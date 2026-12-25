@@ -42,9 +42,7 @@ abstract class TapService : AccessibilityService() {
         val ALERT_CH = "${App.id}_alert"
         /** 화면에 띄운 바·로그 창 전부 — 바를 바꿀 때 하나도 안 남기고 지우려고 (예전 서비스가 띄운 것까지) */
         private val barViews = ArrayList<View>()
-        /** 동작 중 로그창 줄 수 (Doo 12/23) */
-        const val LOG_ROWS = 10
-        /** 이 줄이 다 보이게 로그 글자 크기를 맞춤 */
+        /** 로그 글자 크기를 맞추는 기준 글 */
         private const val LOG_SAMPLE = "00:00:00 MP100 HP100 화살9999 ATS OFF"
     }
 
@@ -455,8 +453,9 @@ abstract class TapService : AccessibilityService() {
     }
 
     /** 로그창 줄 수 · 글이 들어가는 폭 (px) */
-    private var logRows = LOG_ROWS
+    private var logRows = 2
     private var logTextW = 0f
+    private var logWrap = false
 
     /** 로그창 맨 위에 한 줄 추가 */
     fun logRow(msg: String) { DLog.i("  안내: ${msg.replace('\n', ' ')}"); DLog.step(msg); updateStatusText() }
@@ -474,12 +473,25 @@ abstract class TapService : AccessibilityService() {
         if (paint.measureText(t) <= w) t
         else t.take(paint.breakText(t, true, (w - paint.measureText("…")).coerceAtLeast(0f), null)).trimEnd() + "…"
 
-    /** 상태 글. 동작 중 로그창은 채팅창처럼 기록이 한 줄씩, 새것이 맨 위 (넘치면 맨 아래 줄부터 사라짐) */
+    /** 동작 중에는 새 기록부터 창에 들어가는 줄까지만 표시 */
     private fun updateStatusText(fixed: String? = null) {
         if (fixed != null) fixedStatus = fixed
         val v = statusView ?: return
         if (compact) {
-            val rows = DLog.recentSteps().take(logRows).joinToString("\n") { oneLine(it, v.paint, logTextW) }
+            val lines = ArrayList<String>(logRows)
+            for (t in DLog.recentSteps()) {
+                if (lines.size >= logRows) break
+                if (logWrap && v.paint.measureText(t) > logTextW) {
+                    val n = v.paint.breakText(t, true, logTextW, null)
+                    lines.add(t.take(n).trimEnd())
+                    if (lines.size < logRows) {
+                        lines.add(oneLine("  " + t.drop(n).trimStart(), v.paint, logTextW))
+                    }
+                } else {
+                    lines.add(oneLine(t, v.paint, logTextW))
+                }
+            }
+            val rows = lines.joinToString("\n")
             if (v.text.toString() != rows) v.text = rows
             return
         }
@@ -646,22 +658,26 @@ abstract class TapService : AccessibilityService() {
 
     /**
      * 동작 중 바: 왼쪽 아래 검은 여백에 위 = 작은 버튼 줄(종료·녹화·접기), 아래 = 넓은 로그.
-     * 로그는 터치가 통과하는 별도 창. 게임 쪽으로는 4dp 만 — 더 들어가면 상점 목록·대화창 왼쪽 끝을 가려 이미지 찾기가 틀어짐
+     * 로그는 터치가 통과하는 별도 창. 게임 쪽으로는 안 들어감 — 지역 이름·상점 목록·대화창 왼쪽 끝을 가리면 이미지 찾기가 틀어짐
      */
     private fun buildRunBar() {
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val p = Prefs(this)
         val dp = resources.displayMetrics.density
-        val margin = leftMargin()
-        val pad = (6 * dp).toInt()
-        // 여백이 거의 없는 기기(태블릿 등): 대화창을 가리지 않게 맨 아래에 버튼 한 줄 + 오른쪽에 두 줄 로그
+        val screen = Util.screenSize(this)
+        val w = maxOf(screen.x, screen.y)
+        val hh = minOf(screen.x, screen.y)
         val slots = if (p.admin || Recorder.on) 4 else 3   // 녹화 버튼은 관리자만
-        val narrow = margin < slots * 30 * dp + pad
-        val btnW = if (narrow) (40 * dp).toInt()
-            else minOf((44 * dp).toInt(), (margin - pad) / slots)
+        // 앱이 누르는 퍼플 버튼이 왼쪽 여백에 있으면 그 아래부터 (그림 찾기를 가리지 않게)
+        val keyBottom = Spot.values().filter { it.isAction && needsKey(it) }
+            .mapNotNull { if (p.key(it) == Key.POS) (if (p.isSet(it)) p.fx(it) to p.fy(it) else null) else p.keyPos(p.key(it)) }
+            .filter { it.first * w < leftMargin() }.maxOfOrNull { it.second * hh + 26 * dp } ?: 0f
+        val plan = LogLayout.plan(w, hh, dp, slots, keyBottom)
+        val narrow = plan.narrow
+        val btnW = plan.btnW
         val btnH = (36 * dp).toInt()
-        val rowW = if (narrow) slots * btnW + pad else margin
-        val logW = if (narrow) (120 * dp).toInt() else margin + (4 * dp).toInt()
+        val rowW = plan.rowW
+        val logW = plan.logW
 
         statusView = TextView(this).apply {
             textSize = 9f; setTextColor(Color.WHITE)
@@ -673,18 +689,42 @@ abstract class TapService : AccessibilityService() {
             setPadding((5 * dp).toInt(), (3 * dp).toInt(), (3 * dp).toInt(), (4 * dp).toInt())
             background = GradientDrawable().apply { setColor(0xB3141414.toInt()); cornerRadius = 8 * dp }
         }
-        // 글자 크기는 폭에, 창 높이는 줄 수에 딱 맞춤 (마지막 줄이 반쯤 잘리지 않게). 여백이 없는 기기는 게임을 덜 가리게 두 줄만
-        logRows = if (narrow) 2 else LOG_ROWS
+        // 글자 크기를 정한 뒤 실제 줄 높이로 줄 수를 계산
         val logH = statusView!!.run {
-            layoutParams = android.view.ViewGroup.LayoutParams(logW, android.view.ViewGroup.LayoutParams.WRAP_CONTENT)   // 없으면 잰 뒤 글을 바꿀 때 오류
+            layoutParams = android.view.ViewGroup.LayoutParams(logW, android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
             logTextW = (logW - paddingLeft - paddingRight - 1).toFloat()
             val need = paint.measureText(LOG_SAMPLE)
+            val minSize = 7 * resources.displayMetrics.scaledDensity
             if (need > logTextW) setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,
-                maxOf(textSize * logTextW / need, 7 * resources.displayMetrics.scaledDensity))
-            text = List(logRows) { LOG_SAMPLE }.joinToString("\n")
-            measure(View.MeasureSpec.makeMeasureSpec(logW, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
+                maxOf(textSize * logTextW / need, minSize))
+
+            val widthSpec = View.MeasureSpec.makeMeasureSpec(logW, View.MeasureSpec.EXACTLY)
+            fun measureRows(count: Int): Int {
+                text = List(count) { LOG_SAMPLE }.joinToString("\n")
+                measure(widthSpec, View.MeasureSpec.UNSPECIFIED)
+                return measuredHeight
+            }
+            fun fitRows(): Int {
+                val twoH = measureRows(2)
+                val lineH = layout.getLineTop(1)
+                // 마지막 줄에는 추가 줄 간격이 없음
+                val padH = twoH - 2 * lineH
+                return LogLayout.rows(plan.maxLogH, padH, lineH)
+            }
+
+            logWrap = false
+            if (paint.measureText(LOG_SAMPLE) > logTextW) {
+                textSize = 7f
+                if (paint.measureText(LOG_SAMPLE) > logTextW) {
+                    textSize = 8f
+                    logWrap = fitRows() >= 6
+                    if (!logWrap) textSize = 7f
+                }
+            }
+            logRows = fitRows()
+            val height = measureRows(logRows)
             text = ""
-            measuredHeight
+            height
         }
         wm.addView(statusView, cornerLp(touch = false).apply { width = logW; height = logH; if (narrow) x = rowW })
         logBox = statusView?.also { barViews += it }
@@ -783,7 +823,8 @@ abstract class TapService : AccessibilityService() {
             b.set(BarIcon.REC_STOP, "%d:%02d".format(t / 60, t % 60))
             if (!recWasOn) { recWasOn = true; h.removeCallbacks(recTick); h.postDelayed(recTick, 1000) }
         } else {
-            b.set(BarIcon.REC, if (Recorder.armed) "녹화대기" else "녹화")
+            val shortLabel = compact && runBtnW > 0 && runBtnW < 34 * resources.displayMetrics.density
+            b.set(BarIcon.REC, if (!Recorder.armed) "녹화" else if (shortLabel) "대기" else "녹화대기")
             b.tint = if (Recorder.armed) 0xFFFFD43B.toInt() else 0xFFFF5252.toInt()
             if (recWasOn) { recWasOn = false; recSaving = true }
             val g = Recorder.galleryOk

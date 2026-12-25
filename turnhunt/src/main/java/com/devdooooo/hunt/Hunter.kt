@@ -96,7 +96,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             k != Key.NONE && (k == Key.POS || keyHit(k) != null)
         }
         if (choices.isEmpty()) return false
-        return homeTap(choices[n % choices.size])
+        val choice = choices[n % choices.size]
+        normalUsedInn = choice == Spot.INN_KEY
+        return homeTap(choice)
     }
 
     /** 30초 동안 계속 오류 → ATS 끄고 말하는 두루마리로 말하는 섬 여관 → 매크로 종료 */
@@ -168,7 +170,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             }
             val left = end - now()
             if (left <= 0) return
-            delay(minOf(left, 80))
+            delay(minOf(left, if (huntGuard != null) 50 else 80))
         }
     }
     /** 버튼 자리: 이번에 찾은 것, 없으면 저장된 위치 */
@@ -195,6 +197,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         if (inSlot(s, k) && tapTab()) delay(TAB_GAP)
         if (outOfGame() || ReportActivity.covering()) return false
         if (h == null) svc.tapSpot(s) else svc.tap(h.x, h.y)
+        noteDangerTap()
         teleGate.home(realNow())
         if (s == Spot.BER) berAt = now()
         DLog.i("  ${s.short} 누름")
@@ -253,7 +256,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             CaptureService.wantAt = realNow()
             while (CaptureService.seq < s0 + 2 && realNow() < end) delay(50)
             if (shown) setStatus(st)
-        } finally { awayMs += realNow() - t0 }
+        } finally {
+            awayMs += realNow() - t0
+            resetHp()
+        }
     }
 
     fun start() {
@@ -426,6 +432,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 if (inSlot(s, k)) openTab()
                 if (teleBlocked(s)) return false
                 svc.tapSpot(s)
+                if (s == Spot.TELE) noteDangerTap()
                 DLog.i("  [${s.short}] 위치 마커")
             }
             else -> {
@@ -436,10 +443,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 if (inSlot(s, k)) openTab()
                 if (teleBlocked(s)) return false
                 svc.tap(h.x, h.y)
+                if (s == Spot.TELE) noteDangerTap()
                 DLog.i("  [${s.short}] 퍼플 ${k.label}")
             }
         }
         if (s == Spot.RETURN || s == Spot.INN_KEY || s == Spot.BER) {
+            noteDangerTap()
             teleGate.home(realNow())
             if (s == Spot.BER) berAt = now()
         }
@@ -1224,8 +1233,14 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         guardOn = false
         setStatus("턴 ${turn + 1} · $why → 빠른 귀환")
         DLog.i("  $why → 빠른 귀환"); DLog.shot("portal_fail", force = true)
-        if (berNow() && waitFor(6000) { it.zone == Zone.SAFE }) return
-        if (press(Spot.RETURN, 0) && waitFor(6000) { it.zone == Zone.SAFE }) return
+        if (berNow() && waitFor(6000) { it.zone == Zone.SAFE }) {
+            leaveTownCombat { berNow() }
+            return
+        }
+        if (press(Spot.RETURN, 0) && waitFor(6000) { it.zone == Zone.SAFE }) {
+            leaveTownCombat { press(Spot.RETURN, 0) }
+            return
+        }
         if (press(Spot.INN_KEY, 0) && waitFor(6000) { it.zone == Zone.SAFE }) return
         noteFail("빠른 귀환 실패 → 말하는 두루마리로 여관")
         goInnByScroll()
@@ -1241,14 +1256,30 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         if (read().ats) { press(Spot.ATS, 0) }   // 귀환을 서두름 — 꺼진 건 확인하지 않음
         // 1) 베르(설정돼 있으면 바로)  2) 귀환 주문서  3) 여관열쇠
         // 키설정에서 정한 키만 누름, F12로 고정하지 않음 (Doo 12/24)
-        if (!berNow() && !press(Spot.RETURN, 0)) press(Spot.INN_KEY, 0)
+        var used = when {
+            berNow() -> Spot.BER
+            press(Spot.RETURN, 0) -> Spot.RETURN
+            else -> {
+                press(Spot.INN_KEY, 0)
+                Spot.INN_KEY
+            }
+        }
         // 안전존이 보이면 바로. 안 되면 귀환 주문서·여관열쇠로 다시 (최대 2번 더)
         var safe = waitFor(8000) { it.zone == Zone.SAFE }
         repeat(2) { n ->
             if (safe) return@repeat
             DLog.i("  귀환이 안 됨 → 귀환 주문서·여관열쇠 다시 (${n + 1}/2)")
-            if (n == 1 || !press(Spot.RETURN, 0)) press(Spot.INN_KEY, 0)
+            used = if (n == 0 && press(Spot.RETURN, 0)) {
+                Spot.RETURN
+            } else {
+                press(Spot.INN_KEY, 0)
+                Spot.INN_KEY
+            }
             safe = waitFor(8000) { it.zone == Zone.SAFE }
+        }
+        if (safe) {
+            if (used == Spot.BER) leaveTownCombat { berNow() }
+            if (used == Spot.RETURN) leaveTownCombat { press(Spot.RETURN, 0) }
         }
         if (!safe) DLog.shot("time_over_noreturn", force = true)
         throw Stop("오늘 ATS 이용 시간을 다 썼어요 (매일 오전 6시 초기화) · 귀환하고 멈췄어요", done = true)
@@ -1452,7 +1483,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val teleOn = pr.isOn(Spot.TELE)
         var ready = false; var lastTele = 0L
         fun onField(r: Reading) = r.zone == Zone.COMBAT || (r.ats && r.atsTime) || r.zone == Zone.UNKNOWN
-        fun makeGuard(danger: DangerTele) = HuntGuard(pr.hpReturn, 2, danger) {
+        fun makeGuard(danger: DangerTele) = HuntGuard(pr.hpReturn, 2, danger, minMs = 120L) {
             ready && teleOn && it.ats && onField(it) && now() - lastTele >= 1500
         }
         startGuard(makeGuard(DangerTele.start(svc, pr))) {
@@ -1576,7 +1607,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             AttackNoti.take()
             lastTele = now()
             DLog.i("  텔레포트: ${u.why} → 바로 텔포")
-            press(Spot.TELE, 300)
+            dangerSince = u.since
+            try {
+                press(Spot.TELE, 300)
+            } finally {
+                if (dangerSince == u.since) dangerSince = 0L
+            }
             lastTele = now(); lastDrop = now(); lastMp = -1; teles++
         }
     }
@@ -1640,8 +1676,16 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     internal suspend fun berHome(urgent: Boolean = false) {
         suspend fun safe() = if (urgent) reachedSafe() else waitFor(6000) { it.zone == Zone.SAFE }
         setStatus("여관열쇠 안 됨 → 베르로 귀환")
-        if (berNow() && safe()) { DLog.i("  베르로 안전존"); return }
-        if (press(Spot.RETURN, 0) && safe()) { DLog.i("  귀환 주문서로 안전존"); return }
+        if (berNow() && safe()) {
+            leaveTownCombat { berNow() }
+            DLog.i("  베르로 안전존")
+            return
+        }
+        if (press(Spot.RETURN, 0) && safe()) {
+            leaveTownCombat { press(Spot.RETURN, 0) }
+            DLog.i("  귀환 주문서로 안전존")
+            return
+        }
         DLog.i("  베르로도 안전존이 안 됨: ${CaptureService.reading?.text()}")
         if (urgent && p.isOn(Spot.TELE) && CaptureService.reading?.zone != Zone.SAFE) press(Spot.TELE, 300)   // 말하는 두루마리를 여는 동안 맞지 않게
     }

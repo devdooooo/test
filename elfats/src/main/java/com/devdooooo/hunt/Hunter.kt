@@ -184,7 +184,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             } else lowHits = 0
             val left = end - now()
             if (left <= 0) return
-            delay(minOf(left, if (huntGuard != null) 100 else 250))
+            delay(minOf(left, if (huntGuard != null) 50 else 250))
         }
     }
     // ---------- 감시: 사망 · 퍼플 연결 끊김 ----------
@@ -226,6 +226,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         }
         delay(1000)   // 퍼플 화면이 다시 그려지고 새로 판독될 시간
         awayMs += realNow() - t0
+        resetHp()
         // 다른 앱 화면을 읽은 값으로 사망·끊김·피격을 판단하지 않게
         death.reset(); lostSince = 0L; lowHits = 0; guardHp = -1
         DLog.i("  퍼플로 돌아옴 (${(realNow() - t0) / 1000}초 만에) → 이어서")
@@ -502,9 +503,11 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         }
         if (h == null) {
             svc.tapSpot(s)
+            if (s == Spot.TELE) noteDangerTap()
             DLog.i("  [${s.short}] 위치 마커")
         } else {
             svc.tap(h.x, h.y)
+            if (s == Spot.TELE) noteDangerTap()
             DLog.i("  [${s.short}] 퍼플 ${k.label}")
         }
         return true
@@ -519,6 +522,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         openTab(tab)
         val h = keyButton(fKey(slot), "귀환 주문서")
         svc.tap(h.x, h.y)
+        noteDangerTap()
         teleGate.home(realNow())
         DLog.i("  $why → 귀환 주문서 누름 (F$tab 탭 F$slot)")
         true
@@ -708,7 +712,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     urgentBack = try { hunt(); false } catch (u: Urgent) {
                         backReason = u.why; setStatus("${u.why} → 바로 귀환"); true
                     } catch (e: LeftNormal) {
-                        backReason = "사냥터 밖 노멀존"
+                        backReason = if (e.why.startsWith("마을 안")) "마을 안 컴뱃존" else "사냥터 밖 노멀존"
                         setStatus("$backReason → 귀환")
                         false
                     } finally { endGuard() }
@@ -956,6 +960,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     internal suspend fun homeFirst() {
         setStatus("HP 위험 → 귀환 주문서")
         val safe = pressBer("HP 위험") && reachedSafe()
+        if (safe) leaveTownCombat { pressBer("마을 안 컴뱃존") }
         DLog.i(if (safe) "  귀환 주문서로 안전존" else "  귀환 주문서로 안전존이 안 됨 (${CaptureService.reading?.text()})")
         if (!safe && p.isOn(Spot.TELE) && CaptureService.reading?.zone != Zone.SAFE) press(Spot.TELE, 300)
         tabReset()
@@ -988,7 +993,11 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             val zone = CaptureService.reading?.zone
             if ((n == 0 || zone == Zone.NORMAL) && zone != Zone.SAFE) {
                 setStatus("마을로 못 감 → 베르로 귀환")
-                if (pressBer("마을로 못 감")) DLog.i(if (waitFor(6000) { it.zone == Zone.SAFE }) "  베르로 안전존" else "  베르로도 안전존이 안 됨")
+                if (pressBer("마을로 못 감")) {
+                    val safe = waitFor(6000) { it.zone == Zone.SAFE }
+                    if (safe) leaveTownCombat { pressBer("마을 안 컴뱃존") }
+                    DLog.i(if (safe) "  베르로 안전존" else "  베르로도 안전존이 안 됨")
+                }
                 tabReset()
             }
         }
@@ -1622,7 +1631,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val teleOn = pr.isOn(Spot.TELE)
         var ready = false; var lastTele = 0L; var dangers = 0
         fun onField(r: Reading) = r.zone == Zone.COMBAT || (r.ats && r.atsTime) || r.zone == Zone.UNKNOWN
-        fun makeGuard(danger: DangerTele) = HuntGuard(pr.hpReturn, 1, danger) {
+        fun makeGuard(danger: DangerTele) = HuntGuard(pr.hpReturn, 2, danger, minMs = 120L) {
             ready && teleOn && it.ats && onField(it) && now() - lastTele >= 1500
         }
         startGuard(makeGuard(DangerTele.start(svc, pr))) {
@@ -1836,7 +1845,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             AttackNoti.take()
             lastTele = now()
             DLog.i("  텔레포트: ${u.why} → 바로 텔포")
-            press(Spot.TELE, 300)
+            dangerSince = u.since
+            try {
+                press(Spot.TELE, 300)
+            } finally {
+                if (dangerSince == u.since) dangerSince = 0L
+            }
             lastTele = now(); lastDrop = now(); lastMp = -1; arrowMoveAt = now(); teles++
             if (++dangers == 1 || dangers % 10 == 0) EventLog.add(svc, EventLog.Kind.HIT, "${u.why} → 텔레포트 · 이번 사냥 ${dangers}번")
             if (invOpen) closeInv()   // 손상도 확인 중이었으면 인벤토리가 열려 있음

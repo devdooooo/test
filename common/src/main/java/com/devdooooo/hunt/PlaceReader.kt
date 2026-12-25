@@ -175,7 +175,12 @@ class ZoneMemory {
         this.seen = seen != null && seen != Zone.UNKNOWN
         if (name != null) townAt = if (name.place.town) t else 0L
         val town = townAt != 0L && t - townAt < HOLD
-        if (seen != null) { last = if (seen == Zone.COMBAT && town) Result(Zone.SAFE, true) else Result(seen, false); lastAt = t }
+        if (seen != null) {
+            last = if (seen == Zone.COMBAT && town) {
+                Result(Zone.SAFE, name?.zone != Zone.SAFE)
+            } else Result(seen, false)
+            lastAt = t
+        }
         return if (lastAt != 0L && t - lastAt < HOLD) last else Result(Zone.UNKNOWN, false)
     }
     private companion object { const val HOLD = 2000L }
