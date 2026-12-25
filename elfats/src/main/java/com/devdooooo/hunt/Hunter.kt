@@ -14,6 +14,9 @@ import kotlin.math.abs
 /** 일반 모드 입장 실패 → 헤매지 않고 바로 귀환 */
 class EntryFail(val msg: String) : Exception(msg)
 
+/** 두 화면의 보라색 덩어리가 화면에 붙어 있는 같은 것인지: 자리와 넓이가 거의 같음 (리포트: 2982~3076 @ (2082~2083, 1142~1143)) */
+internal fun sameIcon(a: Hit, b: Hit) = kotlin.math.abs(a.x - b.x) <= 8 && kotlin.math.abs(a.y - b.y) <= 8 && b.score in a.score * 0.7..a.score * 1.4
+
 /**
  * 요정 ATS 사이클 (턴사냥 아님 — 화살을 챙겨 ATS를 계속 돌림)
  *   [마을]  HP·MP 회복(소울·힐) → 판매(날빠·마물) → 구매(뚱빨·화살·축순) → 어스   (장비 세트·버프 없음 — 버프는 ATS 안에서)
@@ -852,6 +855,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         var bought = false
         repeat(4) {
             setStatus("${turn + 1}사이클 · 축순 이동")
+            noteIcons()
             press(Spot.TELEPORT, 400)
             // 기억 목록 줄은 더블 터치해야 이동함 (목록이 뜨는 즉시 찾음)
             val listed = click(Spot.BOOKMARK, 3000, 300, fallback = false, double = true)
@@ -1123,6 +1127,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             // 존 글자는 화질이 나쁘면 잘못 읽힐 수 있음 → 두 번 연속 같아야 '이미 사냥터 안'으로 봄
             read().let { a -> if (a.zone == Zone.COMBAT || (a.ats && a.atsTime)) { pause(300); read().let { b ->
                 if (b.zone == Zone.COMBAT || (b.ats && b.atsTime)) { DLog.i("  이미 사냥터 안 (${b.text()}) → 입장 건너뜀"); return } } } }
+            pickWhy = null
             if (!openPortal()) return@repeat
             val dg = p.portalDungeon.coerceIn(0, Prefs.PORTAL_DUNGEONS.size - 1)
             setStatus("${turn + 1}사이클 · ${Prefs.PORTAL_DUNGEONS[dg]} 선택")
@@ -1138,7 +1143,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 if (waitFor(5000) { it.zone == Zone.COMBAT || (it.ats && (it.atsTime || it.zone == Zone.UNKNOWN)) }) { pause(300); return }
             }
         }
-        throw EntryFail("공간의 일그러짐 대화가 안 열리거나, 오늘 이용 시간이 끝났을 수 있어요")
+        throw EntryFail(pickWhy ?: "공간의 일그러짐 대화가 안 열리거나, 오늘 이용 시간이 끝났을 수 있어요")
     }
 
     /** 발을 내딛은 뒤 ATS 켜기 → 5초 안에 'ATS 남은시간' 글자가 보이면 입장 확인 */
@@ -1243,6 +1248,14 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         return false
     }
 
+    /** 접는 폰: 출발 전 마을 화면에도 있던 보라색 (화면 위에 떠 있는 퍼플 공유 아이콘 등). 포탈이 아니므로 후보에서 뺌 */
+    private var icons: List<Hit> = emptyList()
+    private suspend fun noteIcons() {
+        if (!Vision.fold) icons = emptyList()
+        else if (CaptureService.reading?.zone == Zone.SAFE) icons = withContext(Dispatchers.Default) { Vision.portalBlobs(svc, wide = true) }
+    }
+    private fun onScreenIcon(b: Hit) = icons.any { sameIcon(it, b) }
+
     /** 화면 3장에서 일그러짐 후보: 보라 소용돌이 덩어리 (+ 근처에 일그러짐 이미지가 맞으면 가산점). 확실한 것만 점수순 */
     private suspend fun scanPortal(wide: Boolean = false): List<Hit> {
         data class C(var x: Float, var y: Float, var sum: Double, var n: Int)
@@ -1257,7 +1270,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     DLog.i("    이름표=${Vision.last["LABEL"]}")
                     return@withContext labels.map { Hit(it.x, it.y, 2.0 + it.score) }
                 }
-                val blobs = Vision.portalBlobs(svc, wide)
+                val all = Vision.portalBlobs(svc, wide)
+                val blobs = all.filter { b -> !onScreenIcon(b) }
+                if (blobs.size < all.size) DLog.i("    출발 전에도 같은 자리에 있던 보라색 ${all.size - blobs.size}개는 뺌")
                 val tpl = Vision.findAll(svc, "PORTAL", if (wide) 0.5 else 0.6) + Vision.findAll(svc, "PORTAL2", if (wide) 0.5 else 0.6)
                 DLog.i("    보라=${blobs.joinToString(" ") { "%.0f@(%.0f,%.0f)".format(it.score, it.x, it.y) }} 이미지=${tpl.joinToString(" ") { "%.2f@(%.0f,%.0f)".format(it.score, it.x, it.y) }}")
                 // 보라 덩어리 점수 = 넓이/1000 (+ 근처 이미지 점수), 이미지만 0.72 이상이면 그것도 후보
@@ -1285,51 +1300,61 @@ class Hunter(svc: TapService) : HunterBase(svc) {
      * 4초 안에 못 찾으면 false
      */
     /**
-     * 그림자 신전 줄 고르기: 대화창의 흰 제목 '그림자 신전' 아래 노란 줄 중 [idx]번째(0부터).
-     * 줄이 다 안 보이면 대화창을 위로 밀어 내림. 노란 줄은 색으로 찾아서 빠름.
-     * 제목을 못 찾으면 '버림받은 자들의 땅:심연' 줄 아래 노란 줄 → 그래도 없으면 맨 밑까지 내린 뒤 마지막 노란 줄 3개.
+     * 그림자 신전 줄 고르기 (Doo 12/25): 대화창을 끝까지 내린 뒤 맨 아래에서부터 심연 · 2층 · 1층. [idx] = 0 1층, 1 2층, 2 심연.
+     * 제목과 세 줄이 줄 간격대로 다 보이고, 제목이나 '그림자 신전:심연' 글자가 제자리에 있을 때만 누름. 아니면 다시 읽음.
+     * 고를 줄이 두 번 이어서 흰색이면 고를 수 없는 것 → 다른 줄을 누르지 않고 그만둠 ([pickWhy])
      */
     private suspend fun pickShadow(idx: Int): Boolean {
+        val name = Prefs.PORTAL_DUNGEONS[idx + 2]
         val end = now() + 6000
-        var scrolls = 0
-        var lastSig = ""
-        var still = 0
+        var scrolls = 0; var white = 0; var bad = 0
         while (now() < end) {
             CaptureService.wantAt = realNow(); pause(60)
-            val (lines, hdr, ab) = withContext(Dispatchers.Default) {
-                val ls = Vision.yellowLines()
-                val hd = Vision.findAll(svc, "SHADOW_HDR").filter { !Vision.isYellow(it) }.maxByOrNull { it.y }
-                val a = Vision.findAll(svc, "OPT_ABYSS").maxByOrNull { it.y }
-                Triple(ls, hd, a)
+            var hy: List<Float> = emptyList(); var ay: List<Float> = emptyList()
+            val (ls, at) = withContext(Dispatchers.Default) {
+                hy = Vision.findAll(svc, "SHADOW_HDR").map { it.y }
+                ay = Vision.findAll(svc, "ORA_SHADOW_ABYSS", 0.75).map { it.y }
+                Vision.dialogLines()
             }
-            val below = when {
-                hdr != null -> lines.filter { it.y > hdr.y + hdr.h * 0.4f }
-                ab != null -> lines.filter { it.y > ab.y + ab.h * 0.6f }
-                else -> null
+            val sc = Vision.scale
+            val g = ShadowMenu.rows(ls, sc)
+            fun near(ys: List<Float>, l: ShadowMenu.Line) = ys.any { kotlin.math.abs(it - at.second - l.y) <= 8 * sc }
+            val sure = g != null && (near(hy, g[0]) || near(ay, g[3]))
+            DLog.i("  그신 고르기: 글자 줄 ${ls.takeLast(6).joinToString(" ") { "%.0f(%.2f)".format(it.y + at.second, it.yellow) }} · " +
+                "${if (g == null) "묶음 못 찾음" else if (sure) "묶음 확인" else "묶음 글자 안 맞음"} · 내림 $scrolls")
+            if (g != null && sure) {
+                val l = g[idx + 1]
+                val y = at.second + l.y
+                if (l.on) {
+                    // 누를 곳: 글자 시작에서 조금 안쪽 (가운데를 누르면 글자 끝을 지나 빈 곳이 눌릴 수 있음)
+                    val x = at.first + l.left + minOf((l.right - l.left) * 0.3f, 50f * sc)
+                    DLog.i("  $name 줄 누름 (%.0f,%.0f · 노란 비율 %.2f · 아래에서 ${3 - idx}번째)".format(x, y, l.yellow))
+                    svc.tap(x, y)
+                    pause(200)
+                    return true
+                }
+                if (++white >= 2) {
+                    DLog.i("  $name 줄이 흰색 → 고를 수 없음 (%.0f · 노란 비율 %.2f)".format(y, l.yellow)); DLog.shot("shadow_white")
+                    pickWhy = "'$name' 줄이 흰색이라 고를 수 없어요. 오늘 이용 시간이나 레벨을 확인해 주세요"
+                    return false
+                }
+                pause(200); continue
             }
-            DLog.i("  그신 고르기: 노란 줄 ${lines.size}개 · 제목 ${hdr?.let { "%.0f".format(it.y) } ?: "없음(${Vision.last["SHADOW_HDR"]})"} · 아래 ${below?.size ?: "?"}개 · 내림 $scrolls")
-            var pick = if (below != null && below.size > idx) below[idx] else null
-            // 더 안 내려가면(화면 그대로) 맨 밑 → 마지막 노란 줄 3개 중에서
-            val sig = lines.joinToString(",") { "%.0f".format(it.y) }
-            if (sig == lastSig) still++ else still = 0
-            lastSig = sig
-            if (pick == null && (still >= 1 || scrolls >= 3) && lines.size >= 3) pick = lines.takeLast(3)[idx]
-            if (pick != null) {
-                DLog.i("  ${Prefs.PORTAL_DUNGEONS[idx + 2]} 줄 누름 (%.0f,%.0f · 노란 비율 %.2f)".format(pick.x, pick.y, pick.score))
-                svc.tap(pick.x, pick.y)
-                pause(200)
-                return true
-            }
-            // 대화창 글을 위로 한 번만 밀어 아래 줄 보이기 (한 번이면 그림자 신전 줄이 다 보임) — 끌고 멈췄다 떼서 관성 없이
-            if (scrolls == 0) {
+            white = 0
+            // 대화창 글을 위로 밀어 맨 아래까지 — 끌고 멈췄다 떼서 관성 없이. 밀기가 안 먹혔을 수 있어 두 번 읽어도 안 맞으면 다시 밂
+            if (scrolls == 0 || (++bad >= 2 && scrolls < 3)) {
                 val (x1, y1) = Vision.toDev(730f, 600f); val (x2, y2) = Vision.toDev(730f, 300f)
-                svc.swipeHold(x1, y1, x2, y2, 350, 200); scrolls++
+                svc.swipeHold(x1, y1, x2, y2, 350, 200); scrolls++; bad = 0
                 pause(350 + 200 + 300)
-            } else { scrolls++; pause(250) }
+            } else pause(200)
         }
         DLog.shot("shadow_fail")
+        pickWhy = "목록에서 '$name' 줄을 확실히 못 찾았어요"
         return false
     }
+
+    /** 사냥터를 못 고른 까닭 (입장 실패 기록에 씀) */
+    private var pickWhy: String? = null
 
     private suspend fun pickOption(abyss: Boolean): Boolean {
         val end = now() + 4000
@@ -2006,7 +2031,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     if (waitTpl("ARROW_TITLE", 3000)) { opened = true; break }
                 }
             }
-            if (!opened) { DLog.i("  시반 대화창 안 열림 · NPC ${Vision.last["ARROW_NPC"]}"); DLog.shot("arrow_nonpc"); closeWindows(); return Bought.RETRY }
+            if (!opened) { DLog.i("  시반 대화창 안 열림 — 제목 ${Vision.last["ARROW_TITLE"]} · NPC ${Vision.last["ARROW_NPC"]}"); DLog.shot("arrow_nonpc"); closeWindows(); return Bought.RETRY }
         }
         setStatus("화살 구매")
         // Buy → 구매 목록 확인 (안 열리면 Buy 다시, 최대 3번). 예전: 누르고 0.8초 고정 → 목록 기다림

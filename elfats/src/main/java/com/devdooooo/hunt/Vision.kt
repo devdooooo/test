@@ -180,60 +180,23 @@ object Vision : VisionBase() {
         return Regex("\\d{1,5}").find(txt)?.value?.toIntOrNull()
     }
 
-    /**
-     * 글자가 노란색인지 (선택할 수 있는 대화 선택지 = 노랑, 못 고르는 줄 = 흰색).
-     * 밝은 글자 픽셀의 R-B 평균이 18 이상이면 노랑 (실측: 흰 글자 ≈0, 노란 글자 ≈38)
-     */
-    /**
-     * 왼쪽 대화창 안 노란 글씨 줄들 (위→아래). 일그러짐 대화에서 고를 수 있는 사냥터 줄 = 노란 줄.
-     * 색만 보니 글자 모양·화질과 상관없이 빠름.
-     */
-    fun yellowLines(): List<Hit> {
+    /** 왼쪽 대화창의 글자 줄들 (위→아래, 실제 화면 좌표). score = 노란 점 비율. 오른쪽 스크롤바와 아래 테두리는 뺌 */
+    fun dialogLines(): Pair<List<ShadowMenu.Line>, Pair<Int, Int>> {
         val (ax, ay) = toDev(DIALOG[0].toFloat(), DIALOG[1].toFloat())
-        val (bx, by) = toDev(DIALOG[2].toFloat(), DIALOG[3].toFloat())
+        val (bx, by) = toDev(DIALOG[0] + (DIALOG[2] - DIALOG[0]) * 0.72f, ShadowMenu.TEXT_BOTTOM)
         val px: IntArray; val x0: Int; val y0: Int; val w: Int; val h: Int
         synchronized(CaptureService.lock) {
-            val b = CaptureService.bmp ?: return emptyList()
+            val b = CaptureService.bmp ?: return emptyList<ShadowMenu.Line>() to (0 to 0)
             x0 = ax.toInt().coerceIn(0, b.width - 1); y0 = ay.toInt().coerceIn(0, b.height - 1)
             w = (bx.toInt().coerceIn(0, b.width) - x0).coerceAtLeast(1); h = (by.toInt().coerceIn(0, b.height) - y0).coerceAtLeast(1)
             px = IntArray(w * h); b.getPixels(px, 0, w, x0, y0, w, h)
         }
-        // 대화창 오른쪽 금색 스크롤바·테두리는 빼고 글자 부분만 (영역 왼쪽 72%)
-        val xEnd = (w * 0.72f).toInt()
-        // 글자(밝은 점) 줄을 먼저 찾고, 그 줄의 밝은 점 중 노란 점 비율로 노란 줄/흰 줄을 가림
-        // (일그러짐 대화의 노란 글씨는 연한 노랑 ≈ RGB(190,190,155) — 예전 기준 R-B≥60은 너무 빡빡했음, v0.33.0 녹화)
-        val bright = IntArray(h); val yel = IntArray(h); val lx = IntArray(h) { Int.MAX_VALUE }; val rx = IntArray(h) { -1 }
-        for (y in 0 until h) {
-            var x = 0
-            while (x < xEnd) {
-                val c = px[y * w + x]
-                val r = c shr 16 and 0xff; val g = c shr 8 and 0xff; val bl = c and 0xff
-                if (r >= 140 && g >= 130) {
-                    bright[y]++
-                    if (x < lx[y]) lx[y] = x; if (x > rx[y]) rx[y] = x
-                    if ((r + g) / 2 - bl >= 30 && kotlin.math.abs(r - g) <= 45) yel[y]++
-                }
-                x += 2
-            }
-        }
-        val out = ArrayList<Hit>()
-        val sc = h / 720f   // 기준 화면 대비 배율
-        var y = 0
-        while (y < h) {
-            if (bright[y] < 3) { y++; continue }
-            var e = y; var gap = 0; var bt = 0; var yt = 0; var l = Int.MAX_VALUE; var rr = -1
-            while (e < h && gap <= 2) { if (bright[e] >= 3) { gap = 0; bt += bright[e]; yt += yel[e]; l = minOf(l, lx[e]); rr = maxOf(rr, rx[e]) } else gap++; e++ }
-            val top = y; val bot = e - gap
-            val hh = bot - top
-            if (hh >= 8 * sc && hh <= 34 * sc && rr - l >= 60 * sc && bt >= 20 && yt >= bt * 0.3f) {
-                // 누를 곳: 글자 시작에서 조금 안쪽 (가운데를 누르면 글자 끝을 지나 빈 곳이 눌릴 수 있음)
-                val tx = x0 + l + minOf((rr - l) * 0.3f, 50f * sc)
-                out += Hit(tx, y0 + (top + bot) / 2f, yt.toDouble() / bt, (x0 + l).toFloat(), (y0 + top).toFloat(), (rr - l).toFloat(), hh.toFloat())
-            }
-            y = e
-        }
-        return out
+        return ShadowMenu.lines(px, w, h, frameMap.s) to (x0 to y0)
     }
+
+    /** 지금 화면 배율 (실제 px / 기준 px) */
+    val scale get() = frameMap.s
+    val fold get() = frameMap.fold
 
     /**
      * 퍼플 버튼 위치 찾기. 비슷한 글자(F1·F11 등)가 같은 버튼을 가리키면 점수가 높은 쪽만 인정.

@@ -19,6 +19,8 @@ object Layout {
         fun y(cy: Float) = gy + cy * s
         fun cx(dx: Float) = (dx - gx) / s + CGX
         fun cy(dy: Float) = (dy - gy) / s
+        /** 펼친 접는 폰처럼 4:3 보다 세로로 길어 게임 위아래가 남는 화면 (일반 폰·태블릿은 좌우가 남음) */
+        val fold get() = gy >= 1f
     }
 
     fun of(w: Int, h: Int): M {
