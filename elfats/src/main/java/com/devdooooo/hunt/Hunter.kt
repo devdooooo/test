@@ -117,6 +117,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     // 리포트용: 사이클 시작(직전 사이클 끝) 시각, 사냥 시작·끝 시각, 사냥 시작 때 경험치 %
     private var turnStartAt = 0L
     private var huntStartAt = 0L
+    // 시간 귀환으로 이어진 이전 사냥 시간. 마을 준비와 이동 시간은 제외
+    private var huntCarryMs = 0L
+    private var huntLoopBack = false
     private var huntEndAt = 0L
     private var expStart: Report.Exp? = null
 
@@ -545,6 +548,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val k = p.key(s)
         if (k == Key.NONE) return false
         if (s in Spot.SLOT_TAB && (k.slot != null || k == Key.POS)) openTab(p.tab(s))
+        if (s == Spot.SOUL) noteSoulTap()
         if (!tapKey(s)) {
             if (!stay) tabReset()
             return false
@@ -708,6 +712,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 }
                 Phase.HUNT -> {
                     debuffBack = false
+                    huntLoopBack = false
                     huntStartAt = now()
                     urgentBack = try { hunt(); false } catch (u: Urgent) {
                         backReason = u.why; setStatus("${u.why} → 바로 귀환"); true
@@ -717,6 +722,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                         false
                     } finally { endGuard() }
                     huntEndAt = now(); CaptureService.wantAt = realNow()   // 다음 단계가 옛 화면을 보지 않게
+                    huntCarryMs = nextHuntCarryMs(
+                        huntLoopBack, huntCarryMs, huntStartAt, huntEndAt
+                    )
                     EventLog.add(svc, EventLog.Kind.RETURN, "귀환 · $backReason (사냥 ${(huntEndAt - huntStartAt) / 60_000}분)")
                     Phase.BACK
                 }
@@ -1668,7 +1676,6 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         var arrowMoveAt = now(); var idleTeles = 0
         val arrowTab1 = pr.stTab(Stock.ARROW) == 1
         var lastShot = 0L   // 화살이 실제로 줄어든 마지막 시각 (= 싸우는 중)
-        fun huntMaxMs() = pr.huntMaxMin.coerceIn(0, 600) * 60_000L
         // 무기 손상도: 인벤토리 키 준비 여부는 한 번만 확인
         val inventoryReady = invReady()
         fun dmgOn() = pr.dmgOn && inventoryReady
@@ -1769,9 +1776,23 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 }
                 continue
             }
-            // 사냥 시간 제한 → 말하는 섬 여관 + 'ATS 시간 확인' 알림
-            val huntLimit = huntMaxMs()
-            if (huntLimit > 0 && now() - huntStartAt >= huntLimit) innAndStop("사냥 ${pr.huntMaxMin}분이 지났어요")
+            // 멈춤은 시간 귀환으로 이어진 이전 사냥까지 합쳐서 먼저 확인
+            val huntNow = now()
+            val stopMin = pr.huntMaxMin.coerceIn(0, 600)
+            if (huntStopDue(stopMin, huntCarryMs, huntStartAt, huntNow)) {
+                innAndStop("사냥 ${stopMin}분이 지났어요")
+            }
+
+            // 소울 뒤 힐이 끝나면 원래 귀환 단계로 돌아가서 다시 준비
+            val loopMin = pr.huntLoopMin
+            if (!soulHeal.waiting &&
+                huntLoopDue(pr.huntLoopOn, loopMin, huntStartAt, huntNow)
+            ) {
+                backReason = "사냥 ${loopMin}분"
+                setStatus("$backReason → 귀환")
+                huntLoopBack = true
+                return
+            }
 
             // 디버프: HP와 같은 화면에서 버프 자리만 봄 (Doo 12/24). 반 크기로 훑고(커스 1초 + 버프 자리에
             //  뭔가 생기면 바로, 나머지 2초) 의심되는 것만 원래 크기로 확인. 놓치는 일이 없게 10초마다 한 번은 전부 원래 크기로

@@ -67,8 +67,17 @@ abstract class SettingsActivity : Activity() {
     protected lateinit var pages: Array<LinearLayout>
     protected var selectTab: (Int) -> Unit = {}
 
+    /** 이 화면을 만들 때까지 반영된 실시간 저장 횟수 */
+    private var liveSaveCount = LivePanel.saveCount
+
     override fun onResume() {
         super.onResume()
+        val latest = LivePanel.saveCount
+        if (liveSaveCount != latest) {
+            liveSaveCount = latest
+            recreate()
+            return
+        }
         OtherBar.use(this)
         if (!isA11yOn()) setupFold.show(true)   // 아직 할 설정이 있으면 접어 두었어도 보이게
         refresh()

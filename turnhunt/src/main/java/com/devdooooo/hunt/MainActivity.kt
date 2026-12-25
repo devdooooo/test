@@ -90,7 +90,12 @@ class MainActivity : SettingsActivity() {
         choice(place, "ATS 장소", dungeons, if (p.huntAbyss) 1 else 0) { p.huntAbyss = it == 1 }
         stockCard()
         // ---- 기능별로 접고 펼치는 칸 (Doo 12/23) ----
-        val back = fold("귀환 · MP 회복") { "MP ${p.mpReturn}% · HP ${p.hpReturn}% 이하면 귀환" }
+        val back = fold("귀환 · MP 회복") {
+            (if (p.huntLoopOn) "${p.huntLoopMin}분마다 귀환 · " else "") +
+                "MP ${p.mpReturn}% · HP ${p.hpReturn}% 이하면 귀환"
+        }
+        toggle(back, "시간마다 귀환해서 다시 준비", p.huntLoopOn) { p.huntLoopOn = it }
+        num(back, "사냥 시간 (분)", p.huntLoopMin) { p.huntLoopMin = it.coerceIn(1, 600) }
         num(back, "귀환 MP (% 이하)", p.mpReturn) { p.mpReturn = it.coerceIn(0, 90) }
         num(back, "귀환 HP (% 이하)", p.hpReturn) { p.hpReturn = it.coerceIn(0, 95) }
         num(back, "오렌 설벽 귀환 HP (% 이하)", p.berHp) { p.berHp = it.coerceIn(10, 99) }

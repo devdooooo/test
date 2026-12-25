@@ -114,6 +114,12 @@ abstract class PrefsBase(ctx: Context) {
     /** 공격 알림이 이 시간(초) 동안 안 와야 다음 알림에 다시 텔레포트 */
     var attackQuietSec: Int get() = i("attackQuietSec", 60); set(v) = pi("attackQuietSec", v)
 
+    /** 사냥 시간이 지나면 귀환하고 마을 준비부터 다시 시작 */
+    var huntLoopOn: Boolean get() = b("huntLoopOn", true); set(v) = pb("huntLoopOn", v)
+    var huntLoopMin: Int
+        get() = i("huntLoopMin", 20).coerceIn(1, 600)
+        set(v) = pi("huntLoopMin", v.coerceIn(1, 600))
+
     var mpFull: Int get() = i("mpFull", 97); set(v) = pi("mpFull", v)
     var bookmarkTaps: Int get() = i("bookmarkTaps", 1); set(v) = pi("bookmarkTaps", v)
     var restMaxMin: Int get() = i("restMaxMin", 15); set(v) = pi("restMaxMin", v)

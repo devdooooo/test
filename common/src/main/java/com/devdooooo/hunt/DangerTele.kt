@@ -1,5 +1,7 @@
 package com.devdooooo.hunt
 
+internal const val SOUL_REST_MS = 500L
+
 /**
  * 사냥 중 위험하면 텔레포트할지 정함 (두 앱 공통, Doo 12/24).
  *  - HP 기준: HP가 [hpPct]% 이하로 두 번 이어서 읽히면 한 번. 그 뒤에는 기준보다 10% 넘게 회복했거나, 누른 때보다 10% 더 떨어졌을 때만 다시
@@ -20,9 +22,23 @@ class DangerTele(
     private var dropAt = 0L
     private var previous: HpRead? = null
     private var firedHp = -1
+    private var dropRestUntil = Long.MIN_VALUE
 
     var since = 0L
         private set
+
+    /** 소울 직후 급감 비교만 쉼. HP 기준의 연속 횟수와 재발동 상태는 유지 */
+    internal fun restDropUntil(until: Long) {
+        if (until <= dropRestUntil) return
+        dropRestUntil = until
+        clearDrop()
+    }
+
+    private fun clearDrop() {
+        hist.clear()
+        dropHits = 0
+        dropAt = 0L
+    }
 
     /** 연속 판독만 끊음. 이미 누른 HP 기준은 유지 */
     fun resetSamples() {
@@ -55,7 +71,10 @@ class DangerTele(
         val prev = previous
         if (prev != null && t < prev.at) resetSamples()
         val gap = if (prev == null) 0L else t - prev.at
-        val afterGap = minMs > 0 && prev != null &&
+        val resting = t < dropRestUntil
+        // 끊김 뒤 감소도 소울 휴식이 끝난 뒤의 두 판독 사이에서만 비교
+        val afterGap = !resting && minMs > 0 && prev != null &&
+            prev.at >= dropRestUntil &&
             gap > 500L && gap <= 5000L && prev.hp - hp > 10
 
         // 화면이 뜸하게 와도 서로 다른 화면 두 장이 모두 낮으면 위험으로 봄. 5초 넘은 값은 이어진 것으로 보지 않음
@@ -63,9 +82,15 @@ class DangerTele(
         if (minMs > 0 && gap > 5000L) low = 0
         previous = HpRead(t, hp)
 
-        hist.addLast(t to hp)
-        while (hist.isNotEmpty() && t - hist.first().first > 1000L) hist.removeFirst()
-        val top = hist.maxOf { it.second }
+        // 쉬는 동안의 HP는 급감 기록에 넣지 않음. 종료 뒤 첫 HP가 새 기준
+        val top = if (resting) {
+            clearDrop()
+            hp
+        } else {
+            hist.addLast(t to hp)
+            while (hist.isNotEmpty() && t - hist.first().first > 1000L) hist.removeFirst()
+            hist.maxOf { it.second }
+        }
 
         if (firedHp >= 0 && (hp > minOf(hpPct + REARM, 99) || hp <= firedHp - REARM)) {
             firedHp = -1
@@ -77,7 +102,7 @@ class DangerTele(
             low++
         } else low = 0
 
-        val dropped = dropPct > 0 && top - hp >= dropPct
+        val dropped = !resting && dropPct > 0 && top - hp >= dropPct
         if (dropped) {
             if (dropHits == 0) dropAt = t
             dropHits++
@@ -149,6 +174,10 @@ class HuntGuard(
     private var lastAt: Long? = null
     private var lastHp = 0
 
+    internal fun restDropUntil(until: Long) {
+        tele.restDropUntil(until)
+    }
+
     fun resetSamples() {
         last = null
         low = 0
@@ -173,6 +202,16 @@ class HuntGuard(
     }
 
     fun checkHp(t: Long, hp: Int, r: Reading, attack: Boolean): Urgent? {
+        return checkHpValue(t, hp, attack) { canTele(r) }
+    }
+
+    /** HP 위험 판단. 전체 화면 판독 없이도 같은 판단을 단위 시험할 수 있음 */
+    internal fun checkHpValue(
+        t: Long,
+        hp: Int,
+        attack: Boolean,
+        canTeleport: () -> Boolean
+    ): Urgent? {
         val prev = lastAt
         if (prev != null && (t < prev || (minMs > 0 && t - prev > 5000L))) low = 0
         if (prev != null && (t < prev || (minMs > 0 && t - prev > 500L))) near = 0
@@ -205,7 +244,7 @@ class HuntGuard(
         if (danger && low >= homeHits && t - lowAt >= minMs) {
             return Urgent("HP 위험 $hp%", true, lowAt)
         }
-        return tele.feed(t, hp, !danger && canTele(r), attack)?.let {
+        return tele.feed(t, hp, !danger && canTeleport(), attack)?.let {
             Urgent(it, false, tele.since)
         }
     }

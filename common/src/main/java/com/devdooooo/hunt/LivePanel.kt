@@ -23,6 +23,11 @@ import kotlin.math.roundToInt
 
 class LivePanel(private val svc: TapService) {
     companion object {
+        /** 두 앱의 설정 화면이 실시간 저장을 알아보는 횟수 */
+        @Volatile
+        var saveCount = 0L
+            private set
+
         private const val LEFT = 450f
         private const val RIGHT = 1165f
         private const val TOP = 112f
@@ -78,6 +83,7 @@ class LivePanel(private val svc: TapService) {
     private var scroll: ScrollView? = null
     private var scrollY = 0
     private val redraw = mutableMapOf<Int, () -> Unit>()
+    private val conditions = mutableMapOf<Int, () -> Unit>()
     private var repeatTask: Runnable? = null
 
     private val resumeTask = Runnable { sync() }
@@ -198,6 +204,7 @@ class LivePanel(private val svc: TapService) {
         saveView = null
         cancelView = null
         redraw.clear()
+        conditions.clear()
         rect = IntArray(4)
     }
 
@@ -294,19 +301,48 @@ class LivePanel(private val svc: TapService) {
         val body = LinearLayout(svc).apply {
             orientation = LinearLayout.VERTICAL
         }
-        for (now in listOf(true, false)) {
-            val indexes = items.indices.filter { items[it].now == now }
+        for (group in LiveGroup.values()) {
+            val indexes = items.indices.filter { items[it].group == group }
             if (indexes.isEmpty()) continue
             body.addView(label(
-                if (now) "바로 반영" else "다음 이동·구매부터 반영", 12f
+                "${group.title} · ${group.timing}", 12f
             ).apply {
                 setTextColor(App.barColor)
                 minimumHeight = dp(24)
             }, LinearLayout.LayoutParams(-1, -2))
-            for (i in indexes) body.addView(itemRow(i),
-                LinearLayout.LayoutParams(-1, -2).apply {
+
+            for (i in indexes) {
+                val line = itemRow(i)
+                body.addView(line, LinearLayout.LayoutParams(-1, -2).apply {
                     bottomMargin = dp(2)
                 })
+
+                val warning = label("", 12f).apply {
+                    setTextColor(0xFFFF8787.toInt())
+                    setPadding(dp(4), 0, dp(2), dp(5))
+                    visibility = View.GONE
+                }
+                body.addView(warning, LinearLayout.LayoutParams(-1, -2))
+
+                conditions[i] = {
+                    val d = draft
+                    if (d != null) {
+                        val show = d.visible(items, i)
+                        val target = if (show) View.VISIBLE else View.GONE
+                        if (line.visibility != target) line.visibility = target
+
+                        val message = if (show) d.hint(items, i) else null
+                        if (message != null) {
+                            if (warning.text != message) warning.text = message
+                            if (warning.visibility != View.VISIBLE) {
+                                warning.visibility = View.VISIBLE
+                            }
+                        } else if (warning.visibility != View.GONE) {
+                            warning.visibility = View.GONE
+                        }
+                    }
+                }
+            }
         }
 
         scroll = ScrollView(svc).apply {
@@ -351,7 +387,7 @@ class LivePanel(private val svc: TapService) {
     private fun itemRow(index: Int): View {
         val item = items[index]
         val line = row()
-        val name = label(item.name)
+        val name = label(item.displayName)
         line.minimumHeight = dp(36)
 
         val value: TextView
@@ -371,8 +407,14 @@ class LivePanel(private val svc: TapService) {
                 val plus = button("+") {
                     edit(index) { it.step(index, 1) }
                 }
-                repeating(minus) { edit(index) { it.step(index, -1) } }
-                repeating(plus) { edit(index) { it.step(index, 1) } }
+                // 빨라지기는 개수처럼 범위가 큰 값만. HP·MP %는 지나치기 쉬워 그대로
+                val wide = (item.kind.max - item.kind.min) / item.kind.step > 150
+                repeating(minus) { multiplier ->
+                    edit(index) { it.step(index, -1, if (wide) multiplier else 1) }
+                }
+                repeating(plus) { multiplier ->
+                    edit(index) { it.step(index, 1, if (wide) multiplier else 1) }
+                }
                 value = label("", 12f).apply { gravity = Gravity.CENTER }
                 line.addView(minus, fixed(30))
                 line.addView(value, fixed(58))
@@ -424,6 +466,7 @@ class LivePanel(private val svc: TapService) {
         savedUntil = 0L
         showSaved()
         redraw[index]?.invoke()
+        refreshConditions()
         refreshFooter()
     }
 
@@ -442,7 +485,7 @@ class LivePanel(private val svc: TapService) {
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun repeating(view: View, change: () -> Unit) {
+    private fun repeating(view: View, change: (Int) -> Unit) {
         var repeated = false
         view.setOnTouchListener { v, event ->
             when (event.actionMasked) {
@@ -450,13 +493,20 @@ class LivePanel(private val svc: TapService) {
                     stopRepeat()
                     repeated = false
                     v.isPressed = true
+                    val started = SystemClock.uptimeMillis()
                     val task = object : Runnable {
                         override fun run() {
                             if (repeatTask !== this || !v.isPressed ||
-                                root?.visibility != View.VISIBLE) return
+                                root?.visibility != View.VISIBLE || !v.isShown) return
                             repeated = true
-                            change()
-                            h.postDelayed(this, 80L)
+                            val elapsed = SystemClock.uptimeMillis() - started
+                            val multiplier = when {
+                                elapsed >= 2000L -> 10
+                                elapsed >= 1000L -> 3
+                                else -> 1
+                            }
+                            change(multiplier)
+                            if (repeatTask === this) h.postDelayed(this, 80L)
                         }
                     }
                     repeatTask = task
@@ -489,8 +539,13 @@ class LivePanel(private val svc: TapService) {
         repeatTask = null
     }
 
+    private fun refreshConditions() {
+        conditions.values.forEach { it() }
+    }
+
     private fun refresh() {
         redraw.values.forEach { it() }
+        refreshConditions()
         refreshFooter()
     }
 
@@ -507,7 +562,8 @@ class LivePanel(private val svc: TapService) {
         val d = draft ?: return
         if (!d.dirty) return
         val p = Prefs(svc)
-        val count = d.save(
+        val count = d.saveItems(
+            items,
             allowed = { i, v ->
                 val kind = items[i].kind
                 kind !is LiveKind.Pick || kind.allowed(p, v)
@@ -520,6 +576,7 @@ class LivePanel(private val svc: TapService) {
         }
         if (count == 0) return
         version++
+        saveCount++
         // 다른 곳에서 바뀐 설정도 다시 읽음
         draft = LiveDraft(items.map { it.kind }, items.map { it.get(p) })
         refresh()

@@ -126,6 +126,17 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     // 리포트용: 턴 시작(직전 턴 끝) 시각, 사냥 시작·끝 시각, 사냥 시작 때 경험치 %
     private var turnStartAt = 0L
     private var huntStartAt = 0L
+
+    /** 시간 귀환이면 원래 귀환 단계로 돌아가도록 알림 */
+    private fun huntTimeReturn(pr: Prefs): Boolean {
+        val loopMin = pr.huntLoopMin
+        if (!huntLoopDue(pr.huntLoopOn, loopMin, huntStartAt, now())) return false
+
+        val reason = "사냥 ${loopMin}분 → 귀환"
+        setStatus(reason)
+        DLog.i("  $reason")
+        return true
+    }
     private var huntEndAt = 0L
     private var expStart: Report.Exp? = null
 
@@ -1567,6 +1578,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
 
             // ATS 보조: '선택받지 못한 자'가 보이면 턴 언데드(F5) → 그 몬스터 터치. 실패해도 그만 (대상 아니면 MP 안 듦)
             if (pr.turnUndead && r.ats && inAts && now() - lastTu >= pr.tuGapMs) {
+                if (huntTimeReturn(pr)) return
                 // 캐릭터(화면 가운데) 가까운 것부터, 방금 건 자리는 3초 동안 빼고 → 바로 다음 대상
                 tried.removeAll { now() - it.third > 3000 }
                 val all = withContext(Dispatchers.Default) { Vision.findUndeads(svc) }
@@ -1580,6 +1592,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     pause(250)   // [시간 필요] 스킬 시전 시간
                 }
             }
+
+            // 턴 언데드가 꺼져 있거나 시전 조건이 안 맞아도 시간 귀환 확인
+            if (huntTimeReturn(pr)) return
 
             // ATS 켜져 있는데 N초 동안 MP 그대로 → 텔레포트로 적 찾기
             val idleLimit = idleMs()

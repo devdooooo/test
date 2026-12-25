@@ -29,58 +29,94 @@ object App : AppSpec {
 
     override fun liveItems(p: Prefs): List<LiveItem> = buildList {
         addAll(commonLiveItems())
+        huntTimeItems()
 
         add(liveToggle("힐",
-            get = { it.healOn }, set = { q, v -> q.healOn = v }))
+            get = { it.healOn }, set = { q, v -> q.healOn = v }
+        ).copy(group = LiveGroup.HEAL))
         add(liveNum("힐 HP", 0, 100, unit = "%",
-            get = { it.healHp }, set = { q, v -> q.healHp = v }))
+            get = { it.healHp }, set = { q, v -> q.healHp = v }
+        ).copy(group = LiveGroup.HEAL))
         add(liveNum("힐 MP", 0, 100, unit = "%",
-            get = { it.healMp }, set = { q, v -> q.healMp = v }))
+            get = { it.healMp }, set = { q, v -> q.healMp = v }
+        ).copy(group = LiveGroup.HEAL))
         add(liveNum("힐 간격", 1, 600, unit = "초",
-            get = { it.healSec }, set = { q, v -> q.healSec = v }))
+            get = { it.healSec }, set = { q, v -> q.healSec = v }
+        ).copy(group = LiveGroup.HEAL))
         add(liveToggle("소울",
-            get = { it.soulOn }, set = { q, v -> q.soulOn = v }))
+            get = { it.soulOn }, set = { q, v -> q.soulOn = v }
+        ).copy(group = LiveGroup.HEAL))
         add(liveToggle("디버프 감지",
-            get = { it.debuffOn }, set = { q, v -> q.debuffOn = v }))
+            get = { it.debuffOn }, set = { q, v -> q.debuffOn = v }
+        ).copy(group = LiveGroup.DANGER))
         add(liveToggle("무기 손상 확인",
-            get = { it.dmgOn }, set = { q, v -> q.dmgOn = v }))
-        add(liveNum("귀환 화살", 0, 99999, step = 50, unit = "발", zeroOff = true,
-            get = { it.arrowMin }, set = { q, v -> q.arrowMin = v }))
-        add(liveNum("화살 멈추면 텔레포트", 0, 120, unit = "초", zeroOff = true,
-            get = { it.arrowIdleSec }, set = { q, v -> q.arrowIdleSec = v }))
+            get = { it.dmgOn }, set = { q, v -> q.dmgOn = v }
+        ).copy(group = LiveGroup.ETC))
 
-        if (p.pcRoom) {
-            add(LiveItem(
-                "사냥터", false,
-                LiveKind.Pick(Prefs.PC_DUNGEONS.map { it.name }),
-                { it.pcDungeon },
-                { q, i -> q.pcDungeon = i }
-            ))
-        } else {
-            add(LiveItem(
-                "사냥터", false,
-                LiveKind.Pick(Prefs.PORTAL_DUNGEONS.toList()) { q, i ->
-                    !Prefs.placeBlocked(i, q.lastLevel)
-                },
-                { it.portalDungeon },
-                { q, i ->
-                    q.pcDungeon = q.pcDungeon
-                    q.portalDungeon = i
-                    q.huntAbyss = i == 1
-                }
-            ))
-        }
+        val arrowIndex = size
+        add(liveNum("귀환 화살", 0, 99999, step = 100, unit = "발", zeroOff = true,
+            get = { it.arrowMin }, set = { q, v -> q.arrowMin = v }
+        ).copy(group = LiveGroup.DANGER))
+        add(liveNum("화살 멈추면 텔레포트", 0, 120, unit = "초", zeroOff = true,
+            get = { it.arrowIdleSec }, set = { q, v -> q.arrowIdleSec = v }
+        ).copy(group = LiveGroup.DANGER))
+
+        val modeIndex = size
+        add(LiveItem(
+            "던전", false,
+            LiveKind.Pick(listOf("일반 · 축순", "PC방 · 오라클")),
+            { if (it.pcRoom) 1 else 0 },
+            { q, i -> q.pcRoom = i == 1 },
+            group = LiveGroup.PLACE
+        ))
+
+        // PC방 값을 먼저 저장해야 일반 사냥터 변경의 영향을 받지 않음
+        add(LiveItem(
+            "사냥터", false,
+            LiveKind.Pick(Prefs.PC_DUNGEONS.map { it.name }),
+            { it.pcDungeon },
+            { q, i -> q.pcDungeon = i },
+            group = LiveGroup.PLACE,
+            visible = { d -> d[modeIndex] == 1 },
+            dependsOn = modeIndex
+        ))
+        add(LiveItem(
+            "사냥터", false,
+            LiveKind.Pick(Prefs.PORTAL_DUNGEONS.toList()) { q, i ->
+                !Prefs.placeBlocked(i, q.lastLevel)
+            },
+            { it.portalDungeon },
+            { q, i ->
+                q.pcDungeon = q.pcDungeon
+                q.portalDungeon = i
+                q.huntAbyss = i == 1
+            },
+            group = LiveGroup.PLACE,
+            visible = { d -> d[modeIndex] == 0 },
+            dependsOn = modeIndex
+        ))
 
         add(liveToggle("출발 전 회복", now = false,
-            get = { it.refillOn }, set = { q, v -> q.refillOn = v }))
+            get = { it.refillOn }, set = { q, v -> q.refillOn = v }
+        ).copy(group = LiveGroup.HEAL, timing = "다음 출발"))
         add(liveToggle("어스 받기", now = false,
-            get = { it.partyOn }, set = { q, v -> q.partyOn = v }))
+            get = { it.partyOn }, set = { q, v -> q.partyOn = v }
+        ).copy(group = LiveGroup.ETC, timing = "다음 출발"))
 
         for (s in Stock.values()) {
-            if (!p.buyOn(s)) continue
-            add(liveNum("${s.label} 개수", 1, 99999, step = 10, now = false,
-                get = { it.stKeep(s) },
-                set = { q, v -> q.setStKeep(s, v) }))
+            val arrow = s == Stock.ARROW
+            addLiveBuy(
+                name = s.label,
+                keepMax = if (arrow) 99999 else BIUS_MAX,
+                getOn = { it.buyOn(s) },
+                setOn = { q, v -> q.setBuyOn(s, v) },
+                getLess = { it.stLess(s) },
+                setLess = { q, v -> q.setStLess(s, v) },
+                getKeep = { it.stKeep(s) },
+                setKeep = { q, v -> q.setStKeep(s, v) },
+                step = if (arrow) 100 else 5,
+                floor = { d -> if (arrow) d[arrowIndex] + 1 else 0 }
+            )
         }
     }
 

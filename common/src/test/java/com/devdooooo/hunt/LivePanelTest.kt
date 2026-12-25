@@ -186,6 +186,239 @@ class LivePanelTest {
         assertFalse(d.dirty)
     }
 
+    private fun placeItems(): List<LiveItem> = listOf(
+        LiveItem(
+            "방식", false, LiveKind.Pick(listOf("첫째", "둘째")),
+            { 0 }, { _, _ -> },
+            group = LiveGroup.PLACE
+        ),
+        LiveItem(
+            "첫째 장소", false, LiveKind.Pick(listOf("가", "나", "다")),
+            { 0 }, { _, _ -> },
+            group = LiveGroup.PLACE,
+            visible = { it[0] == 0 },
+            dependsOn = 0
+        ),
+        LiveItem(
+            "둘째 장소", false, LiveKind.Pick(listOf("라", "마", "바")),
+            { 0 }, { _, _ -> },
+            group = LiveGroup.PLACE,
+            visible = { it[0] == 1 },
+            dependsOn = 0
+        )
+    )
+
+    private fun buyItems(magic: Boolean = false): List<LiveItem> = buildList {
+        add(liveNum("귀환 기준", 0, 99999,
+            get = { 0 }, set = { _, _ -> }))
+        addLiveBuy(
+            name = "시험 물건",
+            keepMax = 99999,
+            getOn = { false },
+            setOn = { _, _ -> },
+            getLess = { 0 },
+            setLess = { _, _ -> },
+            getKeep = { 1 },
+            setKeep = { _, _ -> },
+            step = 100,
+            magic = magic,
+            floor = { it[0] + 1 }
+        )
+    }
+
+    @Test
+    fun switchingModePreservesBothChoices() {
+        val items = placeItems()
+        val d = LiveDraft(items.map { it.kind }, listOf(0, 0, 1))
+
+        assertTrue(d.visible(items, 1))
+        assertFalse(d.visible(items, 2))
+        d.put(1, 2)
+        d.put(0, 1)
+        assertFalse(d.visible(items, 1))
+        assertTrue(d.visible(items, 2))
+        assertEquals(1, d[2])
+
+        d.put(2, 0)
+        d.put(0, 0)
+        assertEquals(2, d[1])
+        d.put(0, 1)
+        assertEquals(0, d[2])
+
+        val writes = mutableListOf<Pair<Int, Int>>()
+        assertEquals(3, d.saveItems(items, { _, _ -> true }) { i, v ->
+            writes.add(i to v)
+        })
+        assertEquals(listOf(0 to 1, 1 to 2, 2 to 0), writes)
+        assertFalse(d.dirty)
+    }
+
+    @Test
+    fun cancelRestoresBothChoicesAndMode() {
+        val items = placeItems()
+        val d = LiveDraft(items.map { it.kind }, listOf(0, 0, 1))
+        d.put(1, 2)
+        d.put(0, 1)
+        d.put(2, 2)
+        d.cancel()
+
+        assertEquals(0, d[0])
+        assertEquals(0, d[1])
+        assertEquals(1, d[2])
+        assertTrue(d.visible(items, 1))
+        assertFalse(d.visible(items, 2))
+        assertFalse(d.dirty)
+    }
+
+    @Test
+    fun hiddenBlockedChoiceDoesNotPreventSave() {
+        val items = placeItems()
+        val d = LiveDraft(items.map { it.kind }, listOf(0, 0, 0))
+        d.put(1, 2)
+        d.put(0, 1)
+        d.put(2, 1)
+
+        val writes = mutableListOf<Pair<Int, Int>>()
+        val count = d.saveItems(
+            items,
+            allowed = { i, v -> !(i == 1 && v == 2) },
+            write = { i, v -> writes.add(i to v) }
+        )
+        assertEquals(2, count)
+        assertEquals(listOf(0 to 1, 2 to 1), writes)
+    }
+
+    @Test
+    fun newlyVisibleBlockedChoicePreventsPartialSave() {
+        val items = placeItems()
+        val d = LiveDraft(items.map { it.kind }, listOf(1, 2, 0))
+        d.put(2, 1)
+        d.put(0, 0)
+
+        val count = d.saveItems(
+            items,
+            allowed = { i, v -> !(i == 1 && v == 2) },
+            write = { _, _ -> error("차단된 사냥터와 함께 저장됨") }
+        )
+        assertEquals(-1, count)
+        assertTrue(d.dirty)
+    }
+
+    @Test
+    fun disabledBuyHidesNumbersAndKeepsEdits() {
+        val items = buyItems()
+        val d = LiveDraft(items.map { it.kind }, listOf(300, 0, 5001, 10000))
+
+        assertTrue(d.visible(items, 1))
+        assertFalse(d.visible(items, 2))
+        assertFalse(d.visible(items, 3))
+
+        d.put(1, 1)
+        assertTrue(d.visible(items, 2))
+        assertTrue(d.visible(items, 3))
+        d.put(2, 5101)
+        d.put(3, 4000)
+        assertTrue(d.hint(items, 3) != null)
+
+        d.put(1, 0)
+        assertFalse(d.visible(items, 2))
+        assertFalse(d.visible(items, 3))
+        assertTrue(d.hint(items, 3) == null)
+
+        d.put(1, 1)
+        assertEquals(5101, d[2])
+        assertEquals(4000, d[3])
+        assertTrue(d.hint(items, 3) != null)
+    }
+
+    @Test
+    fun magicHidesNumbersEvenWhenEnabled() {
+        val items = buyItems(magic = true)
+        val d = LiveDraft(items.map { it.kind }, listOf(300, 1, 5001, 1))
+
+        assertTrue(d.visible(items, 1))
+        assertFalse(d.visible(items, 2))
+        assertFalse(d.visible(items, 3))
+        assertTrue(d.hint(items, 3) == null)
+        assertTrue(items[1].name.contains("마법"))
+    }
+
+    @Test
+    fun warningUsesEditedFloorWithoutChangingNumbers() {
+        val items = buyItems()
+        val d = LiveDraft(items.map { it.kind }, listOf(300, 1, 100, 301))
+
+        assertTrue(d.hint(items, 3) == null)
+        d.put(0, 500)
+        assertTrue(d.hint(items, 3)?.contains("501") == true)
+        assertEquals(100, d[2])
+        assertEquals(301, d[3])
+
+        d.put(3, 501)
+        assertTrue(d.hint(items, 3) == null)
+        d.put(2, 600)
+        assertTrue(d.hint(items, 3)?.contains("600") == true)
+
+        assertTrue(liveBuyHint(0, 100) != null)
+        assertTrue(liveBuyHint(10, 9) != null)
+        assertTrue(liveBuyHint(10, 10) == null)
+        assertTrue(liveBuyHint(0, 1, 1) == null)
+    }
+
+    @Test
+    fun warningDoesNotBlockChangedValues() {
+        val items = buyItems()
+        val d = LiveDraft(items.map { it.kind }, listOf(300, 1, 5001, 10000))
+        d.put(3, 4000)
+
+        val writes = mutableListOf<Pair<Int, Int>>()
+        assertTrue(d.hint(items, 3) != null)
+        assertEquals(1, d.saveItems(items, { _, _ -> true }) { i, v ->
+            writes.add(i to v)
+        })
+        assertEquals(listOf(3 to 4000), writes)
+        assertEquals(5001, d[2])
+    }
+
+    @Test
+    fun largeStepsReachBothEnds() {
+        val d = LiveDraft(
+            listOf(
+                LiveKind.Num(0, 99999, 100),
+                LiveKind.Num(1, 99999, 100),
+                LiveKind.Num(1, 999, 5),
+                LiveKind.Num(1, 9999, 5)
+            ),
+            listOf(5001, 5001, 997, 9997)
+        )
+
+        d.step(0, 1)
+        assertEquals(5101, d[0])
+        d.step(0, 1, 10)
+        assertEquals(6101, d[0])
+        repeat(110) { d.step(0, 1, 10) }
+        assertEquals(99999, d[0])
+        repeat(110) { d.step(0, -1, 10) }
+        assertEquals(0, d[0])
+
+        repeat(60) { d.step(1, -1) }
+        assertEquals(1, d[1])
+        d.put(1, 99998)
+        d.step(1, 1)
+        assertEquals(99999, d[1])
+
+        d.step(2, 1)
+        assertEquals(999, d[2])
+        d.step(3, 1)
+        assertEquals(9999, d[3])
+        d.put(2, 3)
+        d.step(2, -1)
+        assertEquals(1, d[2])
+        d.put(3, 4)
+        d.step(3, -1, 10)
+        assertEquals(1, d[3])
+    }
+
     @Test
     fun blockedChoicePreventsPartialSave() {
         val d = LiveDraft(

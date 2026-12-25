@@ -18,33 +18,75 @@ object App : AppSpec {
 
     override fun liveItems(p: Prefs): List<LiveItem> = buildList {
         addAll(commonLiveItems())
+        huntTimeItems()
 
         add(liveNum("귀환 MP", 0, 90, unit = "%",
-            get = { it.mpReturn }, set = { q, v -> q.mpReturn = v }))
+            get = { it.mpReturn }, set = { q, v -> q.mpReturn = v }
+        ).copy(group = LiveGroup.DANGER))
         add(liveNum("MP 안 줄면 텔레포트", 1, 60, unit = "초",
-            get = { it.teleIdleSec }, set = { q, v -> q.teleIdleSec = v }))
+            get = { it.teleIdleSec }, set = { q, v -> q.teleIdleSec = v }
+        ).copy(group = LiveGroup.DANGER))
         add(liveNum("텔레포트 최대 간격", 0, 600, unit = "초", zeroOff = true,
-            get = { it.teleMaxSec }, set = { q, v -> q.teleMaxSec = v }))
+            get = { it.teleMaxSec }, set = { q, v -> q.teleMaxSec = v }
+        ).copy(group = LiveGroup.DANGER))
         add(liveToggle("턴 언데드",
-            get = { it.turnUndead }, set = { q, v -> q.turnUndead = v }))
+            get = { it.turnUndead }, set = { q, v -> q.turnUndead = v }
+        ).copy(group = LiveGroup.ETC))
 
+        add(LiveItem(
+            "던전", false,
+            LiveKind.Pick(listOf("일반 · 축순", "PC방 · 오라클")),
+            { if (it.pcRoom) 1 else 0 },
+            { q, i -> q.pcRoom = i == 1 },
+            group = LiveGroup.PLACE
+        ))
         add(LiveItem(
             "사냥터", false,
             LiveKind.Pick(listOf("버림받은 자들의 땅", "버림받은 자들의 땅:심연")),
             { if (it.huntAbyss) 1 else 0 },
-            { q, i -> q.huntAbyss = i == 1 }
+            { q, i -> q.huntAbyss = i == 1 },
+            group = LiveGroup.PLACE
         ))
         add(liveNum("출발 MP", 50, 100, unit = "%", now = false,
-            get = { it.mpFull }, set = { q, v -> q.mpFull = v }))
+            get = { it.mpFull }, set = { q, v -> q.mpFull = v }
+        ).copy(group = LiveGroup.HEAL, timing = "다음 출발"))
         add(liveToggle("파란물약", now = false,
-            get = { it.potionOn }, set = { q, v -> q.potionOn = v }))
+            get = { it.potionOn }, set = { q, v -> q.potionOn = v }
+        ).copy(group = LiveGroup.HEAL, timing = "다음 출발"))
         add(liveToggle("날빠 판매", now = false,
-            get = { it.sellNalppa }, set = { q, v -> q.sellNalppa = v }))
-        add(liveNum("축순 개수", 1, 9999, step = 10, now = false,
-            get = { it.buyCount }, set = { q, v -> q.buyCount = v }))
-        add(liveNum("순간이동 개수", 1, 9999, step = 10, now = false,
-            get = { it.tpKeep }, set = { q, v -> q.tpKeep = v }))
-        add(liveNum("귀환 주문서 개수", 1, 9999, step = 5, now = false,
-            get = { it.retKeep }, set = { q, v -> q.retKeep = v }))
+            get = { it.sellNalppa }, set = { q, v -> q.sellNalppa = v }
+        ).copy(group = LiveGroup.ETC, timing = "다음 판매"))
+
+        addLiveBuy(
+            name = "축순",
+            keepMax = 9999,
+            getOn = { it.autoBuy },
+            setOn = { q, v -> q.autoBuy = v },
+            getLess = { it.scrollMin },
+            setLess = { q, v -> q.scrollMin = v },
+            getKeep = { it.buyCount },
+            setKeep = { q, v -> q.buyCount = v }
+        )
+        addLiveBuy(
+            name = "순간이동",
+            keepMax = BIUS_MAX,
+            getOn = { it.tpOn },
+            setOn = { q, v -> q.tpOn = v },
+            getLess = { it.tpMin },
+            setLess = { q, v -> q.tpMin = v },
+            getKeep = { it.tpKeep },
+            setKeep = { q, v -> q.tpKeep = v },
+            magic = p.tpMagic
+        )
+        addLiveBuy(
+            name = "귀환 주문서",
+            keepMax = BIUS_MAX,
+            getOn = { it.retOn },
+            setOn = { q, v -> q.retOn = v },
+            getLess = { it.retMin },
+            setLess = { q, v -> q.retMin = v },
+            getKeep = { it.retKeep },
+            setKeep = { q, v -> q.retKeep = v }
+        )
     }
 }

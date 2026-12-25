@@ -89,11 +89,18 @@ class MainActivity : SettingsActivity() {
         sw.addView(sub("끄면 그 단계를 건너뛰어요. 소울과 그 뒤의 힐은 한 세트라, 힐을 꺼도 함께 나가요.\n자세한 값은 아래 각 칸에서 정해요."))
         stockCard()
         // ---- 기능별로 접고 펼치는 칸 (Doo 12/23) ----
-        val back = fold("귀환 · 사냥 시간") { "HP ${p.hpReturn}% 이하" + (if (p.arrowMin > 0) " · 화살 ${p.arrowMin}발 이하" else "") + "면 귀환" }
+        val back = fold("귀환 · 사냥 시간") {
+            (if (p.huntLoopOn) "${p.huntLoopMin}분마다 귀환 · " else "") +
+                "HP ${p.hpReturn}% 이하" +
+                (if (p.arrowMin > 0) " · 화살 ${p.arrowMin}발 이하" else "") +
+                "면 귀환"
+        }
+        toggle(back, "시간마다 귀환해서 다시 준비", p.huntLoopOn) { p.huntLoopOn = it }
+        num(back, "사냥 시간 (분)", p.huntLoopMin) { p.huntLoopMin = it.coerceIn(1, 600) }
         num(back, "귀환 HP (% 이하)", p.hpReturn) { p.hpReturn = it.coerceIn(0, 95) }
         num(back, "귀환 화살 (발 이하, 0 = 끔)", p.arrowMin) { p.arrowMin = it.coerceIn(0, 99999) }
         num(back, "화살이 줄지 않으면 텔레포트\n(초, 0 = 끔)", p.arrowIdleSec) { p.arrowIdleSec = it.coerceIn(0, 120) }
-        num(back, "최대 사냥 시간 (분, 0 = 끔)", p.huntMaxMin) { p.huntMaxMin = it.coerceIn(0, 600) }
+        num(back, "이 시간이 지나면 멈춤 (분, 0 = 끔)", p.huntMaxMin) { p.huntMaxMin = it.coerceIn(0, 600) }
         num(back, "사망 후 대기 (분)", p.deathWaitMin) { p.deathWaitMin = it.coerceIn(0, 120) }
 
         val refill = fold("출발 전 회복") { if (!p.refillOn) "꺼짐" else "HP ${p.refillHp}% · MP ${p.refillMp}% 이상이면 출발" }

@@ -298,6 +298,14 @@ abstract class HunterBase(protected val svc: TapService) {
 
     @Volatile protected var awayMs = 0L
 
+    // 실시간 설정으로 HuntGuard를 다시 만들어도 소울 직후의 급감 제외 시간은 유지
+    private var soulRestUntil = Long.MIN_VALUE
+
+    protected fun noteSoulTap() {
+        soulRestUntil = now() + SOUL_REST_MS
+        huntGuard?.restDropUntil(soulRestUntil)
+    }
+
     /** 상태가 바뀔 때마다 로그창 맨 위에 새 줄. [row] = 로그창에 쓸 짧은 글 (사냥 중 상태는 [liveRow]) */
     protected fun setStatus(s: String, row: String = s) {
         if (s != status) {
@@ -354,6 +362,7 @@ abstract class HunterBase(protected val svc: TapService) {
                 hpPaused = false
                 dangerSince = 0L
             }
+            value?.restDropUntil(soulRestUntil)
             field = value
             CaptureService.hpFast = value != null
             if (value == null) {
@@ -1207,43 +1216,88 @@ abstract class HunterBase(protected val svc: TapService) {
 
     // ---------- 날빠 판매 (두 앱 공통) ----------
     /**
-     * 열려 있는 판매 목록에서 [names] 줄('날이 빠진 무기'·'마물의 기운')마다 ▲ 한 번 (0 → 1).
-     * 스크롤 한 번 → 확인을 3번만 (Doo 12/23). 끌고 나서 완전히 멈춘 뒤 손을 떼서 관성으로 지나치지 않게 함.
-     * 화면이 겹쳐 앞에서 이미 ▲ 누른 줄이 또 보이면 건너뜀. 결과 = 이름별로 누른 줄 수
+     * 판매 목록 맨 아래부터 [names] 줄마다 ▲ 한 번 (0 → 1).
+     * 이번 화면에서 새로 누른 줄이 있거나 맨 윗줄이 팔 물건일 때만 위쪽을 더 확인함.
+     * 겹친 화면은 개수 칸을 확인해 중복으로 누르지 않음. 결과 = 이름별로 누른 줄 수
      */
     protected suspend fun markSellRows(names: List<String>, title: String): Map<String, Int> {
         val count = names.associateWith { 0 }.toMutableMap()
-        var before = emptyList<Pair<Float, Float>>()   // 앞 화면에서 ▲ 누른 자리
+        if (names.isEmpty()) return count
+
+        var barY = SellScroll.BOTTOM_Y
+        var attempts = 0
         CaptureService.wantAt = realNow(); pause(150)
-        var list = withContext(Dispatchers.Default) { Vision.shopList() }
-        for (n in 1..3) {
-            setStatus("$title · 스크롤 $n/3")
-            val (x1, y1) = Vision.toDev(700f, 560f); val (x2, y2) = Vision.toDev(700f, 110f)
-            svc.swipeHold(x1, y1, x2, y2, 600, 700)
-            pause(1500)   // [시간 필요] 끄는 0.6초 + 멈춰 있는 0.7초 + 손 떼기
-            val rows = stillRows(names)
-            val done = ArrayList<Pair<Float, Float>>()
-            for ((name, r) in rows) {
-                // 이름 템플릿(162×26) 왼쪽 위에서: 개수 칸 가운데 (265, 50) · ▲ (287, 50)
-                val k = r.w / 162f
-                val x = r.left + 287 * k; val y = r.top + 50 * k
-                // 목록 끝에 잘린 줄은 다음 스크롤에서 (마지막 화면이면 그냥 누름)
-                if (n < 3 && Vision.toCanon(x, y).second > BIUS_QTY_MAX_Y) continue
-                if (before.isNotEmpty()) {
-                    val q = withContext(Dispatchers.Default) { Vision.readShopQty(svc, r.left + 265 * k, y) }
-                    val same = before.any { b -> kotlin.math.abs(b.first - x) < 6 && kotlin.math.abs(b.second - y) < 6 }
-                    if (if (q != null) q > 0 else same) { done += x to y; continue }
+        var before = withContext(Dispatchers.Default) { Vision.shopList() }
+
+        while (true) {
+            val bottom = attempts == 0
+            if (bottom) setStatus("$title · 목록 맨 아래")
+            else setStatus("$title · 위쪽 확인 $attempts/${SellScroll.MAX_TRIES}")
+
+            val (barX, tapY) = Vision.toDev(BIUS_BAR_X, barY.toFloat())
+            svc.tap(barX, tapY)
+            pause(300)   // [시간 필요] 누른 것이 화면에 나타날 때까지 (옛 화면을 새 화면으로 보지 않게)
+            var rows = stillRows(names)
+
+            // ▲로 개수가 바뀌기 전에 목록 이동 여부부터 확인
+            suspend fun changed() = listMoved(before, withContext(Dispatchers.Default) { Vision.shopList() })
+            var moved = changed()
+            if (bottom) {
+                // 누른 것이 안 먹혔을 수 있음 → 한 번만 더. 그래도 그대로면 짧은 목록이라 이미 맨 아래
+                if (!moved && rows.isEmpty()) {
+                    svc.tap(barX, tapY); pause(300)
+                    rows = stillRows(names)
                 }
-                svc.tap(x, y); pause(350)   // [시간 필요] 연속 터치 간격
-                done += x to y
-                count[name] = count.getValue(name) + 1
+                moved = true
             }
-            DLog.i("  스크롤 $n/3: 보이는 줄 ${rows.size}개 · 지금까지 ▲ ${count.values.sum()}줄")
-            before = done
-            // 끌어도 목록이 그대로 = 맨 아래 → 남은 스크롤은 안 함. 팔 줄이 보이는 화면은 ▲ 로 숫자가 바뀌므로 예전처럼 끝까지
-            val after = withContext(Dispatchers.Default) { Vision.shopList() }
-            if (rows.isEmpty() && !listMoved(list, after)) { DLog.i("  목록이 더 안 내려감 → 스크롤 끝"); break }
-            list = after
+            var pressed = 0
+
+            // 이름 템플릿의 위쪽 좌표로 맨 윗줄인지 판단
+            val topSellRowY = rows.firstOrNull()?.second?.let { r ->
+                Vision.toCanon(r.left, r.top).second.toInt()
+            }
+
+            // 움직이지 않은 화면은 앞에서 이미 처리했으므로 다시 누르지 않음
+            if (moved) {
+                for ((name, r) in rows) {
+                    // 이름 템플릿(162×26) 왼쪽 위에서: 개수 칸 가운데 (265, 50) · ▲ (287, 50)
+                    val k = r.w / 162f
+                    val x = r.left + 287 * k
+                    val y = r.top + 50 * k
+                    val qtyX = r.left + 265 * k
+
+                    if (!bottom && Vision.toCanon(x, y).second > BIUS_QTY_MAX_Y) continue
+
+                    val firstQty = withContext(Dispatchers.Default) {
+                        Vision.readShopQty(svc, qtyX, y)
+                    }
+                    val retryQty = if (!bottom && firstQty == null) {
+                        CaptureService.wantAt = realNow()
+                        pause(250)
+                        withContext(Dispatchers.Default) {
+                            Vision.readShopQty(svc, qtyX, y)
+                        }
+                    } else null
+
+                    if (!SellScroll.shouldPress(bottom, firstQty, retryQty)) continue
+
+                    svc.tap(x, y)
+                    pause(350)   // [시간 필요] 연속 터치 간격
+                    count[name] = count.getValue(name) + 1
+                    pressed++
+                }
+            }
+
+            DLog.i("  판매 목록 y=$barY · 이동=$moved · 보이는 줄 ${rows.size}개 · 지금까지 ▲ ${count.values.sum()}줄")
+
+            val next = SellScroll.nextY(barY, attempts, topSellRowY, moved, pressed) ?: break
+
+            // 개수 변경이 반영된 화면을 다음 이동의 비교 기준으로 저장
+            CaptureService.wantAt = realNow()
+            pause(150)
+            before = withContext(Dispatchers.Default) { Vision.shopList() }
+            barY = next
+            attempts++
         }
         return count
     }
