@@ -234,6 +234,27 @@ class MainActivity : SettingsActivity() {
         if (adminShown) {
         val dbg = fold("전체 기록 (관리자)") { "기록 ${onOff(p.debugLog)}" }
         dbg.addView(sub("사이클마다 단계·터치 좌표·이미지 일치율·MP/HP/존/ATS 판독을 기록하고(녹화를 보낼 때 그 시간 기록이 자동으로 같이 가요), 이미지를 못 찾거나 멈출 때 화면을 저장해요. 문제가 생기면 [Claude에게 보내기]로 공유 → Claude 앱을 골라 보내 주세요."))
+        toggle(dbg, "디버그 모드 (5분 사냥 반복 + 녹화)", p.debugRun) { p.debugRun = it }
+        dbg.addView(sub("켜 둔 동안만 5분마다 귀환해요. 원래 사냥 시간 설정은 그대로예요. 녹화는 한 판에 약 100MB예요."))
+        button(dbg, "디버그 결과 보기") {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("디버그 결과 · 최근 50판")
+                .setMessage(DebugRuns.text(this))
+                .setPositiveButton("닫기", null)
+                .setNeutralButton("비우기") { _, _ ->
+                    android.app.AlertDialog.Builder(this)
+                        .setMessage("디버그 결과를 모두 비울까요?")
+                        .setNegativeButton("취소", null)
+                        .setPositiveButton("비우기") { _, _ ->
+                            val ok = DebugRuns.clear(this)
+                            android.widget.Toast.makeText(
+                                this,
+                                if (ok) "결과를 비웠어요." else "결과를 지우지 못했어요.",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }.show()
+                }.show()
+        }
         toggle(dbg, "기록 켜기", p.debugLog) { p.debugLog = it; DLog.init(this) }
         toggle(dbg, "실시간 로그 전송", p.liveLog) { LiveLog.turned(this, it); liveText.text = LiveLog.statusText(this) }
         liveText = sub(LiveLog.statusText(this)); dbg.addView(liveText)

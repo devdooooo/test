@@ -127,6 +127,11 @@ abstract class PrefsBase(ctx: Context) {
             DLog.i("설정: 시간마다 귀환 $before → $after")
         }
 
+    var debugRun: Boolean get() = b("debugRun", false); set(v) = pb("debugRun", v)
+    val debugNow get() = admin && debugRun
+    val loopOnNow get() = debugNow || huntLoopOn
+    val loopMinNow get() = if (debugNow) 5 else huntLoopMin
+
     var huntLoopMin: Int
         get() = i("huntLoopMin", 20).coerceIn(1, 600)
         set(v) {

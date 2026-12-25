@@ -47,6 +47,222 @@ abstract class HunterBase(protected val svc: TapService) {
     protected fun realNow() = SystemClock.uptimeMillis()
 
     protected val normalStay = NormalStay()
+    protected val check = RoundCheck()
+    private var debugActive = false
+    private var debugRecording = false
+    private var debugRecordAt = 0L
+    private var debugRecordStartedAt = 0L
+    private var debugRecordDetail = ""
+    private var debugHuntAt: Long? = null
+    private var debugHuntDone = 0L
+    private var debugTele: Pair<Boolean?, String>? = null
+    private var debugTeleAt = 0L
+    private var debugTeleCompare: (() -> Boolean?)? = null
+    private val debugSouls = mutableListOf<Pair<Long, Int>>()
+
+    protected fun mark(func: Func, ok: Boolean?, detail: String = "") {
+        if (!debugActive || !p.debugNow) return
+        check.note(func, ok, detail)
+        val label = when (ok) {
+            true -> Mark.OK.label
+            false -> Mark.FAIL.label
+            null -> Mark.UNSURE.label
+        }
+        val suffix = if (detail.isBlank()) "" else " · $detail"
+        DLog.i("  [점검] ${func.label} $label$suffix")
+    }
+
+    protected suspend fun debugRoundStart() {
+        if (debugActive || !p.debugNow) return
+        check.reset()
+        debugActive = true
+        debugRecording = false
+        debugRecordAt = 0L
+        debugRecordStartedAt = 0L
+        debugRecordDetail = ""
+        debugTeleCompare = null
+        debugHuntAt = null
+        debugHuntDone = 0L
+        debugTele = null
+        debugSouls.clear()
+        try {
+            if (Recorder.armed) {
+                debugRecordDetail = "사용자 녹화 유지"
+                return
+            }
+            val until = realNow() + 3000L
+            while (Recorder.on && !Recorder.armed && realNow() < until) {
+                delay(minOf(100L, (until - realNow()).coerceAtLeast(1L)))
+            }
+            currentCoroutineContext().ensureActive()
+            when {
+                Recorder.armed -> debugRecordDetail = "사용자 녹화 유지"
+                Recorder.on -> debugRecordDetail = "이전 녹화 종료 대기 초과"
+                svc.filesDir.usableSpace < 3L * 1024 * 1024 * 1024 ->
+                    debugRecordDetail = "저장 공간 3GB 미만 · 녹화 건너뜀"
+                !p.debugNow -> debugRecordDetail = "디버그 모드 꺼짐"
+                else -> {
+                    debugRecordAt = System.currentTimeMillis()
+                    Recorder.start(svc)
+                    debugRecordStartedAt = Recorder.startedAt
+                    debugRecording = true
+                    DLog.i("  [점검] ${turn + 1}판 녹화 시작")
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            debugRecordDetail = "녹화 시작 실패 · ${e.message.orEmpty()}"
+        } finally {
+            if (debugRecordDetail.isNotBlank()) {
+                DLog.i("  [점검] $debugRecordDetail")
+            }
+        }
+    }
+
+    protected fun debugHuntStart() {
+        if (debugActive && debugHuntAt == null) debugHuntAt = realNow()
+    }
+
+    protected fun debugHuntEnd() {
+        debugTelePendingEnd()
+        val start = debugHuntAt ?: return
+        debugHuntDone += (realNow() - start).coerceAtLeast(0L)
+        debugHuntAt = null
+        debugSoulRead(null, finish = true)
+        debugTeleEnd()
+    }
+
+    protected fun debugSoulPressed(mp: Int, at: Long) {
+        if (!debugActive || !p.debugNow) return
+        debugSouls.add(at to mp)
+    }
+
+    protected fun debugSoulRead(mp: Int?, finish: Boolean = false) {
+        if (debugSouls.isEmpty()) return
+        val time = realNow()
+        val iter = debugSouls.iterator()
+        while (iter.hasNext()) {
+            val (at, before) = iter.next()
+            val elapsed = time - at
+            if (elapsed in 0L..6000L && before in 0..100 &&
+                mp != null && mp in 0..100 && mp >= before + 5
+            ) {
+                mark(Func.SOUL, true, "MP $before% → $mp%")
+                iter.remove()
+            } else if (finish || elapsed > 6000L) {
+                mark(Func.SOUL, null, "MP $before% · 6초 안에 증가 확인 못 함")
+                iter.remove()
+            }
+        }
+    }
+
+    protected suspend fun debugPressTele(act: suspend () -> Boolean): Boolean {
+        if (!p.debugNow || !debugActive) return act()
+        val before = Vision.scene()
+        if (!act()) return false
+        debugTelePendingEnd()
+        debugTeleAt = realNow()
+        debugTeleCompare = {
+            val after = Vision.scene()
+            if (before == null || after == null) {
+                null
+            } else {
+                val same = sameness(before, after)
+                when {
+                    same < 0.35f -> true
+                    same >= 0.7f -> false
+                    else -> null
+                }
+            }
+        }
+        return true
+    }
+
+    protected fun debugTeleSeen() {
+        val compare = debugTeleCompare ?: return
+        if (!p.debugNow || !debugActive) {
+            debugTeleCompare = null
+            return
+        }
+        if (realNow() - debugTeleAt < 1200L) return
+        debugTeleCompare = null
+        mark(Func.TELE, compare(), "텔레포트 전후 화면 비교")
+    }
+
+    private fun debugTelePendingEnd() {
+        if (debugTeleCompare == null) return
+        debugTeleCompare = null
+        mark(Func.TELE, null, "텔레포트 후 화면 확인 못 함")
+    }
+
+    protected fun debugTeleEnd() {
+        val result = debugTele ?: return
+        debugTele = null
+        mark(Func.TELE, result.first, result.second)
+    }
+
+    protected suspend fun debugHome(action: suspend () -> Unit) {
+        try {
+            action()
+        } catch (e: Stop) {
+            if (!e.done) mark(Func.HOME, false, e.msg)
+            throw e
+        }
+        if (!debugActive || !p.debugNow) return
+        val safe = CaptureService.reading?.zone == Zone.SAFE
+        mark(Func.HOME, if (safe) true else null, if (safe) "안전존" else "안전존 확인 못 함")
+    }
+
+    protected fun debugRoundEnd(turn: Int, huntMs: Long) {
+        finishDebugRound(turn, huntMs, false)
+    }
+
+    protected fun debugRoundInterrupted() {
+        if (!debugActive) return
+        debugHuntEnd()
+        finishDebugRound(turn + 1, debugHuntDone, true)
+    }
+
+    private fun finishDebugRound(number: Int, huntMs: Long, interrupted: Boolean) {
+        if (!debugActive) return
+        debugHuntEnd()
+        debugActive = false
+        try {
+            if (interrupted && !check.hasMarks) return
+            val round = check.result(number)
+            val detail = listOfNotNull(
+                "중간에 멈춤".takeIf { interrupted },
+                debugRecordDetail.takeIf { it.isNotBlank() }
+            ).joinToString(" · ")
+            val recording = if (debugRecording) {
+                val name = if (Recorder.on && Recorder.startedAt == debugRecordStartedAt) {
+                    Recorder.currentName
+                } else {
+                    Recorder.lastFile?.takeIf { it.lastModified() > debugRecordAt }?.name
+                }
+                name ?: "파일 이름 확인 못 함"
+            } else ""
+            DebugRuns.add(svc, round, huntMs, recording, detail)
+            DLog.i("  [점검] ${number}판 $detail\n${round.table()}")
+            setStatus(round.short())
+        } catch (e: Exception) {
+            DLog.i("  [점검] 결과 처리 실패 · ${e.message.orEmpty()}")
+        } finally {
+            check.reset()
+            debugSouls.clear()
+            debugTele = null
+            if (debugRecording && !Recorder.armed && Recorder.on &&
+                Recorder.startedAt == debugRecordStartedAt
+            ) {
+                runCatching { Recorder.stop() }.onFailure {
+                    DLog.i("  [점검] 녹화 종료 실패 · ${it.message.orEmpty()}")
+                }
+            }
+            debugRecording = false
+        }
+    }
+
     protected val strayNormal = StrayNormal()
     protected val teleGate = TeleGate()
     protected var homing = false
@@ -965,6 +1181,15 @@ abstract class HunterBase(protected val svc: TapService) {
         // 개수가 말이 안 되면 한 번 더 읽음
         if (before != null && (n == null || n !in before - 3..before)) { CaptureService.wantAt = realNow(); pause(300); n = readSlotOnce(k).exact }
         val r = teleResult(before, n, same)
+        if (debugActive && p.debugNow) {
+            val ok = when (r) {
+                Tele.OK -> true
+                Tele.RETRY -> false
+                Tele.UNKNOWN -> null
+            }
+            debugTele = ok to "주문서 ${before ?: "?"} → ${n ?: "?"}"
+            if (r != Tele.RETRY) debugTeleEnd()
+        }
         DLog.i("  텔포 확인: $r (주문서 ${before ?: "?"} → ${n ?: "?"} · 화면 비슷함 ${same?.let { "%.2f".format(it) } ?: "?"})")
         return r to n
     }
@@ -1514,13 +1739,29 @@ abstract class HunterBase(protected val svc: TapService) {
                 if (svc.editField() != null) { svc.hideKeyboard(); pause(500) }
                 closeBuyList(); continue
             }
-            if (topUp || read == null) return true
-            val cur = countAfterBuy(label, have, read) ?: return true
-            if (cur >= keep) return true
+            if (read == null) {
+                mark(Func.BUY, null, "$label · 개수 확인 못 함")
+                return true
+            }
+            if (topUp && !p.debugNow) return true
+            val cur = countAfterBuy(label, have, read)
+            if (cur == null) {
+                mark(Func.BUY, null, "$label · 개수 확인 못 함")
+                return true
+            }
+            if (cur >= keep) {
+                mark(Func.BUY, true, "$label ${cur}개")
+                return true
+            }
+            if (topUp) {
+                mark(Func.BUY, false, "$label ${cur}개 / 목표 ${keep}개")
+                return true
+            }
             DLog.i("  $label ${cur}개 < ${keep}개 → 모자란 ${keep - cur}개만 한 번 더")
             closeBuyList()
             topUp = true; want = keep - cur; tries = QtyTry(); n = BUY_TRIES - 1
         }
+        mark(Func.BUY, false, "$label 구매 실패")
         return topUp
     }
 
@@ -1583,7 +1824,16 @@ abstract class HunterBase(protected val svc: TapService) {
     protected suspend fun buyAllAtBius(items: List<BiusItem>) {
         buyCrop = emptyList()
         val list = items.sortedBy { i -> i.goods.page }
-        for (it in list) if (!buyAtBius(it)) noteFail("${it.goods.label} 구매 실패 → 건너뜀", buyCrop)
+        val failedItems = mutableListOf<BiusItem>()
+        for (it in list) {
+            if (!buyAtBius(it)) {
+                failedItems.add(it)
+                mark(Func.BUY, false, "${it.goods.label} 구매 실패")
+                noteFail("${it.goods.label} 구매 실패 → 건너뜀", buyCrop)
+            } else if (it.pressed && (it.keep == null || it.slot == null)) {
+                mark(Func.BUY, null, "${it.goods.label} · 개수 확인 못 함")
+            }
+        }
         val check = list.filter { i -> i.pressed && i.keep != null && i.slot != null }
         if (check.isEmpty()) return
         pause(check.maxOf { i -> slotWait(i.have) })
@@ -1594,11 +1844,35 @@ abstract class HunterBase(protected val svc: TapService) {
         readAll(check)
         check.filter { i -> notYet(i.have, got.getValue(i)) }.let { l -> if (l.isNotEmpty()) { pause(1500); readAll(l) } }
         for (it in check) {
-            val cur = afterBuy(it.goods.label, got.getValue(it)) ?: continue
+            val cur = afterBuy(it.goods.label, got.getValue(it))
+            val failed = failedItems.any { item -> item === it }
+            if (cur == null) {
+                if (!failed) mark(Func.BUY, null, "${it.goods.label} · 개수 확인 못 함")
+                continue
+            }
             if (it.keep == null) continue
-            if (cur >= it.keep) continue
+            if (cur >= it.keep) {
+                if (!failed) mark(Func.BUY, true, "${it.goods.label} ${cur}개")
+                continue
+            }
             DLog.i("  ${it.goods.label} ${cur}개 < ${it.keep}개 → 모자란 ${it.keep - cur}개만 한 번 더")
-            if (!buyAtBius(BiusItem(it.keep, it.goods, cur, (it.keep - cur).coerceAtMost(BIUS_MAX)))) noteFail("${it.goods.label} 추가 구매 실패", buyCrop)
+            if (!buyAtBius(BiusItem(it.keep, it.goods, cur, (it.keep - cur).coerceAtMost(BIUS_MAX)))) {
+                noteFail("${it.goods.label} 추가 구매 실패", buyCrop)
+                if (!failed) mark(Func.BUY, false, "${it.goods.label} 추가 구매 실패")
+            } else if (!failed && p.debugNow) {
+                pause(slotWait(cur))
+                readAll(listOf(it))
+                if (notYet(cur, got.getValue(it))) {
+                    pause(1500)
+                    readAll(listOf(it))
+                }
+                val after = afterBuy(it.goods.label, got.getValue(it))
+                mark(
+                    Func.BUY,
+                    after?.let { count -> count >= it.keep },
+                    "${it.goods.label} ${after ?: "?"}개 / 목표 ${it.keep}개"
+                )
+            }
         }
     }
 
