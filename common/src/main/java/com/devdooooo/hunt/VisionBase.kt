@@ -309,7 +309,7 @@ abstract class VisionBase {
         }
         res.release()
         last[name] = "%.2f@(%d,%d)/기준%.2f".format(best, (roi.x + lx).toInt(), (roi.y + ly).toInt(), spec.thr)
-        if (best < spec.thr) return null
+        if (best < spec.thr) return if (cut == null) wideHits(ctx, name, area, t, roi, m).firstOrNull() else null
         val tx = spec.tx?.takeIf { !hasUser(ctx, name) } ?: (t.cols() / 2)
         val ty = spec.ty?.takeIf { !hasUser(ctx, name) } ?: (t.rows() / 2)
         val bx = roi.x + lx + tx; val by = roi.y + ly + ty
@@ -666,8 +666,19 @@ abstract class VisionBase {
             Rect(x0, y0, (r[2] - x0).coerceAtMost(f.cols() - x0), (r[3] - y0).coerceAtMost(f.rows() - y0))
         } ?: Rect(0, 0, f.cols(), f.rows())
         if (t.cols() > roi.width || t.rows() > roi.height) return emptyList()
+        val area = Mat(f, roi)
         val res = Mat()
-        Imgproc.matchTemplate(Mat(f, roi), t, res, Imgproc.TM_CCOEFF_NORMED)
+        Imgproc.matchTemplate(area, t, res, Imgproc.TM_CCOEFF_NORMED)
+        val (out, best) = peaks(res, t, roi, m, th)
+        res.release()
+        last[name] = if (out.isEmpty()) "없음(최고 %.2f, 기준%.2f)".format(best, th) else out.joinToString(" ") { "%.2f@(%.0f,%.0f)".format(it.score, it.x, it.y) }
+        if (out.size < (WIDE[name]?.rows ?: 0)) wideHits(ctx, name, area, t, roi, m).let { if (it.size > out.size) return it }
+        return out
+    }
+
+    /** 일치율 [th] 이상인 자리들 (위에서 아래 순서, 최대 8곳)과 가장 높은 일치율. [res]는 지워짐 */
+    private fun peaks(res: Mat, t: Mat, roi: Rect, m: Layout.M, th: Double): Pair<List<Hit>, Double> {
+        val best = Core.minMaxLoc(res).maxVal
         val out = ArrayList<Hit>()
         repeat(8) {
             val mm = Core.minMaxLoc(res)
@@ -681,9 +692,74 @@ abstract class VisionBase {
             val x1 = (lx + t.cols() / 2).coerceAtMost(res.cols() - 1); val y1 = (ly + t.rows() / 2).coerceAtMost(res.rows() - 1)
             Mat(res, Rect(x0, y0, x1 - x0 + 1, y1 - y0 + 1)).setTo(org.opencv.core.Scalar(-1.0))
         }
-        res.release()
-        last[name] = if (out.isEmpty()) "없음(기준%.2f)".format(th) else out.sortedBy { it.y }.joinToString(" ") { "%.2f@(%.0f,%.0f)".format(it.score, it.x, it.y) }
-        return out.sortedBy { it.y }
+        return out.sortedBy { it.y } to best
+    }
+
+    // ---------- 접는 폰: 흐린 글자도 찾기 ----------
+    /**
+     * 접는 폰(펼친 화면)에서 화질이 떨어지면 글자 자리는 그대로인데 일치율만 내려감 (12/24 WP6M: '비우스:' 0.98 → 0.82, 기준 0.85).
+     * 기준을 낮추면 다른 줄과 헷갈리므로, 같은 만큼 흐리게 한 그림과 한 번 더 비교함.
+     * 녹화를 그만큼 흐리게 해서 잰 값: 맞는 글자 0.87~0.98, 다른 글자는 아래 기준보다 모두 낮음.
+     * [scales] = 조금 작거나 큰 글자도 봄, [twice] = 같은 자리에서 두 번 이어서 보여야 인정,
+     * [rivals] = 같은 자리에서 이 그림들보다 확실히 더 비슷해야 인정, [rows] = 보여야 하는 줄 수
+     */
+    protected class Wide(val thr: Double, val scales: Boolean = false, val twice: Boolean = false, val rivals: List<String> = emptyList(), val rows: Int = 1)
+
+    protected val WIDE = HashMap<String, Wide>().apply {
+        for (n in listOf("SHOP_TITLE", "BIUS_TITLE", "ARROW_TITLE")) put(n, Wide(0.86, scales = true, twice = true))
+        put("ORA_TITLE", Wide(0.88, scales = true, twice = true))
+        val ora = listOf("ORA_LAND", "ORA_ABYSS", "ORA_SHADOW", "ORA_SHADOW_ABYSS")
+        for (n in ora) put(n, Wide(0.88, scales = true, twice = true, rivals = ora - n))
+        put("ORA_FLOOR_ASK", Wide(0.80, twice = true))
+        put("ORA_FLOOR_ROW", Wide(0.82, rows = 2))
+        for (n in listOf("BIUS_BUY", "SELL_BTN", "ARROW_BUY_BTN")) put(n, Wide(0.85))
+        for (n in listOf("ARROW_BUY_OK", "SELL_OK")) put(n, Wide(0.84))
+        // 구매 목록 줄: 산 물건은 값·개수로 한 번 더 확인함. 판매 줄(SELL_ROW)은 잘못 팔면 되돌릴 수 없어 넣지 않음
+        for (n in listOf("ROW_TP", "ROW_CRET", "ROW_ARROW", "ROW_SILVER")) put(n, Wide(0.90))
+        for (n in listOf("ROW_RED", "ROW_RET", "ROW_WHET")) put(n, Wide(0.93))
+    }
+    private val WIDE_GAP = 0.08
+    private val twice = TwiceSeen()
+
+    private fun soft(t: Mat, k: Double): Mat {
+        val s = Mat()
+        if (k == 1.0) t.copyTo(s) else Imgproc.resize(t, s, Size(), k, k, if (k < 1) Imgproc.INTER_AREA else Imgproc.INTER_LINEAR)
+        Imgproc.GaussianBlur(s, s, Size(0.0, 0.0), 1.2)
+        return s
+    }
+
+    /** 접는 폰에서만: 흐리게 한 그림으로 다시 찾은 자리들. 다른 화면이거나 확실하지 않으면 빈 목록 */
+    private fun wideHits(ctx: Context, name: String, area: Mat, t: Mat, roi: Rect, m: Layout.M): List<Hit> {
+        val w = WIDE[name] ?: return emptyList()
+        if (!m.fold) return emptyList()
+        var hits = emptyList<Hit>(); var best = -1.0
+        for (k in if (w.scales) doubleArrayOf(1.0, 0.97, 1.03) else doubleArrayOf(1.0)) {
+            val s = soft(t, k)
+            if (s.cols() <= area.cols() && s.rows() <= area.rows()) {
+                val res = Mat(); Imgproc.matchTemplate(area, s, res, Imgproc.TM_CCOEFF_NORMED)
+                val (h, b) = peaks(res, s, roi, m, w.thr); res.release()
+                if (b > best) { best = b; hits = h }
+            }
+            s.release()
+        }
+        val rival = w.rivals.mapNotNull { r -> hits.maxByOrNull { it.score }?.let { r to scoreAt(ctx, r, area, roi, m, it) } }.maxByOrNull { it.second }
+        last[name] = "${last[name] ?: ""} · 흐린 글자 %.2f/기준%.2f".format(best, w.thr) + (rival?.let { " (${it.first} %.2f)".format(it.second) } ?: "")
+        if (rival != null && best - rival.second < WIDE_GAP) hits = emptyList()
+        if (!w.twice) return hits
+        val h = hits.maxByOrNull { it.score }
+        val ok = twice.ok(name, h?.let { m.cx(it.x) to m.cy(it.y) }, android.os.SystemClock.uptimeMillis())
+        return if (ok && h != null) listOf(h) else emptyList()
+    }
+
+    /** [h] 자리(왼쪽 위 둘레)에서 그림 [name]의 흐린 일치율 */
+    private fun scoreAt(ctx: Context, name: String, area: Mat, roi: Rect, m: Layout.M, h: Hit): Double {
+        val t = tpl(ctx, name) ?: return 0.0
+        val x0 = (m.cx(h.left).toInt() - roi.x - 12).coerceAtLeast(0); val y0 = (m.cy(h.top).toInt() - roi.y - 6).coerceAtLeast(0)
+        val r = Rect(x0, y0, (t.cols() + 24).coerceAtMost(area.cols() - x0), (t.rows() + 12).coerceAtMost(area.rows() - y0))
+        if (r.width < t.cols() || r.height < t.rows()) return 0.0
+        val s = soft(t, 1.0); val res = Mat()
+        Imgproc.matchTemplate(Mat(area, r), s, res, Imgproc.TM_CCOEFF_NORMED)
+        return Core.minMaxLoc(res).maxVal.also { s.release(); res.release() }
     }
 
     /**
