@@ -152,8 +152,22 @@ class SlotFont(sheet: PixelFont.Gray, private val net: SlotNet? = null) {
         private val LAST_X = floatArrayOf(50f, 47.6f, 46f, 44.3f, 50f, 47f, 46.2f, 44.2f)
 
         /** 칸이 비어 F번호 글자(어두움)만 보임. [full] = 칸 전체의 max(R,G,B). 빈 칸은 밝은 점 0~1%, 물건이 있으면 9% 이상. 한 가지 색뿐이면(새까만 화면·앱 설정 화면 1~2, 빈 칸 22 이상) 빈 칸이 아님 */
-        fun isEmpty(full: PixelFont.Gray): Boolean {
-            val v = full.v.sorted()
+        fun isEmpty(full: PixelFont.Gray, edge: Int = 0): Boolean {
+            val v = if (edge == 0) {
+                full.v.sorted()
+            } else {
+                // 옆 칸의 노란 선택 테두리가 걸리지 않도록 네 변을 제외
+                if (edge < 0 || edge >= (FW + 1) / 2 || edge >= (FH + 1) / 2) return false
+                if (full.v.size != FW * FH) return false
+                val inner = FloatArray((FW - edge * 2) * (FH - edge * 2))
+                var i = 0
+                for (y in edge until FH - edge) {
+                    for (x in edge until FW - edge) {
+                        inner[i++] = full.v[y * FW + x]
+                    }
+                }
+                inner.sorted()
+            }
             return v[v.size * 97 / 100] <= 110f && v[v.size * 90 / 100] - v[v.size * 10 / 100] >= 10f
         }
     }

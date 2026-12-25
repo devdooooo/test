@@ -657,7 +657,16 @@ abstract class HunterBase(protected val svc: TapService) {
 
     // ---------- 산 뒤 확인 ----------
     /** 사고 나서도 칸이 비어 있던 물건 → 사냥할 때마다 또 사지 않게 (칸에 다른 물건이 있거나 비어 있음) */
-    protected val emptyAfterBuy = HashSet<String>()
+    protected open val emptyAfterBuy: MutableSet<String> = HashSet()
+
+    protected open fun emptySlotText(label: String) =
+        "$label 구매 뒤에도 퀵슬롯 칸이 비어 있어요 → 칸을 확인해 주세요 (추가 구매 안 함)"
+
+    /** 산 뒤 빈 칸 여부를 기억. 앱별로 저장과 해제 조건을 정할 수 있음 */
+    protected open fun rememberEmptyAfterBuy(label: String, r: SlotNum.Range) {
+        if (r.empty) emptyAfterBuy += label
+        else emptyAfterBuy -= label
+    }
 
     /** 산 뒤 지금 개수. 못 읽거나 칸이 비어 있으면 null (→ 더 사지 않음) */
     protected suspend fun countAfterBuy(label: String, have: Int?, read: suspend () -> SlotNum.Range): Int? {
@@ -674,12 +683,11 @@ abstract class HunterBase(protected val svc: TapService) {
     private fun notYet(have: Int?, r: SlotNum.Range) = have != null && r.exact.let { it != null && it <= have }
 
     private fun afterBuy(label: String, r: SlotNum.Range): Int? {
+        rememberEmptyAfterBuy(label, r)
         if (r.empty) {
-            emptyAfterBuy += label
-            noteFail("$label 구매 뒤에도 퀵슬롯 칸이 비어 있어요 → 칸을 확인해 주세요 (추가 구매 안 함)", listOfNotNull(Vision.cropSlots()))
+            noteFail(emptySlotText(label), listOfNotNull(Vision.cropSlots()))
             return null
         }
-        emptyAfterBuy -= label
         DLog.i("  $label 산 뒤 ${r}개")
         return r.exact
     }

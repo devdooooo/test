@@ -22,6 +22,8 @@ import kotlin.math.abs
  * 위치 편집의 '이미지 등록'으로 내 화면에서 새로 잘라 저장하면 그걸 먼저 씀 (files/tpl).
  */
 object Vision : VisionBase() {
+    override val slotEdge = 4
+
     /** 지금 열린 퀵슬롯 탭과 F5~F12 에 든 것. 퀵슬롯이 안 보이거나 가려졌으면 null */
     fun board(ctx: Context): Board? {
         val tab = slotTab(ctx) ?: return null

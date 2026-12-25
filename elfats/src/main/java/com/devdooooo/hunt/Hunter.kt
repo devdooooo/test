@@ -36,6 +36,39 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     override fun noteFail(msg: String, crops: List<android.graphics.Bitmap>) = EventLog.add(svc, EventLog.Kind.FAIL, msg, crops)
     override suspend fun openBiusTalk() = openShop()
 
+    override fun emptySlotText(label: String): String {
+        val place = p.boughtPlace(label) ?: return super.emptySlotText(label)
+        return emptyBoughtText(label, place)
+    }
+
+    /** 시작할 때와 칸 설정이 달라졌을 때 현재 칸에 해당하는 금지만 사용 */
+    private fun restoreEmptyAfterBuy() {
+        val saved = p.restoreEmptyBought()
+        emptyAfterBuy.clear()
+        emptyAfterBuy.addAll(saved)
+    }
+
+    private fun blockedAfterBuy(label: String): Boolean {
+        val blocked = label in p.emptyBoughtLabels()
+        if (blocked) emptyAfterBuy += label
+        else emptyAfterBuy -= label
+        return blocked
+    }
+
+    private fun setBlockedAfterBuy(label: String, blocked: Boolean) {
+        if (blocked) emptyAfterBuy += label
+        else emptyAfterBuy -= label
+        p.setEmptyBought(label, blocked)
+    }
+
+    override fun rememberEmptyAfterBuy(label: String, r: SlotNum.Range) {
+        when {
+            r.empty -> setBlockedAfterBuy(label, true)
+            r.known && !r.empty -> setBlockedAfterBuy(label, false)
+            // 못 읽었으면 이전 금지를 그대로 유지
+        }
+    }
+
     private enum class Phase { REST, GO, ENTER, HUNT, BACK }
 
     /** 체험 사이클 서버 기록 (백그라운드) */
@@ -327,15 +360,56 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         pause(after)
     }
 
+    private enum class TabCheck { SURE, UNKNOWN, WRONG }
+
+    /** 탭을 연 뒤 최대 3번 판독. 다른 탭이 보이면 한 번만 다시 누름 */
+    private suspend fun openTabSure(tab: Int): TabCheck {
+        CaptureService.wantAt = realNow()
+        openTab(tab, 700)
+        var wrongTab: Int? = null
+        var retried = false
+        for (attempt in 1..3) {
+            CaptureService.wantAt = realNow()
+            pause(120)
+            val seen = withContext(Dispatchers.Default) {
+                Vision.slotTab(svc)
+            }
+            if (seen == tab) return TabCheck.SURE
+            if (seen != null) {
+                wrongTab = seen
+                if (!retried && attempt < 3) {
+                    retried = true
+                    DLog.i("  F$tab 탭을 눌렀는데 F$seen 탭이 열림 → 한 번 더 누름")
+                    CaptureService.wantAt = realNow()
+                    openTab(tab, 700)
+                }
+            }
+        }
+        return if (wrongTab != null) {
+            DLog.i("  F$tab 탭 확인 실패 (다른 탭 F$wrongTab 감지) → 개수 판독 무효")
+            TabCheck.WRONG
+        } else {
+            DLog.i("  F$tab 탭을 확인하지 못함 → 숫자만 사용하고 빈 칸은 못 읽음 처리")
+            TabCheck.UNKNOWN
+        }
+    }
+
+    /** 탭을 확인하지 못한 빈 칸을 0개로 판단하지 않음 */
+    private fun checkedSlot(check: TabCheck, r: SlotNum.Range): SlotNum.Range =
+        when {
+            check == TabCheck.WRONG -> SlotNum.merge(listOf(SlotNum.NONE))
+            check == TabCheck.UNKNOWN && r.empty -> SlotNum.merge(listOf(SlotNum.NONE))
+            else -> r
+        }
+
     /**
      * 물건 개수 읽기 (모든 물건 같은 방식): 그 물건의 퀵슬롯 탭으로 바꿔서 칸 숫자를 읽고 → F1 탭으로 돌아옴
      */
     private suspend fun readStock(st: Stock): SlotNum.Range {
         val pr = p
         val tab = pr.stTab(st); val slot = pr.stSlot(st)
-        // 탭 바꾼 뒤 칸 숫자가 바뀌는 최소 시간 — 지금 탭이 몇 번인지 확인할 그림이 없어서 고정 (캡처 필요: 퀵슬롯 탭 표시)
-        openTab(tab, 700)
-        val r = readSlotRange(slot, "${st.label} · F$tab 탭")
+        val check = openTabSure(tab)
+        val r = checkedSlot(check, readSlotRange(slot, "${st.label} · F$tab 탭"))
         // 애매하면 탭을 되돌리기 전에 못 읽은 숫자를 남겨 둠
         unreadCrop = if (r.exact == null) listOfNotNull(Vision.cropSlots()) else emptyList()
         tabReset()
@@ -351,9 +425,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     }
 
     override suspend fun readTab(tab: Int, slots: List<Pair<Int, String>>): List<SlotNum.Range> {
-        CaptureService.wantAt = realNow()
-        openTab(tab, 700)   // [readStock] 과 같은 시간
-        val r = readSlotRanges(slots, 100)
+        val check = openTabSure(tab)
+        val r = readSlotRanges(slots, 100).map { checkedSlot(check, it) }
         unreadCrop = if (r.any { it.exact == null }) listOfNotNull(Vision.cropSlots()) else emptyList()
         tabReset()
         return r
@@ -485,8 +558,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         var first = read()
         DLog.i("  첫 판독: ${first.text()} [${ZoneReader.last}]")
         DLog.shot("start", force = true)
-        turnStartAt = now(); expStart = null; emptyAfterBuy.clear()
+        turnStartAt = now(); expStart = null
         locateKeys()
+        restoreEmptyAfterBuy()
         // 쓰는 단축키(꺼 둔 소울·힐·어스는 버튼이 없어도 됨) + 그 단축키가 든 퀵슬롯 탭 버튼(F1~F3)
         val used = Spot.values().filter { it.isAction && it != Spot.INVEN && it !in Spot.TABS && p.uses(it) }
         val tabs = (used.filter { it in Spot.SLOT_TAB }.map { p.tab(it) } + Stock.values().map { p.stTab(it) } + 1).filter { p.key(Spot.TABS[it - 1]) != Key.POS }.map { fKey(it) }
@@ -870,10 +944,13 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 if (noList >= 2 && p.buyOn(Stock.TELE) && !bought) {
                     closeWindows()
                     val have = readStock(Stock.TELE)
+                    val label = buyName(Stock.TELE)
+                    if (have.known && !have.empty) setBlockedAfterBuy(label, false)
                     if (have.lo > 0) throw Stop("축순이 ${have}장 있는데 기억 목록이 안 열려요. 플로팅 바 [키설정]의 축순 칸(${p.placeText(Spot.TELEPORT)})·기억 목록 첫 줄을 확인해 주세요")
+                    if (!have.empty) throw Stop("축순 기억 목록이 안 열리고 축순 개수도 못 읽었어요. 플로팅 바 [키설정]의 축순 칸(${p.placeText(Spot.TELEPORT)})를 확인해 주세요")
+                    if (blockedAfterBuy(label)) throw Stop(emptySlotText(label))
                     bought = true
                     DLog.i("  축순 기억 목록이 2번 안 열림 + 개수 $have → 구매")
-                    if (!have.empty) throw Stop("축순 기억 목록이 안 열리고 축순 개수도 못 읽었어요. 플로팅 바 [키설정]의 축순 칸(${p.placeText(Spot.TELEPORT)})를 확인해 주세요")
                     buyScrollsOrStop(0, p.stKeep(Stock.TELE), must = true)
                     return@repeat
                 }
@@ -1835,8 +1912,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     private suspend fun readWhetHave(): SlotNum.Range {
         if (p.key(Spot.WHET) == Key.NONE) return SlotNum.Range(0, 0, "숫돌 키 안 씀")
         val tab = p.tab(Spot.WHET)
-        openTab(tab, 700)
-        val r = readSlotRange(p.key(Spot.WHET).slot ?: 12, "숫돌 · F$tab 탭")
+        val check = openTabSure(tab)
+        val r = checkedSlot(check, readSlotRange(p.key(Spot.WHET).slot ?: 12, "숫돌 · F$tab 탭"))
         if (r.exact == null) unreadCrop = listOfNotNull(Vision.cropSlots())
         tabReset()
         return r
@@ -1948,14 +2025,24 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         fun check(st: Stock) {
             val h = counts.getValue(st)
             val n = buyCount(h, pr.buyLess(st) - 1, pr.stKeep(st))
+            val label = buyName(st)
             have[st] = h; needs[st] = n ?: 0
-            if (!h.empty) emptyAfterBuy -= buyName(st)
-            else if (buyName(st) in emptyAfterBuy) {
+            if (h.known && !h.empty) {
+                setBlockedAfterBuy(label, false)
+            } else if (h.empty && blockedAfterBuy(label)) {
                 needs[st] = 0
-                noteFail("${buyName(st)} 칸(${pr.stPlace(st)})이 지난번에 산 뒤에도 비어 있었어요 → 구매 안 함. [키설정]에서 칸을 확인해 주세요"); return
+                val msg = emptySlotText(label)
+                noteFail(msg)
+                Notice.show(svc, msg, long = true)
+                return
             }
             // 못 읽은 걸 0개로 보지 않음 (Doo 12/23). 진짜 0개면 칸이 비어 있어서 구분됨
-            if (n == null) { unsure += st; noteFail("${st.label.substringBefore(" (")} 개수를 못 읽어 이번 구매 건너뜀 ($h)", crops[st].orEmpty()) }
+            if (n == null) {
+                unsure += st
+                noteFail("${st.label.substringBefore(" (")} 개수를 못 읽어 이번 구매 건너뜀 ($h)", crops[st].orEmpty())
+            } else if (h.empty && n > 0) {
+                EventLog.add(svc, EventLog.Kind.INFO, "$label 빈 칸 → 0개 → ${n}개 구매")
+            }
         }
         asks.forEach { check(it) }
         val toBuy = needs.filterValues { it > 0 }
