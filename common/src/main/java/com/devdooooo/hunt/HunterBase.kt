@@ -100,7 +100,8 @@ abstract class HunterBase(protected val svc: TapService) {
             now(), CaptureService.reading, AttackNoti.waiting(realNow())
         )
         if (urgent != null) {
-            live.close()
+            // 귀환할 때만 닫음. 텔레포트는 사냥이 이어지므로 열어 둠 (12/25 태블릿 시험: 맞을 때마다 닫혀서 고치기 어려웠음)
+            if (urgent.home) live.close()
             throw urgent
         }
         live.sync()

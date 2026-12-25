@@ -77,6 +77,19 @@ class LiveWindowTest {
         CaptureService.reading = null
     }
 
+    /** 위험 텔레포트는 사냥이 이어지므로 창과 고치던 값이 남고, 귀환일 때만 닫힘 */
+    @Test fun teleportKeepsWindow() {
+        val s = Robolectric.buildService(App.service).create().get(); val p = Prefs(s)
+        p.hpReturn = 35; p.hpTele = false; p.teleHpDrop = 8; p.attackTele = false
+        hunting(s); screen(95); ready(s); bar().performClick(); tick(50); check(shown())
+        cell("귀환 HP", 3).performClick(); tick(20)
+        urgent(s.hunter); screen(80); val u = urgent(s.hunter)
+        check(u != null && !u.home) { "텔레포트가 아님" }; tick(50)
+        check(shown() && cell("귀환 HP", 2).text == "36%") { "텔레포트에 창이 닫힘" }
+        screen(30); val r = urgent(s.hunter); check(r != null && r.home); tick(50); check(!shown())
+        CaptureService.reading = null
+    }
+
     /** 창 자리를 누를 땐 먼저 숨기고 80ms 뒤, 창 밖은 지금처럼 바로 */
     @Test fun tapUnderWindow() {
         val s = Robolectric.buildService(App.service).create().get()
