@@ -103,6 +103,7 @@ class MainActivity : SettingsActivity() {
         num(back, "화살이 줄지 않으면 텔레포트\n(초, 0 = 끔)", p.arrowIdleSec) { p.arrowIdleSec = it.coerceIn(0, 120) }
         num(back, "이 시간이 지나면 멈춤 (분, 0 = 끔)", p.huntMaxMin) { p.huntMaxMin = it.coerceIn(0, 600) }
         num(back, "사망 후 대기 (분)", p.deathWaitMin) { p.deathWaitMin = it.coerceIn(0, 120) }
+        toggle(back, "다른 기기가 접속하면 1분 뒤 다시 접속", p.rejoinOn) { p.rejoinOn = it }
 
         val refill = fold("출발 전 회복") { if (!p.refillOn) "꺼짐" else "HP ${p.refillHp}% · MP ${p.refillMp}% 이상이면 출발" }
         toggle(refill, "출발 전 회복", p.refillOn) { p.refillOn = it }

@@ -58,6 +58,284 @@ abstract class HunterBase(protected val svc: TapService) {
     private var errorWait = false
     protected var normalUsedInn = false
 
+    private val rejoinLimit = RejoinLimit()
+    private var deviceSuspected = false
+    private var deviceCheckedAt = -1L
+    private var deviceCheckCount = 0
+    private var pipRetryAt = 0L
+
+    internal var rejoinPip: () -> android.graphics.Rect? = { svc.pipBox() }
+    internal var rejoinPopup: (Boolean) -> RejoinPlan.Hit? = { RejoinEye.popup(svc, it) }
+    internal var rejoinSlots: () -> org.opencv.core.Mat? = { RejoinEye.slots(svc) }
+    internal var rejoinBig: (android.graphics.Rect) -> RejoinPlan.Hit? = {
+        RejoinEye.big(svc, it)
+    }
+    internal var rejoinLook:
+        suspend (org.opencv.core.Mat?, Boolean, Boolean) -> RejoinPlan.Look =
+        { slots, searchList, listExpected ->
+            RejoinEye.look(svc, slots, searchList, listExpected)
+        }
+    internal var rejoinTap: (Float, Float) -> Unit = { x, y -> svc.tapPurple(x, y) }
+    internal var rejoinSwipe: (Float, Float, Float, Float) -> Unit =
+        { x1, y1, x2, y2 -> svc.swipePurple(x1, y1, x2, y2) }
+
+    protected open fun afterRejoin() {}
+
+    private fun rejoinBlocked() =
+        outOfGame() || ReportActivity.covering() || !svc.canTapPurple()
+
+    private fun requireRejoinCapture() {
+        if (!CaptureService.active) {
+            throw Stop("화면 녹화가 꺼졌어요. ▶ 를 다시 눌러 녹화를 허용해 주세요", fatal = true)
+        }
+    }
+
+    private suspend fun pressRejoin(hit: RejoinPlan.Hit): Boolean {
+        currentCoroutineContext().ensureActive()
+        requireRejoinCapture()
+        if (rejoinBlocked()) return false
+        rejoinTap(hit.x, hit.y)
+        return true
+    }
+
+    private suspend fun expandPurple(): Boolean {
+        if (realNow() < pipRetryAt) return false
+        repeat(3) { attempt ->
+            currentCoroutineContext().ensureActive()
+            requireRejoinCapture()
+            if (rejoinBlocked()) return false
+            val box = rejoinPip() ?: return true
+            val started = realNow()
+            CaptureService.wantAt = started
+            if (!pressRejoin(RejoinPlan.Hit(box.exactCenterX(), box.exactCenterY()))) return false
+            delay(600L)
+            requireRejoinCapture()
+            if (rejoinBlocked()) return false
+            val current = rejoinPip()
+            if (current == null) {
+                DLog.i("  작은 창 → 크게")
+                return true
+            }
+            CaptureService.wantAt = realNow()
+            val big = withContext(Dispatchers.Default) { rejoinBig(current) }
+            if (big != null && rejoinPip() == current && pressRejoin(big)) {
+                delay(600L)
+                requireRejoinCapture()
+                if (rejoinBlocked()) return false
+                if (rejoinPip() == null) {
+                    DLog.i("  작은 창 → 크게")
+                    return true
+                }
+            }
+            if (attempt < 2) delay((2_000L - (realNow() - started)).coerceAtLeast(0L))
+        }
+        pipRetryAt = realNow() + 10_000L
+        return false
+    }
+
+    protected suspend fun checkOtherDevice() {
+        if (outOfGame() || ReportActivity.covering()) {
+            deviceSuspected = false
+            return
+        }
+        val reading = CaptureService.reading
+        val suspect = reading == null || reading.hp <= 3 ||
+            (CaptureService.frameAt > 0L && CaptureService.idleMs() > 3_000L)
+        if (!suspect) {
+            deviceSuspected = false
+            return
+        }
+
+        val at = realNow()
+        CaptureService.wantAt = at
+        if (deviceSuspected && at - deviceCheckedAt < 1_000L) return
+        if (!deviceSuspected) deviceCheckCount = 0
+        deviceSuspected = true
+        deviceCheckedAt = at
+        requireRejoinCapture()
+        if (rejoinBlocked()) return
+
+        if (rejoinPip() != null) {
+            if (!expandPurple()) return
+            delay(500L)
+            if (rejoinBlocked() || rejoinPip() != null) return
+        }
+
+        if (CaptureService.bmp == null) return
+        deviceCheckCount = (deviceCheckCount + 1) % 5
+        val full = deviceCheckCount == 0
+        val popup = withContext(Dispatchers.Default) { rejoinPopup(full) }
+        if (popup == null || rejoinBlocked() || rejoinPip() != null) return
+        if (!p.rejoinOn) {
+            throw Stop(
+                "📱 다른 기기에서 퍼플온을 쓰고 있어서 멈췄어요. 다시 접속하려면 설정에서 재접속을 켜 주세요.",
+                fatal = true
+            )
+        }
+        if (!rejoinLimit.take(realNow())) {
+            throw Stop("📱 30분 안에 5번 다시 접속해서 멈췄어요.", fatal = true)
+        }
+        runRejoin()
+    }
+
+    private suspend fun runRejoin() {
+        val started = realNow()
+        val original = status
+        val plan = RejoinPlan()
+        var slots: org.opencv.core.Mat? = null
+        var elapsed = 0L
+        var previous = started
+        var blockedBefore = false
+        var lastSecond = -1L
+        var listExpected = false
+        var cardAt = -10_000L
+
+        try {
+            DLog.shot("other_device", force = true)
+            noteFail("📱 다른 기기에서 퍼플온 이용 중. 1분 뒤 다시 접속합니다.")
+
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                requireRejoinCapture()
+                val tick = realNow()
+                val blocked = rejoinBlocked()
+                if (!blocked && !blockedBefore) elapsed += tick - previous
+                previous = tick
+                blockedBefore = blocked
+
+                if (blocked) {
+                    plan.interrupted()
+                    delay(500L)
+                    continue
+                }
+
+                CaptureService.wantAt = tick
+                val second = elapsed / 1_000L
+                if (second != lastSecond) {
+                    lastSecond = second
+                    if (elapsed < 60_000L) {
+                        setStatus("📱 다시 접속까지 ${60L - second}초")
+                    } else {
+                        setStatus("📱 다시 접속 중 ${maxOf(0L, 150L - second)}초 남음")
+                    }
+                }
+
+                val pip = rejoinPip()
+                var look = if (pip != null) {
+                    RejoinPlan.Look(pip = true)
+                } else {
+                    withContext(Dispatchers.Default) {
+                        rejoinLook(slots, elapsed >= 60_000L, listExpected)
+                    }
+                }
+
+                if (rejoinBlocked()) {
+                    blockedBefore = true
+                    plan.interrupted()
+                    delay(500L)
+                    continue
+                }
+
+                if (look.popup != null && slots == null && rejoinPip() == null) {
+                    val part = withContext(Dispatchers.Default) { rejoinSlots() }
+                    if (rejoinPip() == null && !rejoinBlocked()) {
+                        slots = part
+                    } else {
+                        part?.release()
+                        delay(500L)
+                        continue
+                    }
+                }
+
+                val t = elapsed + (realNow() - tick)
+                // 카드 선택 후에는 사망 화면도 게임으로 인정
+                if (cardAt >= 0L && t - cardAt >= 5_000L &&
+                    look.popup == null && look.use == null &&
+                    look.card == null && !look.pip
+                ) {
+                    val reading = CaptureService.reading
+                    if (reading != null && reading.zone != Zone.UNKNOWN && reading.zoneSeen) {
+                        look = look.copy(game = true, list = false)
+                    }
+                }
+                val act = plan.next(look, t)
+                currentCoroutineContext().ensureActive()
+                requireRejoinCapture()
+
+                when (act) {
+                    RejoinPlan.Act.BIG -> expandPurple()
+                    RejoinPlan.Act.OK -> {
+                        if (slots == null) {
+                            throw Stop("📱 단축칸을 읽지 못해 다시 접속하지 못했어요.", fatal = true)
+                        }
+                        if (rejoinPip() == null && pressRejoin(requireNotNull(look.popup))) {
+                            listExpected = true
+                        }
+                    }
+                    RejoinPlan.Act.USE -> {
+                        if (rejoinPip() == null && pressRejoin(requireNotNull(look.use))) {
+                            listExpected = true
+                        }
+                    }
+                    RejoinPlan.Act.CARD -> {
+                        if (rejoinPip() == null && pressRejoin(requireNotNull(look.card))) {
+                            cardAt = t
+                            listExpected = false
+                        }
+                    }
+                    RejoinPlan.Act.SCROLL -> {
+                        if (!rejoinBlocked() && rejoinPip() == null) {
+                            val screen = Util.screenSize(svc)
+                            val x = screen.x * 0.5f
+                            val top = screen.y * 0.30f
+                            val bottom = screen.y * 0.75f
+                            if (plan.scrollCount <= 3) {
+                                rejoinSwipe(x, bottom, x, top)
+                            } else {
+                                rejoinSwipe(x, top, x, bottom)
+                            }
+                        }
+                    }
+                    RejoinPlan.Act.WAIT -> {
+                        if (cardAt >= 0L && t - cardAt >= 8_000L && !look.game) {
+                            listExpected = true
+                        }
+                    }
+                    RejoinPlan.Act.DONE -> {
+                        if (rejoinBlocked() || rejoinPip() != null) {
+                            plan.interrupted()
+                            delay(500L)
+                            continue
+                        }
+                        DLog.i("  📱 퍼플온 다시 접속 완료")
+                        setStatus(original)
+                        resetHp()
+                        death.reset()
+                        val old = CaptureService.reading
+                        val until = realNow() + 1_500L
+                        while (realNow() < until) {
+                            requireRejoinCapture()
+                            CaptureService.wantAt = realNow()
+                            val fresh = CaptureService.reading
+                            if (fresh != null && fresh !== old) break
+                            delay(100L)
+                        }
+                        awayMs += realNow() - started
+                        deviceSuspected = false
+                        afterRejoin()
+                        return
+                    }
+                    RejoinPlan.Act.FAIL -> {
+                        throw Stop("📱 퍼플온에 다시 접속하지 못했어요. 화면을 확인해 주세요.", fatal = true)
+                    }
+                }
+                delay((500L - (realNow() - tick)).coerceAtLeast(1L))
+            }
+        } finally {
+            slots?.release()
+        }
+    }
+
     /** 귀환 직후에도 마을 안 전투존이면 한 번만 더 */
     protected suspend fun leaveTownCombat(press: suspend () -> Boolean) {
         if (now() - townHomeAt < 30_000L) return

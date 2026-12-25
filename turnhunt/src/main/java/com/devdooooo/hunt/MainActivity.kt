@@ -103,6 +103,7 @@ class MainActivity : SettingsActivity() {
         num(back, "출발 MP (% 이상)", p.mpFull) { p.mpFull = it.coerceIn(50, 100) }
         num(back, "MP 회복 제한 시간 (분)", p.restMaxMin) { p.restMaxMin = it.coerceIn(1, 120) }
         num(back, "사망 후 대기 (분)", p.deathWaitMin) { p.deathWaitMin = it.coerceIn(0, 120) }
+        toggle(back, "다른 기기가 접속하면 1분 뒤 다시 접속", p.rejoinOn) { p.rejoinOn = it }
         toggle(back, "여관열쇠 쓰기 전 ATS 끄기", p.atsOffBeforeReturn) { p.atsOffBeforeReturn = it }
 
         dangerCard()

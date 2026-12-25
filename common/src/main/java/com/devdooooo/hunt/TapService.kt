@@ -158,12 +158,50 @@ abstract class TapService : AccessibilityService() {
 
     // ---------- 터치 ----------
     /** 터치해도 되는 상태: 퍼플이 떠 있고, 가로 화면이고, 화면이 켜져 있고, 잠금이 풀려 있음 */
-    internal fun canTapNow(): Boolean {
-        if (!Util.isLandscape(this) || front.blocksTap()) return false
+    internal fun canTapNow(): Boolean = Util.isLandscape(this) && canTapPurple()
+
+    internal fun canTapPurple(): Boolean {
+        if (front.blocksTap()) return false
         val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
         if (!pm.isInteractive) return false
         val km = getSystemService(KEYGUARD_SERVICE) as android.app.KeyguardManager
         return !km.isKeyguardLocked
+    }
+
+    internal fun pipBox(): android.graphics.Rect? = runCatching {
+        if (Build.VERSION.SDK_INT < 26) return@runCatching null
+        for (window in windows) {
+            if (!window.isInPictureInPictureMode) continue
+            val pkg = runCatching { window.root?.packageName?.toString() }.getOrNull()
+            if (pkg?.startsWith("com.ncsoft.") != true) continue
+            val box = android.graphics.Rect()
+            window.getBoundsInScreen(box)
+            if (!box.isEmpty) return@runCatching box
+        }
+        null
+    }.getOrNull()
+
+    internal fun tapPurple(x: Float, y: Float) {
+        purpleGesture(x, y, x, y, 60L)
+    }
+
+    internal fun swipePurple(x1: Float, y1: Float, x2: Float, y2: Float) {
+        purpleGesture(x1, y1, x2, y2, 300L)
+    }
+
+    private fun purpleGesture(x1: Float, y1: Float, x2: Float, y2: Float, ms: Long) {
+        if (!canTapPurple()) return
+        live.gesture(x1, y1, x2, y2) {
+            if (!canTapPurple()) return@gesture
+            val path = Path().apply {
+                moveTo(x1, y1)
+                if (x1 != x2 || y1 != y2) lineTo(x2, y2)
+            }
+            val gesture = GestureDescription.Builder()
+                .addStroke(GestureDescription.StrokeDescription(path, 0, ms))
+                .build()
+            dispatchGesture(gesture, null, null)
+        }
     }
 
     /** 멈춰 있고 퍼플 게임 화면에 이 앱의 바가 보임 (위치 편집 중 아님) */

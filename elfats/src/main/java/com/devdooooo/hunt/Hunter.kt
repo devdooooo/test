@@ -167,13 +167,20 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         // 화면 녹화가 꺼지면(알림에서 녹화 중지 등) 아무것도 못 보므로 바로 멈춤
         if (!CaptureService.active) throw Stop("화면 녹화가 꺼졌어요. ▶ 를 다시 눌러 녹화를 허용해 주세요")
         holdWhileAway()
+        checkOtherDevice()
         checkUrgent()
         checkNormal()?.let { throw it }
         watchdog()
-        if (!guardOn && huntGuard == null) { calmDelay(ms); return }
+        if (!guardOn && huntGuard == null) {
+            calmDelay(ms)
+            holdWhileAway()
+            checkOtherDevice()
+            return
+        }
         val end = now() + ms
         while (true) {
             holdWhileAway()
+            checkOtherDevice()
             checkUrgent()   // 사냥 중: 무엇을 하던 중이든 위험하면 바로 귀환·텔레포트 (watchdog 의 창 찾기보다 먼저)
             checkNormal()?.let { throw it }
             watchdog()
@@ -195,6 +202,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     }
     // ---------- 감시: 사망 · 퍼플 연결 끊김 ----------
     private var lostSince = 0L
+
+    protected override fun afterRejoin() {
+        lostSince = 0L
+        lowHits = 0
+        guardHp = -1
+    }
 
     /** 기다리는 동안 계속 확인. 사망이나 연결 끊김이면 다시 시도하지 않고 바로 멈춤(fatal) */
     private suspend fun watchdog() {
