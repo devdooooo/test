@@ -14,6 +14,8 @@ import org.robolectric.annotation.Config
 class BuyTest {
     /** [bag] = 가진 개수 (null = 숫자를 못 읽음). [results] = 살 때마다: 산 비율대로 들어온 개수, -1 = 개수가 틀려서 안 삼, -2 = 눌렀는데 모름 */
     private class Shop(svc: TapService, var bag: Int?, private val results: List<Int>) : HunterBase(svc) {
+        override suspend fun normalHome(n: Int) = false
+        override fun outOfGame() = false
         val asked = ArrayList<Int>(); var fails = 0
         override suspend fun pause(ms: Long) {}
         override fun noteQty(failed: Boolean, msg: String) {}

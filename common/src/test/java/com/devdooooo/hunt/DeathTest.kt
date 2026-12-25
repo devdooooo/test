@@ -18,6 +18,8 @@ import org.robolectric.annotation.Config
 class DeathTest {
     /** [hp] = 지금 HP, [open] = 리스타트 창이 열려 있음, [closesAfter] = Restart 를 몇 번 눌러야 창이 닫히는지 */
     private class Game(svc: TapService, var hp: Int, var open: Boolean, val closesAfter: Int = 1, val mp: Int = 50) : HunterBase(svc) {
+        override suspend fun normalHome(n: Int) = false
+        override fun outOfGame() = false
         val taps = ArrayList<String>()
         /** 채팅창이 커서 HP 바가 다른 자리에 있음 */
         var moved = false

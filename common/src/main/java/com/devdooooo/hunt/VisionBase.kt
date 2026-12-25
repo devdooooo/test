@@ -127,6 +127,205 @@ abstract class VisionBase {
         return m
     }
 
+    @Volatile
+    var keyScale = 0.0
+        private set
+
+    private val keyRatios = doubleArrayOf(1.0, 0.95, 0.9, 0.85, 0.8, 1.05, 1.1)
+
+    /** 다른 스레드가 다음 화면을 잡아도 쓸 수 있는 복사본 */
+    @Synchronized
+    private fun grabCopy(): Pair<Mat, Layout.M>? {
+        val (f, m) = grab() ?: return null
+        return f.clone() to m
+    }
+
+    /** 찾는 동안 등록 이미지가 바뀌어도 안전하게 사용 */
+    @Synchronized
+    private fun keyTplCopy(ctx: Context, k: Key): Mat? =
+        k.tpl?.let { tpl(ctx, it)?.clone() }
+
+    private data class KeyMatch(
+        val score: Double,
+        val x: Double,
+        val y: Double,
+        val scale: Double
+    )
+
+    /** 한 배율에서 가장 잘 맞는 자리 */
+    private fun matchKey(f: Mat, t: Mat, sc: Double, alive: () -> Boolean): KeyMatch? {
+        if (!alive() || !sc.isFinite() || sc <= 0.0) return null
+        if (t.cols() * sc < 1.0 || t.rows() * sc < 1.0) return null
+        val tt = if (sc == 1.0) t else Mat()
+        val res = Mat()
+        try {
+            if (tt !== t) {
+                Imgproc.resize(t, tt, org.opencv.core.Size(), sc, sc,
+                    if (sc < 1.0) Imgproc.INTER_AREA else Imgproc.INTER_LINEAR)
+            }
+            if (tt.cols() > f.cols() || tt.rows() > f.rows() || !alive()) return null
+            Imgproc.matchTemplate(f, tt, res, Imgproc.TM_CCOEFF_NORMED)
+            if (!alive()) return null
+            val mm = org.opencv.core.Core.minMaxLoc(res)
+            return KeyMatch(
+                mm.maxVal,
+                mm.maxLoc.x + tt.cols() / 2.0,
+                mm.maxLoc.y + tt.rows() / 2.0,
+                sc
+            )
+        } finally {
+            res.release()
+            if (tt !== t) tt.release()
+        }
+    }
+
+    private fun bestKey(f: Mat, t: Mat, scale: Double, alive: () -> Boolean): KeyMatch? {
+        var best: KeyMatch? = null
+        for (ratio in keyRatios) {
+            if (!alive()) return null
+            val hit = matchKey(f, t, scale * ratio, alive) ?: continue
+            if (best == null || hit.score > best.score) best = hit
+        }
+        return best
+    }
+
+    /** 퍼플 버튼 전체 찾기 */
+    fun locateKeys(ctx: Context, alive: () -> Boolean = { true }): Map<Key, Hit> {
+        keyScale = 0.0
+        if (!alive() || !init(ctx)) return emptyMap()
+        val (f, m) = grabCopy() ?: return emptyMap()
+        val templates = LinkedHashMap<Key, Mat>()
+        try {
+            for (k in Key.BUTTONS) {
+                if (!alive()) return emptyMap()
+                keyTplCopy(ctx, k)?.let { templates[k] = it }
+            }
+            val probe = listOf(Key.F1, Key.F5, Key.F9, Key.F11).mapNotNull { templates[it] }
+            var bestSc = 1.0
+            var bestAvg = -1.0
+
+            fun tryScale(sc: Double) {
+                var sum = 0.0
+                var count = 0
+                for (t in probe) {
+                    if (!alive()) return
+                    val hit = matchKey(f, t, sc, alive) ?: continue
+                    sum += hit.score
+                    count++
+                }
+                if (count == 0) return
+                val avg = sum / count
+                if (avg > bestAvg) {
+                    bestAvg = avg
+                    bestSc = sc
+                }
+            }
+
+            var sc = 0.3
+            while (sc <= 1.4001) {
+                if (!alive()) return emptyMap()
+                tryScale(sc)
+                sc += 0.1
+            }
+            val c0 = bestSc
+            for (d in doubleArrayOf(-0.05, 0.05)) {
+                if (!alive()) return emptyMap()
+                tryScale(c0 + d)
+            }
+            if (!alive()) return emptyMap()
+            last["KEYSCALE"] = "%.2f (%.2f)".format(bestSc, bestAvg)
+
+            val all = ArrayList<Pair<Key, Hit>>()
+            for ((k, t) in templates) {
+                if (!alive()) return emptyMap()
+                val best = bestKey(f, t, bestSc, alive) ?: continue
+                k.tpl?.let { last[it] = "%.2f".format(best.score) }
+                if (best.score < k.minScore) continue
+                all.add(k to Hit(m.x(best.x.toFloat()), m.y(best.y.toFloat()), best.score))
+            }
+
+            val out = LinkedHashMap<Key, Hit>()
+            val near = 30 * bestSc * m.s
+            for ((k, h) in all.sortedByDescending { it.second.score }) {
+                if (!alive()) return emptyMap()
+                if (out.values.none {
+                    kotlin.math.abs(it.x - h.x) < near && kotlin.math.abs(it.y - h.y) < near
+                }) out[k] = h
+            }
+            if (!alive()) return emptyMap()
+            keyScale = if (bestAvg >= 0.0) bestSc else 0.0
+            return out
+        } finally {
+            templates.values.forEach { it.release() }
+            f.release()
+        }
+    }
+
+    /** 저장된 화면 좌표 둘레만 확인 */
+    fun checkKeys(
+        ctx: Context,
+        saved: Map<Key, Pair<Float, Float>>,
+        scale: Double,
+        alive: () -> Boolean = { true }
+    ): Map<Key, Hit> {
+        if (saved.isEmpty() || !scale.isFinite() || scale <= 0.0) return emptyMap()
+        if (!alive() || !init(ctx)) return emptyMap()
+        val (f, m) = grabCopy() ?: return emptyMap()
+        val templates = LinkedHashMap<Key, Mat>()
+        try {
+            for (k in Key.BUTTONS) {
+                if (!alive()) return emptyMap()
+                keyTplCopy(ctx, k)?.let { templates[k] = it }
+            }
+            val out = LinkedHashMap<Key, Hit>()
+            for ((k, pos) in saved) {
+                if (!alive()) return emptyMap()
+                val t = templates[k] ?: continue
+                val cx = m.cx(pos.first).toDouble()
+                val cy = m.cy(pos.second).toDouble()
+                val dx = t.cols() * scale * 1.1 / 2.0 + 12.0
+                val dy = t.rows() * scale * 1.1 / 2.0 + 12.0
+                val x0 = kotlin.math.floor(cx - dx).toInt().coerceIn(0, f.cols())
+                val y0 = kotlin.math.floor(cy - dy).toInt().coerceIn(0, f.rows())
+                val x1 = kotlin.math.ceil(cx + dx).toInt().coerceIn(0, f.cols())
+                val y1 = kotlin.math.ceil(cy + dy).toInt().coerceIn(0, f.rows())
+                if (x1 <= x0 || y1 <= y0) continue
+
+                val roi = Mat(f, Rect(x0, y0, x1 - x0, y1 - y0))
+                try {
+                    val best = bestKey(roi, t, scale, alive) ?: continue
+                    k.tpl?.let { last[it] = "%.2f".format(best.score) }
+                    if (best.score < k.minScore) continue
+
+                    // F1과 F11처럼 비슷한 버튼 구별
+                    var otherWins = false
+                    for ((other, ot) in templates) {
+                        if (!alive()) return emptyMap()
+                        if (other == k) continue
+                        val rival = matchKey(roi, ot, best.scale, alive) ?: continue
+                        if (rival.score > best.score + 0.02) {
+                            otherWins = true
+                            break
+                        }
+                    }
+                    if (!otherWins) {
+                        out[k] = Hit(
+                            m.x((x0 + best.x).toFloat()),
+                            m.y((y0 + best.y).toFloat()),
+                            best.score
+                        )
+                    }
+                } finally {
+                    roi.release()
+                }
+            }
+            return if (alive()) out else emptyMap()
+        } finally {
+            templates.values.forEach { it.release() }
+            f.release()
+        }
+    }
+
     /** 기본 템플릿 크기 (이미지 등록 때 같은 크기로 자름) */
     fun tplSize(ctx: Context, name: String?): Pair<Int, Int> {
         if (name == null) return 120 to 34

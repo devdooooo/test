@@ -252,7 +252,7 @@ class CaptureService : Service() {
                             // 지역 이름(왼쪽 아래)으로 마을을 알아보고, 이름 색으로 존을 한 번 더 확인 (Doo 12/24)
                             val name = PlaceReader.read(this@CaptureService, img)
                             val zr = zones.feed(z, name, SystemClock.uptimeMillis())
-                            r.copy(zone = zr.zone, place = name?.place, townCombat = zr.townCombat)
+                            r.copy(zone = zr.zone, place = name?.place, townCombat = zr.townCombat, zoneSeen = zones.seen)
                         } else null
                         // 디버프·퀵슬롯·리스타트 창 자리를 HP와 같은 화면에서 잘라 둠
                         img.planes[0].let { Cuts.feed(it.buffer, it.rowStride, it.pixelStride, img.width, img.height) }

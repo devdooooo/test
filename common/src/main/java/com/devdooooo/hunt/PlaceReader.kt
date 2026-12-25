@@ -166,9 +166,13 @@ class ZoneMemory {
     data class Result(val zone: Zone, val townCombat: Boolean)
     private var last = Result(Zone.UNKNOWN, false); private var lastAt = 0L
     private var townAt = 0L
+    /** 이번 화면에서 존을 실제로 읽었는지 (false = 직전 값을 이어 씀) */
+    var seen = false
+        private set
 
     fun feed(z: Zone?, name: PlaceReader.Found?, t: Long): Result {
         val seen = name?.zone.let { c -> if (c != null && (z == null || (z == Zone.NORMAL && c != Zone.NORMAL))) c else z }
+        this.seen = seen != null && seen != Zone.UNKNOWN
         if (name != null) townAt = if (name.place.town) t else 0L
         val town = townAt != 0L && t - townAt < HOLD
         if (seen != null) { last = if (seen == Zone.COMBAT && town) Result(Zone.SAFE, true) else Result(seen, false); lastAt = t }

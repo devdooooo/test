@@ -731,12 +731,19 @@ abstract class TapService : AccessibilityService() {
         setBarHidden(true)   // 바·로그가 버튼을 가리지 않게 잠깐 숨김
         h.postDelayed({
             Thread {
-                val found = runCatching { Vision.locateKeys(this) }.getOrDefault(emptyMap()) +
+                val visual = runCatching { Vision.locateKeys(this) }.getOrDefault(emptyMap())
+                val scale = Vision.keyScale.toFloat()
+                val found = visual +
                     runCatching { kotlinx.coroutines.runBlocking { purpleKeys.named() } }.getOrDefault(emptyMap())
                 h.post {
                     setBarHidden(false)
                     val scr = Util.screenSize(this)
-                    if (found.isNotEmpty()) Prefs(this).saveKeyPos(found.mapValues { (_, hh) -> hh.x / scr.x to hh.y / scr.y })
+                    if (found.isNotEmpty()) {
+                        val pr = Prefs(this)
+                        pr.saveKeyPos(found.mapValues { (_, hh) -> hh.x / scr.x to hh.y / scr.y })
+                        pr.keyScale = scale
+                        pr.keyScreen = "${scr.x}x${scr.y}"
+                    }
                     DLog.i("키찾기 배율 ${Vision.last["KEYSCALE"]} · 일치 " + Key.BUTTONS.joinToString(" ") { "${it.label}=${Vision.last[it.tpl]}" })
                     DLog.i("키찾기: " + found.entries.joinToString(" ") { (k, hh) -> "%s=%.2f@(%.0f,%.0f)".format(k.label, hh.score, hh.x, hh.y) })
                     val p = Prefs(this)

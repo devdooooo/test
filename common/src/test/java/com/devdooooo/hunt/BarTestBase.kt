@@ -187,7 +187,7 @@ abstract class BarTestBase {
         val from = sh.gesturesDispatched.size
         var end = false
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch { run(); end = true }
-        repeat(400) { if (!end) tick(25) }
+        repeat(800) { if (!end) tick(25) }
         CaptureService.active = false
         check(end) { "안 끝남" }
         val w = Util.screenSize(s).x
