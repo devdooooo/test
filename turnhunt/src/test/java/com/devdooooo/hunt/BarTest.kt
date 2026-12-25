@@ -118,6 +118,11 @@ class BarTest : BarTestBase() {
         screen(Zone.COMBAT)
         val no = taps(s) { s.hunter.berHome(urgent = true) }
         println("[다 안 됨] $no"); check(no == listOf(80, 90, 50))
+        // 베르 버튼 자리를 모르면 기다리지 않고 바로 귀환 주문서
+        p.setKey(Spot.BER, Key.F12); screen(Zone.COMBAT)
+        var took = 0L
+        val ret = taps(s) { val t0 = android.os.SystemClock.uptimeMillis(); safeAfter(500); s.hunter.berHome(urgent = true); took = android.os.SystemClock.uptimeMillis() - t0 }
+        println("[베르 자리 모름] $ret ${took}ms"); check(ret == listOf(90) && took < 2000)
         CaptureService.reading = null
     }
 }

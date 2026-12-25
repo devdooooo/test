@@ -169,14 +169,15 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     }
     private suspend fun openTab() { if (tapTab()) pause(TAB_GAP) }
 
-    /** 베르 키를 바로 누름: 퀵슬롯 탭 → 0.1초 → 베르 (위치 모드면 마커, 키를 못 찾았으면 저장된 위치) */
-    private suspend fun berNow() {
+    /** 베르 키를 바로 누름: 퀵슬롯 탭 → 0.1초 → 베르 (위치 모드면 마커, 키를 못 찾았으면 저장된 위치). 누를 자리를 몰라 못 눌렀으면 false */
+    private suspend fun berNow(): Boolean {
         val k = p.key(Spot.BER)
-        if (k == Key.NONE) return
-        val h = if (k == Key.POS) null else keyHit(k) ?: return
+        if (k == Key.NONE) return false
+        val h = if (k == Key.POS) null else keyHit(k) ?: return false
         if (inSlot(Spot.BER, k) && tapTab()) delay(TAB_GAP)   // pause 는 다시 베르로 들어올 수 있어 delay
         if (h == null) svc.tapSpot(Spot.BER) else svc.tap(h.x, h.y)
         berAt = now()
+        return true
     }
     private var berAt = 0L
 
@@ -1149,7 +1150,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         guardOn = false
         setStatus("턴 ${turn + 1} · $why → 빠른 귀환")
         DLog.i("  $why → 빠른 귀환"); DLog.shot("portal_fail", force = true)
-        if (p.key(Spot.BER) != Key.NONE) { berNow(); if (waitFor(6000) { it.zone == Zone.SAFE }) return }
+        if (berNow() && waitFor(6000) { it.zone == Zone.SAFE }) return
         if (press(Spot.RETURN, 0) && waitFor(6000) { it.zone == Zone.SAFE }) return
         if (press(Spot.INN_KEY, 0) && waitFor(6000) { it.zone == Zone.SAFE }) return
         noteFail("빠른 귀환 실패 → 말하는 두루마리로 여관")
@@ -1549,7 +1550,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     internal suspend fun berHome(urgent: Boolean = false) {
         suspend fun safe() = if (urgent) reachedSafe() else waitFor(6000) { it.zone == Zone.SAFE }
         setStatus("여관열쇠 안 됨 → 베르로 귀환")
-        if (p.key(Spot.BER) != Key.NONE) { berNow(); if (safe()) { DLog.i("  베르로 안전존"); return } }
+        if (berNow() && safe()) { DLog.i("  베르로 안전존"); return }
         if (press(Spot.RETURN, 0) && safe()) { DLog.i("  귀환 주문서로 안전존"); return }
         DLog.i("  베르로도 안전존이 안 됨: ${CaptureService.reading?.text()}")
         if (urgent && p.isOn(Spot.TELE) && CaptureService.reading?.zone != Zone.SAFE) press(Spot.TELE, 300)   // 말하는 두루마리를 여는 동안 맞지 않게

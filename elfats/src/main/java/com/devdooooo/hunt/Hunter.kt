@@ -834,6 +834,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             // 목록에 마을 줄이 보일 때까지(최대 3번) → 이미지로 누름. 이미지를 못 찾으면 마커 위치(예전과 같음)
             val from = placeNow()
             val listed = openTalk("TALK_TOWN")
+            // 이미 오렌(귀환 주문서로 막 옴 등)인데 목록이 안 떴으면 이동했는지 알 수 없음 → 텔레포터 자리로 치지 않고 다시. 마지막 번만 예전처럼 마커 자리로
+            if (!listed && n < 2 && (from == Place.OREN || (from == null && CaptureService.reading?.zone == Zone.SAFE))) {
+                DLog.i("  마을 안인데 두루마리 목록이 안 뜸 → 다시"); closeWindows(); return@repeat
+            }
             click(Spot.TALK_TOWN, if (listed) 1500 else 0, 300)
             if (arriveTown(Place.OREN, from)) { atOren = true; return }
             DLog.i("  마을로 못 감 (${CaptureService.reading?.text()})"); DLog.shot("town_fail")
@@ -1665,13 +1669,14 @@ class Hunter(svc: TapService) : HunterBase(svc) {
 
     /** 인벤토리 닫기: Tab 한 번 (Doo 12/22). 열려 있을 때만 누름, 안 닫히면 'Close'를 누름 */
     private suspend fun closeInv() {
-        invOpen = false
-        if (find("INV_CLOSE") == null) return
+        if (find("INV_CLOSE") == null) { invOpen = false; return }
         press(Spot.INVEN, 300)
         val end = now() + 1200
-        while (now() < end) { if (find("INV_CLOSE") == null) return; pause(150) }
+        // 닫힌 걸 본 뒤에만 invOpen 을 끔 → 여기서 위험해 끊겨도 나중에 다시 닫음
+        while (now() < end) { if (find("INV_CLOSE") == null) { invOpen = false; return }; pause(150) }
         DLog.i("  Tab으로 인벤토리가 안 닫힘 → Close 누름")
-        repeat(2) { val c = find("INV_CLOSE") ?: return; svc.tap(c.x, c.y); pause(400) }
+        repeat(2) { val c = find("INV_CLOSE"); if (c == null) { invOpen = false; return }; svc.tap(c.x, c.y); pause(400) }
+        if (find("INV_CLOSE") == null) invOpen = false
     }
 
     /** 인벤토리 오른쪽 스크롤바를 끌어서 맨 위([top]) / 맨 아래로 (Doo 녹화: 스크롤바를 손가락으로 끌어 올림) */
