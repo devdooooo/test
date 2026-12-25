@@ -1198,7 +1198,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         while (now() - t0 < 600 && (CaptureService.seq == s0 || now() - t0 < minGap)) pause(30)
         return withContext(Dispatchers.Default) {
             val sharp = Vision.portalLabels(svc).firstOrNull()
-            val l = sharp ?: Vision.portalLabels(svc, wide = true).firstOrNull() ?: return@withContext null
+            val l = sharp ?: Vision.wideLabels(svc).firstOrNull() ?: return@withContext null
             val lc = Vision.toCanon(l.left, l.top)
             val img = Vision.colorCanon(svc) ?: return@withContext null
             PFrame(img, lc, sharp != null && sharp.score >= PORTAL_CLEAR_LABEL)
@@ -1269,7 +1269,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         repeat(3) { frame ->
             val hits = withContext(Dispatchers.Default) {
                 // 1순위: 이름표 '공간의 일그러짐' 글자 (밤에도 보임) → 그 아래 몸통
-                val labels = Vision.portalLabels(svc, wide)
+                val labels = if (wide) Vision.wideLabels(svc) else Vision.portalLabels(svc)
                 if (labels.isNotEmpty()) {
                     DLog.i("    이름표=${Vision.last["LABEL"]}")
                     return@withContext labels.map { Hit(it.x, it.y, 2.0 + it.score) }
@@ -1310,13 +1310,14 @@ class Hunter(svc: TapService) : HunterBase(svc) {
      */
     private suspend fun pickShadow(idx: Int): Boolean {
         val name = Prefs.PORTAL_DUNGEONS[idx + 2]
+        val whiteWhy = "'$name' 줄이 흰색이라 고를 수 없어요. 오늘 이용 시간이나 레벨을 확인해 주세요"
         val end = now() + 6000
         var scrolls = 0; var white = 0; var bad = 0
         while (now() < end) {
             CaptureService.wantAt = realNow(); pause(60)
-            var hy: List<Float> = emptyList(); var ay: List<Float> = emptyList()
+            var hs: List<Hit> = emptyList(); var hy: List<Float> = emptyList(); var ay: List<Float> = emptyList()
             val (ls, at) = withContext(Dispatchers.Default) {
-                hy = Vision.findAll(svc, "SHADOW_HDR").map { it.y }
+                hs = Vision.findAll(svc, "SHADOW_HDR"); hy = hs.map { it.y }
                 ay = Vision.findAll(svc, "ORA_SHADOW_ABYSS", 0.75).map { it.y }
                 Vision.dialogLines()
             }
@@ -1326,6 +1327,24 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             val sure = g != null && (near(hy, g[0]) || near(ay, g[3]))
             DLog.i("  그신 고르기: 글자 줄 ${ls.takeLast(6).joinToString(" ") { "%.0f(%.2f)".format(it.y + at.second, it.yellow) }} · " +
                 "${if (g == null) "묶음 못 찾음" else if (sure) "묶음 확인" else "묶음 글자 안 맞음"} · 내림 $scrolls")
+            // 밝은 배경 등으로 줄을 놓쳤으면 '그림자 신전' 글자 그림이 맞은 줄들로 (제목·1층·2층·심연 순서와 간격이 맞을 때만)
+            val t = if (sure) null else ShadowMenu.rowsByText(hy, ay, sc)
+            if (t != null) {
+                val y = t[idx + 1]; val h = hs.minByOrNull { kotlin.math.abs(it.y - y) }!!
+                DLog.i("  그신 고르기: 글자 그림으로 네 줄 확인 ${t.joinToString(" ") { "%.0f".format(it) }}")
+                if (!Vision.rowWhite(h, y)) {
+                    DLog.i("  $name 줄 누름 (%.0f,%.0f · 글자 그림 · 아래에서 ${3 - idx}번째)".format(h.x, y))
+                    svc.tap(h.x, y)
+                    pause(200)
+                    return true
+                }
+                if (++white >= 2) {
+                    DLog.i("  $name 줄이 흰색 → 고를 수 없음 (%.0f · 글자 그림)".format(y)); DLog.shot("shadow_white")
+                    pickWhy = whiteWhy
+                    return false
+                }
+                pause(200); continue
+            }
             if (g != null && sure) {
                 val l = g[idx + 1]
                 val y = at.second + l.y
@@ -1339,7 +1358,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 }
                 if (++white >= 2) {
                     DLog.i("  $name 줄이 흰색 → 고를 수 없음 (%.0f · 노란 비율 %.2f)".format(y, l.yellow)); DLog.shot("shadow_white")
-                    pickWhy = "'$name' 줄이 흰색이라 고를 수 없어요. 오늘 이용 시간이나 레벨을 확인해 주세요"
+                    pickWhy = whiteWhy
                     return false
                 }
                 pause(200); continue

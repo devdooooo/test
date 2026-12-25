@@ -19,6 +19,29 @@ const val PORTAL_OPEN_MS = 700L
 fun portalTapNow(free: Float, vis: Float, min: Float, okBefore: Boolean, clear: Boolean = false): Boolean =
     free >= min && (clear || okBefore || (free >= PORTAL_WIDE_FREE && vis >= PORTAL_WIDE_VIS))
 
+/**
+ * 흐린 이름표 아래에 진짜 일그러짐 몸통이 있는지. [rgb] = 이름표 기준 타원을 감싸는 [w]×[h] 그림 (한 점에 3바이트).
+ * 흐리게 비교하면 글자가 없는 화면에서도 0.5를 넘는 곳이 늘 하나쯤 나옴 (녹화 1초 2장: 이름표 없는 장면 대부분에서 0.50~0.61) →
+ * 접는 폰에서 그 자리를 포탈로 알고 눌렀음 (12/25 리포트: 밝기 28~35인 바닥). 진짜는 타원 안의 10% 이상이 보라색, 가짜는 0~1%
+ */
+fun portalBody(rgb: ByteArray, w: Int, h: Int): Boolean {
+    val rx = w * 74.0 / 188; val ry = h * 114.0 / 228; val t = Math.toRadians(-22.0); val c = Math.cos(t); val s = Math.sin(t)
+    var all = 0; var purple = 0; var sum = 0L
+    for (y in 0 until h) for (x in 0 until w) {
+        val dx = x + 0.5 - w / 2.0; val dy = y + 0.5 - h / 2.0
+        val u = (dx * c + dy * s) / rx; val v = (dy * c - dx * s) / ry
+        if (u * u + v * v > 1) continue
+        val i = (y * w + x) * 3
+        val r = rgb[i].toInt() and 255; val g = rgb[i + 1].toInt() and 255; val b = rgb[i + 2].toInt() and 255
+        all++; sum += r + g + b
+        if (b - g >= 12 && r - g >= 3) purple++
+    }
+    return all > 0 && purple >= all * PORTAL_PURPLE && sum >= all * 3L * PORTAL_BRIGHT
+}
+/** 타원 안의 보라색 비율과 평균 밝기의 최소 */
+const val PORTAL_PURPLE = 0.04
+const val PORTAL_BRIGHT = 60
+
 /** 포탈 앞에서 걸린 시간 (로그용). 도착한 때부터 셈 */
 class PortalClock {
     private var from = 0L; private var tap = 0L; private var open = 0L

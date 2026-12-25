@@ -59,6 +59,39 @@ object Vision : VisionBase() {
             put("DMG_LBL", Spec(intArrayOf(1530, 60, 1900, 720), 0.75))   // 무기 설명 '손상도:'
         }
     }
+    /**
+     * 흐린 이름표 중에서 쓸 것. 접는 폰에서는 그 아래에 보라색 일그러짐이 보여야 인정 (없으면 색으로 찾기로 넘어감).
+     * 다른 폰·태블릿은 예전 그대로
+     */
+    fun wideLabels(ctx: Context): List<Hit> {
+        val all = portalLabels(ctx, wide = true)
+        if (!fold || all.isEmpty()) return all
+        val img = colorCanon(ctx) ?: return all
+        val ok = all.filter { l ->
+            val (x, y) = toCanon(l.left, l.top)
+            val x0 = Math.round(x + PT_OFF_X) - 94; val y0 = Math.round(y + PT_OFF_Y) - 114
+            if (x0 < 0 || y0 < 0 || x0 + 188 > img.cols() || y0 + 228 > img.rows()) return@filter false
+            val part = Mat(); Mat(img, Rect(x0, y0, 188, 228)).copyTo(part)
+            val px = ByteArray(188 * 228 * 3); part.get(0, 0, px); part.release()
+            portalBody(px, 188, 228)
+        }
+        img.release()
+        if (ok.size < all.size) last["LABEL"] = (if (ok.isEmpty()) "없음" else "${ok.size}개") + " · 보라색 몸통이 없는 흐린 이름표 ${all.size - ok.size}개 뺌"
+        return ok
+    }
+
+    /** '그림자 신전' 글자 줄 [hit] 자리의 글자가 흰색인지 (고를 수 없는 줄). [y] = 실제 화면 높이 */
+    fun rowWhite(hit: Hit, y: Float): Boolean {
+        val hw = hit.w * 0.45f; val hh = 9 * scale
+        synchronized(CaptureService.lock) {
+            val b = CaptureService.bmp ?: return false
+            val x0 = (hit.x - hw).toInt().coerceIn(0, b.width - 1); val y0 = (y - hh).toInt().coerceIn(0, b.height - 1)
+            val w = (hw * 2).toInt().coerceIn(1, b.width - x0); val h = (hh * 2).toInt().coerceIn(1, b.height - y0)
+            val px = IntArray(w * h); b.getPixels(px, 0, w, x0, y0, w, h)
+            return ShadowMenu.white(px)
+        }
+    }
+
 
     /**
      * 공간의 일그러짐 가운데 보라색 소용돌이 덩어리 찾기 (색: B-G ≥ 25, R-G ≥ 5, B ≥ 120).

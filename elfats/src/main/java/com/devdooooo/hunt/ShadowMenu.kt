@@ -64,4 +64,33 @@ object ShadowMenu {
         }
         return null
     }
+
+    /**
+     * 글자 그림으로 찾은 줄 높이([hy] = '그림자 신전', [ay] = '그림자 신전:심연')에서 [제목, 1층, 2층, 심연] 네 줄의 높이.
+     * 대화창 뒤가 밝거나 무언가 겹쳐 [lines]가 줄을 놓쳐도 글자 그림은 맞음 (12/25 v0.58.0 리포트: 네 줄 모두 0.95 이상인데 '묶음 못 찾음').
+     * '그림자 신전'이 네 줄 이어지거나, 맨 아래가 '그림자 신전:심연'이고 위의 세 줄 중 하나만 빠졌을 때만 인정.
+     * 땅·땅:심연 줄에는 '그림자 신전' 글자가 없어서 섞이지 않음
+     */
+    fun rowsByText(hy: List<Float>, ay: List<Float>, sc: Float): List<Float>? {
+        fun at(y: Float) = hy.filter { abs(it - y) <= 5 * sc }.minByOrNull { abs(it - y) }
+        for (b in hy.sortedDescending()) {
+            if (at(b + PITCH * sc) != null) continue
+            val got = (3 downTo 0).map { at(b - it * PITCH * sc) }
+            val n = got.count { it != null }
+            val abyss = ay.any { abs(it - b) <= 5 * sc }
+            if (at(b - 4 * PITCH * sc) != null || (ay.isNotEmpty() && !abyss)) continue
+            if (n == 4 || (abyss && n == 3)) return got.mapIndexed { i, y -> y ?: (b - (3 - i) * PITCH * sc) }
+        }
+        return null
+    }
+
+    /** 글자만 좁게 자른 그림이 흰색(고를 수 없는 줄)인지. 글자보다 밝은 배경이 많으면 색을 믿지 않고 false */
+    fun white(px: IntArray): Boolean {
+        var bright = 0; var yel = 0
+        for (c in px) {
+            val r = c shr 16 and 0xff; val g = c shr 8 and 0xff; val bl = c and 0xff
+            if (r >= 140 && g >= 130) { bright++; if ((r + g) / 2 - bl >= 30 && abs(r - g) <= 45) yel++ }
+        }
+        return bright >= px.size / 50 && bright <= px.size / 2 && yel < bright * YELLOW
+    }
 }

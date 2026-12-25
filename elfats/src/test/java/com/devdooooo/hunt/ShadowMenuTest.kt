@@ -75,4 +75,43 @@ class ShadowMenuTest {
         for ((x, y, s) in listOf(Triple(2083f, 1142f, 3023.0), Triple(2082f, 1142f, 3019.0), Triple(2083f, 1143f, 2982.0))) assertTrue(sameIcon(icon, Hit(x, y, s)))
         for ((x, y, s) in listOf(Triple(1074f, 818f, 18245.0), Triple(1133f, 927f, 10134.0), Triple(2082f, 1142f, 9000.0))) assertFalse(sameIcon(icon, Hit(x, y, s)))
     }
+
+    /** 12/25 v0.58.0 리포트의 실제 값: 글자 줄은 2층·심연만 읽혔지만 '그림자 신전' 그림은 네 줄 모두 맞음 */
+    @Test fun rowsFromTextWhenLinesAreMissing() {
+        val sc = 1.511f
+        val seen = listOf(97 to 0.51, 287 to 0.18, 523 to 0.19, 635 to 0.06, 874 to 0.93, 915 to 0.94).map { line(it.first, it.second) }
+        assertNull(ShadowMenu.rows(seen, sc))
+        val hy = listOf(796f, 835f, 873f, 912f)
+        assertEquals(hy, ShadowMenu.rowsByText(hy.shuffled(), listOf(912f), sc))
+        assertEquals(hy, ShadowMenu.rowsByText(hy, emptyList(), sc))
+        // 한 줄이 가려져도 맨 아래가 '그림자 신전:심연'이면 나머지 자리는 그대로
+        for (n in 0..2) ShadowMenu.rowsByText(hy.filterIndexed { i, _ -> i != n }, listOf(912f), sc)!!.forEachIndexed { i, y -> assertEquals(hy[i], y, 4f) }
+    }
+
+    /** 내리기 전(제목만 보임)·덜 내린 목록·심연이 다른 줄에 있을 때는 고르지 않음 */
+    @Test fun textRowsNeedTheWholeGroup() {
+        val sc = 1.511f
+        assertNull(ShadowMenu.rowsByText(emptyList(), emptyList(), sc))
+        assertNull(ShadowMenu.rowsByText(listOf(991f), emptyList(), sc))
+        assertNull(ShadowMenu.rowsByText(listOf(874f, 915f), listOf(915f), sc))
+        assertNull(ShadowMenu.rowsByText(listOf(835f, 874f, 912f), emptyList(), sc))
+        assertNull(ShadowMenu.rowsByText(listOf(796f, 835f, 873f, 912f), listOf(873f), sc))
+        assertNull(ShadowMenu.rowsByText(listOf(757f, 796f, 835f, 873f, 912f), listOf(912f), sc))
+    }
+
+    @Test fun whiteTextIsNotSelectable() {
+        val base = img.rows(1f)!!
+        fun part(im: Img, l: ShadowMenu.Line): IntArray { val y0 = l.y.toInt() - 9; val x0 = l.left; return IntArray(120 * 18) { im.px[(y0 + it / 120) * im.w + x0 + it % 120] } }
+        assertTrue(ShadowMenu.white(part(img, base[0])))
+        for (n in 1..3) { assertFalse(ShadowMenu.white(part(img, base[n]))); assertTrue(ShadowMenu.white(part(img.white(base[n].top - 2, base[n].bottom + 2), base[n]))) }
+        assertFalse(ShadowMenu.white(IntArray(2000) { 0xffffff }))   // 밝은 배경만 있으면 흰 글자라고 하지 않음
+    }
+
+    /** 흐린 이름표 아래: 녹화의 진짜 일그러짐은 인정, 밝은 바닥·어두운 바닥은 아님 (반으로 줄인 그림) */
+    @Test fun blurredLabelNeedsPortalBody() {
+        fun ppm(n: String): ByteArray = listOf(File("src/test/resources/$n.ppm"), File("elfats/src/test/resources/$n.ppm")).first { it.exists() }.readBytes().let { it.copyOfRange(it.size - 94 * 114 * 3, it.size) }
+        assertTrue(portalBody(ppm("portal_body"), 94, 114))
+        assertFalse(portalBody(ppm("portal_floor"), 94, 114))
+        assertFalse(portalBody(ByteArray(94 * 114 * 3) { if (it % 3 == 1) 25 else 45 }, 94, 114))   // 보랏빛이라도 어두운 바닥
+    }
 }
