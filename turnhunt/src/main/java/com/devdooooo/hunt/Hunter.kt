@@ -295,6 +295,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         death.reset(); lostSince = 0L; hpSeen = false; deaths = 0
         errSince = 0L
         normalStay.reset()
+        strayNormal.start()
         normalFails = 0
         backFromTown = false
         // 녹화 켜 둔 상태면 처음부터 한 사이클 끝날 때까지 녹화
@@ -319,6 +320,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     continue
                 } catch (e: LeftNormal) {
                     guardOn = false
+                    if (e.stop) {
+                        svc.onHuntEnded(e.message.orEmpty(), false)
+                        return@launch
+                    }
                     if (e.safe) {
                         errSince = 0L
                         DLog.i("  노멀존에서 안전존으로 귀환 → 처음부터 다시")
@@ -342,7 +347,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     return@launch
                 }
                 setStatus("⚠ $msg → 다시 시도 (${sec}초/30초)")
-                guardedDelay(3000)   // 오류 뒤에도 노멀존 확인
+                if (guardedDelay(3000)) return@launch
             }
         }
     }
@@ -616,6 +621,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                         Phase.HUNT
                     } catch (e: LeftNormal) {
                         guardOn = false
+                        if (e.stop) throw e
                         normalFails++
                         DLog.i("  노멀존 3초 → 입장 다시 시도 (연속 ${normalFails}번)")
                         if (!e.safe) quickReturn("노멀존")
@@ -642,6 +648,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     urgentBack = try { hunt(); false } catch (u: Urgent) {
                         setStatus("${u.why} → 바로 귀환"); true
                     } catch (e: LeftNormal) {
+                        if (e.stop) throw e
                         backFromTown = e.safe
                         setStatus("사냥터 밖 노멀존 → 귀환")
                         false

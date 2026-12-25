@@ -90,17 +90,21 @@ object DLog {
     }
 
     /** 지금 화면을 jpg 로 저장 (가로 1170 으로 줄임). 같은 이유로 너무 자주 찍지 않게 3초 간격 */
-    fun shot(tag: String, force: Boolean = false) {
-        if (!enabled) return
+    fun shot(tag: String, force: Boolean = false, always: Boolean = false) {
+        if (!enabled && !always) return
         val now = System.currentTimeMillis()
         if (!force && now - lastShot < 3000) return
-        lastShot = now
-        val copy: Bitmap
-        synchronized(CaptureService.lock) {
-            val b = CaptureService.bmp ?: return
+        val copy = synchronized(CaptureService.lock) {
+            val b = CaptureService.bmp ?: return@synchronized null
             val w = CaptureService.bmpW.coerceAtMost(b.width)
-            copy = Bitmap.createBitmap(b, 0, 0, w, b.height)
+            if (w <= 0 || b.isRecycled) return@synchronized null
+            val cropped = Bitmap.createBitmap(b, 0, 0, w, b.height)
+            if (cropped === b) b.copy(Bitmap.Config.ARGB_8888, false) else cropped
+        } ?: run {
+            i("📷 화면 저장 실패(그림 없음): $tag")
+            return
         }
+        lastShot = now
         val name = "${ff.format(Date(now))}_$tag.jpg"
         i("📷 화면 저장: $name")
         io.execute {
@@ -112,7 +116,16 @@ object DLog {
                 File(d, name).outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 82, it) }
                 if (small !== copy) small.recycle()
                 copy.recycle()
-                d.listFiles { f -> f.name.endsWith(".jpg") }?.sortedByDescending { it.name }?.drop(MAX_SHOTS)?.forEach { it.delete() }
+                // 사망 화면과 일반 화면을 따로 보관
+                d.listFiles { f -> f.name.endsWith(".jpg") }
+                    ?.groupBy { f ->
+                        f.name.endsWith("_dead.jpg") || f.name.endsWith("_hp0.jpg")
+                    }
+                    ?.values?.forEach { group ->
+                        group.sortedByDescending { it.name }
+                            .drop(MAX_SHOTS)
+                            .forEach { it.delete() }
+                    }
             }
         }
     }

@@ -314,7 +314,8 @@ class CaptureService : Service() {
                 val zr = zones.feed(z, name, at)
                 r.copy(
                     zone = zr.zone, place = name?.place,
-                    townCombat = zr.townCombat, zoneSeen = zones.seen, at = at
+                    townCombat = zr.townCombat, zoneSeen = zones.seen, at = at,
+                    otherPlace = PlaceReader.otherName
                 )
             } else null
 

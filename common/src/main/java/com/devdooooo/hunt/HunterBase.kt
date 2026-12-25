@@ -47,6 +47,7 @@ abstract class HunterBase(protected val svc: TapService) {
     protected fun realNow() = SystemClock.uptimeMillis()
 
     protected val normalStay = NormalStay()
+    protected val strayNormal = StrayNormal()
     protected val teleGate = TeleGate()
     protected var homing = false
     protected var searching = false
@@ -373,6 +374,7 @@ abstract class HunterBase(protected val svc: TapService) {
     protected suspend fun checkNormal(): LeftNormal? {
         if (homing || normalBusy || dying || ReportActivity.covering() || outOfGame()) {
             normalStay.reset()
+            strayNormal.reset()
             townStay.reset()
             return null
         }
@@ -381,6 +383,7 @@ abstract class HunterBase(protected val svc: TapService) {
             townStay.reset()
         } else if (townStay.feed(CaptureService.reading, t) && t - townHomeAt >= 30_000L) {
             normalStay.reset()
+            strayNormal.reset()
             normalBusy = true
             try {
                 currentCoroutineContext().ensureActive()
@@ -396,28 +399,55 @@ abstract class HunterBase(protected val svc: TapService) {
             }
         }
         if (t < normalRetryAt) return null
-        if (!normalStay.feed(CaptureService.reading, t)) return null
+        val reading = CaptureService.reading
+        var stray = strayNormal.feed(reading, t)
+        val stayed = normalStay.feed(reading, t)
+        if (!stray && !stayed) return null
 
         for (name in dialogTpls) {
             if (find(name) != null) {
                 normalStay.reset()
+                strayNormal.reset()
                 return null
             }
         }
 
         // 이미지 확인 중 존이 바뀌었을 수 있음
-        if (outOfGame() || !normalStay.feed(CaptureService.reading, now())) return null
+        if (outOfGame() || ReportActivity.covering() || dying) {
+            strayNormal.reset()
+            return null
+        }
+        val latest = CaptureService.reading
+        val checkedAt = now()
+        stray = strayNormal.feed(latest, checkedAt)
+        val stillNormal = normalStay.feed(latest, checkedAt)
+        if (!stray && !stillNormal) return null
+
+        fun result(safe: Boolean): LeftNormal {
+            if (!stray) return LeftNormal(safe)
+            val why = if (safe) {
+                "오렌 설벽이 아닌 노멀존이라 귀환하고 멈췄어요"
+            } else {
+                "오렌 설벽이 아닌 노멀존이라 귀환을 눌렀는데 도착을 확인하지 못했어요. 캐릭터 위치를 확인해 주세요"
+            }
+            return LeftNormal(safe, why, stop = true)
+        }
 
         normalBusy = true
         var keepSince = false
+        var pressed = false
         try {
-            setStatus("노멀존 3초 → 귀환")
+            setStatus(if (stray) "오렌 설벽이 아닌 노멀존 → 귀환" else "노멀존 3초 → 귀환")
             repeat(2) { n ->
                 currentCoroutineContext().ensureActive()
-                if (outOfGame() || ReportActivity.covering() || dying) return null
-                if (CaptureService.reading?.zone == Zone.SAFE) return LeftNormal(true)
+                if (outOfGame() || ReportActivity.covering() || dying) {
+                    return if (stray && pressed) result(false) else null
+                }
+                if (CaptureService.reading?.zone == Zone.SAFE) return result(true)
+                if (stray && n == 0) DLog.shot("other_normal", force = true)
                 normalUsedInn = false
                 if (!normalHome(n)) {
+                    if (stray && pressed) return result(false)
                     if (!normalMissingLogged) {
                         DLog.i("  귀환 버튼 자리를 모름 → 0.5초 뒤 다시 확인")
                         normalMissingLogged = true
@@ -426,17 +456,21 @@ abstract class HunterBase(protected val svc: TapService) {
                     keepSince = true
                     return null
                 }
+                pressed = true
                 normalMissingLogged = false
                 normalRetryAt = 0L
                 if (reachedSafe()) {
                     if (!normalUsedInn) leaveTownCombat { normalHome(n) }
-                    return LeftNormal(true)
+                    return result(true)
                 }
             }
-            return LeftNormal(false)
+            return result(false)
         } finally {
             normalBusy = false
-            if (!keepSince) normalStay.reset()
+            if (!keepSince) {
+                normalStay.reset()
+                strayNormal.reset()
+            }
         }
     }
 
@@ -452,24 +486,33 @@ abstract class HunterBase(protected val svc: TapService) {
     }
 
     /** 오류 뒤 대기 중에는 귀환해도 원래 재시도 흐름을 유지 */
-    protected suspend fun guardedDelay(ms: Long) {
+    protected suspend fun guardedDelay(ms: Long): Boolean {
         val end = realNow() + ms.coerceAtLeast(0L)
         val before = errorWait
         errorWait = true
         try {
             while (true) {
-                try {
+                val leftNormal = try {
                     if (outOfGame()) {
                         normalStay.reset()
+                        strayNormal.reset()
                         townStay.reset()
+                        null
                     } else checkNormal()
                 } catch (e: CancellationException) {
                     throw e
+                } catch (e: LeftNormal) {
+                    e
                 } catch (e: Exception) {
                     DLog.i("  오류 대기 중 노멀존 확인 실패: $e")
+                    null
+                }
+                if (leftNormal?.stop == true) {
+                    svc.onHuntEnded(leftNormal.message.orEmpty(), false)
+                    return true
                 }
                 val left = end - realNow()
-                if (left <= 0L) return
+                if (left <= 0L) return false
                 delay(minOf(100L, left))
             }
         } finally {
@@ -557,7 +600,13 @@ abstract class HunterBase(protected val svc: TapService) {
                 }
 
                 while (!task.isCompleted) {
-                    if (outOfGame()) normalStay.reset() else checkNormal()
+                    if (outOfGame()) {
+                        normalStay.reset()
+                        strayNormal.reset()
+                    } else {
+                        val e = checkNormal()
+                        if (e?.stop == true) throw e
+                    }
                     if (!task.isCompleted) delay(100L)
                 }
                 task.await()
@@ -627,7 +676,7 @@ abstract class HunterBase(protected val svc: TapService) {
         if (tag != null && CaptureService.seq != pendingHpSeq) {
             pendingHpShot = null
             if (tag == "hp0") lastZeroShotAt = at else lastGreyShotAt = at
-            DLog.shot(tag, force = true)
+            DLog.shot(tag, force = true, always = tag == "hp0")
         }
 
         if (grey != null && grey != greyActive) {
@@ -971,13 +1020,14 @@ abstract class HunterBase(protected val svc: TapService) {
         when (death.feed(t, r.hp, r.mp, menu != null, r.zone != Zone.UNKNOWN && !(stale && r.mp == 0))) {
             DeathWatch.Act.NONE -> {}
             DeathWatch.Act.DEAD -> {
+                DLog.shot("dead", force = true, always = true)
                 logDeathHp("사망 확인", r.at)
                 throw Died("💀 캐릭터가 죽었어요")
             }
             DeathWatch.Act.CLOSE -> if (menu != null) { DLog.i("  HP ${r.hp}%인데 리스타트 창이 열려 있음 → 창만 닫음"); tapHit(menu.cancel) }
             DeathWatch.Act.NO_WINDOW -> {
                 logDeathHp("리스타트 창 없음", r.at)
-                DLog.shot("dead", force = true)
+                DLog.shot("dead", force = true, always = true)
                 if (moved) throw Stop("HP 바 위치가 달라져 HP를 못 읽어요. 게임 채팅창을 원래 크기로 줄여 주세요", fatal = true)
                 if (r.zone != Zone.SAFE) {
                     setStatus("HP 0% · 리스타트 창 없음 → 귀환 누름")
@@ -1119,7 +1169,7 @@ abstract class HunterBase(protected val svc: TapService) {
     /** 사망 처리: 리스타트 → N분 대기. 처음부터 다시 해도 되면 true */
     protected suspend fun afterDeath(msg: String): Boolean {
         deaths++
-        DLog.i("$msg (${deaths}번째)"); DLog.shot("dead", force = true)
+        DLog.i("$msg (${deaths}번째)")
         if (deaths >= 3) { noteFail("$msg (${deaths}번째)"); svc.onHuntEnded("💀 이번 실행에서 3번 죽어서 멈췄어요. 사냥터·설정을 확인해 주세요", false); return false }
         noteFail("$msg → 리스타트 후 ${p.deathWaitMin}분 대기 (${deaths}번째)")
         dying = true

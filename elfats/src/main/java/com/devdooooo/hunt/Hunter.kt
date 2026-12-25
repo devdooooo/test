@@ -259,6 +259,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         death.reset(); lostSince = 0L; hpSeen = false
         errSince = 0L; deaths = 0; entryFails = 0
         normalStay.reset()
+        strayNormal.start()
         // 녹화 켜 둔 상태면 처음부터 한 사이클 끝날 때까지 녹화
         if (Recorder.armed && !Recorder.on) Recorder.start(svc)
         EventLog.add(svc, EventLog.Kind.START, "${App.hunt} 시작")
@@ -281,6 +282,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     continue
                 } catch (e: LeftNormal) {
                     guardOn = false
+                    if (e.stop) {
+                        svc.onHuntEnded(e.message.orEmpty(), false)
+                        return@launch
+                    }
                     if (e.safe) {
                         errSince = 0L
                         DLog.i("  노멀존에서 안전존으로 귀환 → 처음부터 다시")
@@ -304,7 +309,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     return@launch
                 }
                 setStatus("⚠ $msg → 다시 시도 (${sec}초/30초)")
-                guardedDelay(3000)
+                if (guardedDelay(3000)) return@launch
             }
         }
     }
@@ -729,6 +734,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     } catch (f: EntryFail) {
                         entryFailed(f.msg)
                     } catch (e: LeftNormal) {
+                        if (e.stop) throw e
                         entryFailed(e.message.orEmpty())
                     } finally { guardOn = false }
                 }
@@ -739,6 +745,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     urgentBack = try { hunt(); false } catch (u: Urgent) {
                         backReason = u.why; setStatus("${u.why} → 바로 귀환"); true
                     } catch (e: LeftNormal) {
+                        if (e.stop) throw e
                         backReason = if (e.why.startsWith("마을 안")) "마을 안 컴뱃존" else "사냥터 밖 노멀존"
                         setStatus("$backReason → 귀환")
                         false
