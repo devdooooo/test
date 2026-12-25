@@ -20,6 +20,15 @@ object ShadowMenu {
     /** 글자가 나오는 곳의 아래 끝과 줄 간격 (기준 화면). 그 아래 640 부근은 금색 테두리 */
     const val TEXT_BOTTOM = 610f
     const val PITCH = 26f
+    /**
+     * 대화창 스크롤바의 맨 아래 동그라미(880,586) 바로 위 (기준 화면). 한 번 누르면 바로 맨 아래로 감 (Doo 12/25).
+     * 끌어서 내리면 관성 때문에 도로 튕겨 올라옴 (12/25 11:30 리포트: 세 번 끌어도 제목이 제자리)
+     */
+    const val BAR_X = 879f
+    const val BAR_Y = 568f
+    /** 맨 아래까지 내렸을 때 심연 줄의 높이 (기준 화면) */
+    private const val END_Y = 545f
+    fun atEnd(y: Float) = abs(y - END_Y) <= 6f
 
     /** 그림([px] = ARGB, [w]×[h])의 글자 줄들 (위→아래). [sc] = 기준 화면 대비 배율 */
     fun lines(px: IntArray, w: Int, h: Int, sc: Float): List<Line> {

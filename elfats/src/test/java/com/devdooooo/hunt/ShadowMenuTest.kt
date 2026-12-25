@@ -114,4 +114,20 @@ class ShadowMenuTest {
         assertFalse(portalBody(ppm("portal_floor"), 94, 114))
         assertFalse(portalBody(ByteArray(94 * 114 * 3) { if (it % 3 == 1) 25 else 45 }, 94, 114))   // 보랏빛이라도 어두운 바닥
     }
+
+    /** 접는 폰(2176x1812, 배율 1.511, 위 여백 90) 리포트의 높이로: 맨 아래까지 내린 자리만 바로 누름 */
+    @Test fun endOfListPosition() {
+        fun c(y: Float) = (y - 90) / 1.511f
+        assertTrue(ShadowMenu.atEnd(c(912f))); assertTrue(ShadowMenu.atEnd(c(915f)))
+        assertFalse(ShadowMenu.atEnd(c(873f))); assertFalse(ShadowMenu.atEnd(c(991f)))
+        assertTrue(ShadowMenu.BAR_Y < 586 - 10)   // 동그라미(화살표)는 누르지 않음
+    }
+
+    @Test fun bigPurpleOnly() {
+        val sc = 1.511f
+        for (a in listOf(10030.0, 10850.0, 11068.0, 14566.0, 18870.0)) assertTrue(portalBlobBig(a, sc))
+        for (a in listOf(973.0, 1288.0, 3076.0)) assertFalse(portalBlobBig(a, sc))
+        assertTrue(portalBlobSame(Hit(1078f, 872f, 1.0), Hit(1090f, 860f, 1.0), sc))
+        assertFalse(portalBlobSame(Hit(1078f, 872f, 1.0), Hit(1013f, 951f, 1.0), sc))
+    }
 }

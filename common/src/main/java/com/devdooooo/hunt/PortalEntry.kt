@@ -42,6 +42,13 @@ fun portalBody(rgb: ByteArray, w: Int, h: Int): Boolean {
 const val PORTAL_PURPLE = 0.04
 const val PORTAL_BRIGHT = 60
 
+/** 보라색 덩어리가 일그러짐만큼 큰지 ([area] = 실제 화면 px, [sc] = 배율). 12/25 접는 폰: 열린 것 10030~18870, 떠 있는 아이콘 3000 */
+fun portalBlobBig(area: Double, sc: Float) = area >= 3500.0 * sc * sc
+/** 두 화면의 보라색이 같은 자리인지 */
+fun portalBlobSame(a: Hit, b: Hit, sc: Float) = Math.abs(a.x - b.x) <= 30 * sc && Math.abs(a.y - b.y) <= 30 * sc
+/** 보라색 가운데를 눌러 안 열리면 몹에 가린 것 → 그다음에 누를 곳 (기준 화면 px) */
+val PORTAL_BLOB_OFF = listOf(0f to 0f, 30f to -45f, -30f to 45f)
+
 /** 포탈 앞에서 걸린 시간 (로그용). 도착한 때부터 셈 */
 class PortalClock {
     private var from = 0L; private var tap = 0L; private var open = 0L
