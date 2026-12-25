@@ -17,6 +17,26 @@ data class AutoT(var x: Int, var y: Int, var ms: Long, var key: String = "")
 data class HpEv(var pct: Int, var key: String, var on: Boolean = true)
 
 /**
+ * 지금 누를 HP 이벤트 고르기. 한꺼번에 여러 개에 걸리면 가장 낮은 % 하나만, 높은 것은 같이 쓴 것으로 침.
+ * 방금 누른 것보다 더 낮은 %(= 더 위험)면 재실행 대기를 기다리지 않고 바로 (Doo 12/25: 위험할 때 텔레포트·귀환 먼저)
+ */
+class HpGate {
+    /** 이벤트 % → 준비됨. 없으면 준비됨 */
+    private val armed = HashMap<Int, Boolean>()
+    private var lastAt = 0L
+    private var lastPct = 0
+
+    fun feed(t: Long, hp: Int, events: List<HpEv>, running: Boolean, cooldown: Long): HpEv? {
+        for (e in events) if (hp > e.pct + 10) armed[e.pct] = true
+        val due = events.filter { hp <= it.pct && armed[it.pct] != false }.minByOrNull { it.pct } ?: return null
+        if (!running || (t - lastAt < cooldown && due.pct >= lastPct)) return null
+        lastAt = t; lastPct = due.pct
+        events.filter { hp <= it.pct }.forEach { armed[it.pct] = false }
+        return due
+    }
+}
+
+/**
  * 색 감시 규칙 1개: 감시 지점 W(x,y) 의 색이 바뀌면 C(tx,ty) 터치
  *  ref == null  → 빨강 → 회색 판정 (HP바용)
  *  ref != null  → 스포이드로 저장한 기준색(0xRRGGBB)에서 벗어나면 터치

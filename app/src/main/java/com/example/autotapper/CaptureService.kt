@@ -47,9 +47,7 @@ class CaptureService : Service() {
     private var curW = 0
     private var curH = 0
     private val redSeen = HashMap<Int, Boolean>()
-    /** HP 이벤트별 준비 상태 (이벤트 % → 준비됨). 없으면 준비됨 */
-    private val hpArmed = HashMap<Int, Boolean>()
-    private var lastHpTap = 0L
+    private val hpGate = HpGate()
     private val miss = HashMap<Int, Int>()
     private val lastFired = HashMap<Int, Long>()
     private var lastUiWrite = 0L
@@ -163,9 +161,6 @@ class CaptureService : Service() {
         if (hpEvents.isEmpty() && !wantDebuff && !wantExp && !wantKeys) return
         val img = reader?.acquireLatestImage() ?: return  // 화면 변화가 없으면 새 프레임이 없음
         try {
-            if (wantDebuff) runCatching { startDebuff(img, p) }
-            if (wantExp) runCatching { startExp(img) }
-            if (wantKeys) runCatching { startKeys(img) }
             val plane = img.planes[0]
             val buf = plane.buffer
             val t = SystemClock.uptimeMillis()
@@ -178,19 +173,21 @@ class CaptureService : Service() {
                 if (pct == null) lines += "HP바: 못 찾음 (게임 화면 아래 HP바가 보이는지 확인)"
                 else {
                     lines += "HP $pct% · 이벤트 " + hpEvents.sortedByDescending { it.pct }.joinToString(" · ") { "${it.pct}%→${PKey.of(it.key)?.label ?: "키 없음"}" }
-                    for (e in hpEvents) if (pct > e.pct + 10) hpArmed[e.pct] = true
-                    val due = hpEvents.filter { pct <= it.pct && hpArmed[it.pct] != false }.minByOrNull { it.pct }
-                    if (p.running && due != null && t - lastHpTap >= p.colorCooldown) {
-                        lastHpTap = t
-                        hpEvents.filter { pct <= it.pct }.forEach { hpArmed[it.pct] = false }
+                    val due = hpGate.feed(t, pct, hpEvents, p.running, p.colorCooldown)
+                    if (due != null) {
                         val xy = KeyMap.resolve(this, due.key, -1, -1, "HP ${due.pct}% 이벤트")
                         if (xy != null) {
-                            TapService.instance?.triggerTaps(listOf(xy))
+                            TapService.instance?.triggerUrgent(xy)
                             ALog.i("❤ HP $pct% ≤ ${due.pct}% → ${PKey.of(due.key)?.label} 터치")
                         }
                     }
                 }
             }
+
+            // 디버프·경험치·키 찾기는 HP를 본 다음에 (화면 복사 때문에 HP 터치가 늦어지지 않게)
+            if (wantDebuff) runCatching { startDebuff(img, p) }
+            if (wantExp) runCatching { startExp(img) }
+            if (wantKeys) runCatching { startKeys(img) }
 
             if (t - lastUiWrite > 1000) {
                 p.lastColor = lines.joinToString("\n")

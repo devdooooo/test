@@ -33,6 +33,8 @@ class TapService : AccessibilityService() {
 
     companion object {
         @Volatile var instance: TapService? = null
+        /** HP 터치(50ms)가 끝날 때까지 다른 터치를 미루는 시간 */
+        private const val URGENT_MS = 120L
     }
 
     private val h = Handler(Looper.getMainLooper())          // 오토클릭 반복
@@ -140,7 +142,23 @@ class TapService : AccessibilityService() {
         return !km.isKeyguardLocked
     }
 
+    /** 이 시각까지는 HP 터치가 눌리는 중 → 다른 터치가 끼어들면 앞 터치가 취소되므로 잠깐 미룸 */
+    private var urgentUntil = 0L
+
+    /** HP 이벤트: 다른 터치보다 먼저 바로 누름 (텔레포트·귀환이 다른 터치에 취소되지 않게, Doo 12/25) */
+    fun triggerUrgent(at: Pair<Float, Float>) {
+        autoPausedUntil = maxOf(autoPausedUntil, SystemClock.uptimeMillis() + Prefs(this).tapGap + 500)
+        he.postAtFrontOfQueue {
+            urgentUntil = 0L
+            tap(at.first, at.second)
+            urgentUntil = SystemClock.uptimeMillis() + URGENT_MS
+        }
+        Feedback.fire(this)
+    }
+
     private fun tap(x: Float, y: Float) {
+        val left = urgentUntil - SystemClock.uptimeMillis()
+        if (left > 0) { he.postDelayed({ tap(x, y) }, left); return }
         if (!canTapNow()) return   // 홈 화면·다른 앱(세로)·꺼진 화면·잠금화면에서는 누르지 않음
         val path = Path().apply { moveTo(x, y) }
         val g = GestureDescription.Builder()
