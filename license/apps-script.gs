@@ -15,6 +15,7 @@
  *  - 체험턴: 인증 전 쓴 턴 수 (10이 되면 체험 끝) — 0으로 고치면 체험 다시
  *  - 총턴, 첫사용, 마지막사용, 버전: 자동 기록
  *  - 관리자: 체크한 기기만 앱에서 관리자 모드를 열 수 있음 (새 기기는 꺼짐). 칸이 없으면 맨 끝에 자동으로 생김
+ *  - 실행횟수: 요정사냥에서 시작 점검을 통과하고 사냥을 시작한 횟수 (한 번의 시작당 1회)
  *
  * 코드를 고친 뒤 다시 배포: [배포] → [배포 관리] → 연필(수정) → 버전 '새 버전' → [배포]  (주소 그대로)
  */
@@ -24,9 +25,12 @@ const TRIAL = 10;
 const SHEET = '사용자';
 const HEAD = ['기기코드', '상태', '만료일', '30일 연장', '체험턴', '총턴', '첫사용', '마지막사용', '버전', '메모'];
 const ADMIN = '관리자';
+const RUNS = '실행횟수';
 
 function setup() {
-  adminCol_(sheet_());
+  const sh = sheet_();
+  adminCol_(sh);
+  runCol_(sh);
   // '30일 연장' 체크용 트리거 (한 번만)
   if (!ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'onSheetEdit')) {
     ScriptApp.newTrigger('onSheetEdit').forSpreadsheet(SHEET_ID).onEdit().create();
@@ -50,16 +54,26 @@ function sheet_() {
   return sh;
 }
 
-/** '관리자' 칸 번호. 없으면 맨 끝에 체크칸으로 만듦 (다른 칸과 내용은 건드리지 않음) */
-function adminCol_(sh) {
+/** 이름으로 칸을 찾고 없으면 맨 끝에 만듦 (기존 칸과 내용은 그대로) */
+function extraCol_(sh, name) {
   const last = Math.max(sh.getLastColumn(), HEAD.length);
-  const i = sh.getRange(1, 1, 1, last).getValues()[0].findIndex(v => String(v).trim() === ADMIN);
+  const i = sh.getRange(1, 1, 1, last).getValues()[0].findIndex(v => String(v).trim() === name);
   if (i >= 0) return i + 1;
   const col = last + 1;
   if (sh.getMaxColumns() < col) sh.insertColumnsAfter(sh.getMaxColumns(), col - sh.getMaxColumns());
-  sh.getRange(1, col).setValue(ADMIN).setFontWeight('bold').setBackground('#e4f3ea');
-  sh.getRange(2, col, sh.getMaxRows() - 1, 1).insertCheckboxes();
+  const cells = sh.getRange(2, col, sh.getMaxRows() - 1, 1);
+  if (name === ADMIN) cells.insertCheckboxes();
+  else cells.clearDataValidations().setNumberFormat('0');
+  sh.getRange(1, col).setValue(name).setFontWeight('bold').setBackground('#e4f3ea');
   return col;
+}
+
+function adminCol_(sh) {
+  return extraCol_(sh, ADMIN);
+}
+
+function runCol_(sh) {
+  return extraCol_(sh, RUNS);
 }
 
 function doGet(e) {
@@ -91,6 +105,14 @@ function doGet(e) {
       total++;
       if (!licensed) trial++;
       sh.getRange(r, 5, 1, 2).setValues([[trial, total]]);
+    }
+    if (p.op === 'run' && p.app === 'elfats') {
+      try {
+        const cell = sh.getRange(r, runCol_(sh));
+        cell.setValue((Number(cell.getValue()) || 0) + 1);
+      } catch (err) {
+        console.error('실행횟수 기록 실패', err);
+      }
     }
     sh.getRange(r, 8, 1, 2).setValues([[now, p.v || row[8]]]);
     const admin = !blocked && sh.getRange(r, ac).getValue() === true;
