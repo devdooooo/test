@@ -33,6 +33,68 @@ data class Reading(
 object Screen {
     private const val SAMPLES = 60
 
+    @Volatile
+    var greyHp: Boolean = false
+        internal set
+
+    private fun greyLight(c: Int): Int {
+        val r = c shr 16 and 0xff
+        val g = c shr 8 and 0xff
+        val b = c and 0xff
+        if (maxOf(r, g, b) - minOf(r, g, b) > 24) return -1
+        return (r + g + b) / 3
+    }
+
+    /** 왼쪽은 비고 오른쪽은 찬 회색 HP 바 */
+    internal fun greyHpPct(
+        x0: Float, x1: Float, y0: Float, y1: Float,
+        s: Float, avg: (Int, Int) -> Int
+    ): Int? {
+        if (x1 <= x0 || s <= 0f) return null
+        var empty = 0
+        var filled = 0
+        var filledGb = 0
+        var filledBc = 0
+        var filledCd = 0
+        var unknown = 0
+        for (i in 0 until SAMPLES) {
+            val t = (i + 0.5f) / SAMPLES
+            val x = (x0 + (x1 - x0) * t).toInt()
+            val y = y0 + (y1 - y0) * t
+            val a = greyLight(avg(x, (y - 3f * s).toInt()))
+            val mid = avg(x, y.toInt())
+            val b = greyLight(mid)
+            val c = greyLight(avg(x, (y + 3f * s).toInt()))
+            val d = greyLight(avg(x, (y + 6f * s).toInt()))
+
+            when {
+                a in 140..235 && b in 100..185 &&
+                    c in 55..110 && d in 28..70 &&
+                    a - b >= 10 && b - c >= 30 -> {
+                    if (filled > 0) return null
+                    empty++
+                }
+                // 찬 칸은 밝기 범위로 판정하고 줄 차례는 전체 평균으로 확인
+                a in 15..100 && b in 36..105 &&
+                    c in 22..65 && d in 12..45 -> {
+                    filled++
+                    filledBc += b - c
+                    filledCd += c - d
+                    filledGb += (mid shr 8 and 0xff) - (mid and 0xff)
+                }
+                else -> {
+                    unknown++
+                    if (unknown > SAMPLES / 10) return null
+                }
+            }
+        }
+        if (filled == 0) return 0
+        if (filledBc < filled * 12 || filledCd < filled * 6) return null
+        // 어두워진 빈 바는 찬 칸과 밝기가 겹쳐도 초록과 파랑의 차이가 작음
+        if (filledGb < filled * 3) return null
+        return filled * 100 / (empty + filled)
+    }
+
     /** 전체 판독과 HP 단독 판독이 같은 계산을 씀 */
     private fun hpPct(w: Int, h: Int, p: Prefs, avg: (Int, Int) -> Int): Int {
         val hx0 = p.fx(Spot.HP_L) * w; val hx1 = p.fx(Spot.HP_R) * w
@@ -43,7 +105,13 @@ object Screen {
             val c = avg((hx0 + (hx1 - hx0) * t).toInt(), (hy0 + (hy1 - hy0) * t).toInt())
             if (isRed(c)) red++
         }
-        return red * 100 / SAMPLES
+        if (red != 0) {
+            greyHp = false
+            return red * 100 / SAMPLES
+        }
+        val grey = greyHpPct(hx0, hx1, hy0, hy1, Layout.of(w, h).s.toFloat(), avg)
+        greyHp = grey != null && grey > 0
+        return grey ?: 0
     }
 
     fun hp(img: Image, p: Prefs): Int {

@@ -629,7 +629,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val scr = Util.screenSize(svc)
         DLog.i("===== 시작 v${Updater.currentName(svc)} (빌드 ${Updater.currentCode(svc)}) 화면 ${scr.x}x${scr.y} · 키 " +
             Spot.values().filter { it.isAction }.joinToString(" ") { "${it.short}=${pr0.placeText(it)}" } +
-            " · HP귀환${pr0.hpReturn} 화살귀환${pr0.arrowMin} 심연${pr0.huntAbyss} 디버프${pr0.debuffMode} 소울${pr0.soulOn} 힐${pr0.healOn} 어스${pr0.partyOn}")
+            " · HP귀환${pr0.hpReturn} 화살귀환${pr0.arrowMin} 심연${pr0.huntAbyss} 디버프${pr0.debuffMode} 소울${pr0.soulOn} 힐${pr0.healOn} 어스${pr0.partyOn}" +
+            " 시간귀환${if (pr0.huntLoopOn) "${pr0.huntLoopMin}분" else "끔"}")
         if (pr0.fieldNotice) {
             p.fieldNotice = false
             throw Stop("이제 '필드' 사냥은 없어요. 축순 기억 목록 첫 줄을 던전 입구로 바꾸고, 앱의 사냥 설정에서 ATS 장소를 확인한 뒤 다시 시작해 주세요")

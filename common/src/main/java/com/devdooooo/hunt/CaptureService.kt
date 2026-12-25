@@ -83,6 +83,7 @@ class CaptureService : Service() {
         private val zones = ZoneMemory()
         private var keptAt = 0L
         val hpFeed = HpFeed()
+        val hpTrail = HpTrail()
         @Volatile var hpFast = false
     }
 
@@ -283,8 +284,12 @@ class CaptureService : Service() {
             if (hpFast && fresh.width > fresh.height && !heldCovered) {
                 try {
                     val hp = Screen.hp(fresh, Prefs(this))
+                    val grey = Screen.greyHp
                     heldHp = hp
-                    if (hpFast && !ReportActivity.covering()) hpFeed.add(at, hp)
+                    if (hpFast && !ReportActivity.covering()) {
+                        hpTrail.add(at, hp, grey)
+                        hpFeed.add(at, hp, grey)
+                    }
                 } catch (_: Exception) { }
             }
         }

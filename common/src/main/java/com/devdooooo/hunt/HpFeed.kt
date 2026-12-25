@@ -1,15 +1,15 @@
 package com.devdooooo.hunt
 
-data class HpRead(val at: Long, val hp: Int)
+data class HpRead(val at: Long, val hp: Int, val grey: Boolean = false)
 
 /** 캡처 스레드에서 넣고 사냥 쪽에서 한 번씩 꺼냄 */
 class HpFeed {
     private val items = ArrayDeque<HpRead>()
 
     @Synchronized
-    fun add(at: Long, hp: Int) {
+    fun add(at: Long, hp: Int, grey: Boolean = false) {
         if (items.size >= 64) items.removeFirst()
-        items.addLast(HpRead(at, hp))
+        items.addLast(HpRead(at, hp, grey))
     }
 
     @Synchronized

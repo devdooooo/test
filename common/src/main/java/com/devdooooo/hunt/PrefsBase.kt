@@ -115,10 +115,27 @@ abstract class PrefsBase(ctx: Context) {
     var attackQuietSec: Int get() = i("attackQuietSec", 60); set(v) = pi("attackQuietSec", v)
 
     /** 사냥 시간이 지나면 귀환하고 마을 준비부터 다시 시작 */
-    var huntLoopOn: Boolean get() = b("huntLoopOn", true); set(v) = pb("huntLoopOn", v)
+    var huntLoopOn: Boolean
+        get() = b("huntLoopOn", true)
+        set(v) {
+            val old = huntLoopOn
+            if (old == v) return
+            val min = huntLoopMin
+            pb("huntLoopOn", v)
+            val before = if (old) "${min}분" else "끔"
+            val after = if (v) "${min}분" else "끔"
+            DLog.i("설정: 시간마다 귀환 $before → $after")
+        }
+
     var huntLoopMin: Int
         get() = i("huntLoopMin", 20).coerceIn(1, 600)
-        set(v) = pi("huntLoopMin", v.coerceIn(1, 600))
+        set(v) {
+            val old = huntLoopMin
+            val next = v.coerceIn(1, 600)
+            if (old == next) return
+            pi("huntLoopMin", next)
+            DLog.i("설정: 시간마다 귀환 ${old}분 → ${next}분")
+        }
 
     var mpFull: Int get() = i("mpFull", 97); set(v) = pi("mpFull", v)
     var bookmarkTaps: Int get() = i("bookmarkTaps", 1); set(v) = pi("bookmarkTaps", v)

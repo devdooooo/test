@@ -529,6 +529,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         DLog.i("===== 시작 v${Updater.currentName(svc)} (빌드 ${Updater.currentCode(svc)}) 화면 ${scr.x}x${scr.y} · 키 " +
             Spot.values().filter { it.isAction }.joinToString(" ") { "${it.short}=${pr0.key(it).label}" } +
             " · 탭F${pr0.slotTab} MP귀환${pr0.mpReturn} HP귀환${pr0.hpReturn} 베르HP${pr0.berHp} 가득${pr0.mpFull} 심연${pr0.huntAbyss} 텔포${pr0.teleIdleSec}s/${pr0.teleMaxSec}s HP텔포${pr0.teleHpDrop}%" +
+            " 시간귀환${if (pr0.huntLoopOn) "${pr0.huntLoopMin}분" else "끔"}" +
             " · 파란물약 ${if (pr0.potionOn) "탭F${pr0.potionTab}" else "끔"}" +
             " · 구매: 축순 ${if (pr0.autoBuy) "${pr0.scrollMin}미만→${pr0.buyCount}" else "끔"} 순간이동 ${if (pr0.tpMagic) "마법" else if (pr0.tpOn) "${pr0.tpMin}미만→${pr0.tpKeep}" else "끔"} ${if (pr0.retClan) "혈맹귀환" else "귀환"} ${if (pr0.retOn) "${pr0.retMin}미만→${pr0.retKeep}" else "끔"}")
         var first = read()

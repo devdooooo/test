@@ -327,6 +327,60 @@ abstract class HunterBase(protected val svc: TapService) {
         protected set
 
     private val hpMeter = HpMeter()
+    private var previousHp: Int? = null
+    private var zeroAt: Long? = null
+    private var zeroTrail: String? = null
+    private var lastZeroShotAt: Long? = null
+    private var lastGreyShotAt: Long? = null
+    private var pendingHpShot: String? = null
+    private var pendingHpSeq = 0L
+    private var greyActive = false
+
+    private fun requestHpShot(tag: String, at: Long) {
+        val last = if (tag == "hp0") lastZeroShotAt else lastGreyShotAt
+        if (last != null && at - last < 30000L) return
+        pendingHpShot = tag
+        pendingHpSeq = CaptureService.seq
+        CaptureService.wantAt = realNow()
+    }
+
+    private fun noteHpRead(at: Long, hp: Int, grey: Boolean?) {
+        val tag = pendingHpShot
+        if (tag != null && CaptureService.seq != pendingHpSeq) {
+            pendingHpShot = null
+            if (tag == "hp0") lastZeroShotAt = at else lastGreyShotAt = at
+            DLog.shot(tag, force = true)
+        }
+
+        if (grey != null && grey != greyActive) {
+            greyActive = grey
+            if (grey) {
+                DLog.i("  HP 바가 회색으로 보임 → 회색으로 HP ${hp}% 읽음")
+                requestHpShot("hpgrey", at)
+            } else {
+                DLog.i("  HP 바 회색 판독 끝 → HP ${hp}% 읽음")
+            }
+        }
+
+        if (hp > 0) {
+            zeroAt = null
+            zeroTrail = null
+        } else if (zeroAt == null) {
+            zeroAt = at
+            zeroTrail = CaptureService.hpTrail.text(at)
+            if ((previousHp ?: 0) > 0) {
+                DLog.i("  HP 0% 직전 5초: $zeroTrail")
+                requestHpShot("hp0", at)
+            }
+        }
+        previousHp = hp
+    }
+
+    private fun logDeathHp(reason: String, at: Long) {
+        val trail = zeroTrail ?: CaptureService.hpTrail.text(zeroAt ?: at)
+        DLog.i("  $reason · HP 0% 직전 5초: $trail")
+    }
+
     private var lastFeedAt: Long? = null
     private var lastCheckAt: Long? = null
     private var lastFeedFrame = 0L
@@ -451,6 +505,7 @@ abstract class HunterBase(protected val svc: TapService) {
             lastFeedFrame = CaptureService.frameAt
             hpMeter.sample(s.at)?.let { DLog.i("  $it") }
 
+            if (s.at > countedAt) noteHpRead(s.at, s.hp, s.grey)
             val r = CaptureService.reading ?: continue
             // 전체 판독으로 이미 센 그림은 다시 세지 않음
             if (s.at <= countedAt) continue
@@ -465,6 +520,7 @@ abstract class HunterBase(protected val svc: TapService) {
             // 피드가 없는 시험과 캡처 지연 때만 전체 판독을 대신 사용
             if (r !== fallbackReading && (last == null || r.at > countedAt)) {
                 fallbackReading = r
+                if (r.at > countedAt) noteHpRead(r.at, r.hp, null)
                 countedAt = maxOf(countedAt, r.at)
                 return guard.check(now(), r, attack)
             }
@@ -617,6 +673,15 @@ abstract class HunterBase(protected val svc: TapService) {
         if (r.hp >= 10) hpSeen = true
         val t = now()
         if (!hpSeen) return
+        if (huntGuard == null) {
+            if (r.hp == 0 && zeroAt == null) {
+                zeroAt = r.at
+                zeroTrail = CaptureService.hpTrail.text(r.at)
+            } else if (r.hp > 0) {
+                zeroAt = null
+                zeroTrail = null
+            }
+        }
         // 창을 볼 때가 다가오면 새 화면에서 그 자리만 잘라 두게 함 (예전: 3초마다 보느라 화면 전체를 계속 복사)
         if (death.left(t, r.hp) <= DeathWatch.LEAD_MS) Cuts.need(Cuts.MENU, 2 * DeathWatch.LEAD_MS)
         if (!death.due(t, r.hp)) return
@@ -627,11 +692,32 @@ abstract class HunterBase(protected val svc: TapService) {
         val stale = CaptureService.frameAt > 0 && realNow() - CaptureService.frameAt > 3000
         when (death.feed(t, r.hp, r.mp, menu != null, r.zone != Zone.UNKNOWN && !(stale && r.mp == 0))) {
             DeathWatch.Act.NONE -> {}
-            DeathWatch.Act.DEAD -> throw Died("💀 캐릭터가 죽었어요")
+            DeathWatch.Act.DEAD -> {
+                logDeathHp("사망 확인", r.at)
+                throw Died("💀 캐릭터가 죽었어요")
+            }
             DeathWatch.Act.CLOSE -> if (menu != null) { DLog.i("  HP ${r.hp}%인데 리스타트 창이 열려 있음 → 창만 닫음"); tapHit(menu.cancel) }
             DeathWatch.Act.NO_WINDOW -> {
+                logDeathHp("리스타트 창 없음", r.at)
                 DLog.shot("dead", force = true)
                 if (moved) throw Stop("HP 바 위치가 달라져 HP를 못 읽어요. 게임 채팅창을 원래 크기로 줄여 주세요", fatal = true)
+                if (r.zone != Zone.SAFE) {
+                    setStatus("HP 0% · 리스타트 창 없음 → 귀환 누름")
+                    val pressed = try {
+                        pressBlindHome(once = true)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        DLog.i("  귀환을 못 누름: ${e.message}")
+                        emptyList()
+                    }
+                    val result = if (pressed.isEmpty()) {
+                        "⚠ 귀환을 못 눌렀어요. 캐릭터가 사냥터에 있을 수 있으니 바로 확인해 주세요"
+                    } else {
+                        "누른 버튼: ${pressed.joinToString(", ")}. 도착은 확인하지 못했으니 캐릭터 위치를 확인해 주세요"
+                    }
+                    throw Stop("HP가 0%인데 리스타트 창이 없어 멈췄어요.\n$result", fatal = true)
+                }
                 throw Stop("💀 HP가 0인데 리스타트 창이 안 보여서 멈췄어요. 게임 화면을 확인해 주세요", fatal = true)
             }
         }
@@ -657,28 +743,46 @@ abstract class HunterBase(protected val svc: TapService) {
     /** 화면을 못 볼 때, 정해 둔 귀환 버튼으로 못 돌아갔을 경우의 앱별 대비책. 누른 버튼 이름 또는 null */
     protected open suspend fun pressHomeBlind(): String? = null
 
+    /** 도착을 확인할 수 없을 때 귀환을 눌러 봄 */
+    private suspend fun pressBlindHome(once: Boolean): List<String> {
+        val pressed = ArrayList<String>()
+        val wasDying = dying
+        dying = true
+        try {
+            for (group in App.homeKeys) for (s in group) {
+                val ok = try { pressHome(s) }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: Danger) { true }
+                    catch (e: Exception) { DLog.i("  [${s.short}] 못 누름: ${e.message}"); false }
+                if (ok) {
+                    pressed += s.short
+                    delay(homeWaitMs)
+                    if (once) return pressed
+                    break
+                }
+            }
+            if (pressed.isEmpty()) pressHomeBlind()?.let {
+                pressed += it
+                delay(homeWaitMs)
+            }
+            return pressed
+        } finally {
+            dying = wasDying
+        }
+    }
+
     /**
      * 화면 공유가 끊겨 더는 볼 수 없음 → 사냥터에 서 있지 않게 귀환 버튼만 눌러 보고 멈춤.
      * 터치는 접근성이라 화면을 못 봐도 됨. 다만 도착했는지는 확인할 수 없음
      */
     private suspend fun stopBlind(r: Reading?): Nothing {
-        val pressed = ArrayList<String>()
-        dying = true   // 누르는 동안 감시를 쉼 (여기로 다시 들어오지 않게)
-        try {
-            DLog.i("📡 화면 공유 끊김 → 멈춤 · 마지막 판독 ${r?.text()}")
-            if (r?.zone != Zone.SAFE) {
-                setStatus("📡 화면 공유가 끊김 → 귀환 누름")
-                for (group in App.homeKeys) for (s in group) {
-                    val ok = try { pressHome(s) }
-                        catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                        catch (e: Danger) { true }   // 누른 뒤 기다리다가 굳은 화면의 HP를 보고 난 것
-                        catch (e: Exception) { DLog.i("  [${s.short}] 못 누름: ${e.message}"); false }
-                    if (ok) { pressed += s.short; delay(homeWaitMs); break }   // [시간 필요] 귀환하는 시간. 화면을 못 봐서 고정
-                }
-                // 정해 둔 귀환 버튼으로 못 눌렀으면 앱별 방법 (요정사냥은 늘 귀환 주문서 칸)
-                if (pressed.isEmpty()) pressHomeBlind()?.let { pressed += it; delay(homeWaitMs) }
-            }
-        } finally { dying = false }
+        DLog.i("📡 화면 공유 끊김 → 멈춤 · 마지막 판독 ${r?.text()}")
+        val pressed = if (r?.zone != Zone.SAFE) {
+            setStatus("📡 화면 공유가 끊김 → 귀환 누름")
+            pressBlindHome(once = false)
+        } else {
+            emptyList()
+        }
         throw Stop("📡 화면 공유가 끊겨서 멈췄어요. ▶ 를 누르면 다시 허용할 수 있어요\n" + when {
             r?.zone == Zone.SAFE -> "마지막으로 본 곳은 안전한 곳이었어요"
             pressed.isEmpty() -> "⚠ 귀환을 못 눌렀어요. 캐릭터가 사냥터에 있을 수 있으니 바로 확인해 주세요"

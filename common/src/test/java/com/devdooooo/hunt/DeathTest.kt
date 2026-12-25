@@ -12,7 +12,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** 사망 = HP 0 + 리스타트 창 두 번. 살아 있으면 창만 닫음. 창이 없으면 누르지 않고 멈춤 (Doo 12/23) */
+/** 사망은 HP 0과 리스타트 창으로 확인. 창이 없으면 안전존 밖에서 귀환 시도 */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w1040dp-h480dp-land-xxhdpi")
 class DeathTest {
@@ -21,11 +21,31 @@ class DeathTest {
         override suspend fun normalHome(n: Int) = false
         override fun outOfGame() = false
         val taps = ArrayList<String>()
+        var zone = Zone.NORMAL
+        var homeTaps = 0
+        var homeAvailable = true
+        override val homeWaitMs = 0L
+
+        override suspend fun pressHome(s: Spot): Boolean {
+            assertTrue(dying)
+            if (!homeAvailable) return false
+            homeTaps++
+            return true
+        }
+
+        override suspend fun pressHomeBlind(): String {
+            assertTrue(dying)
+            homeTaps++
+            return "시험 귀환"
+        }
+
+        fun watchingDeath() = dying
+
         /** 채팅창이 커서 HP 바가 다른 자리에 있음 */
         var moved = false
         override suspend fun hpBarShown() = moved
         override suspend fun pause(ms: Long) { SystemClock.sleep(ms); show() }
-        fun show() { CaptureService.reading = Reading(Zone.NORMAL, mp, hp, false) }
+        fun show() { CaptureService.reading = Reading(zone, mp, hp, false) }
         override fun noteQty(failed: Boolean, msg: String) {}
         override fun noteBuy(msg: String) {}
         override fun noteFail(msg: String, crops: List<android.graphics.Bitmap>) {}
@@ -50,10 +70,47 @@ class DeathTest {
 
     @Test fun deadNeedsBoth() {
         game(0, true).let { assertEquals("사망", it.watch(5)); assertTrue(it.taps.isEmpty()) }
-        // 창이 없으면 10초까지는 다시 확인, 그 뒤 누르지 않고 멈춤 (MP도 0이면 15초)
+        // 창이 없으면 10초까지 다시 확인하고 귀환 시도 (MP도 0이면 15초)
         game(0, false).let { assertEquals("계속", it.watch(9)); assertEquals("멈춤", it.watch(3)); assertTrue(it.taps.isEmpty()) }
         game(0, false, mp = 0).let { assertEquals("계속", it.watch(14)); assertEquals("멈춤", it.watch(3)) }
     }
+    @Test fun noWindowPressesHomeOnce() {
+        for (zone in listOf(Zone.NORMAL, Zone.COMBAT)) {
+            val g = game(0, false)
+            g.zone = zone
+            assertEquals("계속", g.watch(9))
+            assertEquals(0, g.homeTaps)
+            assertEquals("멈춤", g.watch(3))
+            assertEquals(1, g.homeTaps)
+            assertTrue(g.taps.isEmpty())
+            assertEquals(false, g.watchingDeath())
+        }
+    }
+
+    @Test fun noWindowSkipsHomeInSafeZone() {
+        val g = game(0, false)
+        g.zone = Zone.SAFE
+        assertEquals("멈춤", g.watch(12))
+        assertEquals(0, g.homeTaps)
+        assertTrue(g.taps.isEmpty())
+    }
+
+    @Test fun noWindowUsesFallbackOnce() {
+        val g = game(0, false)
+        g.homeAvailable = false
+        assertEquals("멈춤", g.watch(12))
+        assertEquals(1, g.homeTaps)
+        assertEquals(false, g.watchingDeath())
+    }
+
+    @Test fun movedBarDoesNotPressHome() {
+        val g = game(0, true)
+        g.moved = true
+        assertEquals("멈춤", g.watch(12))
+        assertEquals(0, g.homeTaps)
+        assertTrue(g.taps.isEmpty())
+    }
+
     @Test fun aliveOnlyClosesWindow() {
         game(100, true).let { assertEquals("계속", it.watch(10)); assertEquals(listOf("Cancel"), it.taps) }
         game(100, false).let { assertEquals("계속", it.watch(30)); assertTrue(it.taps.isEmpty()) }
