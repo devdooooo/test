@@ -1139,9 +1139,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             if (if (dg <= 1) pickOption(dg == 1) else pickShadow(dg - 2)) {
                 // 선택지를 누른 게 씹혔으면(다음 글이 안 나오고 목록이 그대로) 바로 한 번 더 — 예전엔 5초 기다린 뒤 마커 자리를 누름
                 if (dg <= 1 && !waitImage("OPT_STEP", 1000) && seen(if (dg == 1) "OPT_ABYSS" else "OPT_LAND")) { DLog.i("  선택지 창이 그대로 → 다시 고름"); pickOption(dg == 1) }
-                if (dg >= 2 && !waitImage("OPT_STEP", 1000) && seen("SHADOW_HDR")) { DLog.i("  그림자 신전 목록이 그대로 → 다시 고름"); pickShadow(dg - 2) }
+                if (dg >= 2 && !waitImage("OPT_STEP", 1000) && seen("SHADOW_HDR")) {
+                    DLog.i("  그림자 신전 목록이 그대로 → 다시 고름")
+                    if (!pickShadow(dg - 2, scroll = false)) return@repeat
+                }
                 setStatus("${turn + 1}사이클 · 발을 내딛는다")
-                click(Spot.OPT_STEP, 4000, 0)
+                click(Spot.OPT_STEP, if (dg >= 2) 1500 else 4000, 0)
                 portalClock.text(now())?.let { DLog.i("  $it") }
                 // ATS 시작 버튼을 눌러서 'ATS 남은시간' 글자가 뜨면 ATS 사냥터에 들어온 것 (대기 PK 때문에 최대한 빨리)
                 confirmStep(450)
@@ -1214,6 +1217,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         var taps = 0; var misses = 0; var okBefore = false; var first = true
         var prev: PFrame? = null
         var lastBlob: Hit? = null; var blobTaps = 0
+        var lastBlobSeq = CaptureService.seq
         try {
             while (now() < end && taps < 3) {
                 val f = portalFrame(if (prev == null) 0 else 150, useNow = first); first = false
@@ -1223,9 +1227,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     prev?.img?.release(); prev = null; okBefore = false
                     // 도착 직후엔 이전 화면·이름표 없는 화면이 잠깐 올 수 있음 → 1.5초는 더 봄
                     // 이름표가 흐려 안 읽혀도 커다란 보라색 일그러짐이 두 화면 이어서 같은 자리면 바로 누름 (예전: 1.5초 넘게 이름표를 찾은 뒤에야 색으로 찾음)
+                    val blobSeq = CaptureService.seq
                     val b = withContext(Dispatchers.Default) { Vision.portalBlobs(svc, true) }.firstOrNull { !onScreenIcon(it) && portalBlobBig(it.score, Vision.scale) }
-                    val pb = lastBlob; lastBlob = b
-                    if (b != null && pb != null && portalBlobSame(pb, b, Vision.scale)) {
+                    val pb = lastBlob
+                    val fresh = blobSeq != lastBlobSeq
+                    lastBlob = b; lastBlobSeq = CaptureService.seq
+                    if (fresh && b != null && pb != null && portalBlobSame(pb, b, Vision.scale)) {
                         val (ox, oy) = PORTAL_BLOB_OFF[blobTaps % PORTAL_BLOB_OFF.size]
                         val x = b.x + ox * Vision.scale; val y = b.y + oy * Vision.scale
                         blobTaps++; taps++; portalLabelSeen = true; portalClock.tapped(now())
@@ -1238,6 +1245,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     if (++misses >= 3 && now() - t0 > 1500) { DLog.i("  이름표 못 찾음 (${Vision.last["LABEL"]})"); break }
                     continue
                 }
+                lastBlob = null
                 portalLabelSeen = true
                 val p0 = prev; prev = f
                 if (p0 == null && !f.clear) continue
@@ -1323,21 +1331,23 @@ class Hunter(svc: TapService) : HunterBase(svc) {
      * 제목과 세 줄이 줄 간격대로 다 보이고, 제목이나 '그림자 신전:심연' 글자가 제자리에 있을 때만 누름. 아니면 다시 읽음.
      * 고를 줄이 두 번 이어서 흰색이면 고를 수 없는 것 → 다른 줄을 누르지 않고 그만둠 ([pickWhy])
      */
-    private suspend fun pickShadow(idx: Int): Boolean {
+    private suspend fun pickShadow(idx: Int, scroll: Boolean = true): Boolean {
         val name = Prefs.PORTAL_DUNGEONS[idx + 2]
         val whiteWhy = "'$name' 줄이 흰색이라 고를 수 없어요. 오늘 이용 시간이나 레벨을 확인해 주세요"
-        val end = now() + 4000
-        var bars = 0; var barAt = 0L; var white = 0; var lastY = Float.NaN
-        // 목록은 처음에 늘 위쪽이 보임 → 읽어 보지 않고 바로 맨 아래로
+        val end = now() + 2500
+        var bars = 0; var barAt = now(); var white = 0; var lastY = Float.NaN
+        // 처음에는 바로 맨 아래로, 다시 고를 때는 현재 목록부터 확인
         fun toBottom() {
             val (x, y) = Vision.toDev(ShadowMenu.BAR_X, ShadowMenu.BAR_Y)
             DLog.i("  목록 맨 아래로: 스크롤바 누름 (%.0f,%.0f)".format(x, y))
             svc.tap(x, y); bars++; barAt = now()
         }
         var seq = CaptureService.seq
-        toBottom()
+        var lastSeq = seq
+        if (scroll) toBottom()
         while (now() < end) {
             nextFrame(seq); seq = CaptureService.seq
+            val fresh = seq != lastSeq
             var hs: List<Hit> = emptyList(); var ay: List<Float> = emptyList()
             val (ls, at) = withContext(Dispatchers.Default) {
                 hs = Vision.findAll(svc, "SHADOW_HDR")
@@ -1361,8 +1371,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             }
             // 목록이 아직 움직이는 중이면 엉뚱한 줄이 눌림 → 맨 아래 자리에 있거나, 두 번 같은 자리일 때만
             val bottom = t?.get(3) ?: (g!![3].y + at.second)
-            val still = ShadowMenu.atEnd(Vision.toCanon(0f, bottom).second) || kotlin.math.abs(bottom - lastY) <= 3 * sc
-            lastY = bottom
+            val still = ShadowMenu.still(Vision.toCanon(0f, bottom).second, bottom, lastY, fresh, sc)
+            lastY = bottom; lastSeq = CaptureService.seq
             if (!still) continue
             val x: Float; val y: Float; val on: Boolean
             if (t != null) {

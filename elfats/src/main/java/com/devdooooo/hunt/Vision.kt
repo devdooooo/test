@@ -66,7 +66,7 @@ object Vision : VisionBase() {
     fun wideLabels(ctx: Context): List<Hit> {
         val all = portalLabels(ctx, wide = true)
         if (!fold || all.isEmpty()) return all
-        val img = colorCanon(ctx) ?: return all
+        val img = colorCanon(ctx) ?: return emptyList()
         val ok = all.filter { l ->
             val (x, y) = toCanon(l.left, l.top)
             val x0 = Math.round(x + PT_OFF_X) - 94; val y0 = Math.round(y + PT_OFF_Y) - 114

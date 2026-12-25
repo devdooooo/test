@@ -30,6 +30,10 @@ object ShadowMenu {
     private const val END_Y = 545f
     fun atEnd(y: Float) = abs(y - END_Y) <= 6f
 
+    /** 맨 아래는 한 화면으로 충분하고, 그 외에는 서로 다른 두 화면에서 같은 자리여야 함 */
+    fun still(bottomCanon: Float, bottom: Float, last: Float, fresh: Boolean, sc: Float) =
+        atEnd(bottomCanon) || (fresh && abs(bottom - last) <= 3 * sc)
+
     /** 그림([px] = ARGB, [w]×[h])의 글자 줄들 (위→아래). [sc] = 기준 화면 대비 배율 */
     fun lines(px: IntArray, w: Int, h: Int, sc: Float): List<Line> {
         // (일그러짐 대화의 노란 글씨는 연한 노랑 ≈ RGB(190,190,155) — 예전 기준 R-B≥60은 너무 빡빡했음, v0.33.0 녹화)

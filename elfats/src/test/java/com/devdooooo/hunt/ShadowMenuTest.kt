@@ -115,12 +115,26 @@ class ShadowMenuTest {
         assertFalse(portalBody(ByteArray(94 * 114 * 3) { if (it % 3 == 1) 25 else 45 }, 94, 114))   // 보랏빛이라도 어두운 바닥
     }
 
-    /** 접는 폰(2176x1812, 배율 1.511, 위 여백 90) 리포트의 높이로: 맨 아래까지 내린 자리만 바로 누름 */
+    /** 접는 폰의 실제 좌표 변환으로 스크롤바와 심연 줄 위치 확인 */
     @Test fun endOfListPosition() {
-        fun c(y: Float) = (y - 90) / 1.511f
-        assertTrue(ShadowMenu.atEnd(c(912f))); assertTrue(ShadowMenu.atEnd(c(915f)))
-        assertFalse(ShadowMenu.atEnd(c(873f))); assertFalse(ShadowMenu.atEnd(c(991f)))
+        val m = Layout.of(2176, 1812)
+        assertTrue(kotlin.math.abs(m.x(ShadowMenu.BAR_X) - 648f) <= 2f)
+        assertTrue(kotlin.math.abs(m.y(ShadowMenu.BAR_Y) - 948f) <= 2f)
+        assertTrue(ShadowMenu.atEnd(m.cy(912f))); assertTrue(ShadowMenu.atEnd(m.cy(915f)))
+        assertFalse(ShadowMenu.atEnd(m.cy(873f))); assertFalse(ShadowMenu.atEnd(m.cy(991f)))
         assertTrue(ShadowMenu.BAR_Y < 586 - 10)   // 동그라미(화살표)는 누르지 않음
+    }
+
+    @Test fun shadowRowsStill() {
+        val m = Layout.of(2176, 1812)
+        // 맨 아래가 아니면 서로 다른 두 화면에서 같은 자리일 때만
+        assertFalse(ShadowMenu.still(m.cy(991f), 991f, 991f, false, m.s))
+        assertTrue(ShadowMenu.still(m.cy(991f), 991f, 991f, true, m.s))
+        assertFalse(ShadowMenu.still(m.cy(991f), 991f, 980f, true, m.s))
+        assertFalse(ShadowMenu.still(m.cy(991f), 991f, Float.NaN, true, m.s))
+        // 맨 아래는 이전 위치나 화면 갱신 여부와 무관하게 바로 인정
+        assertTrue(ShadowMenu.still(m.cy(912f), 912f, Float.NaN, false, m.s))
+        assertTrue(ShadowMenu.still(m.cy(912f), 912f, 991f, true, m.s))
     }
 
     @Test fun bigPurpleOnly() {
