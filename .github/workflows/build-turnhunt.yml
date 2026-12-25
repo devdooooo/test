@@ -52,7 +52,7 @@ jobs:
       - name: Report build errors
         if: failure()
         run: |
-          grep -E "^e: |error:|What went wrong" -A2 build.log | head -40 | while IFS= read -r l; do echo "::error::$l"; done
+          grep -E "^e: |error:|What went wrong|Test > .* FAILED" -A2 build.log | head -40 | while IFS= read -r l; do echo "::error::$l"; done
       - name: Rename APK
         run: cp turnhunt/build/outputs/apk/release/turnhunt-release.apk TurnHunt.apk
       # 배포 중인 앱 위에 업데이트가 되는지 (서명·패키지·아이콘·접근성 이름·권한·빌드 번호). 다르면 여기서 멈춰 릴리즈되지 않음
