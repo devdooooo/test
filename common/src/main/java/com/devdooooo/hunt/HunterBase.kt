@@ -47,6 +47,223 @@ abstract class HunterBase(protected val svc: TapService) {
     protected fun realNow() = SystemClock.uptimeMillis()
 
     protected val normalStay = NormalStay()
+    protected val check = RoundCheck()
+    private var debugActive = false
+    private var debugRecording = false
+    private var debugRecordAt = 0L
+    private var debugRecordStartedAt = 0L
+    private var debugRecordDetail = ""
+    private var debugHuntAt: Long? = null
+    private var debugHuntDone = 0L
+    private var debugTele: Pair<Boolean?, String>? = null
+    private var debugTeleAt = 0L
+    private var debugTeleCompare: (() -> Boolean?)? = null
+    private val debugSouls = mutableListOf<Pair<Long, Int>>()
+
+    protected fun mark(func: Func, ok: Boolean?, detail: String = "") {
+        if (!debugActive || !p.debugNow) return
+        check.note(func, ok, detail)
+        val label = when (ok) {
+            true -> Mark.OK.label
+            false -> Mark.FAIL.label
+            null -> Mark.UNSURE.label
+        }
+        val suffix = if (detail.isBlank()) "" else " · $detail"
+        DLog.i("  [점검] ${func.label} $label$suffix")
+    }
+
+    protected suspend fun debugRoundStart() {
+        if (debugActive || !p.debugNow) return
+        check.reset()
+        debugActive = true
+        debugRecording = false
+        debugRecordAt = 0L
+        debugRecordStartedAt = 0L
+        debugRecordDetail = ""
+        debugTeleCompare = null
+        debugHuntAt = null
+        debugHuntDone = 0L
+        debugTele = null
+        debugSouls.clear()
+        try {
+            if (Recorder.armed) {
+                debugRecordDetail = "사용자 녹화 유지"
+                return
+            }
+            val until = realNow() + 3000L
+            while (Recorder.on && !Recorder.armed && realNow() < until) {
+                delay(minOf(100L, (until - realNow()).coerceAtLeast(1L)))
+            }
+            currentCoroutineContext().ensureActive()
+            when {
+                Recorder.armed -> debugRecordDetail = "사용자 녹화 유지"
+                Recorder.on -> debugRecordDetail = "이전 녹화 종료 대기 초과"
+                svc.filesDir.usableSpace < 3L * 1024 * 1024 * 1024 ->
+                    debugRecordDetail = "저장 공간 3GB 미만 · 녹화 건너뜀"
+                !p.debugNow -> debugRecordDetail = "디버그 모드 꺼짐"
+                else -> {
+                    debugRecordAt = System.currentTimeMillis()
+                    Recorder.start(svc)
+                    debugRecordStartedAt = Recorder.startedAt
+                    debugRecording = true
+                    DLog.i("  [점검] ${turn + 1}판 녹화 시작")
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            debugRecordDetail = "녹화 시작 실패 · ${e.message.orEmpty()}"
+        } finally {
+            if (debugRecordDetail.isNotBlank()) {
+                DLog.i("  [점검] $debugRecordDetail")
+            }
+        }
+    }
+
+    protected fun debugHuntStart() {
+        if (debugActive && debugHuntAt == null) debugHuntAt = realNow()
+    }
+
+    protected fun debugHuntEnd() {
+        debugTelePendingEnd()
+        val start = debugHuntAt ?: return
+        debugHuntDone += (realNow() - start).coerceAtLeast(0L)
+        debugHuntAt = null
+        debugSoulRead(null, finish = true)
+        debugTeleEnd()
+    }
+
+    protected fun debugSoulPressed(mp: Int, at: Long) {
+        if (!debugActive || !p.debugNow) return
+        debugSouls.add(at to mp)
+    }
+
+    protected fun debugSoulRead(mp: Int?, finish: Boolean = false) {
+        if (debugSouls.isEmpty()) return
+        val time = realNow()
+        val iter = debugSouls.iterator()
+        while (iter.hasNext()) {
+            val (at, before) = iter.next()
+            val elapsed = time - at
+            if (elapsed in 0L..6000L && before in 0..100 &&
+                mp != null && mp in 0..100 && mp >= before + 5
+            ) {
+                mark(Func.SOUL, true, "MP $before% → $mp%")
+                iter.remove()
+            } else if (finish || elapsed > 6000L) {
+                mark(Func.SOUL, null, "MP $before% · 6초 안에 증가 확인 못 함")
+                iter.remove()
+            }
+        }
+    }
+
+    protected suspend fun debugPressTele(act: suspend () -> Boolean): Boolean {
+        if (!p.debugNow || !debugActive) return act()
+        val before = Vision.scene()
+        if (!act()) return false
+        debugTelePendingEnd()
+        debugTeleAt = realNow()
+        debugTeleCompare = {
+            val after = Vision.scene()
+            if (before == null || after == null) {
+                null
+            } else {
+                val same = sameness(before, after)
+                when {
+                    same < 0.35f -> true
+                    same >= 0.7f -> false
+                    else -> null
+                }
+            }
+        }
+        return true
+    }
+
+    protected fun debugTeleSeen() {
+        val compare = debugTeleCompare ?: return
+        if (!p.debugNow || !debugActive) {
+            debugTeleCompare = null
+            return
+        }
+        if (realNow() - debugTeleAt < 1200L) return
+        debugTeleCompare = null
+        mark(Func.TELE, compare(), "텔레포트 전후 화면 비교")
+    }
+
+    private fun debugTelePendingEnd() {
+        if (debugTeleCompare == null) return
+        debugTeleCompare = null
+        mark(Func.TELE, null, "텔레포트 후 화면 확인 못 함")
+    }
+
+    protected fun debugTeleEnd() {
+        val result = debugTele ?: return
+        debugTele = null
+        mark(Func.TELE, result.first, result.second)
+    }
+
+    protected suspend fun debugHome(action: suspend () -> Unit) {
+        try {
+            action()
+        } catch (e: Stop) {
+            if (!e.done) mark(Func.HOME, false, e.msg)
+            throw e
+        }
+        if (!debugActive || !p.debugNow) return
+        val safe = CaptureService.reading?.zone == Zone.SAFE
+        mark(Func.HOME, if (safe) true else null, if (safe) "안전존" else "안전존 확인 못 함")
+    }
+
+    protected fun debugRoundEnd(turn: Int, huntMs: Long) {
+        finishDebugRound(turn, huntMs, false)
+    }
+
+    protected fun debugRoundInterrupted() {
+        if (!debugActive) return
+        debugHuntEnd()
+        finishDebugRound(turn + 1, debugHuntDone, true)
+    }
+
+    private fun finishDebugRound(number: Int, huntMs: Long, interrupted: Boolean) {
+        if (!debugActive) return
+        debugHuntEnd()
+        debugActive = false
+        try {
+            if (interrupted && !check.hasMarks) return
+            val round = check.result(number)
+            val detail = listOfNotNull(
+                "중간에 멈춤".takeIf { interrupted },
+                debugRecordDetail.takeIf { it.isNotBlank() }
+            ).joinToString(" · ")
+            val recording = if (debugRecording) {
+                val name = if (Recorder.on && Recorder.startedAt == debugRecordStartedAt) {
+                    Recorder.currentName
+                } else {
+                    Recorder.lastFile?.takeIf { it.lastModified() > debugRecordAt }?.name
+                }
+                name ?: "파일 이름 확인 못 함"
+            } else ""
+            DebugRuns.add(svc, round, huntMs, recording, detail)
+            DLog.i("  [점검] ${number}판 $detail\n${round.table()}")
+            setStatus(round.short())
+        } catch (e: Exception) {
+            DLog.i("  [점검] 결과 처리 실패 · ${e.message.orEmpty()}")
+        } finally {
+            check.reset()
+            debugSouls.clear()
+            debugTele = null
+            if (debugRecording && !Recorder.armed && Recorder.on &&
+                Recorder.startedAt == debugRecordStartedAt
+            ) {
+                runCatching { Recorder.stop() }.onFailure {
+                    DLog.i("  [점검] 녹화 종료 실패 · ${it.message.orEmpty()}")
+                }
+            }
+            debugRecording = false
+        }
+    }
+
+    protected val strayNormal = StrayNormal()
     protected val teleGate = TeleGate()
     protected var homing = false
     protected var searching = false
@@ -57,6 +274,284 @@ abstract class HunterBase(protected val svc: TapService) {
     private var townHomeAt = -60_000L
     private var errorWait = false
     protected var normalUsedInn = false
+
+    private val rejoinLimit = RejoinLimit()
+    private var deviceSuspected = false
+    private var deviceCheckedAt = -1L
+    private var deviceCheckCount = 0
+    private var pipRetryAt = 0L
+
+    internal var rejoinPip: () -> android.graphics.Rect? = { svc.pipBox() }
+    internal var rejoinPopup: (Boolean) -> RejoinPlan.Hit? = { RejoinEye.popup(svc, it) }
+    internal var rejoinSlots: () -> org.opencv.core.Mat? = { RejoinEye.slots(svc) }
+    internal var rejoinBig: (android.graphics.Rect) -> RejoinPlan.Hit? = {
+        RejoinEye.big(svc, it)
+    }
+    internal var rejoinLook:
+        suspend (org.opencv.core.Mat?, Boolean, Boolean) -> RejoinPlan.Look =
+        { slots, searchList, listExpected ->
+            RejoinEye.look(svc, slots, searchList, listExpected)
+        }
+    internal var rejoinTap: (Float, Float) -> Unit = { x, y -> svc.tapPurple(x, y) }
+    internal var rejoinSwipe: (Float, Float, Float, Float) -> Unit =
+        { x1, y1, x2, y2 -> svc.swipePurple(x1, y1, x2, y2) }
+
+    protected open fun afterRejoin() {}
+
+    private fun rejoinBlocked() =
+        outOfGame() || ReportActivity.covering() || !svc.canTapPurple()
+
+    private fun requireRejoinCapture() {
+        if (!CaptureService.active) {
+            throw Stop("화면 녹화가 꺼졌어요. ▶ 를 다시 눌러 녹화를 허용해 주세요", fatal = true)
+        }
+    }
+
+    private suspend fun pressRejoin(hit: RejoinPlan.Hit): Boolean {
+        currentCoroutineContext().ensureActive()
+        requireRejoinCapture()
+        if (rejoinBlocked()) return false
+        rejoinTap(hit.x, hit.y)
+        return true
+    }
+
+    private suspend fun expandPurple(): Boolean {
+        if (realNow() < pipRetryAt) return false
+        repeat(3) { attempt ->
+            currentCoroutineContext().ensureActive()
+            requireRejoinCapture()
+            if (rejoinBlocked()) return false
+            val box = rejoinPip() ?: return true
+            val started = realNow()
+            CaptureService.wantAt = started
+            if (!pressRejoin(RejoinPlan.Hit(box.exactCenterX(), box.exactCenterY()))) return false
+            delay(600L)
+            requireRejoinCapture()
+            if (rejoinBlocked()) return false
+            val current = rejoinPip()
+            if (current == null) {
+                DLog.i("  작은 창 → 크게")
+                return true
+            }
+            CaptureService.wantAt = realNow()
+            val big = withContext(Dispatchers.Default) { rejoinBig(current) }
+            if (big != null && rejoinPip() == current && pressRejoin(big)) {
+                delay(600L)
+                requireRejoinCapture()
+                if (rejoinBlocked()) return false
+                if (rejoinPip() == null) {
+                    DLog.i("  작은 창 → 크게")
+                    return true
+                }
+            }
+            if (attempt < 2) delay((2_000L - (realNow() - started)).coerceAtLeast(0L))
+        }
+        pipRetryAt = realNow() + 10_000L
+        return false
+    }
+
+    protected suspend fun checkOtherDevice() {
+        if (outOfGame() || ReportActivity.covering()) {
+            deviceSuspected = false
+            return
+        }
+        val reading = CaptureService.reading
+        val suspect = reading == null || reading.hp <= 3 ||
+            (CaptureService.frameAt > 0L && CaptureService.idleMs() > 3_000L)
+        if (!suspect) {
+            deviceSuspected = false
+            return
+        }
+
+        val at = realNow()
+        CaptureService.wantAt = at
+        if (deviceSuspected && at - deviceCheckedAt < 1_000L) return
+        if (!deviceSuspected) deviceCheckCount = 0
+        deviceSuspected = true
+        deviceCheckedAt = at
+        requireRejoinCapture()
+        if (rejoinBlocked()) return
+
+        if (rejoinPip() != null) {
+            if (!expandPurple()) return
+            delay(500L)
+            if (rejoinBlocked() || rejoinPip() != null) return
+        }
+
+        if (CaptureService.bmp == null) return
+        deviceCheckCount = (deviceCheckCount + 1) % 5
+        val full = deviceCheckCount == 0
+        val popup = withContext(Dispatchers.Default) { rejoinPopup(full) }
+        if (popup == null || rejoinBlocked() || rejoinPip() != null) return
+        if (!p.rejoinOn) {
+            throw Stop(
+                "📱 다른 기기에서 퍼플온을 쓰고 있어서 멈췄어요. 다시 접속하려면 설정에서 재접속을 켜 주세요.",
+                fatal = true
+            )
+        }
+        if (!rejoinLimit.take(realNow())) {
+            throw Stop("📱 30분 안에 5번 다시 접속해서 멈췄어요.", fatal = true)
+        }
+        runRejoin()
+    }
+
+    private suspend fun runRejoin() {
+        val started = realNow()
+        val original = status
+        val plan = RejoinPlan()
+        var slots: org.opencv.core.Mat? = null
+        var elapsed = 0L
+        var previous = started
+        var blockedBefore = false
+        var lastSecond = -1L
+        var listExpected = false
+        var cardAt = -10_000L
+
+        try {
+            DLog.shot("other_device", force = true)
+            noteFail("📱 다른 기기에서 퍼플온 이용 중. 1분 뒤 다시 접속합니다.")
+
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                requireRejoinCapture()
+                val tick = realNow()
+                val blocked = rejoinBlocked()
+                if (!blocked && !blockedBefore) elapsed += tick - previous
+                previous = tick
+                blockedBefore = blocked
+
+                if (blocked) {
+                    plan.interrupted()
+                    delay(500L)
+                    continue
+                }
+
+                CaptureService.wantAt = tick
+                val second = elapsed / 1_000L
+                if (second != lastSecond) {
+                    lastSecond = second
+                    if (elapsed < 60_000L) {
+                        setStatus("📱 다시 접속까지 ${60L - second}초")
+                    } else {
+                        setStatus("📱 다시 접속 중 ${maxOf(0L, 150L - second)}초 남음")
+                    }
+                }
+
+                val pip = rejoinPip()
+                var look = if (pip != null) {
+                    RejoinPlan.Look(pip = true)
+                } else {
+                    withContext(Dispatchers.Default) {
+                        rejoinLook(slots, elapsed >= 60_000L, listExpected)
+                    }
+                }
+
+                if (rejoinBlocked()) {
+                    blockedBefore = true
+                    plan.interrupted()
+                    delay(500L)
+                    continue
+                }
+
+                if (look.popup != null && slots == null && rejoinPip() == null) {
+                    val part = withContext(Dispatchers.Default) { rejoinSlots() }
+                    if (rejoinPip() == null && !rejoinBlocked()) {
+                        slots = part
+                    } else {
+                        part?.release()
+                        delay(500L)
+                        continue
+                    }
+                }
+
+                val t = elapsed + (realNow() - tick)
+                // 카드 선택 후에는 사망 화면도 게임으로 인정
+                if (cardAt >= 0L && t - cardAt >= 5_000L &&
+                    look.popup == null && look.use == null &&
+                    look.card == null && !look.pip
+                ) {
+                    val reading = CaptureService.reading
+                    if (reading != null && reading.zone != Zone.UNKNOWN && reading.zoneSeen) {
+                        look = look.copy(game = true, list = false)
+                    }
+                }
+                val act = plan.next(look, t)
+                currentCoroutineContext().ensureActive()
+                requireRejoinCapture()
+
+                when (act) {
+                    RejoinPlan.Act.BIG -> expandPurple()
+                    RejoinPlan.Act.OK -> {
+                        if (slots == null) {
+                            throw Stop("📱 단축칸을 읽지 못해 다시 접속하지 못했어요.", fatal = true)
+                        }
+                        if (rejoinPip() == null && pressRejoin(requireNotNull(look.popup))) {
+                            listExpected = true
+                        }
+                    }
+                    RejoinPlan.Act.USE -> {
+                        if (rejoinPip() == null && pressRejoin(requireNotNull(look.use))) {
+                            listExpected = true
+                        }
+                    }
+                    RejoinPlan.Act.CARD -> {
+                        if (rejoinPip() == null && pressRejoin(requireNotNull(look.card))) {
+                            cardAt = t
+                            listExpected = false
+                        }
+                    }
+                    RejoinPlan.Act.SCROLL -> {
+                        if (!rejoinBlocked() && rejoinPip() == null) {
+                            val screen = Util.screenSize(svc)
+                            val x = screen.x * 0.5f
+                            val top = screen.y * 0.30f
+                            val bottom = screen.y * 0.75f
+                            if (plan.scrollCount <= 3) {
+                                rejoinSwipe(x, bottom, x, top)
+                            } else {
+                                rejoinSwipe(x, top, x, bottom)
+                            }
+                        }
+                    }
+                    RejoinPlan.Act.WAIT -> {
+                        if (cardAt >= 0L && t - cardAt >= 8_000L && !look.game) {
+                            listExpected = true
+                        }
+                    }
+                    RejoinPlan.Act.DONE -> {
+                        if (rejoinBlocked() || rejoinPip() != null) {
+                            plan.interrupted()
+                            delay(500L)
+                            continue
+                        }
+                        DLog.i("  📱 퍼플온 다시 접속 완료")
+                        setStatus(original)
+                        resetHp()
+                        death.reset()
+                        val old = CaptureService.reading
+                        val until = realNow() + 1_500L
+                        while (realNow() < until) {
+                            requireRejoinCapture()
+                            CaptureService.wantAt = realNow()
+                            val fresh = CaptureService.reading
+                            if (fresh != null && fresh !== old) break
+                            delay(100L)
+                        }
+                        awayMs += realNow() - started
+                        deviceSuspected = false
+                        afterRejoin()
+                        return
+                    }
+                    RejoinPlan.Act.FAIL -> {
+                        throw Stop("📱 퍼플온에 다시 접속하지 못했어요. 화면을 확인해 주세요.", fatal = true)
+                    }
+                }
+                delay((500L - (realNow() - tick)).coerceAtLeast(1L))
+            }
+        } finally {
+            slots?.release()
+        }
+    }
 
     /** 귀환 직후에도 마을 안 전투존이면 한 번만 더 */
     protected suspend fun leaveTownCombat(press: suspend () -> Boolean) {
@@ -95,6 +590,7 @@ abstract class HunterBase(protected val svc: TapService) {
     protected suspend fun checkNormal(): LeftNormal? {
         if (homing || normalBusy || dying || ReportActivity.covering() || outOfGame()) {
             normalStay.reset()
+            strayNormal.reset()
             townStay.reset()
             return null
         }
@@ -103,6 +599,7 @@ abstract class HunterBase(protected val svc: TapService) {
             townStay.reset()
         } else if (townStay.feed(CaptureService.reading, t) && t - townHomeAt >= 30_000L) {
             normalStay.reset()
+            strayNormal.reset()
             normalBusy = true
             try {
                 currentCoroutineContext().ensureActive()
@@ -118,28 +615,55 @@ abstract class HunterBase(protected val svc: TapService) {
             }
         }
         if (t < normalRetryAt) return null
-        if (!normalStay.feed(CaptureService.reading, t)) return null
+        val reading = CaptureService.reading
+        var stray = strayNormal.feed(reading, t)
+        val stayed = normalStay.feed(reading, t)
+        if (!stray && !stayed) return null
 
         for (name in dialogTpls) {
             if (find(name) != null) {
                 normalStay.reset()
+                strayNormal.reset()
                 return null
             }
         }
 
         // 이미지 확인 중 존이 바뀌었을 수 있음
-        if (outOfGame() || !normalStay.feed(CaptureService.reading, now())) return null
+        if (outOfGame() || ReportActivity.covering() || dying) {
+            strayNormal.reset()
+            return null
+        }
+        val latest = CaptureService.reading
+        val checkedAt = now()
+        stray = strayNormal.feed(latest, checkedAt)
+        val stillNormal = normalStay.feed(latest, checkedAt)
+        if (!stray && !stillNormal) return null
+
+        fun result(safe: Boolean): LeftNormal {
+            if (!stray) return LeftNormal(safe)
+            val why = if (safe) {
+                "오렌 설벽이 아닌 노멀존이라 귀환하고 멈췄어요"
+            } else {
+                "오렌 설벽이 아닌 노멀존이라 귀환을 눌렀는데 도착을 확인하지 못했어요. 캐릭터 위치를 확인해 주세요"
+            }
+            return LeftNormal(safe, why, stop = true)
+        }
 
         normalBusy = true
         var keepSince = false
+        var pressed = false
         try {
-            setStatus("노멀존 3초 → 귀환")
+            setStatus(if (stray) "오렌 설벽이 아닌 노멀존 → 귀환" else "노멀존 3초 → 귀환")
             repeat(2) { n ->
                 currentCoroutineContext().ensureActive()
-                if (outOfGame() || ReportActivity.covering() || dying) return null
-                if (CaptureService.reading?.zone == Zone.SAFE) return LeftNormal(true)
+                if (outOfGame() || ReportActivity.covering() || dying) {
+                    return if (stray && pressed) result(false) else null
+                }
+                if (CaptureService.reading?.zone == Zone.SAFE) return result(true)
+                if (stray && n == 0) DLog.shot("other_normal", force = true)
                 normalUsedInn = false
                 if (!normalHome(n)) {
+                    if (stray && pressed) return result(false)
                     if (!normalMissingLogged) {
                         DLog.i("  귀환 버튼 자리를 모름 → 0.5초 뒤 다시 확인")
                         normalMissingLogged = true
@@ -148,17 +672,21 @@ abstract class HunterBase(protected val svc: TapService) {
                     keepSince = true
                     return null
                 }
+                pressed = true
                 normalMissingLogged = false
                 normalRetryAt = 0L
                 if (reachedSafe()) {
                     if (!normalUsedInn) leaveTownCombat { normalHome(n) }
-                    return LeftNormal(true)
+                    return result(true)
                 }
             }
-            return LeftNormal(false)
+            return result(false)
         } finally {
             normalBusy = false
-            if (!keepSince) normalStay.reset()
+            if (!keepSince) {
+                normalStay.reset()
+                strayNormal.reset()
+            }
         }
     }
 
@@ -174,24 +702,33 @@ abstract class HunterBase(protected val svc: TapService) {
     }
 
     /** 오류 뒤 대기 중에는 귀환해도 원래 재시도 흐름을 유지 */
-    protected suspend fun guardedDelay(ms: Long) {
+    protected suspend fun guardedDelay(ms: Long): Boolean {
         val end = realNow() + ms.coerceAtLeast(0L)
         val before = errorWait
         errorWait = true
         try {
             while (true) {
-                try {
+                val leftNormal = try {
                     if (outOfGame()) {
                         normalStay.reset()
+                        strayNormal.reset()
                         townStay.reset()
+                        null
                     } else checkNormal()
                 } catch (e: CancellationException) {
                     throw e
+                } catch (e: LeftNormal) {
+                    e
                 } catch (e: Exception) {
                     DLog.i("  오류 대기 중 노멀존 확인 실패: $e")
+                    null
+                }
+                if (leftNormal?.stop == true) {
+                    svc.onHuntEnded(leftNormal.message.orEmpty(), false)
+                    return true
                 }
                 val left = end - realNow()
-                if (left <= 0L) return
+                if (left <= 0L) return false
                 delay(minOf(100L, left))
             }
         } finally {
@@ -279,7 +816,13 @@ abstract class HunterBase(protected val svc: TapService) {
                 }
 
                 while (!task.isCompleted) {
-                    if (outOfGame()) normalStay.reset() else checkNormal()
+                    if (outOfGame()) {
+                        normalStay.reset()
+                        strayNormal.reset()
+                    } else {
+                        val e = checkNormal()
+                        if (e?.stop == true) throw e
+                    }
                     if (!task.isCompleted) delay(100L)
                 }
                 task.await()
@@ -353,7 +896,7 @@ abstract class HunterBase(protected val svc: TapService) {
         if (tag != null && CaptureService.seq != pendingHpSeq) {
             pendingHpShot = null
             if (tag == "hp0") lastZeroShotAt = at else lastGreyShotAt = at
-            DLog.shot(tag, force = true)
+            DLog.shot(tag, force = true, always = tag == "hp0")
         }
 
         if (grey != null && grey != greyActive) {
@@ -642,6 +1185,15 @@ abstract class HunterBase(protected val svc: TapService) {
         // 개수가 말이 안 되면 한 번 더 읽음
         if (before != null && (n == null || n !in before - 3..before)) { CaptureService.wantAt = realNow(); pause(300); n = readSlotOnce(k).exact }
         val r = teleResult(before, n, same)
+        if (debugActive && p.debugNow) {
+            val ok = when (r) {
+                Tele.OK -> true
+                Tele.RETRY -> false
+                Tele.UNKNOWN -> null
+            }
+            debugTele = ok to "주문서 ${before ?: "?"} → ${n ?: "?"}"
+            if (r != Tele.RETRY) debugTeleEnd()
+        }
         DLog.i("  텔포 확인: $r (주문서 ${before ?: "?"} → ${n ?: "?"} · 화면 비슷함 ${same?.let { "%.2f".format(it) } ?: "?"})")
         return r to n
     }
@@ -697,13 +1249,14 @@ abstract class HunterBase(protected val svc: TapService) {
         when (death.feed(t, r.hp, r.mp, menu != null, r.zone != Zone.UNKNOWN && !(stale && r.mp == 0))) {
             DeathWatch.Act.NONE -> {}
             DeathWatch.Act.DEAD -> {
+                DLog.shot("dead", force = true, always = true)
                 logDeathHp("사망 확인", r.at)
                 throw Died("💀 캐릭터가 죽었어요")
             }
             DeathWatch.Act.CLOSE -> if (menu != null) { DLog.i("  HP ${r.hp}%인데 리스타트 창이 열려 있음 → 창만 닫음"); tapHit(menu.cancel) }
             DeathWatch.Act.NO_WINDOW -> {
                 logDeathHp("리스타트 창 없음", r.at)
-                DLog.shot("dead", force = true)
+                DLog.shot("dead", force = true, always = true)
                 if (moved) throw Stop("HP 바 위치가 달라져 HP를 못 읽어요. 게임 채팅창을 원래 크기로 줄여 주세요", fatal = true)
                 if (r.zone != Zone.SAFE) {
                     setStatus("HP 0% · 리스타트 창 없음 → 귀환 누름")
@@ -845,7 +1398,7 @@ abstract class HunterBase(protected val svc: TapService) {
     /** 사망 처리: 리스타트 → N분 대기. 처음부터 다시 해도 되면 true */
     protected suspend fun afterDeath(msg: String): Boolean {
         deaths++
-        DLog.i("$msg (${deaths}번째)"); DLog.shot("dead", force = true)
+        DLog.i("$msg (${deaths}번째)")
         if (deaths >= 3) { noteFail("$msg (${deaths}번째)"); svc.onHuntEnded("💀 이번 실행에서 3번 죽어서 멈췄어요. 사냥터·설정을 확인해 주세요", false); return false }
         noteFail("$msg → 리스타트 후 ${p.deathWaitMin}분 대기 (${deaths}번째)")
         dying = true
@@ -1190,13 +1743,29 @@ abstract class HunterBase(protected val svc: TapService) {
                 if (svc.editField() != null) { svc.hideKeyboard(); pause(500) }
                 closeBuyList(); continue
             }
-            if (topUp || read == null) return true
-            val cur = countAfterBuy(label, have, read) ?: return true
-            if (cur >= keep) return true
+            if (read == null) {
+                mark(Func.BUY, null, "$label · 개수 확인 못 함")
+                return true
+            }
+            if (topUp && !p.debugNow) return true
+            val cur = countAfterBuy(label, have, read)
+            if (cur == null) {
+                mark(Func.BUY, null, "$label · 개수 확인 못 함")
+                return true
+            }
+            if (cur >= keep) {
+                mark(Func.BUY, true, "$label ${cur}개")
+                return true
+            }
+            if (topUp) {
+                mark(Func.BUY, false, "$label ${cur}개 / 목표 ${keep}개")
+                return true
+            }
             DLog.i("  $label ${cur}개 < ${keep}개 → 모자란 ${keep - cur}개만 한 번 더")
             closeBuyList()
             topUp = true; want = keep - cur; tries = QtyTry(); n = BUY_TRIES - 1
         }
+        mark(Func.BUY, false, "$label 구매 실패")
         return topUp
     }
 
@@ -1259,7 +1828,16 @@ abstract class HunterBase(protected val svc: TapService) {
     protected suspend fun buyAllAtBius(items: List<BiusItem>) {
         buyCrop = emptyList()
         val list = items.sortedBy { i -> i.goods.page }
-        for (it in list) if (!buyAtBius(it)) noteFail("${it.goods.label} 구매 실패 → 건너뜀", buyCrop)
+        val failedItems = mutableListOf<BiusItem>()
+        for (it in list) {
+            if (!buyAtBius(it)) {
+                failedItems.add(it)
+                mark(Func.BUY, false, "${it.goods.label} 구매 실패")
+                noteFail("${it.goods.label} 구매 실패 → 건너뜀", buyCrop)
+            } else if (it.pressed && (it.keep == null || it.slot == null)) {
+                mark(Func.BUY, null, "${it.goods.label} · 개수 확인 못 함")
+            }
+        }
         val check = list.filter { i -> i.pressed && i.keep != null && i.slot != null }
         if (check.isEmpty()) return
         pause(check.maxOf { i -> slotWait(i.have) })
@@ -1270,11 +1848,35 @@ abstract class HunterBase(protected val svc: TapService) {
         readAll(check)
         check.filter { i -> notYet(i.have, got.getValue(i)) }.let { l -> if (l.isNotEmpty()) { pause(1500); readAll(l) } }
         for (it in check) {
-            val cur = afterBuy(it.goods.label, got.getValue(it)) ?: continue
+            val cur = afterBuy(it.goods.label, got.getValue(it))
+            val failed = failedItems.any { item -> item === it }
+            if (cur == null) {
+                if (!failed) mark(Func.BUY, null, "${it.goods.label} · 개수 확인 못 함")
+                continue
+            }
             if (it.keep == null) continue
-            if (cur >= it.keep) continue
+            if (cur >= it.keep) {
+                if (!failed) mark(Func.BUY, true, "${it.goods.label} ${cur}개")
+                continue
+            }
             DLog.i("  ${it.goods.label} ${cur}개 < ${it.keep}개 → 모자란 ${it.keep - cur}개만 한 번 더")
-            if (!buyAtBius(BiusItem(it.keep, it.goods, cur, (it.keep - cur).coerceAtMost(BIUS_MAX)))) noteFail("${it.goods.label} 추가 구매 실패", buyCrop)
+            if (!buyAtBius(BiusItem(it.keep, it.goods, cur, (it.keep - cur).coerceAtMost(BIUS_MAX)))) {
+                noteFail("${it.goods.label} 추가 구매 실패", buyCrop)
+                if (!failed) mark(Func.BUY, false, "${it.goods.label} 추가 구매 실패")
+            } else if (!failed && p.debugNow) {
+                pause(slotWait(cur))
+                readAll(listOf(it))
+                if (notYet(cur, got.getValue(it))) {
+                    pause(1500)
+                    readAll(listOf(it))
+                }
+                val after = afterBuy(it.goods.label, got.getValue(it))
+                mark(
+                    Func.BUY,
+                    after?.let { count -> count >= it.keep },
+                    "${it.goods.label} ${after ?: "?"}개 / 목표 ${it.keep}개"
+                )
+            }
         }
     }
 

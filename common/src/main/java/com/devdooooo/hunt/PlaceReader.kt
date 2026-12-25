@@ -36,6 +36,9 @@ class PlaceReader(sheet: PixelFont.Gray) {
     /** [zone] = 이름 글자 색으로 본 존 (애매하면 null) */
     data class Found(val place: Place, val zone: Zone?, val score: Float)
 
+    var other = false
+        private set
+
     private class Tpl(val place: Place, val all: Part, val first: Part, val rest: Part?, val color: Part)
     /** 평균을 빼고 길이를 1로 맞춘 그림 조각. [dx] = 이름 왼쪽 끝에서 떨어진 거리 */
     private class Part(val dx: Int, val w: Int, val v: FloatArray)
@@ -66,12 +69,17 @@ class PlaceReader(sheet: PixelFont.Gray) {
 
     /** [px] = 기준 크기로 맞춘 이름 자리 ([W]×[H], 0xRRGGBB) */
     fun read(px: IntArray): Found? {
+        other = false
+        var wallTop = -1f
+        var townMatch = false
         val light = strokes(px)
         val color = FloatArray(px.size) { ((px[it] shr 16 and 0xff) - (px[it] and 0xff)).toFloat() }
         var best: Found? = null; var second = -1f
         for (t in tpls) {
             var top = -1f; var bx = 0; var by = 0
             for (y in 0..2 * SHIFT) for (x in 0..2 * SHIFT) { val s = ncc(light, MX + x, MY + y, t.all); if (s > top) { top = s; bx = MX + x; by = MY + y } }
+            if (t.place == Place.WALL) wallTop = top
+            if (t.place.town && top >= MIN) townMatch = true
             if (top < MIN) { second = maxOf(second, minOf(top, MIN)); continue }
             var s = minOf(top, ncc(light, bx, by, t.first))
             t.rest?.let { s = minOf(s, ncc(light, bx, by, it)) }
@@ -85,9 +93,20 @@ class PlaceReader(sheet: PixelFont.Gray) {
                 else -> null
             }, s)
         }
-        val b = best ?: return null
-        // 글자 모양이 애매하거나, 있어야 할 색이 없으면 모르는 것으로
-        return if (b.score < MIN || b.score - second < GAP || b.zone == null) null else b
+        // 글자 모양이나 색이 애매하면 모르는 것으로
+        val found = best?.takeUnless {
+            it.score < MIN || it.score - second < GAP || it.zone == null
+        }
+        if (wallTop < 0.35f && !townMatch && (found == null || found.zone == Zone.NORMAL)) {
+            var count = 0
+            loop@ for (y in 8..39) for (x in 8 until W) {
+                if (light[y * W + x] > 40f && ++count >= 150) {
+                    other = true
+                    break@loop
+                }
+            }
+        }
+        return found
     }
 
     companion object {
@@ -144,15 +163,23 @@ class PlaceReader(sheet: PixelFont.Gray) {
 
         private var font: PlaceReader? = null
 
+        @Volatile var otherName = false
+            private set
+
         /** 캡처 프레임에서 지역 이름 읽기. 못 읽으면 null */
-        fun read(ctx: Context, img: Image): Found? = runCatching {
-            val f = font ?: PlaceReader(PixelFont.pgm(ctx.assets.open("place.pgm").use { it.readBytes() })).also { font = it }
-            val plane = img.planes[0]; val buf = plane.buffer; val rs = plane.rowStride; val ps = plane.pixelStride
-            f.read(crop(img.width, img.height) { x, y ->
-                val o = y * rs + x * ps
-                ((buf.get(o).toInt() and 0xff) shl 16) or ((buf.get(o + 1).toInt() and 0xff) shl 8) or (buf.get(o + 2).toInt() and 0xff)
-            })
-        }.getOrNull()
+        fun read(ctx: Context, img: Image): Found? {
+            otherName = false
+            return runCatching {
+                val f = font ?: PlaceReader(PixelFont.pgm(ctx.assets.open("place.pgm").use { it.readBytes() })).also { font = it }
+                val plane = img.planes[0]; val buf = plane.buffer; val rs = plane.rowStride; val ps = plane.pixelStride
+                val found = f.read(crop(img.width, img.height) { x, y ->
+                    val o = y * rs + x * ps
+                    ((buf.get(o).toInt() and 0xff) shl 16) or ((buf.get(o + 1).toInt() and 0xff) shl 8) or (buf.get(o + 2).toInt() and 0xff)
+                })
+                otherName = f.other
+                found
+            }.getOrNull()
+        }
     }
 }
 

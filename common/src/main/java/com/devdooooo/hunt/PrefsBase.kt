@@ -130,6 +130,11 @@ abstract class PrefsBase(ctx: Context) {
             DLog.i("설정: 시간마다 귀환 $before → $after")
         }
 
+    var debugRun: Boolean get() = b("debugRun", false); set(v) = pb("debugRun", v)
+    val debugNow get() = admin && debugRun
+    val loopOnNow get() = debugNow || huntLoopOn
+    val loopMinNow get() = if (debugNow) 5 else huntLoopMin
+
     var huntLoopMin: Int
         get() = i("huntLoopMin", 20).coerceIn(1, 600)
         set(v) {
@@ -146,6 +151,7 @@ abstract class PrefsBase(ctx: Context) {
     var buyGap: Int get() = i("buyGap", 1500); set(v) = pi("buyGap", v)
     /** 죽으면 리스타트 후 기다리는 분 */
     var deathWaitMin: Int get() = i("deathWaitMin", deathWaitDefault); set(v) = pi("deathWaitMin", v)
+    var rejoinOn: Boolean get() = b("rejoinOn", false); set(v) = pb("rejoinOn", v)
     var maxTurns: Int get() = i("maxTurns", 0); set(v) = pi("maxTurns", v)
 
     /** F12(베르) 귀환: false = 귀환 주문서, true = 혈맹 귀환 주문서 */

@@ -167,13 +167,20 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         // 화면 녹화가 꺼지면(알림에서 녹화 중지 등) 아무것도 못 보므로 바로 멈춤
         if (!CaptureService.active) throw Stop("화면 녹화가 꺼졌어요. ▶ 를 다시 눌러 녹화를 허용해 주세요")
         holdWhileAway()
+        checkOtherDevice()
         checkUrgent()
         checkNormal()?.let { throw it }
         watchdog()
-        if (!guardOn && huntGuard == null) { calmDelay(ms); return }
+        if (!guardOn && huntGuard == null) {
+            calmDelay(ms)
+            holdWhileAway()
+            checkOtherDevice()
+            return
+        }
         val end = now() + ms
         while (true) {
             holdWhileAway()
+            checkOtherDevice()
             checkUrgent()   // 사냥 중: 무엇을 하던 중이든 위험하면 바로 귀환·텔레포트 (watchdog 의 창 찾기보다 먼저)
             checkNormal()?.let { throw it }
             watchdog()
@@ -195,6 +202,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     }
     // ---------- 감시: 사망 · 퍼플 연결 끊김 ----------
     private var lostSince = 0L
+
+    protected override fun afterRejoin() {
+        lostSince = 0L
+        lowHits = 0
+        guardHp = -1
+    }
 
     /** 기다리는 동안 계속 확인. 사망이나 연결 끊김이면 다시 시도하지 않고 바로 멈춤(fatal) */
     private suspend fun watchdog() {
@@ -246,6 +259,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         death.reset(); lostSince = 0L; hpSeen = false
         errSince = 0L; deaths = 0; entryFails = 0
         normalStay.reset()
+        strayNormal.start()
         // 녹화 켜 둔 상태면 처음부터 한 사이클 끝날 때까지 녹화
         if (Recorder.armed && !Recorder.on) Recorder.start(svc)
         EventLog.add(svc, EventLog.Kind.START, "${App.hunt} 시작")
@@ -268,6 +282,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     continue
                 } catch (e: LeftNormal) {
                     guardOn = false
+                    if (e.stop) {
+                        svc.onHuntEnded(e.message.orEmpty(), false)
+                        return@launch
+                    }
                     if (e.safe) {
                         errSince = 0L
                         DLog.i("  노멀존에서 안전존으로 귀환 → 처음부터 다시")
@@ -291,8 +309,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     return@launch
                 }
                 setStatus("⚠ $msg → 다시 시도 (${sec}초/30초)")
-                guardedDelay(3000)
+                if (guardedDelay(3000)) return@launch
             }
+        }.also { running ->
+            running.invokeOnCompletion { debugRoundInterrupted() }
         }
     }
 
@@ -630,7 +650,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         DLog.i("===== 시작 v${Updater.currentName(svc)} (빌드 ${Updater.currentCode(svc)}) 화면 ${scr.x}x${scr.y} · 키 " +
             Spot.values().filter { it.isAction }.joinToString(" ") { "${it.short}=${pr0.placeText(it)}" } +
             " · HP귀환${pr0.hpReturn} 화살귀환${pr0.arrowMin} 심연${pr0.huntAbyss} 디버프감지${if (pr0.debuffOn) "켬" else "끔"} 방식${pr0.debuffMode} 소울${pr0.soulOn} 힐${pr0.healOn} 어스${pr0.partyOn}" +
-            " 시간귀환${if (pr0.huntLoopOn) "${pr0.huntLoopMin}분" else "끔"}")
+            " 시간귀환${if (pr0.loopOnNow) "${pr0.loopMinNow}분" else "끔"}" +
+            if (pr0.debugNow) " 디버그모드" else "")
         if (pr0.fieldNotice) {
             p.fieldNotice = false
             throw Stop("이제 '필드' 사냥은 없어요. 축순 기억 목록 첫 줄을 던전 입구로 바꾸고, 앱의 사냥 설정에서 ATS 장소를 확인한 뒤 다시 시작해 주세요")
@@ -674,6 +695,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             runCounted = true
             scope.launch(Dispatchers.IO) { runCatching { License.addRun(svc) } }
         }
+        debugRoundStart()
         var fromInn = false
         var phase = if (resume) Phase.HUNT else when (first.zone) {
             Zone.COMBAT -> Phase.HUNT
@@ -706,16 +728,21 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                         val inside = phase == Phase.GO && p.pcRoom && pcGo()
                         if (phase == Phase.GO && !p.pcRoom) teleport()
                         if (!inside) enter()
+                        mark(Func.ENTER, true, "사냥터 입장")
                         entryFails = 0
                         EventLog.add(svc, EventLog.Kind.ENTER, "사냥터 입장 (${turn + 1}번째 사이클${if (p.pcRoom) " · PC방" else ""})")
                         Phase.HUNT
                     } catch (d: Danger) {
                         guardOn = false
+                        mark(Func.ENTER, false, "피격 HP ${d.hp}%")
                         escape(d.hp)
                         Phase.REST
                     } catch (f: EntryFail) {
+                        mark(Func.ENTER, false, f.msg)
                         entryFailed(f.msg)
                     } catch (e: LeftNormal) {
+                        mark(Func.ENTER, false, e.message.orEmpty())
+                        if (e.stop) throw e
                         entryFailed(e.message.orEmpty())
                     } finally { guardOn = false }
                 }
@@ -723,13 +750,18 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     debuffBack = false
                     huntLoopBack = false
                     huntStartAt = now()
+                    debugHuntStart()
                     urgentBack = try { hunt(); false } catch (u: Urgent) {
                         backReason = u.why; setStatus("${u.why} → 바로 귀환"); true
                     } catch (e: LeftNormal) {
+                        if (e.stop) throw e
                         backReason = if (e.why.startsWith("마을 안")) "마을 안 컴뱃존" else "사냥터 밖 노멀존"
                         setStatus("$backReason → 귀환")
                         false
-                    } finally { endGuard() }
+                    } finally {
+                        debugHuntEnd()
+                        endGuard()
+                    }
                     huntEndAt = now(); CaptureService.wantAt = realNow()   // 다음 단계가 옛 화면을 보지 않게
                     huntCarryMs = nextHuntCarryMs(
                         huntLoopBack, huntCarryMs, huntStartAt, huntEndAt
@@ -738,9 +770,11 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     Phase.BACK
                 }
                 Phase.BACK -> {
-                    goTown(urgent = urgentBack); urgentBack = false
+                    debugHome { goTown(urgent = urgentBack) }
+                    urgentBack = false
                     if (debuffBack) waitDebuffGone()
                     turn++
+                    debugRoundEnd(turn, (huntEndAt - huntStartAt).coerceAtLeast(0L))
                     if (Recorder.on && Recorder.armed) { Recorder.armed = false; Recorder.stop(); DLog.i("  🎥 한 사이클 완료 → 녹화 끝") }
                     licJob = scope.launch(Dispatchers.IO) { runCatching { License.addTrialTurn(svc) } }   // 기다리지 않음
                     if (!License.isLicensed(svc)) DLog.i("  체험 ${License.trialUsed(svc)}/${License.TRIAL_TURNS}사이클")
@@ -761,6 +795,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     turnStartAt = now(); expStart = null
                     checkLevel()   // 사냥하다 레벨이 올랐을 수 있음
                     if (p.maxTurns in 1..turn) throw Stop("목표 ${turn}사이클 완료", done = true)
+                    debugRoundStart()
                     Phase.REST
                 }
             }
@@ -1538,6 +1573,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 if (r != Tele.RETRY) break   // 확인이 안 되면 누른 것으로 봄 (또 누르면 주문서만 씀)
                 DLog.i("  텔포 $n/2: 주문서도 화면도 그대로 → 다시 ($t/4)")
             }
+            debugTeleEnd()
             DLog.i("  ATS 직후 텔포 $n/2 ${when (res) { Tele.OK -> "✓"; Tele.UNKNOWN -> "누름 (확인은 못 함)"; Tele.RETRY -> "실패" }}")
             if (res == Tele.RETRY) EventLog.add(svc, EventLog.Kind.FAIL, "ATS 직후 텔레포트 $n/2 안 됨 (순간이동 주문서 개수도 화면도 그대로)")
         }
@@ -1737,9 +1773,13 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             }
 
             // 소울 뒤 힐이 끝나면 원래 귀환 단계로 돌아가서 다시 준비
-            val loopMin = pr.huntLoopMin
+            val loopMin = pr.loopMinNow
+            if (pr.debugNow) {
+                if (!soulOn()) check.off(Func.SOUL)
+                debugSoulRead(r.mp)
+            }
             if (!soulHeal.waiting &&
-                huntLoopDue(pr.huntLoopOn, loopMin, huntStartAt, huntNow)
+                huntLoopDue(pr.loopOnNow, loopMin, huntStartAt, huntNow)
             ) {
                 backReason = "사냥 ${loopMin}분"
                 setStatus("$backReason → 귀환")
@@ -1768,7 +1808,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             } else if (soulHeal.waiting) {
                 // 소울 뒤 힐을 기다리는 중 → 다른 소울·힐은 쉼 (아래 ATS 확인은 계속)
             } else if (soulOn() && r.hp >= pr.soulMinHp && now() - lastSoul >= comboSec.coerceIn(5, 600) * 1000L) {
+                val soulAt = realNow()
                 press(Spot.SOUL, 300)
+                debugSoulPressed(r.mp, soulAt)
                 if (setHeal) soulHeal.souled(now() - 300)
                 val how = if (useGheal) "${pr.soulGhealSec}초 뒤 익힐" else if (setHeal) "${pr.soulHealSec}초 뒤 힐 2번" else "힐 없음"
                 lastSoul = now(); souls++

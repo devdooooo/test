@@ -130,8 +130,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
 
     /** 시간 귀환이면 원래 귀환 단계로 돌아가도록 알림 */
     private fun huntTimeReturn(pr: Prefs): Boolean {
-        val loopMin = pr.huntLoopMin
-        if (!huntLoopDue(pr.huntLoopOn, loopMin, huntStartAt, now())) return false
+        val loopMin = pr.loopMinNow
+        if (!huntLoopDue(pr.loopOnNow, loopMin, huntStartAt, now())) return false
 
         val reason = "사냥 ${loopMin}분 → 귀환"
         setStatus(reason)
@@ -169,13 +169,20 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         // 화면 녹화가 꺼지면(알림에서 녹화 중지 등) 아무것도 못 보므로 바로 멈춤
         if (!CaptureService.active) throw Stop("화면 녹화가 꺼졌어요. ▶ 를 다시 눌러 녹화를 허용해 주세요")
         waitGame()
+        checkOtherDevice()
         checkUrgent()
         checkNormal()?.let { throw it }
         watchdog()
-        if (!guardOn && huntGuard == null) { calmDelay(ms); waitGame(); return }
+        if (!guardOn && huntGuard == null) {
+            calmDelay(ms)
+            waitGame()
+            checkOtherDevice()
+            return
+        }
         val end = now() + ms
         while (true) {
             waitGame()
+            checkOtherDevice()
             checkUrgent()   // 사냥 중: 무엇을 하던 중이든 위험하면 바로 귀환·텔레포트 (watchdog 의 창 찾기보다 먼저)
             checkNormal()?.let { throw it }
             watchdog()
@@ -233,6 +240,13 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     // ---------- 감시: 사망 · 퍼플 연결 끊김 ----------
     private var lostSince = 0L
     private var offSince = 0L
+
+    protected override fun afterRejoin() {
+        lostSince = 0L
+        lowHits = 0
+        guardHp = -1
+        offSince = 0L
+    }
 
     /** 기다리는 동안 계속 확인. 사망이나 연결 끊김이면 다시 시도하지 않고 바로 멈춤(fatal) */
     private suspend fun watchdog() {
@@ -293,6 +307,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         death.reset(); lostSince = 0L; hpSeen = false; deaths = 0
         errSince = 0L
         normalStay.reset()
+        strayNormal.start()
         normalFails = 0
         backFromTown = false
         // 녹화 켜 둔 상태면 처음부터 한 사이클 끝날 때까지 녹화
@@ -317,6 +332,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     continue
                 } catch (e: LeftNormal) {
                     guardOn = false
+                    if (e.stop) {
+                        svc.onHuntEnded(e.message.orEmpty(), false)
+                        return@launch
+                    }
                     if (e.safe) {
                         errSince = 0L
                         DLog.i("  노멀존에서 안전존으로 귀환 → 처음부터 다시")
@@ -340,8 +359,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     return@launch
                 }
                 setStatus("⚠ $msg → 다시 시도 (${sec}초/30초)")
-                guardedDelay(3000)   // 오류 뒤에도 노멀존 확인
+                if (guardedDelay(3000)) return@launch
             }
+        }.also { running ->
+            running.invokeOnCompletion { debugRoundInterrupted() }
         }
     }
 
@@ -541,7 +562,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         DLog.i("===== 시작 v${Updater.currentName(svc)} (빌드 ${Updater.currentCode(svc)}) 화면 ${scr.x}x${scr.y} · 키 " +
             Spot.values().filter { it.isAction }.joinToString(" ") { "${it.short}=${pr0.key(it).label}" } +
             " · 탭F${pr0.slotTab} MP귀환${pr0.mpReturn} HP귀환${pr0.hpReturn} 베르HP${pr0.berHp} 가득${pr0.mpFull} 장소${if (pr0.pcRoom) HuntPlaces.PC[pr0.pcDungeon].name else HuntPlaces.PORTAL[pr0.portalDungeon]} 텔포${pr0.teleIdleSec}s/${pr0.teleMaxSec}s HP텔포${pr0.teleHpDrop}%" +
-            " 시간귀환${if (pr0.huntLoopOn) "${pr0.huntLoopMin}분" else "끔"}" +
+            " 시간귀환${if (pr0.loopOnNow) "${pr0.loopMinNow}분" else "끔"}" +
+            (if (pr0.debugNow) " 디버그모드" else "") +
             " · 파란물약 ${if (pr0.potionOn) "탭F${pr0.potionTab}" else "끔"}" +
             " · 구매: 축순 ${if (pr0.autoBuy) "${pr0.scrollMin}미만→${pr0.buyCount}" else "끔"} 순간이동 ${if (pr0.tpMagic) "마법" else if (pr0.tpOn) "${pr0.tpMin}미만→${pr0.tpKeep}" else "끔"} ${if (pr0.retClan) "혈맹귀환" else "귀환"} ${if (pr0.retOn) "${pr0.retMin}미만→${pr0.retKeep}" else "끔"}")
         var first = read()
@@ -584,6 +606,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             Zone.UNKNOWN -> if (here.ats) Phase.HUNT else { if (!inRoom()) startAtInn(); Phase.REST }
         }
         while (true) {
+            debugRoundStart()
+            if (p.debugNow) check.off(Func.SOUL)
             phase = when (phase) {
                 Phase.REST -> {
                     if (turn == 0 && !License.canRun(svc)) throw Stop("🔑 ${License.statusText(svc)}")
@@ -596,7 +620,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     if (!License.canRun(svc)) throw Stop("🔑 ${License.statusText(svc)}")
                     // 개선용 자동 보내기: 켜면 매 턴 녹화해서 보냄 (최대 5판, 다 보내면 저절로 꺼짐)
                     val pp = p
-                    if (pp.admin && pp.fbOn && pp.fbLeft > 0 && !Recorder.on) {
+                    if (!pp.debugNow && pp.admin && pp.fbOn && pp.fbLeft > 0 && !Recorder.on) {
                         pp.fbLeft = pp.fbLeft - 1
                         if (pp.fbLeft == 0) pp.fbOn = false
                         fbTurn = turn + 1
@@ -611,10 +635,13 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                         val inside = phase == Phase.GO && p.pcRoom && pcGo()
                         if (phase == Phase.GO && !p.pcRoom) teleport()
                         if (!inside) enter()
+                        mark(Func.ENTER, true, "사냥터 입장")
                         normalFails = 0
                         Phase.HUNT
                     } catch (e: LeftNormal) {
                         guardOn = false
+                        mark(Func.ENTER, false, e.message.orEmpty())
+                        if (e.stop) throw e
                         normalFails++
                         DLog.i("  노멀존 3초 → 입장 다시 시도 (연속 ${normalFails}번)")
                         if (!e.safe) quickReturn("노멀존")
@@ -627,6 +654,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                         Phase.GO
                     } catch (d: Danger) {
                         guardOn = false
+                        mark(Func.ENTER, false, "피격 HP ${d.hp}%")
                         // '발을 내딛는다'를 누르고 2.5초~10초가 지났는데도 아직 오렌 설벽(노멀존)에서 맞는 중 = 들어가지 못함 → ATS 이용 시간 끝
                         // (누르자마자 맞은 건 아직 이동 전일 수 있음 — 12/21 0.3초 만에 맞고 '시간 초과'로 잘못 끝남, 채팅엔 299분 남음)
                         val since = now() - stepAt
@@ -637,14 +665,19 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 }
                 Phase.HUNT -> {
                     huntStartAt = now()
+                    debugHuntStart()
                     backFromTown = false
                     urgentBack = try { hunt(); false } catch (u: Urgent) {
                         setStatus("${u.why} → 바로 귀환"); true
                     } catch (e: LeftNormal) {
+                        if (e.stop) throw e
                         backFromTown = e.safe
                         setStatus("사냥터 밖 노멀존 → 귀환")
                         false
-                    } finally { endGuard() }
+                    } finally {
+                        debugHuntEnd()
+                        endGuard()
+                    }
                     huntEndAt = now(); CaptureService.wantAt = realNow(); Phase.BACK
                 }
                 Phase.BACK -> {
@@ -659,11 +692,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                             sellNalppa(); sold = true
                         }
                     }
-                    goBack(fromTown = sold || backFromTown, urgent = urgent)
+                    debugHome { goBack(fromTown = sold || backFromTown, urgent = urgent) }
                     backFromTown = false
                     // 여관 도착 즉시 마나 세트 + 메디 (경험치 기록·서버 확인은 그 다음)
                     startRecover()
                     turn++
+                    debugRoundEnd(turn, (huntEndAt - huntStartAt).coerceAtLeast(0L))
                     if (Recorder.on && Recorder.armed) { Recorder.armed = false; Recorder.stop(); DLog.i("  🎥 한 사이클 완료 → 녹화 끝") }
                     if (fbTurn > 0) {
                         val t = fbTurn; fbTurn = 0
@@ -1297,7 +1331,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     DLog.i("  ATS 남은시간 보임 → ATS 사냥터 입장 ✓ (내딛고 %.1f초)".format((now() - stepAt) / 1000f))
                     if (p.isOn(Spot.TELE)) {
                         setStatus("턴 ${turn + 1} · 입장 확인 → 바로 텔레포트")
-                        if (press(Spot.TELE, 150)) {
+                        if (debugPressTele { press(Spot.TELE, 150) }) {
                             entryTeleAt = now()
                             DLog.i("  입장 확인 → 바로 텔레포트")
                         }
@@ -1608,7 +1642,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             lastTele = entryTeleAt; lastDrop = now(); teles++
         } else if (teleOn && read().ats) {
             setStatus("턴 ${turn + 1} · 텔레포트 (적 찾기)")
-            press(Spot.TELE, 300); lastTele = now(); lastDrop = now(); teles++
+            debugPressTele { press(Spot.TELE, 300) }
+            lastTele = now(); lastDrop = now(); teles++
         }
         entryTeleAt = 0L
         val ettin = EttinTele(svc, pr)
@@ -1626,6 +1661,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             val r = r0 ?: continue
             if (r === last) continue
             last = r
+            if (p.debugNow) debugTeleSeen()
             if (now() - lastLog > 3000) { lastLog = now(); DLog.i("  사냥 판독 ${r.text()} 텔포$teles") }
             setStatus("턴 ${turn + 1} · 사냥 · MP ${r.mp}% HP ${r.hp}%${if (r.ats) "" else " · ATS 꺼짐"}${if (teleOn) " · 텔레포트 $teles" else ""}",
                 liveRow(r, if (teleOn) " 텔레포트 $teles" else ""))
@@ -1685,7 +1721,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             val tooLong = maxLimit > 0 && now() - lastTele >= maxLimit
             if (teleOn && r.ats && inAts && (idle || tooLong)) {
                 DLog.i(if (idle) "  텔레포트: ${idleLimit / 1000}초 동안 MP 그대로 (${r.mp}%)" else "  텔레포트: 마지막 텔포 후 ${maxLimit / 1000}초 지남 (무조건)")
-                press(Spot.TELE, 300)
+                debugPressTele { press(Spot.TELE, 300) }
                 lastTele = now(); lastDrop = now(); lastMp = -1; teles++
             }
 

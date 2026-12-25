@@ -16,7 +16,8 @@ data class Reading(
     val at: Long = SystemClock.uptimeMillis(),
     val place: Place? = null,       // 왼쪽 아래 지역 이름 (못 읽으면 null)
     val townCombat: Boolean = false, // 마을 안 전투존. zone 은 안전존으로 다룸
-    val zoneSeen: Boolean = true    // 이번 화면에서 존을 실제로 읽음
+    val zoneSeen: Boolean = true,   // 이번 화면에서 존을 실제로 읽음
+    val otherPlace: Boolean = false // 설벽·마을과 다른 또렷한 이름
 ) {
     /** 기록에 남길 곳: '안전존 (오렌 마을)' */
     fun where() = (if (townCombat) "마을 안 전투존" else zone.label) + (place?.let { " (${it.label})" } ?: "")

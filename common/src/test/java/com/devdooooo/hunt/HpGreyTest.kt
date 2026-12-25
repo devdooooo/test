@@ -86,6 +86,18 @@ class HpGreyTest {
         assertNull(tabletBand(img, 2))
     }
 
+    /** 다른 기기 접속 창이 떠서 어두워진 화면의 빨간 바를 회색 바로 읽지 않아야 함 */
+    @Test fun dimmedTabletBar() {
+        val file = listOf(
+            File("../common/src/test/resources/hp_dim_tab.ppm"),
+            File("common/src/test/resources/hp_dim_tab.ppm")
+        ).first { it.isFile }
+        val raw = file.readBytes()
+        assertEquals("P6", String(raw, 0, 2, Charsets.US_ASCII))
+        val hp = tabletBand(raw.copyOfRange(raw.size - 526 * 46 * 3, raw.size), 0)
+        assertTrue("어두운 화면 HP $hp", hp == null || hp <= 3)
+    }
+
     @Test fun rejectOtherScreens() {
         assertNull(read { _, _ -> 0 })
         assertNull(read { _, _ -> 0x404040 })

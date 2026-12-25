@@ -45,7 +45,8 @@ object Recorder {
     private var track = -1
     private var muxing = false
     private var outW = 0; private var outH = 0
-    private var file: File? = null
+    @Volatile private var file: File? = null
+    val currentName: String? get() = file?.name
     private var appCtx: Context? = null
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val info = MediaCodec.BufferInfo()
