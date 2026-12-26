@@ -45,6 +45,7 @@ import res_row from "../../static/reader/tpl/res_row.pgm";
 import yes_no from "../../static/reader/tpl/yes_no.pgm";
 import yes_no2 from "../../static/reader/tpl/yes_no2.pgm";
 import pc_only from "../../static/reader/tpl/pc_only.pgm";
+import ime_ko from "../../static/reader/tpl/ime_ko.pgm";
 import shop_row from "../../static/reader/tpl/shop_row.pgm";
 import scroll_icon from "../../static/reader/tpl/scroll_icon.pgm";
 import buy_btn from "../../static/reader/tpl/buy_btn.pgm";
@@ -132,6 +133,7 @@ export const SCENE_ASSETS: SceneAssets = {
     yes_no,
     yes_no2,
     pc_only,
+    ime_ko,
     shop_row,
     scroll_icon,
     buy_btn,

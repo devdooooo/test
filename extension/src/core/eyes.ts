@@ -118,6 +118,7 @@ export const IMAGE_NAMES = [
     "sell_row2",
     "sell_ok",
     "pc_only",
+    "ime_ko",
     "portal"
 ] as const;
 

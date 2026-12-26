@@ -31,7 +31,7 @@ export const SHOP_NAMES = [
     "buy_btn", "buy_ok", "talk_town", "bius_title", "bius_buy",
     "row_tp", "row_cret", "row_ret", "arrow_buy_ok",
     "sell_btn", "sell_row", "sell_row2", "sell_ok",
-    "pc_only", "yes_no2"
+    "pc_only", "ime_ko", "yes_no2"
 ] as const;
 
 const GRAY_NAMES = [
@@ -125,6 +125,8 @@ const SPECS: Record<ImageName, readonly [Rect, number]> = {
     sell_ok: [{ x: 250, y: 560, width: 330, height: 140 }, 0.80],
     // 채팅창 왼쪽 끝에서 시작하는 줄만. 다른 사람 말은 이름만큼 오른쪽에서 시작한다.
     pc_only: [{ x: 246, y: 900, width: 282, height: 160 }, 0.85],
+    // 채팅 입력칸의 한글 입력 표시
+    ime_ko: [{ x: 240, y: 1035, width: 60, height: 45 }, 0.85],
     portal: [GAME, 0.72]
 };
 
