@@ -1,3 +1,4 @@
+import type { Amount } from "./font.ts";
 import type { Place } from "./place.ts";
 import type { Point } from "./ports.ts";
 import type { SlotValue } from "./slots.ts";
@@ -14,6 +15,8 @@ export interface Look {
     sequence: number;
     hp: number | null;
     mp: number | null;
+    /** 막대 위에 적힌 MP 숫자. 못 읽으면 null */
+    mp_count?: Amount | null;
     zone: Zone;
     zone_seen: boolean;
     town_combat: boolean;

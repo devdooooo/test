@@ -6,7 +6,7 @@ import type { Found } from "../core/place.ts";
 import { ZoneMemory } from "../core/zone_memory.ts";
 import { game_crop, pgm } from "../core/pixels.ts";
 import type { ScreenReader } from "../core/reader.ts";
-import type { SlotView } from "../core/eyes.ts";
+import type { Look, SlotView } from "../core/eyes.ts";
 import type { Raster } from "../core/pixels.ts";
 import type { Work } from "../core/match.ts";
 import type { SlotIcons } from "../core/slot_scan.ts";
@@ -250,7 +250,17 @@ export class SceneWorker {
             return;
         }
 
-        const value = this.memory.finish(look, name, other);
+        const count = this.screen.source(game_crop(image, {
+            x: 0,
+            y: 0,
+            width: SCENE_WIDTH,
+            height: SCENE_HEIGHT
+        })).amount("mp", look.mp);
+
+        const value: Look = {
+            ...this.memory.finish(look, name, other),
+            mp_count: count
+        };
 
         this.send({
             action: "look",

@@ -793,6 +793,39 @@ test("MP 부족을 확인하는 동안에는 순간이동을 더 쓰지 않는�
     assert.equal(game.count("F10"), 1);
 });
 
+test("MP가 9보다 적게 도착하면 차기를 기다려 메디테이션을 쓴다", async () => {
+    const game = new FakeGame();
+    let arrived: number | null = null;
+
+    game.recover = false;
+    game.drain = false;
+    game.on_input = (g, name) => {
+        if (name === "F11") {
+            g.r.mp = 1;
+            g.r.mp_count = { current: 6, maximum: 381 };
+        } else if (name === "F10") {
+            arrived = g.clock.now();
+        } else if (name === "F7") {
+            assert.equal(g.r.mp_count?.current, 28);
+            g.r.mp = 100;
+            g.r.mp_count = { current: 381, maximum: 381 };
+        }
+    };
+    game.on_tick = (g) => {
+        if (arrived !== null && g.r.mp === 1
+            && g.clock.now() - arrived > 20_000) {
+            g.r.mp = 7;
+            g.r.mp_count = { current: 28, maximum: 381 };
+        }
+    };
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(game.count("F7"), 1);
+    assert.ok(game.reports.some((line) => line.includes("MP가 9보다 적어요")));
+});
+
 test("두 바퀴 모두 MP를 회복한 뒤 센다", async () => {
     const game = new FakeGame();
     const result = await game.cycle({ turns: 2 }).run();

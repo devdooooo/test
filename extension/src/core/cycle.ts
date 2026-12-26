@@ -16,6 +16,7 @@ import {
     PC_NORMAL_START, PC_NORMAL_ARRIVAL
 } from "./pc_route.ts";
 import type { TalkRouteOptions } from "./pc_route.ts";
+import { MEDI_MP, MpReserve, can_medi, mp_count } from "./mp_reserve.ts";
 import { InnRoute, RentLimit } from "./inn_route.ts";
 
 export interface Hands {
@@ -982,6 +983,18 @@ export class TurnCycle {
         return "HUNT";
     }
 
+    private async _medi(after = 500): Promise<void> {
+        const before = mp_count(await this._read());
+
+        await this._slot("medi", after);
+
+        const now = mp_count(await this._read());
+
+        if (before && now) {
+            this.report(`메디테이션 · MP ${before.current} → ${now.current}`, "log");
+        }
+    }
+
     private async _rest(): Promise<void> {
         this._status("MP 회복");
         this.rest_outside = null;
@@ -999,7 +1012,17 @@ export class TurnCycle {
         }
 
         await this._switch_set(2);
-        const medi = await this._slot("medi", 500);
+        const medi = this.settings.medi !== NONE;
+        let cast = !medi;
+        const wait_from = this._now();
+
+        if (medi && can_medi(await this._read())) {
+            await this._medi();
+            cast = true;
+        } else if (medi) {
+            this.report(`MP가 ${MEDI_MP}보다 적어요. 조금 차면 메디테이션을 써요`, "log");
+        }
+
         const end = this._now() + this.settings.rest_max_min * 60_000;
         let full = 0;
         let previous = 0;
@@ -1023,6 +1046,16 @@ export class TurnCycle {
             if (r.hp !== null && r.hp > 3 && r.mp !== null) {
                 this._status(`MP 회복 ${r.mp}% / ${this.settings.mp_full}%`);
 
+                // MP가 모자라 못 쓴 메디테이션은 차는 대로 쓴다.
+                if (!cast && (can_medi(r)
+                    || (mp_count(r) === null && t - wait_from > 60_000))) {
+                    await this._medi();
+                    cast = true;
+                    rising_at = this._now();
+                    previous = 0;
+                    continue;
+                }
+
                 full = r.mp >= this.settings.mp_full ? full + 1 : 0;
 
                 if (full >= 2) {
@@ -1039,14 +1072,14 @@ export class TurnCycle {
                     break;
                 }
 
-                if (medi && t - rising_at > 90_000) {
+                if (medi && cast && t - rising_at > 90_000) {
                     recast++;
 
                     if (recast > 3) {
                         throw new Finish("MP가 오르지 않아요. 메디테이션을 확인해 주세요");
                     }
 
-                    await this._slot("medi", 1500);
+                    await this._medi(1500);
                     rising_at = this._now();
                 }
             } else {
@@ -1574,6 +1607,10 @@ export class TurnCycle {
 
         this.ready = true;
 
+        const reserve = new MpReserve(
+            this.settings.mp_return,
+            this.settings.medi !== NONE
+        );
         let low_mp = 0;
         let last_sequence = -1;
         let outside: number | null = null;
@@ -1583,7 +1620,8 @@ export class TurnCycle {
 
         while (true) {
             try {
-                const r = await this._pause(500);
+                // MP가 모자라 보이면 빨리 다시 확인한다.
+                const r = await this._pause(low_mp > 0 ? 120 : 500);
 
                 if (r.sequence === last_sequence) {
                     continue;
@@ -1614,7 +1652,7 @@ export class TurnCycle {
 
                     // 마법 사용 직후의 MP도 다음 비교의 기준으로 삼는다.
                     this.last_mp = r.mp;
-                    low_mp = r.mp <= this.settings.mp_return ? low_mp + 1 : 0;
+                    low_mp = reserve.low(r, t) ? low_mp + 1 : 0;
                 }
 
                 if (on_field(r)) {

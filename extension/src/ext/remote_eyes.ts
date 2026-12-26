@@ -82,9 +82,19 @@ function point(value: unknown): value is Point {
         && coordinates(value);
 }
 
+function mp_amount(value: unknown): boolean {
+    return value === undefined || value === null
+        || (record(value)
+            && fields(value, ["current", "maximum"])
+            && integer(value.maximum, 1, 99999)
+            && integer(value.current, 0, value.maximum));
+}
+
 export function valid_look(value: unknown, now: number): value is Look {
     return record(value)
-        && fields(value, LOOK_FIELDS)
+        && fields(value, Object.hasOwn(value, "mp_count")
+            ? [...LOOK_FIELDS, "mp_count"] : LOOK_FIELDS)
+        && mp_amount(value.mp_count)
         && integer(value.at, now - 1500, now + 100)
         && integer(value.sequence, 1, Number.MAX_SAFE_INTEGER)
         && percent(value.hp)
