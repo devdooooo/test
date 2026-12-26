@@ -1,0 +1,429 @@
+export const REPORT_STORAGE = "turn_report";
+export const REPORT_MAX = 5000;
+
+export interface Exp {
+    level: number | null;
+    pct: number;
+}
+
+export interface Turn {
+    end: number;
+    turn_ms: number;
+    hunt_ms: number;
+    gain: number;
+    from?: Exp | null;
+    to?: Exp | null;
+}
+
+export interface ReportTotals {
+    count: number;
+    gain: number;
+    turn_ms: number;
+    hunt_ms: number;
+    average_gain: number;
+    average_turn_ms: number;
+    average_hunt_ms: number;
+    per_hour: number;
+    hunt_per_hour: number;
+    from: Exp | null;
+    to: Exp | null;
+}
+
+export interface ReportDay extends ReportTotals {
+    start: number;
+}
+
+export interface ReportGroups {
+    last: Turn | null;
+    base: ReportTotals;
+    base_name: "오늘" | "7일";
+    today: ReportTotals;
+    week: ReportTotals;
+    days: ReportDay[];
+}
+
+function is_record(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function valid_ms(value: unknown): value is number {
+    return typeof value === "number"
+        && Number.isSafeInteger(value)
+        && value >= 0;
+}
+
+function valid_pct(value: unknown): value is number {
+    return typeof value === "number"
+        && Number.isFinite(value)
+        && value >= 0
+        && value <= 100;
+}
+
+function read_exp(raw: unknown): Exp | null {
+    if (!is_record(raw) || !valid_pct(raw.pct)) {
+        return null;
+    }
+
+    const level = raw.level;
+
+    if (level !== null && level !== undefined
+        && (typeof level !== "number"
+            || !Number.isSafeInteger(level)
+            || level < 0 || level > 200)) {
+        return null;
+    }
+
+    return {
+        level: level ?? null,
+        pct: raw.pct
+    };
+}
+
+function read_turn(raw: unknown): Turn | null {
+    if (!is_record(raw)) {
+        return null;
+    }
+
+    // 폰 기록의 필드 이름도 읽을 수 있게 한다.
+    const turn_ms = raw.turn_ms === undefined ? raw.turnMs : raw.turn_ms;
+    const hunt_ms = raw.hunt_ms === undefined ? raw.huntMs : raw.hunt_ms;
+
+    if (!valid_ms(raw.end) || raw.end > 8_640_000_000_000_000
+        || !valid_ms(turn_ms) || !valid_ms(hunt_ms)
+        || typeof raw.gain !== "number" || !Number.isFinite(raw.gain)
+        || raw.gain < 0) {
+        return null;
+    }
+
+    const from_raw = raw.from === undefined && raw.exp0 !== undefined
+        ? { level: raw.lv0, pct: raw.exp0 }
+        : raw.from;
+
+    const to_raw = raw.to === undefined && raw.exp1 !== undefined
+        ? { level: raw.lv1, pct: raw.exp1 }
+        : raw.to;
+
+    const from = read_exp(from_raw);
+    const to = read_exp(to_raw);
+
+    if ((from_raw != null && from === null)
+        || (to_raw != null && to === null)) {
+        return null;
+    }
+
+    return {
+        end: raw.end,
+        turn_ms,
+        hunt_ms,
+        gain: raw.gain,
+        from,
+        to
+    };
+}
+
+export function read_report(raw: unknown): Turn[] {
+    if (!Array.isArray(raw)) {
+        return [];
+    }
+
+    const list: Turn[] = [];
+
+    for (const entry of raw) {
+        const turn = read_turn(entry);
+
+        if (turn !== null) {
+            list.push(turn);
+        }
+    }
+
+    return list.sort((a, b) => a.end - b.end).slice(-REPORT_MAX);
+}
+
+export function add_report(
+    list: readonly Turn[],
+    turn: Turn
+): Turn[] {
+    return read_report([...list, turn]);
+}
+
+export function exp_gain(from: Exp, to: Exp): number | null {
+    if (!valid_pct(from.pct) || !valid_pct(to.pct)) {
+        return null;
+    }
+
+    const up = from.level !== null && to.level !== null
+        ? to.level - from.level
+        : 0;
+
+    let gain: number;
+
+    if (up >= 1 && up <= 3 && to.pct < from.pct) {
+        gain = (100 - from.pct) + (up - 1) * 100 + to.pct;
+    } else if (to.pct + 50 < from.pct) {
+        gain = (100 - from.pct) + to.pct;
+    } else {
+        gain = to.pct - from.pct;
+    }
+
+    return gain < 0 ? null : gain;
+}
+
+// 같은 비율이 두 번 이상 나오고 레벨도 두 번 같을 때만 레벨을 쓴다.
+export function exp_vote(values: readonly Exp[]): Exp | null {
+    const groups = new Map<number, Exp[]>();
+
+    for (const value of values) {
+        const group = groups.get(value.pct) ?? [];
+        group.push(value);
+        groups.set(value.pct, group);
+    }
+
+    let same: Exp[] = [];
+
+    for (const group of groups.values()) {
+        if (group.length > same.length) {
+            same = group;
+        }
+    }
+
+    if (same.length < 2) {
+        return null;
+    }
+
+    const levels = new Map<number, number>();
+
+    for (const value of same) {
+        if (value.level !== null) {
+            levels.set(value.level, (levels.get(value.level) ?? 0) + 1);
+        }
+    }
+
+    let level: number | null = null;
+    let count = 1;
+
+    for (const [candidate, n] of levels) {
+        if (n > count) {
+            level = candidate;
+            count = n;
+        }
+    }
+
+    return { level, pct: same[0]!.pct };
+}
+
+export function exp_text(value: Exp): string {
+    const level = value.level === null ? "" : `Lv.${value.level} `;
+
+    return `${level}${value.pct.toFixed(4)}%`;
+}
+
+export function pct(value: number): string {
+    const sign = value < 0 || Object.is(value, -0) ? "-" : "+";
+
+    return `${sign}${Math.abs(value).toFixed(4)}%`;
+}
+
+export function report_log_line(
+    from: Exp,
+    to: Exp,
+    gain: number,
+    unit: string,
+    turn_ms: number,
+    hunt_ms: number
+): string {
+    return `리포트: 경험치 ${exp_text(from)} → ${exp_text(to)}`
+        + ` (${pct(gain)}) ${unit} ${Math.floor(turn_ms / 1000)}초`
+        + ` 사냥 ${Math.floor(hunt_ms / 1000)}초`;
+}
+
+export function report_duration(ms: number): string {
+    const seconds = Math.floor(ms / 1000);
+    const minutes = Math.floor(seconds / 60);
+
+    if (minutes >= 60) {
+        return `${Math.floor(minutes / 60)}시간 ${minutes % 60}분`;
+    }
+
+    if (minutes > 0) {
+        return `${minutes}분 ${seconds % 60}초`;
+    }
+
+    return `${seconds}초`;
+}
+
+function exp_span(
+    from: Exp | null | undefined,
+    to: Exp | null | undefined
+): string {
+    return from && to ? `${exp_text(from)} → ${exp_text(to)}` : "";
+}
+
+function day_start(time: number, offset: number = 0): number {
+    const date = new Date(time);
+    date.setDate(date.getDate() + offset);
+    date.setHours(0, 0, 0, 0);
+
+    return date.getTime();
+}
+
+function day_text(time: number): string {
+    const date = new Date(time);
+    const week = ["일", "월", "화", "수", "목", "금", "토"];
+
+    return `${date.getMonth() + 1}/${date.getDate()}(${week[date.getDay()]})`;
+}
+
+export function report_totals(list: readonly Turn[]): ReportTotals {
+    let gain = 0;
+    let turn_ms = 0;
+    let hunt_ms = 0;
+
+    for (const turn of list) {
+        gain += turn.gain;
+        turn_ms += turn.turn_ms;
+        hunt_ms += turn.hunt_ms;
+    }
+
+    const count = list.length;
+
+    return {
+        count,
+        gain,
+        turn_ms,
+        hunt_ms,
+        average_gain: count > 0 ? gain / count : 0,
+        average_turn_ms: count > 0 ? Math.floor(turn_ms / count) : 0,
+        average_hunt_ms: count > 0 ? Math.floor(hunt_ms / count) : 0,
+        per_hour: turn_ms > 0 ? gain * 3_600_000 / turn_ms : 0,
+        hunt_per_hour: hunt_ms > 0 ? gain * 3_600_000 / hunt_ms : 0,
+        from: list[0]?.from ?? null,
+        to: list[count - 1]?.to ?? null
+    };
+}
+
+export function per_hour(list: readonly Turn[]): number {
+    return report_totals(list).per_hour;
+}
+
+export function report_groups(
+    list: readonly Turn[],
+    now: number = Date.now()
+): ReportGroups {
+    const turns = read_report(list);
+    const today_start = day_start(now);
+    const week_start = day_start(now, -6);
+
+    const today = report_totals(
+        turns.filter((turn) => turn.end >= today_start)
+    );
+
+    const week = report_totals(
+        turns.filter((turn) => turn.end >= week_start)
+    );
+
+    const days: ReportDay[] = [];
+
+    for (let d = 0; d <= 6; d += 1) {
+        const start = day_start(now, -d);
+        const end = day_start(now, 1 - d);
+
+        const rows = turns.filter((turn) =>
+            turn.end >= start && turn.end < end
+        );
+
+        if (rows.length > 0) {
+            days.push({ start, ...report_totals(rows) });
+        }
+    }
+
+    return {
+        last: turns[turns.length - 1] ?? null,
+        base: today.count > 0 ? today : week,
+        base_name: today.count > 0 ? "오늘" : "7일",
+        today,
+        week,
+        days
+    };
+}
+
+function total_text(total: ReportTotals): string {
+    return `${pct(total.gain)} · ${total.count}회 · ${report_duration(total.turn_ms)}`;
+}
+
+export function report_summary(
+    list: readonly Turn[],
+    now: number = Date.now()
+): string {
+    const groups = report_groups(list, now);
+    const { last, base, base_name, today, week, days } = groups;
+
+    if (last === null) {
+        return "아직 기록이 없어요.\n"
+            + "턴사냥을 한 번 돌고 여관에 돌아오면 기록돼요.\n"
+            + "(경험치는 화면 왼쪽 아래 % 숫자를 읽어요)";
+    }
+
+    const lines: string[] = [];
+
+    if (last.to) {
+        lines.push(`■ 지금  ${exp_text(last.to)}`, "");
+    }
+
+    const recent_span = exp_span(last.from, last.to);
+    const recovery = Math.max(0, last.turn_ms - last.hunt_ms);
+
+    lines.push("■ 1회당");
+    lines.push(`  평균 ${pct(base.average_gain)}  (${base_name} ${base.count}회)`);
+    lines.push(
+        `  최근 ${pct(last.gain)}${recent_span ? ` (${recent_span})` : ""}`
+        + ` · 사냥 ${report_duration(last.hunt_ms)}`
+        + ` + 회복 ${report_duration(recovery)}`
+    );
+    lines.push(
+        `  평균 사냥 ${report_duration(base.average_hunt_ms)}`
+        + ` · 턴 전체 ${report_duration(base.average_turn_ms)}`,
+        ""
+    );
+
+    lines.push("■ 시간당 (회복 시간 포함)");
+
+    if (today.count > 0) {
+        lines.push(`  오늘 ${pct(today.per_hour)}`);
+    }
+
+    lines.push(`  7일 ${pct(week.per_hour)}`);
+
+    if (week.hunt_ms > 0) {
+        lines.push(`  (사냥 시간만 ${pct(week.hunt_per_hour)})`);
+    }
+
+    lines.push("", `■ 일간 (오늘 ${day_text(now)})`);
+    lines.push(`  ${total_text(today)}`);
+
+    const today_span = exp_span(today.from, today.to);
+
+    if (today_span) {
+        lines.push(`  ${today_span}`);
+    }
+
+    lines.push("", "■ 주간 (최근 7일)");
+    lines.push(`  합계 ${total_text(week)}`);
+
+    for (const day of days) {
+        lines.push(`  ${day_text(day.start)}  ${total_text(day)}`);
+
+        const span = exp_span(day.from, day.to);
+
+        if (span) {
+            lines.push(`      ${span}`);
+        }
+    }
+
+    lines.push(
+        "",
+        "경험치는 화면 왼쪽 아래 레벨·% 숫자로 계산해요 (실제 경험치 값은 화면에 없어서 %로만).",
+        "레벨이 오르면 (100 - 시작%) + 끝%  예) Lv.45 90.9555% → Lv.46 10.9555% = +20.0000%"
+    );
+
+    return lines.join("\n");
+}

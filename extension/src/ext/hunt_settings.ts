@@ -50,6 +50,36 @@ export function read_hunt_settings(raw: unknown): CheckedTurnSettings {
     return check_turn_settings(raw);
 }
 
+function range_message(name: keyof TurnSettings): string {
+    const messages: Partial<Record<keyof TurnSettings, string>> = {
+        mp_return: "MP 귀환은 0부터 90까지 입력해 주세요.",
+        mp_full: "출발 MP는 50부터 100까지 입력해 주세요.",
+        move_hp: "오렌 설벽 귀환 HP는 10부터 99까지 입력해 주세요.",
+        tele_hp: "텔레포트 HP는 1부터 95까지 입력해 주세요.",
+        tele_drop: "1초 HP 감소는 0부터 100까지 입력해 주세요.",
+        tele_idle_sec: "MP 유지 시간은 1부터 60초까지 입력해 주세요.",
+        tele_max_sec: "최대 간격은 0부터 600초까지 입력해 주세요.",
+        rest_max_min: "회복 제한 시간은 1부터 120분까지 입력해 주세요.",
+        turns: "최대 턴은 0부터 999까지 입력해 주세요. 0은 무제한이에요.",
+        place: "사냥터를 확인해 주세요.",
+        other_place: "사냥터를 확인해 주세요.",
+        loop_min: "사냥 시간은 1부터 600분까지 입력해 주세요.",
+        death_wait_min: "사망 후 대기는 0부터 120분까지 입력해 주세요.",
+        scroll_min: "축순 구매 기준은 0부터 99999까지 입력해 주세요.",
+        scroll_keep: "축순 유지 수량은 1부터 9999까지 입력해 주세요.",
+        tele_min: "순간이동 구매 기준은 0부터 99999까지 입력해 주세요.",
+        tele_keep: "순간이동 유지 수량은 1부터 999까지 입력해 주세요.",
+        home_min: "귀환 주문서 구매 기준은 0부터 99999까지 입력해 주세요.",
+        home_keep: "귀환 주문서 유지 수량은 1부터 999까지 입력해 주세요.",
+        undead_gap_ms: "턴 언데드 간격은 500부터 10000ms까지 입력해 주세요.",
+        buff_gap_ms: "세트·버프 간격은 300부터 10000ms까지 입력해 주세요.",
+        talk_wait_ms: "두루마리 이동 대기는 1000부터 20000ms까지 입력해 주세요.",
+        last_level: "레벨은 0부터 200까지 입력해 주세요."
+    };
+
+    return messages[name] ?? "턴사냥 설정을 확인해 주세요.";
+}
+
 export function validate_hunt_settings(raw: unknown): CheckedTurnSettings {
     const checked = check_turn_settings(raw);
 
@@ -74,14 +104,8 @@ export function validate_hunt_settings(raw: unknown): CheckedTurnSettings {
 
         if (source[name] !== checked.settings[name]) {
             const message = name === "hp_return"
-                ? "HP 귀환은 1부터 100까지 입력해 주세요."
-                : name === "mp_return"
-                    ? "MP 귀환은 MP 회복 목표보다 낮게 입력해 주세요."
-                    : name === "turns"
-                        ? "바퀴 수는 1 이상의 정수로 입력해 주세요."
-                        : name === "place"
-                            ? "사냥터를 확인해 주세요."
-                            : "턴사냥 설정을 확인해 주세요.";
+                ? "HP 귀환은 0부터 95까지 입력해 주세요."
+                : range_message(name);
 
             return { settings: checked.settings, error: message };
         }

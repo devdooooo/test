@@ -14,6 +14,11 @@ export interface TurnSettings {
     inn: string;
     set: string;
     medi: string;
+    buff1: string;
+    buff2: string;
+    buff3: string;
+    potion: string;
+    undead: string;
     scroll_tab: TurnTab;
     talk_tab: TurnTab;
     ats_tab: TurnTab;
@@ -22,7 +27,40 @@ export interface TurnSettings {
     inn_tab: TurnTab;
     set_tab: TurnTab;
     medi_tab: TurnTab;
+    buff1_tab: TurnTab;
+    buff2_tab: TurnTab;
+    buff3_tab: TurnTab;
+    potion_tab: TurnTab;
+    undead_tab: TurnTab;
     place: number;
+    other_place: number;
+    loop_on: boolean;
+    loop_min: number;
+    death_resume: boolean;
+    death_wait_min: number;
+    urgent_resume: boolean;
+    trouble_resume: boolean;
+    hp_tele_on: boolean;
+    tele_magic: boolean;
+    buy_scroll: boolean;
+    scroll_min: number;
+    scroll_keep: number;
+    buy_tele: boolean;
+    tele_min: number;
+    tele_keep: number;
+    buy_home: boolean;
+    home_min: number;
+    home_keep: number;
+    home_clan: boolean;
+    sell_nalppa: boolean;
+    sell_mamul: boolean;
+    undead_on: boolean;
+    undead_gap_ms: number;
+    potion_on: boolean;
+    set_swap: boolean;
+    buff_gap_ms: number;
+    talk_wait_ms: number;
+    last_level: number;
     hp_return: number;
     mp_return: number;
     mp_full: number;
@@ -53,6 +91,11 @@ export const DEFAULT_TURN_SETTINGS: Readonly<TurnSettings> = Object.freeze({
     inn: "F10",
     set: "F9",
     medi: "F7",
+    buff1: NONE,
+    buff2: NONE,
+    buff3: NONE,
+    potion: NONE,
+    undead: "F5",
     scroll_tab: "F2",
     talk_tab: "F2",
     ats_tab: "F1",
@@ -61,7 +104,40 @@ export const DEFAULT_TURN_SETTINGS: Readonly<TurnSettings> = Object.freeze({
     inn_tab: "F2",
     set_tab: "F1",
     medi_tab: "F1",
+    buff1_tab: "F1",
+    buff2_tab: "F1",
+    buff3_tab: "F1",
+    potion_tab: "F3",
+    undead_tab: "F2",
     place: 0,
+    other_place: 0,
+    loop_on: false,
+    loop_min: 20,
+    death_resume: true,
+    death_wait_min: 10,
+    urgent_resume: true,
+    trouble_resume: false,
+    hp_tele_on: true,
+    tele_magic: true,
+    buy_scroll: true,
+    scroll_min: 1,
+    scroll_keep: 100,
+    buy_tele: true,
+    tele_min: 20,
+    tele_keep: 100,
+    buy_home: true,
+    home_min: 5,
+    home_keep: 20,
+    home_clan: false,
+    sell_nalppa: false,
+    sell_mamul: true,
+    undead_on: false,
+    undead_gap_ms: 1000,
+    potion_on: false,
+    set_swap: false,
+    buff_gap_ms: 1500,
+    talk_wait_ms: 3000,
+    last_level: 0,
     hp_return: 35,
     mp_return: 5,
     mp_full: 97,
@@ -71,11 +147,12 @@ export const DEFAULT_TURN_SETTINGS: Readonly<TurnSettings> = Object.freeze({
     tele_idle_sec: 5,
     tele_max_sec: 15,
     rest_max_min: 15,
-    turns: 1
+    turns: 0
 });
 
 export const ACTIONS = [
-    "scroll", "talk", "ats", "tele", "home", "inn", "set", "medi"
+    "scroll", "talk", "ats", "tele", "home", "inn", "set", "medi",
+    "buff1", "buff2", "buff3", "potion", "undead"
 ] as const;
 
 export type TurnAction = typeof ACTIONS[number];
@@ -89,7 +166,12 @@ export const LABELS: Record<TurnAction, string> = {
     home: "귀환",
     inn: "여관열쇠",
     set: "장비 세트",
-    medi: "메디테이션"
+    medi: "메디테이션",
+    buff1: "버프 1",
+    buff2: "버프 2",
+    buff3: "버프 3",
+    potion: "파란물약",
+    undead: "턴 언데드"
 };
 
 export function action_tab(
@@ -104,10 +186,71 @@ export function uses_tab(settings: TurnSettings, action: TurnAction): boolean {
         && !(action === "ats" && settings.ats === "Alt+G");
 }
 
+// 단축키 편집 여부와 실제 사용 여부를 구분한다.
+export function action_enabled(
+    settings: TurnSettings,
+    action: TurnAction
+): boolean {
+    if (action === "scroll" && settings.route === "PC") {
+        return false;
+    }
+
+    if (action === "potion" && !settings.potion_on) {
+        return false;
+    }
+
+    if (action === "undead" && !settings.undead_on) {
+        return false;
+    }
+
+    return settings[action] !== NONE;
+}
+
+// place는 현재 이동 방법의 사냥터, other_place는 다른 방법의 사냥터다.
+export function route_place(
+    settings: TurnSettings,
+    route: TurnRoute
+): number {
+    return settings.route === route ? settings.place : settings.other_place;
+}
+
+export function set_route_place(
+    settings: TurnSettings,
+    route: TurnRoute,
+    place: number
+): void {
+    if (!Number.isInteger(place) || place < 0 || place > 4) {
+        return;
+    }
+
+    if (settings.route === route) {
+        settings.place = place;
+    } else {
+        settings.other_place = place;
+    }
+}
+
+export function set_turn_route(
+    settings: TurnSettings,
+    route: TurnRoute
+): void {
+    if (settings.route === route) {
+        return;
+    }
+
+    const previous = settings.place;
+    settings.place = settings.other_place;
+    settings.other_place = previous;
+    settings.route = route;
+}
+
 export function allowed_turn_key(action: TurnAction, key: string): boolean {
     if (key === NONE) {
         return action === "talk" || action === "tele"
-            || action === "set" || action === "medi";
+            || action === "set" || action === "medi"
+            || action === "buff1" || action === "buff2"
+            || action === "buff3" || action === "potion"
+            || action === "undead";
     }
 
     if (key === "Alt+G") {
@@ -117,24 +260,54 @@ export function allowed_turn_key(action: TurnAction, key: string): boolean {
     return /^F(?:[5-9]|1[0-2])$/.test(key) && Boolean(find_key(key));
 }
 
-type NumberSetting = Exclude<
-    keyof TurnSettings,
-    TurnAction | TabSetting | "route"
->;
+export type NumberSetting = {
+    [K in keyof TurnSettings]: TurnSettings[K] extends number ? K : never
+}[keyof TurnSettings];
 
-const LIMITS: Record<NumberSetting, readonly [number, number]> = {
+export type BooleanSetting = {
+    [K in keyof TurnSettings]: TurnSettings[K] extends boolean ? K : never
+}[keyof TurnSettings];
+
+export const BOOLEAN_SETTINGS = [
+    "loop_on", "death_resume", "urgent_resume", "trouble_resume",
+    "hp_tele_on", "tele_magic", "buy_scroll", "buy_tele", "buy_home",
+    "home_clan", "sell_nalppa", "sell_mamul", "undead_on",
+    "potion_on", "set_swap"
+] as const satisfies readonly BooleanSetting[];
+
+export const LIMITS: Readonly<Record<
+    NumberSetting,
+    readonly [number, number]
+>> = {
     place: [0, 4],
-    hp_return: [1, 100],
-    mp_return: [0, 100],
-    mp_full: [1, 100],
-    move_hp: [0, 100],
-    tele_hp: [0, 100],
+    other_place: [0, 4],
+    hp_return: [0, 95],
+    mp_return: [0, 90],
+    mp_full: [50, 100],
+    move_hp: [10, 99],
+    tele_hp: [1, 95],
     tele_drop: [0, 100],
     tele_idle_sec: [1, 60],
     tele_max_sec: [0, 600],
-    rest_max_min: [1, 1440],
-    turns: [1, Number.MAX_SAFE_INTEGER]
+    rest_max_min: [1, 120],
+    turns: [0, 999],
+    loop_min: [1, 600],
+    death_wait_min: [0, 120],
+    scroll_min: [0, 99999],
+    scroll_keep: [1, 9999],
+    tele_min: [0, 99999],
+    tele_keep: [1, 999],
+    home_min: [0, 99999],
+    home_keep: [1, 999],
+    undead_gap_ms: [500, 10000],
+    buff_gap_ms: [300, 10000],
+    talk_wait_ms: [1000, 20000],
+    last_level: [0, 200]
 };
+
+const LEGACY_ACTIONS = new Set<TurnAction>([
+    "scroll", "talk", "ats", "tele", "home", "inn", "set", "medi"
+]);
 
 export interface CheckedTurnSettings {
     settings: TurnSettings;
@@ -160,6 +333,15 @@ export function check_turn_settings(raw: unknown): CheckedTurnSettings {
 
     const legacy = is_turn_tab(source.tab) ? source.tab : null;
 
+    // 중복 키를 검사하기 전에 기능별 사용 여부를 읽는다.
+    for (const name of BOOLEAN_SETTINGS) {
+        const value = source[name];
+
+        if (typeof value === "boolean") {
+            settings[name] = value;
+        }
+    }
+
     for (const action of ACTIONS) {
         const value = source[action];
         const field: TabSetting = `${action}_tab`;
@@ -167,7 +349,7 @@ export function check_turn_settings(raw: unknown): CheckedTurnSettings {
 
         settings[field] = is_turn_tab(tab)
             ? tab
-            : tab === undefined && legacy !== null
+            : tab === undefined && legacy !== null && LEGACY_ACTIONS.has(action)
                 ? legacy
                 : DEFAULT_TURN_SETTINGS[field];
 
@@ -177,11 +359,7 @@ export function check_turn_settings(raw: unknown): CheckedTurnSettings {
             settings[action] = value;
         }
 
-        if (action === "scroll" && settings.route === "PC") {
-            continue;
-        }
-
-        if (!uses_tab(settings, action)) {
+        if (!action_enabled(settings, action) || !uses_tab(settings, action)) {
             continue;
         }
 
@@ -200,15 +378,33 @@ export function check_turn_settings(raw: unknown): CheckedTurnSettings {
         const value = source[name];
         const [min, max] = LIMITS[name];
 
-        if (typeof value === "number" && Number.isSafeInteger(value)
-            && value >= min && value <= max) {
-            settings[name] = value;
+        if (typeof value !== "number" || !Number.isSafeInteger(value)) {
+            continue;
         }
+
+        if (name === "turns" && value > max) {
+            settings.turns = 0;
+            continue;
+        }
+
+        if (name === "place" || name === "other_place") {
+            if (value >= min && value <= max) {
+                settings[name] = value;
+            }
+            continue;
+        }
+
+        settings[name] = Math.min(max, Math.max(min, value));
     }
 
-    if (settings.mp_return >= settings.mp_full) {
-        settings.mp_return = DEFAULT_TURN_SETTINGS.mp_return;
-        settings.mp_full = DEFAULT_TURN_SETTINGS.mp_full;
+    // 예전 설정에는 이동 방법별 사냥터가 따로 없었다.
+    if (source.other_place === undefined) {
+        settings.other_place = settings.place;
+    }
+
+    // 저장한 두 값을 임의로 초기화하지 않고 실행 전에 알려 준다.
+    if (settings.mp_return >= settings.mp_full && error === null) {
+        error = "MP 귀환은 MP 회복 목표보다 낮게 입력해 주세요.";
     }
 
     if (source.place !== undefined

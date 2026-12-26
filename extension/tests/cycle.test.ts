@@ -393,7 +393,7 @@ class FakeGame implements Eyes, Hands {
             eyes: this,
             hands: this,
             clock: this.clock,
-            settings,
+            settings: { turns: 1, ...settings },
             report: (status, kind) => {
                 this.reports.push(`${kind} ${status}`);
             }
@@ -1354,7 +1354,12 @@ test("설정 기본값과 범위를 검사한다", () => {
         ...DEFAULT_TURN_SETTINGS,
         tele: NONE,
         set: NONE,
-        medi: NONE
+        medi: NONE,
+        hp_return: 0,
+        mp_full: 100,
+        tele_idle_sec: 1,
+        tele_max_sec: 600,
+        rest_max_min: 1
     });
 
     assert.deepEqual(check_turn_settings(null).settings, DEFAULT_TURN_SETTINGS);
@@ -1379,7 +1384,7 @@ test("회복 시작 때 안전존 판독이 잠깐 늦어져도 기다린다", a
         eyes: game,
         hands: game,
         clock: game.clock,
-        settings: {},
+        settings: { turns: 1 },
         report: (status) => {
             if (started < 0 && status.includes("MP 회복")) {
                 started = game.clock.now();
@@ -1845,7 +1850,7 @@ test("순간이동 위험 조건과 최대 간격은 0으로 끌 수 있다", ()
     });
 
     assert.equal(checked.error, null);
-    assert.equal(checked.settings.tele_hp, 0);
+    assert.equal(checked.settings.tele_hp, 1);
     assert.equal(checked.settings.tele_drop, 0);
     assert.equal(checked.settings.tele_max_sec, 0);
 });

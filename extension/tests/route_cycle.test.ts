@@ -254,6 +254,7 @@ function fixture(settings: Partial<TurnSettings> = {}) {
             home_tab: "F1",
             set: NONE,
             medi: NONE,
+            turns: 1,
             ...settings
         },
         hands: { press, click },

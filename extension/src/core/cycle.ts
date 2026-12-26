@@ -2197,6 +2197,11 @@ export class TurnCycle {
         }
     }
 
+    /** turns 0은 무제한이다. */
+    private _turns_done(): boolean {
+        return this.settings.turns > 0 && this.turns >= this.settings.turns;
+    }
+
     async run(): Promise<CycleResult> {
         if (this.started) {
             return { ok: false, message: "이미 실행한 사이클이에요", turns: this.turns };
@@ -2213,7 +2218,7 @@ export class TurnCycle {
 
             let recovering_turn = false;
 
-            while (this.turns < this.settings.turns) {
+            while (!this._turns_done()) {
                 this._check_stop();
 
                 try {
@@ -2229,7 +2234,7 @@ export class TurnCycle {
                                 this.turns++;
                                 recovering_turn = false;
 
-                                if (this.turns >= this.settings.turns) {
+                                if (this._turns_done()) {
                                     break;
                                 }
                             }

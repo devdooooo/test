@@ -63,11 +63,11 @@ test("저장한 키 자리는 새 기본값보다 우선한다", () => {
     assert.equal(result.settings.talk, "F8");
 });
 
-test("저장한 설정이 없으면 기본 한 바퀴를 사용한다", () => {
+test("저장한 설정이 없으면 기본 무제한을 사용한다", () => {
     const result = read_hunt_settings(undefined);
 
     assert.equal(result.error, null);
-    assert.equal(result.settings.turns, 1);
+    assert.equal(result.settings.turns, 0);
     assert.deepEqual(result.settings, DEFAULT_TURN_SETTINGS);
 });
 
@@ -117,12 +117,13 @@ test("선택 항목은 없음으로 저장할 수 있다", () => {
 
 test("잘못된 입력값을 기본값으로 바꿔 사냥을 시작하지 않는다", () => {
     for (const change of [
-        { turns: 0 },
+        { turns: -1 },
+        { turns: 1000 },
         { turns: 1.5 },
         { turns: NaN },
         { turns: Number.MAX_SAFE_INTEGER + 1 },
-        { hp_return: 0 },
-        { hp_return: 101 },
+        { hp_return: -1 },
+        { hp_return: 96 },
         { mp_return: -1 },
         { mp_return: 97 },
         { place: 5 },
