@@ -386,6 +386,7 @@ class MainActivity : SettingsActivity() {
                 }
                 title(box, "개수")
                 val per = if (st == Stock.ARROW) p.arrowPerUnit.coerceAtLeast(1) else 1
+                if (st == Stock.ARROW) box.addView(sub("시간 귀환을 켜면 한 판 예상 소모량에 5%와 귀환용 화살을 더해 미리 삽니다. 설정한 구매 목표를 넘지 않아요."))
                 keepNums(box, p.stLess(st), p.stKeep(st), if (st == Stock.ARROW) 99999 else BIUS_MAX, floor = if (st == Stock.ARROW) p.arrowMin + 1 else 0, unit = per) { less, keep ->
                     p.setStLess(st, less); p.setStKeep(st, keep); sum.text = summary(st)
                 }

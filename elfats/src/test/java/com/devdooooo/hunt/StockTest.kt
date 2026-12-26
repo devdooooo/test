@@ -11,6 +11,22 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w384dp-h832dp-port-xxhdpi")
 class StockTest {
+    @Test fun townThresholdOnlyForTimedArrows() {
+        val p = Prefs(app)
+        p.huntLoopOn = true
+        p.huntLoopMin = 19
+        p.arrowMin = 300
+        p.setStLess(Stock.ARROW, 301)
+        p.setStKeep(Stock.ARROW, 4300)
+        check(p.townBuyLess(Stock.ARROW) == 2348)
+        check(p.buyLess(Stock.ARROW) == 301 && p.arrowMin == 300)
+        for (s in Stock.values().filter { it != Stock.ARROW }) {
+            check(p.townBuyLess(s) == p.buyLess(s))
+        }
+        p.huntLoopOn = false
+        check(p.townBuyLess(Stock.ARROW) == 301)
+    }
+
     private val app get() = RuntimeEnvironment.getApplication()
     private fun old(vararg kv: Pair<String, Any>) = app.getSharedPreferences("cfg", 0).edit().apply {
         for ((k, v) in kv) when (v) { is Int -> putInt(k, v); is Boolean -> putBoolean(k, v); else -> putString(k, v as String) }

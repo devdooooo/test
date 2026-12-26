@@ -471,9 +471,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     private enum class TabCheck { SURE, UNKNOWN, WRONG }
 
     /** 탭을 연 뒤 최대 3번 판독. 다른 탭이 보이면 한 번만 다시 누름 */
-    private suspend fun openTabSure(tab: Int): TabCheck {
+    private suspend fun openTabSure(tab: Int, settleMs: Long = 700): TabCheck {
         CaptureService.wantAt = realNow()
-        openTab(tab, 700)
+        openTab(tab, settleMs)
         var wrongTab: Int? = null
         var retried = false
         for (attempt in 1..3) {
@@ -540,23 +540,33 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     private suspend fun readStocks(sts: List<Stock>, crops: HashMap<Stock, List<android.graphics.Bitmap>>): Map<Stock, SlotNum.Range> {
         val pr = p; val out = HashMap<Stock, SlotNum.Range>()
         for ((tab, g) in sts.groupBy { pr.stTab(it) }.toSortedMap()) {
-            readTab(tab, g.map { pr.stSlot(it) to "${it.label} · F$tab 탭" }).forEachIndexed { i, r -> out[g[i]] = r; if (r.exact == null) crops[g[i]] = unreadCrop }
+            val slots = g.map { pr.stSlot(it) to "${it.label} · F$tab 탭" }
+            readTab(tab, slots, g.indexOf(Stock.RED), null).forEachIndexed { i, r ->
+                out[g[i]] = r
+                if (r.exact == null) crops[g[i]] = unreadCrop
+            }
         }
         return out
     }
 
     override suspend fun readTab(tab: Int, slots: List<Pair<Int, String>>): List<SlotNum.Range> =
-        readTab(tab, slots, null)
+        readTab(tab, slots, slots.indexOfFirst { it.second == Goods.RED.label }, null)
 
     /** 탭을 되돌리기 전에 필요한 경우에만 칸 그림도 확인 */
     private suspend fun readTab(
         tab: Int,
         slots: List<Pair<Int, String>>,
+        potionIndex: Int = -1,
         inspect: ((Board?) -> Unit)?
     ): List<SlotNum.Range> {
         val check = openTabSure(tab)
         try {
-            val r = readSlotRanges(slots, 100).map { checkedSlot(check, it) }
+            val first = readSlotRanges(slots, 100).map { checkedSlot(check, it) }
+            val r = retryPotion(first, potionIndex) {
+                DLog.i("  체력 회복제 개수 불명 → F$tab 탭 다시 선택 후 재판독")
+                val verified = openTabSure(tab, 500)
+                checkedSlot(verified, readSlotRanges(listOf(slots[potionIndex]), 100).single())
+            }
             unreadCrop = if (r.any { it.exact == null }) listOfNotNull(Vision.cropSlots()) else emptyList()
             if (inspect != null) {
                 val board = withContext(Dispatchers.Default) { Vision.board(svc) }
@@ -2260,7 +2270,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val counts = readStocks(asks, crops)
         fun check(st: Stock) {
             val h = counts.getValue(st)
-            val n = buyCount(h, pr.buyLess(st) - 1, pr.stKeep(st))
+            val below = pr.townBuyLess(st)
+            if (st == Stock.ARROW) DLog.i("  화살 마을 구매 기준 ${below}발 미만 · 보유 $h · 목표 ${pr.stKeep(st)}발")
+            val n = buyCount(h, below - 1, pr.stKeep(st))
             val label = buyName(st)
             have[st] = h; needs[st] = n ?: 0
             if (st == Stock.TELE && pr.teleWare) {
@@ -2340,7 +2352,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         // 화살: 하이네 무기 방어구 상인(시반)에서 이미지로 — 기준 이하일 때만 유지 개수까지
         arrowKnown = have[Stock.ARROW]?.exact
         if ((needs[Stock.ARROW] ?: 0) > 0) buyArrows(have.getValue(Stock.ARROW))
-        else if (pr.buyOn(Stock.ARROW) && Stock.ARROW !in unsure) DLog.i("  화살 ${have[Stock.ARROW]}발 ≥ 기준 ${pr.buyLess(Stock.ARROW)}발 → 하이네 안 감")
+        else if (pr.buyOn(Stock.ARROW) && Stock.ARROW !in unsure) DLog.i("  화살 ${have[Stock.ARROW]}발 · 구매 기준 ${pr.townBuyLess(Stock.ARROW)}발 → 하이네 안 감")
         // 축순 구매처가 경매장일 때만 시장으로 이동
         if (!pr.teleWare && (needs[Stock.TELE] ?: 0) > 0) {
             val need = needs[Stock.TELE]!!

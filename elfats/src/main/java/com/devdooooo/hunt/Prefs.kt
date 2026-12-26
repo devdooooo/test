@@ -306,6 +306,11 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
     fun setStLess(s: Stock, v: Int) = pi("st_less_${s.name}", v.coerceIn(0, 99999))
     /** 실제로 사는 기준 — 화살은 사냥 중 귀환 기준(arrowMin)보다 낮지 않게 (귀환해 놓고 안 사는 일 없게) */
     fun buyLess(s: Stock) = if (s == Stock.ARROW) maxOf(stLess(s), arrowMin + 1) else stLess(s)
+
+    fun townBuyLess(s: Stock): Int {
+        if (s != Stock.ARROW || !loopOnNow) return buyLess(s)
+        return arrowBuyBelow(stLess(s), arrowMin, stKeep(s), loopMinNow)
+    }
     /** 자동 구매 켜짐. 축순은 예전의 '축순이 없으면 자동 구매' 스위치도 같이 봄 */
     fun buyOn(s: Stock) = isOn(s.buy) && (s != Stock.TELE || autoBuy)
     fun setBuyOn(s: Stock, v: Boolean) { setOn(s.buy, v); if (s == Stock.TELE) autoBuy = v }
