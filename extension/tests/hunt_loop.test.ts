@@ -11,6 +11,7 @@ import {
     buy_need,
     hunt_loop_due,
     place_blocked,
+    qty_accepted,
     qty_order,
     qty_target,
     qty_tenfold,
@@ -182,4 +183,15 @@ test("비우스 실패는 물건별로 세고 성공한 물건만 초기화한�
         failures.failed("귀환 주문서"),
         "귀환 주문서를 3번 연속 못 샀어요. 직접 사 두고 다시 시작해 주세요"
     );
+});
+
+test("개인 상점은 같은 개수로 두 번 줄었을 때만 있는 만큼 산다", () => {
+    assert.equal(qty_accepted(100, 100, null, false), true);
+    assert.equal(qty_accepted(100, 50, null, true), false);
+    assert.equal(qty_accepted(100, 50, 50, true), true);
+    assert.equal(qty_accepted(81, 80, 80, false), false);
+    assert.equal(qty_accepted(100, 999, 999, true), false);
+    assert.equal(qty_accepted(100, 0, 0, true), false);
+    assert.equal(qty_accepted(100, 10, 50, true), false);
+    assert.equal(qty_accepted(100, null, null, true), false);
 });

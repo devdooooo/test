@@ -215,6 +215,17 @@ export function qty_order(
     );
 }
 
+// 개인 상점은 두 번 이어서 똑같이 적게 들어가면 파는 사람이 가진 전부로 본다.
+export function qty_accepted(
+    want: number,
+    got: number | null,
+    last: number | null,
+    partial: boolean
+): boolean {
+    return got === want
+        || (partial && got !== null && got >= 1 && got < want && got === last);
+}
+
 export class BiusFailures {
     private counts = new Map<string, number>();
 

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { TurnCycle } from "../src/core/cycle.ts";
 import type { Hands } from "../src/core/cycle.ts";
+import { extra_eyes } from "./extra_eyes.ts";
 import type {
     Eyes, Hit, ImageName, Look, MenuLine, PortalView
 } from "../src/core/eyes.ts";
@@ -55,6 +56,16 @@ function hit(x: number, y: number, yellow = true): Hit {
 }
 
 class FakeGame implements Eyes, Hands {
+    readonly shop_qty = extra_eyes.shop_qty;
+    readonly unit_price = extra_eyes.unit_price;
+    readonly buy_total = extra_eyes.buy_total;
+    readonly exp = extra_eyes.exp;
+    readonly weight = extra_eyes.weight;
+    readonly shop_list = extra_eyes.shop_list;
+    readonly blue_potion = extra_eyes.blue_potion;
+    readonly exp_recover = extra_eyes.exp_recover;
+    readonly undead = extra_eyes.undead;
+    readonly crop_template = extra_eyes.crop_template;
     readonly clock = new FakeClock();
     readonly inputs: InputRecord[] = [];
     readonly reports: string[] = [];
@@ -393,7 +404,7 @@ class FakeGame implements Eyes, Hands {
             eyes: this,
             hands: this,
             clock: this.clock,
-            settings: { turns: 1, ...settings },
+            settings: { turns: 1, death_resume: false, ...settings },
             report: (status, kind) => {
                 this.reports.push(`${kind} ${status}`);
             }
@@ -1276,14 +1287,15 @@ test("마을 안 전투존이면 귀환을 한 번 더 누른다", async () => {
     assert.equal(game.r.town_combat, false);
 });
 
-test("MP가 끝까지 차지 않으면 완료 턴으로 세지 않는다", async () => {
+// 폰과 같이 여관에 도착하면 한 턴으로 세고, 회복이 안 되면 멈춘다.
+test("MP가 끝까지 차지 않으면 다음 턴으로 가지 않고 멈춘다", async () => {
     const game = new FakeGame();
     game.recover = false;
 
     const result = await game.cycle({ rest_max_min: 1 }).run();
 
     assert.equal(result.ok, false);
-    assert.equal(result.turns, 0);
+    assert.equal(result.turns, 1);
     assert.match(result.message, /MP/);
 });
 

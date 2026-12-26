@@ -6,6 +6,7 @@ import type { SlotValue } from "../src/core/slots.ts";
 import type { TurnSettings } from "../src/core/turn_settings.ts";
 import { NONE } from "../src/core/turn_settings.ts";
 import type { Point } from "../src/core/ports.ts";
+import { extra_eyes } from "./extra_eyes.ts";
 
 function fixture(settings: Partial<TurnSettings> = {}) {
     const s = {
@@ -141,6 +142,7 @@ function fixture(settings: Partial<TurnSettings> = {}) {
     }
 
     const eyes: Eyes = {
+        ...extra_eyes,
         look: read,
         next: async () => read(),
         find,

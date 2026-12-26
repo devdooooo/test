@@ -1,3 +1,4 @@
+import { PcOnly, pc_only_at_bottom } from "./pc_only.ts";
 import type { Hit, ImageName, Look } from "./eyes.ts";
 import type { Point } from "./ports.ts";
 
@@ -47,6 +48,18 @@ export const PC_NO_TALK =
     "PC방 이동에 사용할 말하는 두루마리 키를 정해 주세요";
 
 export class PcRouteFailure extends Error {}
+
+export function pc_only_message(name: string): string {
+    return `'${name}'은 PC방 전용 콘텐츠라서 들어갈 수 없어 멈췄어요.`
+        + " PC방 혜택을 확인하거나 사냥터를 '일반 · 축순'으로 바꿔 주세요";
+}
+
+// 일반 입장 실패와 구분해 이동 재시도와 문제 재개를 막는다.
+export class PcOnlyFailure extends Error {
+    constructor(name: string) {
+        super(pc_only_message(name));
+    }
+}
 
 export class PcNormalArrival extends Error {
     constructor() {
@@ -214,6 +227,17 @@ export class PcRoute extends TalkRoute<PcRouteOptions> {
     private readonly label: string;
     private readonly floor: PcFloor;
     private floor_taps = 0;
+    private pc_only: PcOnly | null = null;
+
+    private async _pc_only_tops(): Promise<number[]> {
+        return (await this.find("pc_only")).map((hit) => hit.top);
+    }
+
+    private async _check_pc_only(): Promise<void> {
+        if (this.pc_only?.is_new(await this._pc_only_tops())) {
+            throw new PcOnlyFailure(this.label);
+        }
+    }
 
     constructor(options: PcRouteOptions) {
         super(options);
@@ -401,8 +425,15 @@ export class PcRoute extends TalkRoute<PcRouteOptions> {
         o.log(`그림자 신전 ${floor}층 누름 ${this.floor_taps}/3`);
         o.check();
 
+        await this._check_pc_only();
+
+        if (o.now() >= end || !await this.hit("ora_floor_ask")) {
+            return false;
+        }
+
         await o.click(fresh);
         o.check();
+        await this._check_pc_only();
 
         return true;
     }
@@ -425,6 +456,7 @@ export class PcRoute extends TalkRoute<PcRouteOptions> {
             }
 
             last_sequence = r.sequence;
+            await this._check_pc_only();
 
             // 층 창은 오라클 이름표와 대화창을 가릴 수 있다.
             if (await this.hit("ora_floor_ask")) {
@@ -580,11 +612,21 @@ export class PcRoute extends TalkRoute<PcRouteOptions> {
                 continue;
             }
 
+            this.pc_only = new PcOnly(await this._pc_only_tops());
+
             const before = await this.options.read();
 
             await this.options.click(fresh);
+            await this._check_pc_only();
 
             if (!await this.moved(before.sequence)) {
+                // 채팅이 모두 같은 안내로 차 있으면 새 줄을 구별할 수 없다.
+                if (!await this.hit("ora_floor_ask")
+                    && !await this.hit("ora_title")
+                    && pc_only_at_bottom(await this._pc_only_tops())) {
+                    throw new PcOnlyFailure(this.label);
+                }
+
                 why = this.floor === 0
                     ? "오라클 앞에서 이동하지 못했어요"
                     : `층 선택 창에서 ${this.floor}층으로 이동하지 못했어요`;
@@ -600,7 +642,15 @@ export class PcRoute extends TalkRoute<PcRouteOptions> {
             // ATS를 기다리는 동안에도 위험 귀환을 확인한다.
             this.options.arrived();
 
-            const landed = await this.options.pause(1200);
+            const until = this.options.now() + 1200;
+            let landed = await this.options.read();
+
+            while (this.options.now() < until) {
+                landed = await this.options.pause(
+                    Math.min(150, until - this.options.now())
+                );
+                await this._check_pc_only();
+            }
 
             if (landed.zone === "NORMAL") {
                 throw new PcNormalArrival();

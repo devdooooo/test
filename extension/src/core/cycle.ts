@@ -7,7 +7,7 @@ import {
     NormalStay, StrayNormal, TownFight, TeleGate, town_fight
 } from "./zone_rules.ts";
 import {
-    check_turn_settings, NONE
+    ACTIONS, check_turn_settings, NONE
 } from "./turn_settings.ts";
 import type { TurnAction, TurnSettings } from "./turn_settings.ts";
 import { NO_TELE, SlotFailure, TurnSlots } from "./turn_slots.ts";
@@ -18,6 +18,24 @@ import {
 import type { TalkRouteOptions } from "./pc_route.ts";
 import { MEDI_MP, MpReserve, can_medi, mp_count } from "./mp_reserve.ts";
 import { InnRoute, RentLimit } from "./inn_route.ts";
+import { Shop } from "./shop.ts";
+import { Supply } from "./supply.ts";
+import { UndeadHunt } from "./undead_hunt.ts";
+import {
+    ResumeLimit, hunt_loop_due, place_blocked,
+    refill_enough, resume_hp_goal, PORTAL_PLACES
+} from "./hunt_loop.ts";
+import { exp_gain, exp_vote } from "./report.ts";
+import type { Exp, Turn } from "./report.ts";
+
+// 폰의 비우스 자리(1753, 468)와 같다. PC 화면 캡처에서도 이름표 바로 아래다.
+const BIUS_POINT: Point = { x: 1303, y: 468 };
+
+export interface HuntEvents {
+    turn_done(info: { turn: number; report: Turn | null }): void;
+    level(value: number): void;
+    can_run(): string | null;
+}
 
 export interface Hands {
     press(key_name: string): Promise<void>;
@@ -29,6 +47,8 @@ export interface CycleOptions {
     hands: Hands;
     clock: Clock;
     settings: Partial<TurnSettings>;
+    events?: HuntEvents;
+    bius_point?: Point;
     report(status: string, kind: "status" | "log"): void;
 }
 
@@ -40,7 +60,7 @@ export interface CycleResult {
 
 type Phase = "START" | "REST" | "GO" | "ENTER" | "HUNT" | "BACK";
 type Route = "urgent" | "move" | "normal" | "town" | "portal"
-    | "fatal" | "time" | "frozen" | "depleted" | "slot";
+    | "fatal" | "time" | "frozen" | "depleted" | "slot" | "trouble";
 
 class Finish extends Error {}
 
@@ -54,6 +74,14 @@ class ReturnRequest extends Error {
 }
 
 class TeleRequest extends Error {}
+
+class Died extends Error {}
+
+interface ResumeReason {
+    urgent: boolean;
+    at: number;
+    why: string;
+}
 
 interface Scene {
     at: number;
@@ -135,6 +163,24 @@ export class TurnCycle {
     private readonly report: CycleOptions["report"];
     private readonly slots: TurnSlots;
     private readonly rent_limit = new RentLimit();
+    private readonly events: HuntEvents | undefined;
+    private readonly shop: Shop;
+    private readonly supply: Supply;
+    private readonly undead: UndeadHunt;
+    private readonly resume_limit = new ResumeLimit();
+
+    private pending_settings: TurnSettings | null = null;
+    private resume_reason: ResumeReason | null = null;
+    private shopping = false;
+    private restarting = false;
+    private deaths = 0;
+    private potion_next = 0;
+    private turn_started = 0;
+    private hunt_started = 0;
+    private hunt_ended = 0;
+    private exp_start: Exp | null = null;
+    private turn_allowed = false;
+    private checked_level: number | null = null;
     private danger_tele = false;
     private pc_travel = false;
     private inn_travel = false;
@@ -184,6 +230,7 @@ export class TurnCycle {
         const checked = check_turn_settings(options.settings);
         this.settings = checked.settings;
         this.settings_error = checked.error;
+        this.events = options.events;
 
         this.slots = new TurnSlots({
             eyes: this.eyes,
@@ -195,6 +242,121 @@ export class TurnCycle {
             check: () => this._check_stop(),
             log: (message) => this.report(message, "log")
         });
+
+        this.shop = new Shop({
+            eyes: this.eyes,
+            now: () => this._now(),
+            read: () => this._read(),
+            pause: (ms) => this._pause(ms),
+            key: (key) => this._key(key),
+            click: (point, times) => this._click(point, times),
+            talk: () => this._slot("talk"),
+            status: (message) => this._status(message),
+            log: (message) => this.report(message, "log"),
+            talk_wait: () => this.settings.talk_wait_ms,
+            bius_point: () => options.bius_point ?? BIUS_POINT
+        });
+
+        this.supply = new Supply({
+            settings: () => this.settings,
+            prepare: (action) => this._prepare_slot(action),
+            slots: () => this.eyes.slots(1000),
+            read: () => this._read(),
+            pause: (ms) => this._pause(ms),
+            status: (message) => this._status(message),
+            log: (message) => this.report(message, "log"),
+            shop: this.shop
+        });
+
+        this.undead = new UndeadHunt({
+            now: () => this._now(),
+            gap: () => this.settings.undead_gap_ms,
+            enabled: () => this.settings.undead_on
+                && this.settings.undead !== NONE,
+            due: () => this._loop_due(),
+            read: () => this._read(),
+            pause: (ms) => this._pause(ms),
+            find: () => this.eyes.undead(),
+            prepare: () => this._prepare_slot("undead"),
+            press: () => this._key(this.settings.undead),
+            click: (point) => this._click(point)
+        });
+    }
+
+    update(settings: Partial<TurnSettings>): void {
+        const raw = {
+            ...(this.pending_settings ?? this.settings),
+            ...settings
+        };
+
+        // 실행 도중에는 키와 탭을 바꾸지 않는다.
+        for (const action of ACTIONS) {
+            raw[action] = this.settings[action];
+            raw[`${action}_tab`] = this.settings[`${action}_tab`];
+        }
+
+        const checked = check_turn_settings(raw);
+
+        if (checked.error) {
+            this.report(checked.error, "log");
+            return;
+        }
+
+        const next = checked.settings;
+        const refresh_guard = next.hp_return !== this.settings.hp_return
+            || next.tele_hp !== this.settings.tele_hp
+            || next.tele_drop !== this.settings.tele_drop
+            || next.hp_tele_on !== this.settings.hp_tele_on;
+
+        this.pending_settings = next;
+
+        // 이동 경로와 사냥터는 출발 전에 함께 적용한다.
+        const route = this.settings.route;
+        const place = this.settings.place;
+        const other_place = this.settings.other_place;
+
+        Object.assign(this.settings, next, { route, place, other_place });
+
+        if (refresh_guard && this.guard !== null) {
+            this.guard = null;
+            this._start_guard();
+            this.last_sequence = -1;
+        }
+    }
+
+    private _apply_route(): void {
+        const next = this.pending_settings;
+
+        if (next) {
+            this.settings.route = next.route;
+            this.settings.place = next.place;
+            this.settings.other_place = next.other_place;
+            this.pending_settings = null;
+        }
+    }
+
+    private _allow_turn(): void {
+        if (this.turn_allowed) {
+            return;
+        }
+
+        const reason = this.events?.can_run();
+
+        if (reason) {
+            throw new Finish(reason);
+        }
+
+        this._check_stop();
+        this.turn_allowed = true;
+    }
+
+    private _loop_due(): boolean {
+        return hunt_loop_due(
+            this.settings.loop_on,
+            this.settings.loop_min,
+            Math.max(1, Math.floor(this.hunt_started)),
+            Math.floor(this._now())
+        );
     }
 
     stop(): void {
@@ -338,7 +500,7 @@ export class TurnCycle {
             );
 
             if (act === "DEAD") {
-                throw new Finish("캐릭터가 죽었어요");
+                throw new Died("캐릭터가 죽었어요");
             }
 
             if (act === "CLOSE" && r.hp !== null && r.hp >= 4) {
@@ -485,7 +647,10 @@ export class TurnCycle {
         }
 
         if (this.stray.feed(latest, this._now())) {
-            throw new ReturnRequest("fatal", "오렌 설벽이 아닌 노멀존이에요");
+            throw new ReturnRequest(
+                this.settings.trouble_resume ? "trouble" : "fatal",
+                "오렌 설벽이 아닌 노멀존이에요"
+            );
         }
 
         if (this.normal.feed(latest, this._now())) {
@@ -506,7 +671,8 @@ export class TurnCycle {
                     const urgent = this.guard.check(
                         this._now(),
                         r,
-                        this.ready && !this.teleporting && this._can_tele(r)
+                        this.settings.hp_tele_on && this.ready
+                            && !this.teleporting && this._can_tele(r)
                             && this._now() - this.last_tele >= 1500
                     );
 
@@ -519,7 +685,9 @@ export class TurnCycle {
                     }
                 }
 
-                const blocked = await this._watch_death(r);
+                const blocked = this.restarting
+                    ? false
+                    : await this._watch_death(r);
 
                 if (!blocked) {
                     if (!this.homing && this.guard !== null) {
@@ -530,8 +698,10 @@ export class TurnCycle {
                         }
                     }
 
-                    await this._watch_zone(r);
-                    await this._watch_scenes(r);
+                    if (!this.restarting) {
+                        await this._watch_zone(r);
+                        await this._watch_scenes(r);
+                    }
                 }
             }
 
@@ -543,8 +713,9 @@ export class TurnCycle {
                 continue;
             }
 
-            if (this.death_menu || ((r.hp === 0 || r.hp === null)
-                && (!this.homing || this.inn_travel))) {
+            if (!this.restarting && (this.death_menu
+                || ((r.hp === 0 || r.hp === null)
+                    && (!this.homing || this.inn_travel)))) {
                 await this.clock.wait(50);
                 continue;
             }
@@ -700,7 +871,8 @@ export class TurnCycle {
             throw new Finish("PC방 이동에서는 축순을 쓰지 않아요");
         }
 
-        if (action === "talk" && !this.pc_travel && !this.inn_travel) {
+        if (action === "talk" && !this.pc_travel && !this.inn_travel
+            && !this.shopping) {
             throw new Finish("말하는 두루마리를 쓸 단계가 아니에요");
         }
 
@@ -778,7 +950,9 @@ export class TurnCycle {
             this._check_stop();
 
             if (value !== null) {
-                return value;
+                return this.settings.set_swap
+                    ? value === 1 ? 2 : 1
+                    : value;
             }
         } while (this._now() < end);
 
@@ -949,6 +1123,10 @@ export class TurnCycle {
             throw new Finish(PC_NORMAL_START);
         }
 
+        if (!pc && (r.zone === "SAFE" || r.zone === "NORMAL")) {
+            await this._check_level();
+        }
+
         const oracle = pc && Boolean(await this._hit("ora_npc"));
 
         if (r.zone === "SAFE" || oracle) {
@@ -983,6 +1161,466 @@ export class TurnCycle {
         return "HUNT";
     }
 
+    private async _exp(): Promise<Exp | null> {
+        if (typeof this.eyes.exp !== "function") {
+            return null;
+        }
+
+        const values: Exp[] = [];
+        let sequence = -1;
+
+        for (let n = 0; n < 6; n++) {
+            const r = await this._pause(n === 0 ? 250 : 150);
+
+            if (r.sequence === sequence) {
+                continue;
+            }
+
+            sequence = r.sequence;
+            let value: Exp | null;
+
+            try {
+                value = await this.eyes.exp(700);
+            } catch (error) {
+                this._check_stop();
+
+                if (error instanceof InputBlocked) {
+                    throw error;
+                }
+
+                this.report("경험치를 읽지 못해 이번 기록을 건너뛰어요", "log");
+                return null;
+            }
+
+            await this._read();
+
+            if (!value || !Number.isFinite(value.pct)
+                || value.pct < 0 || value.pct > 100) {
+                continue;
+            }
+
+            values.push(value);
+            const voted = exp_vote(values);
+
+            if (voted && voted.level !== null) {
+                return voted;
+            }
+        }
+
+        return exp_vote(values);
+    }
+
+    private _note_level(value: Exp | null): void {
+        const level = value?.level;
+
+        if (level === undefined || level === null
+            || !Number.isInteger(level) || level < 1 || level > 200) {
+            return;
+        }
+
+        this.checked_level = level;
+        this.settings.last_level = level;
+        this.events?.level(level);
+        this._check_stop();
+    }
+
+    private _check_place(): void {
+        const level = this.checked_level;
+
+        if (this.settings.route !== "PC" && level !== null
+            && place_blocked(this.settings.place, level)) {
+            throw new Finish(
+                `지금 ${level}레벨이라 '${PORTAL_PLACES[0]}'에 못 들어가요`
+                + " (50레벨부터 입장 불가). 사냥 설정에서 다른 사냥터를 골라 주세요"
+            );
+        }
+    }
+
+    private async _check_level(): Promise<void> {
+        this._note_level(await this._exp());
+        this._check_place();
+    }
+
+    private async _finish_turn(): Promise<void> {
+        const from = this.exp_start;
+        const to = await this._exp();
+        const gain = from && to ? exp_gain(from, to) : null;
+        const now = this._now();
+
+        const report: Turn | null = from && to && gain !== null
+            ? {
+                end: Date.now(),
+                turn_ms: Math.max(0, Math.floor(now - this.turn_started)),
+                hunt_ms: Math.max(0, Math.floor(
+                    this.hunt_ended - this.hunt_started
+                )),
+                gain,
+                from,
+                to
+            }
+            : null;
+
+        this.turns++;
+        this.turn_allowed = false;
+        this.turn_started = now;
+        this.exp_start = null;
+        this.hunt_started = 0;
+        this.hunt_ended = 0;
+
+        this.events?.turn_done({ turn: this.turns, report });
+        this._check_stop();
+        this._note_level(to);
+    }
+
+    private async _check_exp_recover(): Promise<void> {
+        if (typeof this.eyes.exp_recover !== "function") {
+            return;
+        }
+
+        const first = (await this._read()).sequence;
+
+        if (await this.eyes.exp_recover() !== true) {
+            return;
+        }
+
+        const next = await this._pause(500);
+
+        if (next.sequence !== first
+            && await this.eyes.exp_recover() === true) {
+            throw new Finish(
+                "경험치 복구가 필요해요. 아덴 성당에서 복구한 뒤 다시 시작해 주세요"
+            );
+        }
+    }
+
+    private async _potion(): Promise<void> {
+        if (!this.settings.potion_on || this.settings.potion === NONE
+            || this._now() < this.potion_next
+            || typeof this.eyes.blue_potion !== "function") {
+            return;
+        }
+
+        this.potion_next = this._now() + 5000;
+        let off = 0;
+        let unknown = 0;
+        let sequence = -1;
+
+        for (let n = 0; n < 5; n++) {
+            const r = await this._pause(350);
+
+            if (!in_room(r) || !this.settings.potion_on) {
+                return;
+            }
+
+            if (r.sequence === sequence) {
+                continue;
+            }
+
+            sequence = r.sequence;
+            const state = await this.eyes.blue_potion();
+
+            if (state === "ON") {
+                return;
+            }
+
+            if (state === "UNKNOWN") {
+                off = 0;
+                unknown++;
+
+                if (unknown >= 3) {
+                    return;
+                }
+
+                continue;
+            }
+
+            if (++off >= 2) {
+                break;
+            }
+        }
+
+        if (off < 2 || !in_room(await this._read())) {
+            return;
+        }
+
+        const previous = (await this.eyes.slots()).tab;
+
+        this._status("파란물약");
+
+        try {
+            await this._prepare_slot("potion");
+
+            if (!this.settings.potion_on || !in_room(await this._read())) {
+                return;
+            }
+
+            await this._key(this.settings.potion);
+            await this._pause(300);
+        } catch (error) {
+            if (!(error instanceof SlotFailure)) {
+                throw error;
+            }
+
+            this.report(error.message, "log");
+            this.potion_next = this._now() + 60000;
+            return;
+        }
+
+        if (previous !== null
+            && `F${previous}` !== this.settings.potion_tab) {
+            await this._key(`F${previous}`);
+            await this._pause(150);
+
+            if ((await this.eyes.slots()).tab !== previous) {
+                this.report("파란물약 사용 전 탭으로 돌아오지 못했어요", "log");
+            }
+        }
+
+        const end = this._now() + 3000;
+
+        while (this._now() < end) {
+            await this._pause(300);
+
+            if (await this.eyes.blue_potion() === "ON") {
+                return;
+            }
+        }
+
+        this.potion_next = this._now() + 60000;
+        this.report("파란물약 효과를 확인하지 못했어요. 개수와 키 자리를 확인해 주세요", "log");
+    }
+
+    private async _buffs(): Promise<void> {
+        for (const action of ["buff1", "buff2", "buff3"] as const) {
+            if (this.settings[action] === NONE) {
+                continue;
+            }
+
+            this._status(`버프 ${action.slice(-1)}`);
+            await this._slot(action, this.settings.buff_gap_ms);
+        }
+    }
+
+    private async _shopping<T>(work: () => Promise<T>): Promise<T> {
+        this.shopping = true;
+
+        try {
+            return await work();
+        } finally {
+            this.shopping = false;
+        }
+    }
+
+    private async _sell_before_back(): Promise<void> {
+        if (!this.settings.sell_nalppa || this.settings.talk === NONE
+            || typeof this.eyes.weight !== "function") {
+            return;
+        }
+
+        const weight = await this.eyes.weight();
+
+        if (weight === null || weight < 50) {
+            return;
+        }
+
+        // 판매 이동 동안에도 HP 귀환 감시는 유지한다.
+        this.ready = false;
+
+        if ((await this._read()).ats) {
+            await this._slot("ats");
+
+            if (!await this._wait_for(4000, (r) => !r.ats, 150)) {
+                this.report("ATS를 끄지 못해 판매를 건너뛰어요", "log");
+                return;
+            }
+        }
+
+        await this._shopping(async () => {
+            if (!await this.shop.sell(this.settings.sell_mamul)) {
+                this.report("판매를 완료하지 못해 여관으로 돌아가요", "log");
+            }
+        });
+    }
+
+    private async _resume_hp(): Promise<void> {
+        const end = this._now() + this.settings.rest_max_min * 60000;
+        let full = 0;
+        let sequence = -1;
+
+        while (true) {
+            const r = await this._read();
+            const goal = resume_hp_goal(this.settings.hp_return);
+
+            if (r.zone !== "SAFE" || r.town_combat) {
+                throw new Finish("재개 전에 안전존을 확인하지 못했어요");
+            }
+
+            if (r.sequence !== sequence) {
+                sequence = r.sequence;
+                full = r.hp !== null && r.hp >= goal ? full + 1 : 0;
+            }
+
+            if (full >= 2) {
+                return;
+            }
+
+            this._status(`재개 전 HP 회복 ${r.hp ?? "?"}% / ${goal}%`);
+
+            if (this._now() >= end) {
+                if (r.hp !== null && r.mp !== null
+                    && refill_enough(r.hp, r.mp, goal, this.settings.mp_full)) {
+                    return;
+                }
+
+                throw new Finish(`HP가 ${goal}%까지 회복되지 않았어요`);
+            }
+
+            await this._pause(1000);
+        }
+    }
+
+    private async _resume_start(): Promise<void> {
+        const reason = this.resume_reason;
+
+        if (!reason) {
+            return;
+        }
+
+        if (!await this._wait_for(
+            5000, (r) => r.zone === "SAFE" && !r.town_combat
+        )) {
+            throw new Finish("마을에 도착한 것을 확인하지 못했어요");
+        }
+
+        if (reason.urgent && !this.settings.urgent_resume) {
+            throw new Finish("HP 위험으로 귀환하고 마을에서 멈췄어요. 비상 귀환 후 사냥 재개를 확인해 주세요");
+        }
+
+        if (!reason.urgent && !this.settings.trouble_resume) {
+            throw new Finish(`${reason.why}. 귀환하고 멈췄어요`);
+        }
+
+        if (this.resume_limit.full(reason.at)) {
+            throw new Finish(
+                `10분 안에 2번 재개했는데 또 문제가 생겨 마을에서 멈췄어요. 마지막 문제는 ${reason.why}`
+            );
+        }
+    }
+
+    private async _restart(): Promise<void> {
+        this._end_guard();
+        this.resume_reason = null;
+        this.scenes = [];
+        this.deaths++;
+
+        if (this.deaths >= 3) {
+            throw new Finish("이번 실행에서 3번 죽어서 멈췄어요. 사냥터와 설정을 확인해 주세요");
+        }
+
+        if (!this.settings.death_resume) {
+            throw new Finish("캐릭터가 죽었어요. 게임 화면을 확인해 주세요");
+        }
+
+        this.restarting = true;
+
+        try {
+            this._status("사망 확인 → 리스타트");
+            let gone = false;
+
+            for (let attempt = 0; attempt < 3 && !gone; attempt++) {
+                const r = await this._read();
+
+                if (r.hp !== null && r.hp > 3) {
+                    gone = true;
+                    break;
+                }
+
+                const restart = await this._hit("menu_restart");
+                const cancel = await this._hit("menu_cancel");
+                const latest = await this._read();
+
+                if (restart && cancel && cancel.y > restart.y
+                    && latest.hp === 0
+                    && await death_window(this.eyes)) {
+                    const fresh = await this._hit("menu_restart");
+                    const fresh_cancel = await this._hit("menu_cancel");
+                    const last = await this._read();
+
+                    if (fresh && fresh_cancel
+                        && fresh_cancel.y > fresh.y
+                        && Math.abs(fresh.x - restart.x) < 4
+                        && Math.abs(fresh.y - restart.y) < 4
+                        && last.hp === 0) {
+                        this._check_stop();
+                        await this.hands.click({ x: fresh.x, y: fresh.y });
+                        this._check_stop();
+                    }
+                }
+
+                const end = this._now() + 5000;
+                let absent = 0;
+                let sequence = -1;
+
+                while (this._now() < end) {
+                    const look = await this._pause(500);
+
+                    if (look.sequence === sequence) {
+                        continue;
+                    }
+
+                    sequence = look.sequence;
+                    absent = await death_window(this.eyes) ? 0 : absent + 1;
+
+                    if (absent >= 2) {
+                        gone = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!gone) {
+                throw new Finish("캐릭터가 죽었어요. 리스타트 창이 닫히지 않아 멈췄어요");
+            }
+
+            if (!await this._wait_for(
+                30000, (r) => r.hp !== null && r.hp >= 10, 300
+            )) {
+                throw new Finish("리스타트 뒤 HP를 확인하지 못했어요");
+            }
+
+            await this._check_exp_recover();
+        } finally {
+            this.restarting = false;
+            this.death.reset();
+            this.death_menu = false;
+            this.death_sequence = -1;
+            this.unread_since = null;
+            this.last_sequence = -1;
+        }
+
+        this.phase = "START";
+        const until = this.clock.now() + this.settings.death_wait_min * 60000;
+
+        while (this.clock.now() < until) {
+            const left = until - this.clock.now();
+            this._status(`리스타트 후 대기 ${Math.ceil(left / 1000)}초`);
+            await this._pause(Math.min(1000, left));
+        }
+
+        this.equipment = null;
+        this.failures = 0;
+        this.exp_start = null;
+        this.hunt_started = 0;
+        this.hunt_ended = 0;
+        this.turn_started = this._now();
+        this.turn_allowed = false;
+        this.potion_next = 0;
+        this.normal.reset();
+        this.stray.reset();
+        this.town.reset();
+        this.undead.reset();
+    }
+
     private async _medi(after = 500): Promise<void> {
         const before = mp_count(await this._read());
 
@@ -1012,6 +1650,7 @@ export class TurnCycle {
         }
 
         await this._switch_set(2);
+        await this._potion();
         const medi = this.settings.medi !== NONE;
         let cast = !medi;
         const wait_from = this._now();
@@ -1030,7 +1669,9 @@ export class TurnCycle {
         let recast = 0;
 
         while (true) {
-            const r = await this._pause(1000);
+            await this._pause(1000);
+            await this._potion();
+            const r = await this._read();
             const t = this._now();
 
             if (r.zone !== "SAFE") {
@@ -1095,6 +1736,7 @@ export class TurnCycle {
     }
 
     private async _go(): Promise<void> {
+        this._check_place();
         this._status("출발 전 키 자리와 주문서 확인");
 
         try {
@@ -1111,6 +1753,12 @@ export class TurnCycle {
             }
 
             throw error;
+        }
+
+        if (this.resume_reason !== null) {
+            this.resume_limit.add(this.clock.now());
+            this.resume_reason = null;
+            this._status("점검 끝 → 사냥 재개");
         }
 
         if (this.settings.route === "PC") {
@@ -1598,6 +2246,11 @@ export class TurnCycle {
         await this._ensure_ats();
         await this._switch_set(1);
 
+        this.hunt_started = this._now();
+        this.exp_start = await this._exp();
+        this._note_level(this.exp_start);
+        this.undead.reset();
+
         this.last_drop = this._now();
         this.last_mp = null;
 
@@ -1607,8 +2260,9 @@ export class TurnCycle {
 
         this.ready = true;
 
-        const reserve = new MpReserve(
-            this.settings.mp_return,
+        let reserve_limit = this.settings.mp_return;
+        let reserve = new MpReserve(
+            reserve_limit,
             this.settings.medi !== NONE
         );
         let low_mp = 0;
@@ -1652,6 +2306,16 @@ export class TurnCycle {
 
                     // 마법 사용 직후의 MP도 다음 비교의 기준으로 삼는다.
                     this.last_mp = r.mp;
+
+                    if (reserve_limit !== this.settings.mp_return) {
+                        reserve_limit = this.settings.mp_return;
+                        reserve = new MpReserve(
+                            reserve_limit,
+                            this.settings.medi !== NONE
+                        );
+                        low_mp = 0;
+                    }
+
                     low_mp = reserve.low(r, t) ? low_mp + 1 : 0;
                 }
 
@@ -1661,12 +2325,30 @@ export class TurnCycle {
                     outside ??= t;
 
                     if (t - outside > 5000) {
-                        throw new ReturnRequest("fatal", "사냥터 밖으로 나왔어요");
+                        throw new ReturnRequest("trouble", "사냥터 밖으로 나왔어요");
                     }
                 }
 
                 if (low_mp >= 3) {
                     this._status("MP 부족 → 귀환");
+                    return;
+                }
+
+                if (this._loop_due()) {
+                    this._status(`사냥 ${this.settings.loop_min}분 → 귀환`);
+                    return;
+                }
+
+                if (low_mp === 0 && r.mp !== null
+                    && r.ats && on_field(r)
+                    && this.settings.undead_on && this.settings.undead !== NONE) {
+                    if (await this.undead.step()) {
+                        continue;
+                    }
+                }
+
+                if (this._loop_due()) {
+                    this._status(`사냥 ${this.settings.loop_min}분 → 귀환`);
                     return;
                 }
 
@@ -1830,7 +2512,8 @@ export class TurnCycle {
     private async _escape_before_talk(): Promise<void> {
         const r = await this._read();
 
-        if (this.settings.tele === NONE || r.zone !== "COMBAT"
+        if (!this.settings.hp_tele_on
+            || this.settings.tele === NONE || r.zone !== "COMBAT"
             || r.town_combat || r.place === "TALK"
             || r.hp === null || r.hp <= 3 || r.hp > this.settings.hp_return
             || await this._hit("ora_npc") || await this._hit("innkeeper")) {
@@ -1842,7 +2525,8 @@ export class TurnCycle {
 
         const latest = await this._read();
 
-        if (latest.zone !== "COMBAT" || latest.town_combat
+        if (!this.settings.hp_tele_on
+            || latest.zone !== "COMBAT" || latest.town_combat
             || latest.place === "TALK" || latest.hp === null
             || latest.hp <= 3 || latest.hp > this.settings.hp_return) {
             return;
@@ -2012,7 +2696,24 @@ export class TurnCycle {
         this._check_stop();
 
         if (route === "urgent") {
+            this.resume_reason = {
+                urgent: true,
+                at: this.clock.now(),
+                why: request.message
+            };
+
             await this._back(true);
+            return "REST";
+        }
+
+        if (route === "trouble") {
+            this.resume_reason = {
+                urgent: false,
+                at: this.clock.now(),
+                why: request.message
+            };
+
+            await this._back(false);
             return "REST";
         }
 
@@ -2217,66 +2918,113 @@ export class TurnCycle {
             }
 
             let recovering_turn = false;
+            this.turn_started = this._now();
 
             while (!this._turns_done()) {
                 this._check_stop();
 
                 try {
-                    switch (this.phase) {
-                        case "START":
-                            this.phase = await this._start();
-                            break;
+                    try {
+                        switch (this.phase) {
+                            case "START":
+                                this._apply_route();
+                                this._allow_turn();
+                                this.phase = await this._start();
+                                break;
 
-                        case "REST":
-                            await this._rest();
+                            case "REST":
+                                if (recovering_turn) {
+                                    await this._finish_turn();
+                                    recovering_turn = false;
 
-                            if (recovering_turn) {
-                                this.turns++;
-                                recovering_turn = false;
-
-                                if (this._turns_done()) {
-                                    break;
+                                    // 기존 PC판처럼 마지막 턴에도 MP 회복과 세트 복귀를 마친다.
+                                    if (this._turns_done()) {
+                                        await this._rest();
+                                        break;
+                                    }
                                 }
-                            }
 
-                            this.phase = "GO";
-                            break;
+                                this._allow_turn();
+                                await this._resume_start();
+                                await this._rest();
 
-                        case "GO":
-                            await this._go();
-                            this.phase = this.settings.route === "PC"
-                                ? "HUNT" : "ENTER";
-                            break;
+                                if (this.resume_reason) {
+                                    await this._resume_hp();
+                                }
 
-                        case "ENTER":
-                            await this._enter();
-                            this.failures = 0;
-                            this.phase = "HUNT";
-                            break;
+                                await this._check_exp_recover();
 
-                        case "HUNT":
-                            await this._hunt();
-                            this._end_guard();
-                            this.phase = "BACK";
-                            break;
+                                this._apply_route();
+                                this._check_place();
 
-                        case "BACK":
-                            await this._back(false);
+                                await this._shopping(async () => {
+                                    await this.supply.run();
+
+                                    if (this.resume_reason) {
+                                        await this.supply.check_resume();
+                                    }
+                                });
+
+                                await this._buffs();
+                                this.phase = "GO";
+                                break;
+
+                            case "GO":
+                                this._apply_route();
+                                await this._go();
+                                this.phase = this.settings.route === "PC"
+                                    ? "HUNT" : "ENTER";
+                                break;
+
+                            case "ENTER":
+                                await this._enter();
+                                this.failures = 0;
+                                this.phase = "HUNT";
+                                break;
+
+                            case "HUNT":
+                                this.hunt_started = this._now();
+
+                                try {
+                                    await this._hunt();
+                                } finally {
+                                    this.hunt_ended = this._now();
+                                }
+
+                                this.ready = false;
+                                this.phase = "BACK";
+                                break;
+
+                            case "BACK":
+                                await this._sell_before_back();
+                                this._end_guard();
+                                await this._back(false);
+                                recovering_turn = true;
+                                this.phase = "REST";
+                                break;
+                        }
+                    } catch (error) {
+                        if (!(error instanceof ReturnRequest
+                            || error instanceof TeleRequest)) {
+                            throw error;
+                        }
+
+                        const during_back = this.phase === "BACK";
+                        const resolved = await this._resolve_request(error);
+                        this.phase = resolved.phase;
+
+                        if (resolved.count_turn
+                            || (during_back && resolved.phase === "REST")) {
                             recovering_turn = true;
-                            this.phase = "REST";
-                            break;
+                        }
                     }
                 } catch (error) {
-                    if (!(error instanceof ReturnRequest || error instanceof TeleRequest)) {
+                    if (!(error instanceof Died)) {
                         throw error;
                     }
 
-                    const resolved = await this._resolve_request(error);
-                    this.phase = resolved.phase;
-
-                    if (resolved.count_turn) {
-                        recovering_turn = true;
-                    }
+                    recovering_turn = false;
+                    await this._restart();
                 }
             }
 

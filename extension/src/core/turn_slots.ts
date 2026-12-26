@@ -7,6 +7,7 @@ import {
     ACTIONS,
     LABELS,
     NONE,
+    action_enabled,
     action_tab,
     uses_tab
 } from "./turn_settings.ts";
@@ -393,6 +394,7 @@ export class TurnSlots {
 
         for (const action of ACTIONS) {
             if ((pc && action === "scroll")
+                || !action_enabled(this.settings, action)
                 || !uses_tab(this.settings, action)) {
                 continue;
             }

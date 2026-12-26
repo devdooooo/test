@@ -1,5 +1,6 @@
 import { TurnCycle } from "../core/cycle.ts";
-import type { CycleResult, Hands } from "../core/cycle.ts";
+import type { CycleResult, Hands, HuntEvents } from "../core/cycle.ts";
+import { TYPE_KEYS } from "../core/keys.ts";
 import type { Clock, Point } from "../core/ports.ts";
 import type { TurnSettings } from "../core/turn_settings.ts";
 import { BLOCK, InputBlocked } from "../core/guard.ts";
@@ -12,6 +13,8 @@ import type { PageCommand } from "./protocol.ts";
 export interface HuntOptions {
     clock: Clock;
     settings: TurnSettings;
+    events?: HuntEvents;
+    bius_point?: Point;
     current(): boolean;
     sent(): number;
     post(message: PageCommand): void;
@@ -46,6 +49,14 @@ export class HuntRunner {
 
         const hands: Hands = {
             press: async (name) => {
+                // 글자 입력은 포커스를 잃은 뒤 이전 입력을 다시 보내지 않는다.
+                if (TYPE_KEYS.some((key) => key.name === name)) {
+                    this.check();
+                    await options.press(name);
+                    this.check();
+                    return;
+                }
+
                 await retry(async () => {
                     this.check();
                     await options.press(name);
@@ -83,6 +94,8 @@ export class HuntRunner {
             hands,
             clock: options.clock,
             settings: options.settings,
+            ...(options.events ? { events: options.events } : {}),
+            ...(options.bius_point ? { bius_point: options.bius_point } : {}),
             report: (message, kind) => {
                 if (!this.stopped && options.current()) {
                     options.report(message, kind);
@@ -141,6 +154,12 @@ export class HuntRunner {
                     turns: 0
                 });
             }
+        }
+    }
+
+    update(settings: Partial<TurnSettings>): void {
+        if (!this.stopped && this.options.current()) {
+            this.cycle.update(settings);
         }
     }
 

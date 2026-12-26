@@ -60,8 +60,41 @@ export function find_key(name: string): KeyDefinition | undefined {
     return KEYS.find((key) => key.name === name);
 }
 
+function type_key(
+    name: string,
+    code: string,
+    key: string,
+    vk: number
+): KeyDefinition {
+    return Object.freeze({
+        name,
+        code,
+        key,
+        windowsVirtualKeyCode: vk,
+        modifiers: 0,
+        dangerous: true
+    });
+}
+
+// 상점에서만 쓰는 키다. 직접 입력과 단축키 선택 목록에는 넣지 않는다.
+export const TYPE_KEYS: readonly KeyDefinition[] = Object.freeze([
+    ...Array.from({ length: 10 }, (_, n) =>
+        type_key(String(n), `Digit${n}`, String(n), 48 + n)
+    ),
+    ...[...new Set("tnsrksdlehd")].map((letter) =>
+        type_key(
+            letter,
+            `Key${letter.toUpperCase()}`,
+            letter,
+            letter.toUpperCase().charCodeAt(0)
+        )
+    ),
+    type_key("Backspace", "Backspace", "Backspace", 8),
+    type_key("HangulMode", "Lang1", "HangulMode", 21)
+]);
+
 export function require_key(name: string): KeyDefinition {
-    const key = find_key(name);
+    const key = find_key(name) ?? TYPE_KEYS.find((item) => item.name === name);
 
     if (!key) {
         throw new RangeError("등록되지 않은 키입니다.");
