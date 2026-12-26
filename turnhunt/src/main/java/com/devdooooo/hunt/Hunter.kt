@@ -143,6 +143,43 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     private var huntEndAt = 0L
     private var expStart: Report.Exp? = null
 
+    private var rate = UndeadRate()
+    private var rateOff = false
+
+    // 기록 오류만 무시하고 사냥 흐름은 그대로 둠
+    private inline fun <T> rateTry(block: () -> T): T? {
+        return try {
+            block()
+        } catch (e: Exception) {
+            when (e) {
+                is CancellationException, is Stop, is Urgent, is Trouble, is LeftNormal -> throw e
+                else -> {
+                    rateOff = true; DLog.i("  턴 언데드 기록 오류 → 이번 사냥은 기록 안 함: $e")
+                    null
+                }
+            }
+        }
+    }
+
+    private suspend fun lookUndead(mp: Int) {
+        if (rateOff) return
+        val (x, y) = rate.waiting(now()) ?: return
+        rateTry {
+            val (at, exp, glow) = withContext(Dispatchers.Default) {
+                Triple(now(), Vision.readExpNow(svc), Vision.undeadGlow(x, y))
+            }
+            rate.look(at, mp, exp, glow)
+        }
+    }
+
+    private fun saveUndead() {
+        rateTry {
+            val u = rate.total(now(), System.currentTimeMillis()) ?: return
+            Report.addUndead(svc, u)
+            DLog.i("  턴 언데드 ${u.tries}회 · 성공 ${u.hit} 실패 ${u.miss} · 경험치 오름 ${u.up} 그대로 ${u.same}")
+        }
+    }
+
     /** 경험치 % (같은 값이 두 번 읽힌 것) */
     private suspend fun readExpStable(): Report.Exp? = withBarHidden { readExpVoted() }
 
@@ -710,8 +747,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                         setStatus("사냥터 밖 노멀존 → 귀환")
                         false
                     } finally {
-                        debugHuntEnd()
-                        endGuard()
+                        try {
+                            saveUndead()
+                        } finally {
+                            debugHuntEnd()
+                            endGuard()
+                        }
                     }
                     huntEndAt = now(); CaptureService.wantAt = realNow(); Phase.BACK
                 }
@@ -1704,6 +1745,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     }
 
     private suspend fun hunt() {
+        rate = UndeadRate()
+        rateOff = false
         // 위험 감시는 맨 처음부터 (ATS 켜기·세트 바꾸기 중에도 귀환). 텔레포트는 사냥 준비가 끝난 뒤부터
         val pr = p
         val teleOn = pr.isOn(Spot.TELE)
@@ -1731,6 +1774,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         var lastMp = -1
         var lastTu = 0L; UndeadEye.reset()
         var tus = 0
+        if (pr.turnUndead) {
+            Cuts.need(Cuts.EXP)
+            Cuts.need(Cuts.WORLD)
+        }
         val tried = ArrayList<Triple<Float, Float, Long>>()   // 최근 턴 건 자리 (기준 좌표, 시각) → 다른 대상 먼저
         var lastLog = 0L
         var lastDrop = now()
@@ -1741,6 +1788,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             lastTele = entryTeleAt; lastDrop = now(); teles++
         } else if (teleOn && read().ats) {
             setStatus("턴 ${turn + 1} · 텔레포트 (적 찾기)")
+            rate.close(now())
             debugPressTele { press(Spot.TELE, 300) }
             lastTele = now(); lastDrop = now(); teles++
         }
@@ -1760,6 +1808,11 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             val r = r0 ?: continue
             if (r === last) continue
             last = r
+            if (pr.turnUndead && !rateOff) {
+                Cuts.need(Cuts.EXP)
+                Cuts.need(Cuts.WORLD)
+                lookUndead(r.mp)
+            }
             if (p.debugNow) debugTeleSeen()
             if (now() - lastLog > 3000) { lastLog = now(); DLog.i("  사냥 판독 ${r.text()} 텔포$teles") }
             setStatus("턴 ${turn + 1} · 사냥 · MP ${r.mp}% HP ${r.hp}%${if (r.ats) "" else " · ATS 꺼짐"}${if (teleOn) " · 텔레포트 $teles" else ""}",
@@ -1791,6 +1844,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             val seen = ettin.check(now(), lastTele, teleOn && r.ats && inAts, now() - lastTele >= 1500)
             if (seen != null) {
                 DLog.i("  텔레포트: $seen → 바로 텔포")
+                rate.close(now())
                 press(Spot.TELE, 300)
                 lastTele = now(); lastDrop = now(); lastMp = -1; teles++
                 continue
@@ -1804,12 +1858,21 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 val all = withContext(Dispatchers.Default) { Vision.findUndeads(svc) }
                     .filterNot { svc.live.covers(it.x, it.y) }
                 val u = UndeadEye.pick(all, tried)
+                val before = if (u != null && !rateOff) rateTry {
+                    withContext(Dispatchers.Default) {
+                        Triple(r.mp, Vision.readExpNow(svc), Vision.undeadGlow(u.left, u.top))
+                    }
+                } else null
                 if (u != null && press(Spot.TURN_UNDEAD, 100)) {
                     svc.tap(u.x, u.y)
+                    if (before != null) {
+                        rate.tap(now(), u.left, u.top, before.first, before.second, before.third)
+                    }
                     tried += Triple(u.left, u.top, now())
                     lastTu = now(); tus++
                     if (tus % 10 == 1) DLog.i("  턴 언데드 ${tus}회 (%.2f @%.0f,%.0f)".format(u.score, u.x, u.y))
                     pause(250)   // [시간 필요] 스킬 시전 시간
+                    lookUndead(CaptureService.reading?.mp ?: 0)
                 }
             }
 
@@ -1823,6 +1886,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             val tooLong = maxLimit > 0 && now() - lastTele >= maxLimit
             if (teleOn && r.ats && inAts && (idle || tooLong)) {
                 DLog.i(if (idle) "  텔레포트: ${idleLimit / 1000}초 동안 MP 그대로 (${r.mp}%)" else "  텔레포트: 마지막 텔포 후 ${maxLimit / 1000}초 지남 (무조건)")
+                rate.close(now())
                 debugPressTele { press(Spot.TELE, 300) }
                 lastTele = now(); lastDrop = now(); lastMp = -1; teles++
             }
@@ -1844,6 +1908,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             DLog.i("  텔레포트: ${u.why} → 바로 텔포")
             dangerSince = u.since
             try {
+                rate.close(now())
                 press(Spot.TELE, 300)
             } finally {
                 if (dangerSince == u.since) dangerSince = 0L

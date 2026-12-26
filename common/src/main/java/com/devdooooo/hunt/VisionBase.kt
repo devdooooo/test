@@ -894,6 +894,10 @@ abstract class VisionBase {
         fun box(lm: Layout.M) = intArrayOf(Math.round(lm.x(cx)), Math.round(lm.y(cy)), Math.round(srcW * lm.s), Math.round(srcH * lm.s))
         // 퀵슬롯은 HP와 같은 화면에서 잘라 둔 것이 있으면 그것으로
         val px = rgba(Cuts.piece(Cuts.SLOTS, ::box) ?: bitmapPiece(::box) ?: return null, cw, ch)
+        return pixelGray(px, cw, ch, max)
+    }
+
+    private fun pixelGray(px: ByteArray, cw: Int, ch: Int, max: Boolean = false): PixelFont.Gray {
         return PixelFont.Gray(cw, ch, FloatArray(cw * ch) { i ->
             val r = px[i * 4].toInt() and 255; val g = px[i * 4 + 1].toInt() and 255; val b = px[i * 4 + 2].toInt() and 255
             (if (max) maxOf(r, g, b) else minOf(r, g, b)).toFloat()
@@ -936,6 +940,18 @@ abstract class VisionBase {
         if (!init(ctx)) return null
         val g = grayAt(470f, 860f, 250, 42) ?: return null
         return font(ctx).exp(g) { last["EXP"] = it }
+    }
+
+    /** 마지막 화면에서 잘라 둔 경험치만 읽음 */
+    fun readExpNow(ctx: Context): Report.Exp? {
+        Cuts.need(Cuts.EXP)
+        if (!init(ctx)) return null
+        val part = Cuts.piece(Cuts.EXP) { lm ->
+            intArrayOf(Math.round(lm.x(470f)), Math.round(lm.y(860f)),
+                Math.round(250 * lm.s), Math.round(42 * lm.s))
+        } ?: return null
+        val g = pixelGray(rgba(part, 250, 42), 250, 42)
+        return font(ctx).exp(g) { }
     }
 
     /** 구매 목록 아래 'Total : 1,045/2,296,447' 의 앞 숫자. 못 읽으면 null */

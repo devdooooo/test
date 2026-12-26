@@ -130,6 +130,36 @@ object Vision : VisionBase() {
         }
     }
 
+    /** 누른 자리의 노란 점 수 (기준 크기로 환산) */
+    fun undeadGlow(x: Float, y: Float): Int? {
+        val world = Cuts.WORLD
+        val left = maxOf(world.x0.toFloat(), x - 75f)
+        val top = maxOf(world.y0.toFloat(), y - 80f)
+        val right = minOf(world.x1.toFloat(), x + 75f)
+        val bottom = minOf(world.y1.toFloat(), y + 80f)
+        if (right <= left || bottom <= top) return null
+        Cuts.need(world)
+        var scale = 0f
+        val part = Cuts.piece(world) { lm ->
+            scale = lm.s
+            val x0 = Math.round(lm.x(left))
+            val y0 = Math.round(lm.y(top))
+            intArrayOf(x0, y0, Math.round(lm.x(right)) - x0, Math.round(lm.y(bottom)) - y0)
+        } ?: return null
+        return part.releasing { m ->
+            val px = ByteArray(m.rows() * m.cols() * 4)
+            m.get(0, 0, px)
+            var count = 0
+            for (i in px.indices step 4) {
+                val r = px[i].toInt() and 255
+                val g = px[i + 1].toInt() and 255
+                val b = px[i + 2].toInt() and 255
+                if (r > 150 && g > 150 && minOf(r, g) - b > 50) count++
+            }
+            Math.round(count / (scale * scale))
+        }
+    }
+
     /** 보이는 '선택받지 못한 자' 전부. Hit.left/top = 기준 좌표(2340×1080) 몸 가운데. 학습한 모델로 찾고, 못 쓰면 그림 비교 */
     fun findUndeads(ctx: Context): List<Hit> {
         val e = UndeadEye.look(ctx) ?: return undeadsByPicture(ctx)
