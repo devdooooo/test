@@ -20,6 +20,7 @@ import {
     run_work
 } from "./scene_work.ts";
 import { SlotIconReader } from "./slot_icon_reader.ts";
+import { UndeadModel } from "./undead_model.ts";
 import type { SceneAsk, SceneEvent } from "./protocol.ts";
 
 const LOOK_MS = 100;
@@ -58,6 +59,7 @@ export class SceneWorker {
     private readonly waiters = new Set<FrameWaiter>();
 
     private icons: SlotIconReader | null = null;
+    private readonly undead = new UndeadModel();
     private memory = new ZoneMemory();
     private frame_value: Frame | null = null;
     private generation = 0;
@@ -127,6 +129,7 @@ export class SceneWorker {
         this.reset();
         this.icons?.close();
         this.icons = null;
+        this.undead.close();
         this.canvas.width = 1;
         this.canvas.height = 1;
     }
@@ -399,7 +402,8 @@ export class SceneWorker {
                     return run(this.reader.exp_recover(image));
 
                 case "undead":
-                    return run(this.reader.undead(image));
+                    return await this.undead.read(image)
+                        ?? await run(this.reader.undead(image));
 
                 case "crop_template":
                     return run(this.reader.crop_template(

@@ -81,7 +81,8 @@ await build({
     loader: {
         ".pgm": "binary",
         ".ppm": "binary",
-        ".bin": "binary"
+        ".bin": "binary",
+        ".f16": "binary"
     }
 });
 
