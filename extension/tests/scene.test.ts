@@ -15,7 +15,9 @@ const NAMES = [
     "bookmark", "opt_land", "opt_abyss", "opt_step", "portal_title",
     "lbl_a", "lbl_b", "lbl_a2", "lbl_b2", "menu_restart",
     "menu_cancel", "time_over", "shadow_hdr", "equip1", "equip2",
-    "zone_safe", "zone_combat_c", "shadow_abyss"
+    "zone_safe", "zone_combat_c", "shadow_abyss",
+    "talk_inn", "ora_npc", "ora_title", "ora_land", "ora_abyss",
+    "innkeeper", "rent", "already", "qty_ok", "rented", "enter_room"
 ] as const;
 
 const COLOR = new Set<string>([
@@ -29,6 +31,65 @@ const ASSETS = Object.fromEntries(NAMES.map((name) => {
 })) as SceneAssets;
 
 const ATS = { x: 1120, y: 700 };
+
+test("PC방과 여관 그림을 합성 화면에서 읽는다", () => {
+    const scene = reader();
+
+    for (const [name, left, top] of [
+        ["talk_inn", 71, 121],
+        ["ora_npc", 701, 231],
+        ["ora_title", 61, 91],
+        ["ora_land", 61, 321],
+        ["ora_abyss", 61, 371],
+        ["innkeeper", 801, 301],
+        ["rent", 61, 321],
+        ["already", 61, 241],
+        ["qty_ok", 591, 421],
+        ["rented", 61, 251],
+        ["enter_room", 61, 391]
+    ] as const) {
+        const image = frame();
+        const tpl = pgm(ASSETS[name]);
+        const yellow = name === "ora_land" || name === "ora_abyss";
+
+        for (let y = 0; y < tpl.h; y++) {
+            for (let x = 0; x < tpl.w; x++) {
+                const v = tpl.v[y * tpl.w + x]!;
+
+                put(image, left + x, top + y,
+                    v, yellow ? v * 0.94 : v, yellow ? v * 0.72 : v);
+            }
+        }
+
+        const found = finish(scene.find(image, name)).find((item) =>
+            Math.abs(item.left - left) <= 2 && Math.abs(item.top - top) <= 2
+        );
+
+        assert.ok(found, `${name} 위치`);
+        assert.ok(found.score >= (name === "qty_ok" ? 0.80 : 0.75));
+
+        if (yellow) {
+            assert.equal(found.yellow, true, `${name} 노란 줄`);
+        }
+    }
+});
+
+test("오라클 흰 줄은 선택 가능한 줄로 읽지 않는다", () => {
+    const image = frame();
+    const tpl = pgm(ASSETS.ora_land);
+
+    for (let y = 0; y < tpl.h; y++) {
+        for (let x = 0; x < tpl.w; x++) {
+            const v = tpl.v[y * tpl.w + x]!;
+            put(image, 61 + x, 321 + y, v, v, v);
+        }
+    }
+
+    const hits = finish(reader().find(image, "ora_land"));
+
+    assert.ok(hits.length > 0);
+    assert.equal(hits.some((item) => item.yellow), false);
+});
 
 function reader(): SceneReader {
     return new SceneReader(ASSETS, ATS);

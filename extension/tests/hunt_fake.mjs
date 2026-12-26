@@ -2,7 +2,9 @@ import { readFile } from "node:fs/promises";
 
 const GRAY = [
     "bookmark", "opt_land", "opt_abyss", "opt_step",
-    "portal_title", "lbl_a", "lbl_b", "menu_restart", "menu_cancel"
+    "portal_title", "lbl_a", "lbl_b", "menu_restart", "menu_cancel",
+    "talk_inn", "ora_npc", "ora_title", "ora_land", "ora_abyss",
+    "innkeeper", "rent", "already", "qty_ok", "rented", "enter_room"
 ];
 
 const COLOR = [
@@ -74,6 +76,8 @@ export async function load_templates() {
         templates[name] = decode(await readFile(url));
     }
 
+    templates.ora_white = templates.ora_land;
+
     templates.slotfont = decode(await readFile(
         new URL("../static/reader/slotfont.pgm", import.meta.url)
     ));
@@ -116,7 +120,9 @@ function install_game(templates, token) {
                 image.data[q + 2] = bytes[p + 2];
             } else {
                 const value = bytes[p];
-                const yellow = ["opt_land", "opt_step"].includes(name);
+                const yellow = [
+                    "opt_land", "opt_step", "ora_land", "ora_abyss"
+                ].includes(name);
 
                 image.data[q] = value;
                 image.data[q + 1] = yellow ? Math.round(value * 0.94) : value;
@@ -157,7 +163,19 @@ function install_game(templates, token) {
         opt_land: [61, 321],
         opt_step: [61, 501],
         menu_restart: [590, 360],
-        menu_cancel: [590, 460]
+        menu_cancel: [590, 460],
+        talk_inn: [71, 121],
+        ora_npc: [701, 231],
+        ora_title: [61, 91],
+        ora_land: [61, 321],
+        ora_white: [61, 321],
+        ora_abyss: [61, 371],
+        innkeeper: [801, 301],
+        rent: [61, 321],
+        already: [61, 241],
+        qty_ok: [591, 421],
+        rented: [61, 251],
+        enter_room: [61, 391]
     };
 
     let state;
@@ -229,7 +247,13 @@ function install_game(templates, token) {
             tele_count: 0,
             tele_remaining: mode === "spell" ? null
                 : mode === "two_tele" ? 2 : 14,
-            scroll_remaining: 28,
+            scroll_remaining: mode === "pc_empty" ? 0 : 28,
+            pc: ["pc", "pc_empty", "pc_white"].includes(mode),
+            rent_mode: ["rent", "already"].includes(mode),
+            has_key: !["rent", "already"].includes(mode),
+            owned: mode === "already",
+            rent_count: 0,
+            rent_clicks: 0,
             history: [],
             inputs: [],
             unexpected: []
@@ -299,6 +323,20 @@ function install_game(templates, token) {
             const y = 906 + Math.floor(i / 4) * 74;
 
             fill(x - 20, y - 24, 56, 58, "#242424");
+
+            if ((i === 1 && state.slot === 2 && state.mode === "pc_empty")
+                || (i === 5 && state.slot === 2 && !state.has_key)) {
+                const left = 1137 + i % 4 * 76;
+                const top = 883 + Math.floor(i / 4) * 74;
+
+                for (let j = 0; j < 62; j++) {
+                    fill(left + j, top, 1, 60,
+                        j % 2 === 0 ? "#232323" : "#3c3c3c");
+                }
+
+                continue;
+            }
+
             fill(x - 14, y - 19, 29, 25, "#957744");
             fill(x - 8, y - 15, 14, 16, "#dbc78c");
 
@@ -420,6 +458,47 @@ function install_game(templates, token) {
         if (state.stage === "book") {
             fill(10, 45, 540, 620, "#202020");
             option("bookmark");
+        }
+
+        if (state.stage === "talk_list") {
+            fill(10, 45, 540, 620, "#202020");
+            option("talk_inn");
+        }
+
+        if (["oracle", "oracle_dialog"].includes(state.stage)) {
+            fill(700, 260, 206, 180, "#865c40");
+            option("ora_npc");
+
+            if (state.stage === "oracle_dialog") {
+                fill(0, 0, 570, 710, "#191919");
+                option("ora_title");
+                option(state.mode === "pc_white" ? "ora_white" : "ora_land");
+                option("ora_abyss");
+            }
+        }
+
+        if (["outside", "keeper_dialog", "quantity",
+            "already", "rented"].includes(state.stage)) {
+            fill(760, 280, 145, 205, "#755944");
+            option("innkeeper");
+
+            if (state.stage !== "outside") {
+                fill(0, 0, 570, 710, "#191919");
+            }
+
+            if (state.stage === "keeper_dialog") {
+                option("rent");
+                option("enter_room");
+            }
+
+            if (state.stage === "quantity") {
+                fill(560, 320, 320, 175, "#191919");
+                option("qty_ok");
+            }
+
+            if (state.stage === "already" || state.stage === "rented") {
+                option(state.stage);
+            }
         }
 
         if (state.stage === "portal") {
@@ -545,8 +624,20 @@ function install_game(templates, token) {
                 state.slot = Number(event.code.slice(1));
                 break;
 
+            case "F8":
+                if (state.slot !== 2
+                    || (!state.pc && !state.rent_mode)
+                    || !["inn", "town", "combat", "outside"].includes(state.stage)) {
+                    state.unexpected.push(item);
+                    return;
+                }
+
+                mark("talk_key");
+                change("talk_list", state.zone);
+                return;
+
             case "F6":
-                if (state.slot !== 2 || state.mode === "no_number") {
+                if (state.pc || state.slot !== 2 || state.mode === "no_number") {
                     state.unexpected.push(item);
                     return;
                 }
@@ -605,12 +696,18 @@ function install_game(templates, token) {
                 break;
 
             case "F10":
-                if (state.slot !== 1) {
+                if (state.slot !== 2) {
                     state.unexpected.push(item);
                     return;
                 }
 
                 mark("inn_key");
+
+                if (!state.has_key) {
+                    mark("inn_failed");
+                    return;
+                }
+
                 return_inn();
                 return;
 
@@ -635,6 +732,22 @@ function install_game(templates, token) {
                 break;
 
             case "Escape":
+                if (["keeper_dialog", "already", "rented",
+                    "quantity"].includes(state.stage)) {
+                    change("outside", "SAFE");
+                    return;
+                }
+
+                if (state.stage === "oracle_dialog") {
+                    change("oracle", "COMBAT");
+                    return;
+                }
+
+                if (state.stage === "talk_list") {
+                    change(state.pc ? "inn" : "town", "SAFE");
+                    return;
+                }
+
                 if (state.stage === "dialog" || state.stage === "step") {
                     change("portal", "NORMAL");
                     return;
@@ -665,6 +778,103 @@ function install_game(templates, token) {
         video.focus({ preventScroll: true });
 
         if ((state.mode === "frozen" && state.tele_count > 0) || state.stage === "death") {
+            return;
+        }
+
+        function near(name, dx, dy) {
+            const [left, top] = positions[name];
+
+            return Math.abs(x - left - dx) <= 5
+                && Math.abs(y - top - dy) <= 5;
+        }
+
+        if (state.stage === "talk_list") {
+            if (!near("talk_inn", 27, 66)) {
+                state.unexpected.push(state.inputs.at(-1));
+                return;
+            }
+
+            mark("talk_click");
+            change(state.pc ? "oracle" : "outside",
+                state.pc ? "COMBAT" : "SAFE");
+            return;
+        }
+
+        if (state.stage === "oracle") {
+            if (!near("ora_npc", 103, 62)) {
+                state.unexpected.push(state.inputs.at(-1));
+                return;
+            }
+
+            mark("oracle_click");
+            change("oracle_dialog", "COMBAT");
+            return;
+        }
+
+        if (state.stage === "oracle_dialog") {
+            if (state.mode === "pc_white" || !inside("ora_land", x, y)) {
+                state.unexpected.push(state.inputs.at(-1));
+                return;
+            }
+
+            mark("oracle_land");
+            state.combat_at = Date.now();
+            change("combat", "COMBAT");
+            return;
+        }
+
+        if (state.stage === "outside") {
+            if (!inside("innkeeper", x, y)) {
+                state.unexpected.push(state.inputs.at(-1));
+                return;
+            }
+
+            mark("keeper_click");
+            change("keeper_dialog", "SAFE");
+            return;
+        }
+
+        if (state.stage === "keeper_dialog") {
+            if (inside("rent", x, y)) {
+                state.rent_clicks++;
+                mark("rent_click");
+
+                if (state.owned) {
+                    state.has_key = true;
+                    change("already", "SAFE");
+                } else {
+                    change("quantity", "SAFE");
+                }
+
+                return;
+            }
+
+            if (inside("enter_room", x, y) && state.owned) {
+                mark("enter_click");
+                return_inn();
+                return;
+            }
+
+            state.unexpected.push(state.inputs.at(-1));
+            return;
+        }
+
+        if (state.stage === "quantity") {
+            if (!near("qty_ok", 30, 16) || state.owned) {
+                state.unexpected.push(state.inputs.at(-1));
+                return;
+            }
+
+            state.rent_count++;
+            state.owned = true;
+            state.has_key = true;
+            mark("rent_ok");
+            change("rented", "SAFE");
+            return;
+        }
+
+        if (["already", "rented"].includes(state.stage)) {
+            state.unexpected.push(state.inputs.at(-1));
             return;
         }
 

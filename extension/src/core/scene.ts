@@ -15,7 +15,9 @@ import type { Point, Rect } from "./ports.ts";
 const GRAY_NAMES = [
     "bookmark", "opt_land", "opt_abyss", "opt_step", "portal_title",
     "lbl_a", "lbl_b", "lbl_a2", "lbl_b2", "menu_restart",
-    "menu_cancel", "time_over", "shadow_abyss"
+    "menu_cancel", "time_over", "shadow_abyss",
+    "talk_inn", "ora_npc", "ora_title", "ora_land", "ora_abyss",
+    "innkeeper", "rent", "already", "qty_ok", "rented", "enter_room"
 ] as const;
 
 const COLOR_NAMES = [
@@ -48,7 +50,19 @@ const SPECS: Record<ImageName, readonly [Rect, number]> = {
     shadow_abyss: [DIALOG, 0.75],
     menu_restart: [GAME, 0.8],
     menu_cancel: [GAME, 0.8],
-    time_over: [TIME_OVER, 0.75]
+    time_over: [TIME_OVER, 0.75],
+    talk_inn: [DIALOG, 0.85],
+    ora_npc: [GAME, 0.85],
+    ora_title: [DIALOG, 0.88],
+    ora_land: [DIALOG, 0.88],
+    ora_abyss: [DIALOG, 0.90],
+    innkeeper: [GAME, 0.78],
+    // 바로 아래 "홀을 대여한다"가 0.89까지 나와서 높게 둔다.
+    rent: [DIALOG, 0.94],
+    already: [DIALOG, 0.85],
+    qty_ok: [GAME, 0.80],
+    rented: [DIALOG, 0.85],
+    enter_room: [DIALOG, 0.85]
 };
 
 const PW = 196;
@@ -603,8 +617,10 @@ export class SceneReader {
             const top = rect.y + p.y;
 
             // 심연 글자가 겹치는 줄은 땅 선택지에서 뺀다.
-            if (name === "opt_land") {
-                const rival = this.templates.get("opt_abyss")!;
+            if (name === "opt_land" || name === "ora_land") {
+                const rival = this.templates.get(
+                    name === "ora_land" ? "ora_abyss" : "opt_abyss"
+                )!;
                 const x = Math.max(0, p.x - 12);
                 const y = Math.max(0, p.y - 6);
                 const w = Math.min(area.w - x, rival.w + 24);

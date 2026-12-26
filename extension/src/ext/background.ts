@@ -41,6 +41,8 @@ import {
 import { valid_video_report } from "./reading_validation.ts";
 import { HuntRunner } from "./hunt_runner.ts";
 import { validate_hunt_settings } from "./hunt_settings.ts";
+import { SlotScanRunner } from "./slot_scan_runner.ts";
+import type { SlotBook } from "../core/slot_scan.ts";
 import type { TurnSettings } from "../core/turn_settings.ts";
 import type {
     Halt,
@@ -83,6 +85,7 @@ let capturing = false;
 let busy = false;
 let testing = false;
 let hunt: HuntRunner | null = null;
+let slot_scan: SlotScanRunner | null = null;
 let hunt_status = "대기";
 let hunt_turns = 0;
 let focus_emulation = false;
@@ -130,6 +133,11 @@ function cancel_reader_timeout(): void {
 }
 
 function disconnect_reader(): void {
+    if (slot_scan) {
+        slot_scan.stop();
+        slot_scan = null;
+    }
+
     if (hunt) {
         void stop("원본 영상 읽기 연결이 끊겨 턴사냥을 멈췄습니다.", true);
     }
@@ -273,6 +281,7 @@ chrome.runtime.onConnect.addListener((port) => {
         if (event.action === "look" || event.action === "answer") {
             if (reader_mode === "video") {
                 hunt?.receive(event);
+                slot_scan?.receive(event);
             }
 
             return;
@@ -321,6 +330,8 @@ chrome.runtime.onConnect.addListener((port) => {
         if (current()) {
             page_port = null;
             reading = null;
+            slot_scan?.stop();
+            slot_scan = null;
 
             if (hunt) {
                 void stop("원본 영상 연결이 끊겨 턴사냥을 멈췄습니다.", true);
@@ -397,7 +408,8 @@ function panel_state(): PanelState {
         reading: capturing && reading && Date.now() - reading.at < 1500
             ? reading : null,
         reading_history: [...reading_history],
-        session
+        session,
+        connection_id: guard.token
     };
 }
 
@@ -962,6 +974,8 @@ async function stop(
 
     guard.stop();
     hunt = null;
+    slot_scan?.stop();
+    slot_scan = null;
 
     if (active_hunt) {
         active_hunt.stop();
@@ -1587,7 +1601,60 @@ function start_hunt(raw: TurnSettings): void {
     }
 }
 
-async function handle_panel(action: PanelAction): Promise<void> {
+async function read_slot_book(token: number): Promise<SlotBook> {
+    guard.assert_current(token);
+
+    const port = page_port;
+    const id = session;
+    const old_input = input;
+
+    if (testing || hunt || slot_scan) {
+        throw new InputBlocked("다른 입력 작업이 진행 중입니다.");
+    }
+
+    if (!capturing || target_id === null || attached_id !== target_id) {
+        throw new InputBlocked("먼저 입력을 연결해 주세요.");
+    }
+
+    if (reader_mode !== "video" || !port) {
+        throw new InputBlocked("원본 영상 읽기가 필요합니다.");
+    }
+
+    const runner: SlotScanRunner = new SlotScanRunner({
+        session: id,
+        current: () => slot_scan === runner
+            && guard.current(token)
+            && session === id
+            && page_port === port
+            && reader_mode === "video"
+            && input === old_input
+            && capturing
+            && attached_id !== null
+            && attached_id === target_id,
+        post: (message) => {
+            if (page_port !== port || session !== id || slot_scan !== runner) {
+                throw new InputBlocked("원본 영상 연결이 끊어졌습니다.");
+            }
+            port.postMessage(message);
+        },
+        focus: () => move_focus(token),
+        press: async (tab) => {
+            await press_key(tab, token);
+        }
+    });
+
+    slot_scan = runner;
+
+    try {
+        return await runner.run();
+    } finally {
+        if (slot_scan === runner) {
+            slot_scan = null;
+        }
+    }
+}
+
+async function handle_panel(action: PanelAction): Promise<SlotBook | void> {
     if (action.action === "state") {
         return;
     }
@@ -1628,7 +1695,7 @@ async function handle_panel(action: PanelAction): Promise<void> {
         pending_cancel = () => reject(new InputBlocked(BLOCK.cancelled));
     });
 
-    async function execute(): Promise<void> {
+    async function execute(): Promise<SlotBook | void> {
         if (action.action === "start") {
             await start(action.emulate === true);
             return;
@@ -1639,6 +1706,9 @@ async function handle_panel(action: PanelAction): Promise<void> {
         reason = "";
 
         switch (action.action) {
+            case "read_slots":
+                return read_slot_book(token);
+
             case "focus":
                 await move_focus(token);
                 log("게임으로 포커스를 옮겼습니다.");
@@ -1684,7 +1754,7 @@ async function handle_panel(action: PanelAction): Promise<void> {
     }
 
     try {
-        await Promise.race([execute(), cancelled]);
+        return await Promise.race([execute(), cancelled]);
     } finally {
         if (operation === op) {
             pending_cancel = null;
@@ -2033,12 +2103,17 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
                 throw new InputBlocked(BLOCK.cancelled);
             }
 
-            await handle_panel(action);
+            const slot_book = await handle_panel(action);
 
             const reply: PanelReply = {
                 ok: true,
                 state: panel_state()
             };
+
+            if (action.action === "read_slots" && slot_book) {
+                guard.assert_current(received_token);
+                reply.slot_book = slot_book;
+            }
 
             respond(reply);
         } catch (error) {

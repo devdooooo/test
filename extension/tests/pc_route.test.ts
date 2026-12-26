@@ -170,7 +170,7 @@ test("PC방 이동은 여관과 오라클의 지정 위치를 누른다", async 
     await route.run();
 
     assert.equal(state.talk, 1);
-    assert.deepEqual(state.clicks, [
+    assert.deepEqual(state.clicks.map(({ x, y }) => ({ x, y })), [
         { x: 97, y: 186 },
         { x: 703, y: 362 },
         { x: 110, y: 332 }

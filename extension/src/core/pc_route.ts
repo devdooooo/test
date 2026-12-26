@@ -21,8 +21,7 @@ export class PcNormalArrival extends Error {
     }
 }
 
-export interface PcRouteOptions {
-    place: number;
+export interface TalkRouteOptions {
     now(): number;
     check(): void;
     read(): Promise<Look>;
@@ -33,30 +32,22 @@ export interface PcRouteOptions {
     close(): Promise<void>;
     status(message: string): void;
     log(message: string): void;
+}
+
+export interface PcRouteOptions extends TalkRouteOptions {
+    place: number;
     arrived(): void;
     entry(base: number[]): Promise<void>;
 }
 
-export class PcRoute {
-    private readonly options: PcRouteOptions;
-    private readonly destination: "ora_land" | "ora_abyss";
-    private readonly label: string;
+export class TalkRoute<T extends TalkRouteOptions = TalkRouteOptions> {
+    protected readonly options: T;
 
-    constructor(options: PcRouteOptions) {
+    constructor(options: T) {
         this.options = options;
-
-        if (options.place !== 0 && options.place !== 1) {
-            throw new PcRouteFailure(PC_SHADOW);
-        }
-
-        this.destination = options.place === 1 ? "ora_abyss" : "ora_land";
-
-        this.label = options.place === 1
-            ? "버림받은 자들의 땅:심연"
-            : "버림받은 자들의 땅";
     }
 
-    private async find(name: ImageName): Promise<Hit[]> {
+    protected async find(name: ImageName): Promise<Hit[]> {
         this.options.check();
         await this.options.read();
 
@@ -66,7 +57,7 @@ export class PcRoute {
         return hits;
     }
 
-    private async hit(name: ImageName, ms = 0): Promise<Hit | null> {
+    protected async hit(name: ImageName, ms = 0): Promise<Hit | null> {
         const end = this.options.now() + ms;
 
         for (;;) {
@@ -86,7 +77,7 @@ export class PcRoute {
         }
     }
 
-    private async tap(hit: Hit, dx: number, dy: number): Promise<void> {
+    protected async tap(hit: Hit, dx: number, dy: number): Promise<void> {
         const point = {
             x: hit.left + dx,
             y: hit.top + dy
@@ -94,7 +85,7 @@ export class PcRoute {
 
         if (point.x < 0 || point.x >= 1440
             || point.y < 0 || point.y >= 1080) {
-            throw new PcRouteFailure("PC방 이동 위치가 화면 밖이에요");
+            throw new PcRouteFailure("누를 위치가 화면 밖이에요");
         }
 
         this.options.check();
@@ -133,7 +124,9 @@ export class PcRoute {
             }
 
             // 오라클 앞은 전투존으로 표시될 수 있다.
-            if (now - start >= 400 && await this.hit("ora_npc")) {
+            if (now - start >= 400
+                && (await this.hit("ora_npc")
+                    || await this.hit("innkeeper"))) {
                 return true;
             }
 
@@ -163,13 +156,7 @@ export class PcRoute {
         return null;
     }
 
-    private async reach_oracle(): Promise<boolean> {
-        if (await this.hit("ora_npc")) {
-            return true;
-        }
-
-        this.options.status("PC방 · 말하는 두루마리 → 말하는 섬 여관");
-
+    protected async travel_to_inn(): Promise<boolean> {
         const from = await this.options.read();
         const inn = await this.open_talk();
 
@@ -180,10 +167,41 @@ export class PcRoute {
 
         await this.tap(inn, 27, 66);
 
-        const arrived = await this.arrival(from.place === "TALK");
-
-        if (!arrived) {
+        if (!await this.arrival(from.place === "TALK")) {
             this.options.log("말하는 섬 도착을 확인하지 못했어요");
+            return false;
+        }
+
+        return true;
+    }
+}
+
+export class PcRoute extends TalkRoute<PcRouteOptions> {
+    private readonly destination: "ora_land" | "ora_abyss";
+    private readonly label: string;
+
+    constructor(options: PcRouteOptions) {
+        super(options);
+
+        if (options.place !== 0 && options.place !== 1) {
+            throw new PcRouteFailure(PC_SHADOW);
+        }
+
+        this.destination = options.place === 1 ? "ora_abyss" : "ora_land";
+        this.label = options.place === 1
+            ? "버림받은 자들의 땅:심연"
+            : "버림받은 자들의 땅";
+    }
+
+    private async reach_oracle(): Promise<boolean> {
+        if (await this.hit("ora_npc")) {
+            return true;
+        }
+
+        this.options.status("PC방 · 말하는 두루마리 → 말하는 섬 여관");
+
+        if (!await this.travel_to_inn()) {
+            return false;
         }
 
         const oracle = await this.hit("ora_npc", 4000);

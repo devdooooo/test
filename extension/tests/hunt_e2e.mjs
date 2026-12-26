@@ -9,6 +9,7 @@ import {
     rm
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
@@ -35,7 +36,7 @@ const PROFILE_PREFIX = "dudu-hunt-e2e-";
 const TOKEN = randomUUID();
 
 const STARTED = Date.now();
-const TOTAL_MS = 235000;
+const TOTAL_MS = 295000;
 const DEADLINE = STARTED + TOTAL_MS;
 
 const CASES = [
@@ -49,7 +50,13 @@ const CASES = [
     ["h", "사냥 중 입력 시험과 직접 입력 거절"],
     ["i", "축순 숫자가 없으면 F6 입력 없이 정지"],
     ["j", "순간이동 두 장 소진 뒤 여관열쇠 귀환"],
-    ["k", "순간이동 마법으로 한 바퀴 완료"]
+    ["k", "순간이동 마법으로 한 바퀴 완료"],
+    ["q", "단축키 칸 읽기는 탭만 바꾸고 원래 탭으로 복귀"],
+    ["l", "PC방 오라클로 한 바퀴 완료"],
+    ["m", "축순 칸이 비어도 PC방 출발"],
+    ["n", "오라클 흰 줄이면 선택 없이 정지"],
+    ["o", "여관열쇠 실패 뒤 방 대여 한 번으로 완료"],
+    ["p", "이미 빌린 방은 대여 확인 없이 완료"]
 ];
 
 const connections = new Set();
@@ -487,7 +494,9 @@ async function prepare() {
                 talk: "F8",
                 tele_tab: "F2",
                 home_tab: "F1",
-                inn_tab: "F1",
+                route: "SCROLL",
+                inn: "F10",
+                inn_tab: "F2",
                 set_tab: "F1",
                 medi_tab: "F1",
                 ats_tab: "F1"
@@ -627,21 +636,27 @@ function check_inputs(value) {
 
     assert.deepEqual(value.unexpected, []);
 
-    assert.equal(keys(value, "F8").length, 0,
-        "말하는 두루마리를 눌렀습니다.");
+    if (!value.pc && !value.rent_mode) {
+        assert.equal(keys(value, "F8").length, 0,
+            "말하는 두루마리를 눌렀습니다.");
+    }
 
-    for (const code of ["F6", "F11"]) {
+    if (value.pc) {
+        assert.equal(keys(value, "F6").length, 0, "PC방에서 축순 입력");
+    }
+
+    for (const code of ["F6", "F8", "F10", "F11"]) {
         assert.ok(keys(value, code).every((item) => item.tab === 2),
             `${code}을 F2 탭 밖에서 눌렀습니다.`);
     }
 
-    for (const code of ["F7", "F9", "F10", "F12"]) {
+    for (const code of ["F7", "F9", "F12"]) {
         assert.ok(keys(value, code).every((item) => item.tab === 1),
             `${code}을 F1 탭 밖에서 눌렀습니다.`);
     }
 }
 
-async function start(mode = "normal") {
+async function start(mode = "normal", hunt = true) {
     const before = await state();
 
     if (before.state === "running") {
@@ -681,6 +696,47 @@ async function start(mode = "normal") {
         "턴사냥 시작 가능",
         5000
     );
+
+    if (!hunt) {
+        return;
+    }
+
+    const route = ["pc", "pc_empty", "pc_white"].includes(mode)
+        ? "PC" : "SCROLL";
+
+    const selected = await panel.evaluate(`(() => {
+        const route = document.getElementById("hunt-route");
+        const place = document.getElementById("hunt-place");
+        const inn = document.getElementById("hunt-tab-inn");
+
+        route.value = ${JSON.stringify(route)};
+        place.value = "0";
+        inn.value = "F2";
+
+        route.dispatchEvent(new Event("change", { bubbles: true }));
+
+        return {
+            route: route.value,
+            place: place.value,
+            inn: inn.value,
+            shadow: [...place.options].slice(2).map((item) => ({
+                disabled: item.disabled,
+                text: item.textContent
+            }))
+        };
+    })()`);
+
+    assert.equal(selected.route, route);
+    assert.equal(selected.place, "0");
+    assert.equal(selected.inn, "F2");
+
+    for (const option of selected.shadow) {
+        assert.equal(option.disabled, route === "PC");
+
+        if (route === "PC") {
+            assert.match(option.text, /준비 중/);
+        }
+    }
 
     await click("hunt-start");
 
@@ -1106,6 +1162,70 @@ async function run() {
         await no_more_inputs(700);
     });
 
+    await run_case("q", async () => {
+        await start("normal", false);
+
+        const first = (await game()).tab;
+        await click("slot-scan");
+
+        const read = () => panel.evaluate(`(() => ({
+            status: document.getElementById("slot-scan-status").textContent,
+            icons: document.querySelectorAll("#slot-grid img[src^='data:image/png']").length,
+            inn: document.getElementById("hunt-tab-inn").value
+                + document.getElementById("hunt-key-inn").value,
+            scroll: document.querySelector("[data-action=scroll] .shortcut-count").textContent,
+            error: document.getElementById("shortcut-error").textContent,
+            blocked: document.getElementById("hunt-start").disabled
+        }))()`);
+
+        const shown = await wait_for(async () => {
+            const value = await read();
+            return value.icons === 24 ? value : null;
+        }, "24칸 그림 읽기", 12000);
+
+        const value = await game();
+
+        assert.equal(shown.inn, "F2F10");
+        assert.match(shown.scroll, /^\d+$/);
+        assert.equal(shown.error, "");
+        assert.equal(value.tab, first);
+        assert.ok(value.inputs.every((item) => item.type === "mousedown"
+            || item.type === "mouseup"
+            || ["F1", "F2", "F3"].includes(item.code)));
+
+        if (process.env.SHOT) {
+            const shot = await panel.send("Page.captureScreenshot", {
+                format: "png",
+                captureBeyondViewport: true
+            });
+
+            await writeFile(process.env.SHOT, Buffer.from(shot.data, "base64"));
+        }
+
+        // 그림 칸으로 고르기, 같은 칸이면 시작을 막기
+        await panel.evaluate(`(() => {
+            document.querySelector("[data-action=medi] .shortcut-title").click();
+            document.querySelector("#slot-grid [data-tab=F2][data-key=F10]").click();
+        })()`);
+
+        const same = await wait_for(async () => {
+            const next = await read();
+            return next.error.includes("같은 칸") && next.blocked ? next : null;
+        }, "같은 칸 표시", 3000);
+
+        assert.match(same.error, /여관열쇠/);
+        assert.match(same.error, /메디테이션/);
+
+        await panel.evaluate(`(() => {
+            document.querySelector("#slot-grid [data-tab=F1][data-key=F7]").click();
+        })()`);
+
+        await wait_for(async () => (await read()).error === "",
+            "같은 칸 해제", 3000);
+
+        await no_more_inputs(500);
+    });
+
     await run_case("k", async () => {
         const started = Date.now();
 
@@ -1171,6 +1291,144 @@ async function run() {
         check_inputs(value);
         await no_more_inputs(500);
     });
+
+    for (const [id, mode] of [["l", "pc"], ["m", "pc_empty"]]) {
+        await run_case(id, async () => {
+            await start(mode);
+
+            const hunting = await wait_game(
+                (value) => value.stage === "combat"
+                    && value.ats && value.tele_count >= 1,
+                "PC방 오라클 입장과 순간이동",
+                35000
+            );
+
+            assert.equal(keys(hunting, "F6").length, 0);
+            assert.equal(keys(hunting, "F8").length, 1);
+
+            if (mode === "pc_empty") {
+                assert.equal(hunting.scroll_remaining, 0);
+            }
+
+            ordered(hunting.history.map((item) => item.name), [
+                "talk_key",
+                "talk_list",
+                "talk_click",
+                "oracle",
+                "oracle_click",
+                "oracle_dialog",
+                "oracle_land",
+                "combat",
+                "ats_on",
+                "tele"
+            ]);
+
+            const ats = keys(hunting, "KeyG")[0];
+
+            assert.ok(ats);
+            assert.equal(ats.stage, "combat");
+            assert.ok(ats.at - hunting.combat_at >= 1100);
+
+            await trigger("mp");
+
+            const result = await stopped(20000);
+            const value = await game();
+
+            assert.equal(result.halt?.completed, true);
+            assert.equal(result.hunt_turns, 1);
+            assert.equal(value.stage, "inn");
+            assert.equal(value.mp, 100);
+            assert.equal(keys(value, "F6").length, 0);
+            assert.equal(keys(value, "F10").length, 1);
+
+            check_inputs(value);
+            await no_more_inputs(400);
+        });
+    }
+
+    await run_case("n", async () => {
+        await start("pc_white");
+
+        const result = await stopped(30000);
+        const value = await game();
+
+        assert.equal(result.halt?.kind, "auto");
+        assert.notEqual(result.halt?.completed, true);
+        assert.match(result.ui.message, /고를 수 없어요.*레벨|이용 시간/);
+        assert.equal(keys(value, "F6").length, 0);
+        assert.equal(keys(value, "F10").length, 0);
+        assert.equal(keys(value, "F12").length, 0);
+        assert.equal(keys(value, "KeyG").length, 0);
+        assert.equal(value.stage, "oracle_dialog");
+
+        assert.equal(downs(value).some((item) =>
+            item.type === "mousedown" && item.stage === "oracle_dialog"
+        ), false);
+
+        check_inputs(value);
+        await no_more_inputs(400);
+    });
+
+    for (const [id, mode] of [["o", "rent"], ["p", "already"]]) {
+        await run_case(id, async () => {
+            const started = Date.now();
+
+            await start(mode);
+
+            await wait_game(
+                (value) => value.stage === "combat"
+                    && value.ats && value.tele_count >= 1,
+                "여관 대여 시험 사냥 시작",
+                30000
+            );
+
+            await trigger("mp");
+
+            const result = await stopped(45000);
+            const value = await game();
+
+            assert.equal(result.halt?.completed, true);
+            assert.equal(result.hunt_turns, 1);
+            assert.equal(result.attached, false);
+            assert.equal(value.stage, "inn");
+            assert.equal(value.mp, 100);
+
+            assert.equal(keys(value, "F10").length, 2);
+            assert.equal(keys(value, "F12").length, 1);
+            assert.equal(keys(value, "F8").length, 1);
+            assert.equal(value.rent_clicks, 1);
+            assert.equal(value.rent_count, mode === "rent" ? 1 : 0);
+
+            ordered(value.history.map((item) => item.name), [
+                "mp_low",
+                "inn_failed",
+                "home_key",
+                "talk_key",
+                "talk_click",
+                "outside",
+                "keeper_click",
+                "rent_click",
+                mode === "rent" ? "rent_ok" : "already",
+                "inn_key",
+                "inn",
+                "recovered"
+            ]);
+
+            const paid = result.logs.filter((item) =>
+                item.at >= started
+                    && item.message.includes("방 대여(아데나 사용)")
+            );
+
+            assert.equal(paid.length, mode === "rent" ? 1 : 0);
+
+            assert.equal(downs(value).filter((item) =>
+                item.type === "mousedown" && item.stage === "quantity"
+            ).length, mode === "rent" ? 1 : 0);
+
+            check_inputs(value);
+            await no_more_inputs(400);
+        });
+    }
 }
 
 async function print_failure(error) {
@@ -1299,15 +1557,15 @@ async function cleanup() {
 const watchdog = setTimeout(() => {
     process.exitCode = 1;
 
-    void print_failure(new Error("전체 시험 235초 제한 초과"))
+    void print_failure(new Error("전체 시험 295초 제한 초과"))
         .finally(() => cleanup())
         .finally(() => process.exit(1));
 }, TOTAL_MS);
 
 const hard_timeout = setTimeout(() => {
-    console.error("[실패] 전체 4분 제한 초과");
+    console.error("[실패] 전체 300초 제한 초과");
     process.exit(1);
-}, 240000);
+}, 300000);
 
 async function interrupted() {
     try {

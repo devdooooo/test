@@ -512,6 +512,10 @@ section,
     outline-offset: 2px;
 }
 
+.hunt-place + .hunt-place {
+    margin-top: 8px;
+}
+
 .hunt-place {
     display: grid;
     grid-template-columns: 54px minmax(0, 1fr);

@@ -39,7 +39,13 @@ export const IMAGE_NAMES = [
     "ora_npc",
     "ora_title",
     "ora_land",
-    "ora_abyss"
+    "ora_abyss",
+    "innkeeper",
+    "rent",
+    "already",
+    "qty_ok",
+    "rented",
+    "enter_room"
 ] as const;
 
 export type ImageName = typeof IMAGE_NAMES[number];

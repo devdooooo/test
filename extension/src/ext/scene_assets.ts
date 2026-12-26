@@ -17,6 +17,12 @@ import ora_npc from "../../static/reader/tpl/ora_npc.pgm";
 import ora_title from "../../static/reader/tpl/ora_title.pgm";
 import ora_land from "../../static/reader/tpl/ora_land.pgm";
 import ora_abyss from "../../static/reader/tpl/ora_abyss.pgm";
+import innkeeper from "../../static/reader/tpl/innkeeper.pgm";
+import rent from "../../static/reader/tpl/rent.pgm";
+import already from "../../static/reader/tpl/already.pgm";
+import qty_ok from "../../static/reader/tpl/qty_ok.pgm";
+import rented from "../../static/reader/tpl/rented.pgm";
+import enter_room from "../../static/reader/tpl/enter_room.pgm";
 
 import shadow_hdr from "../../static/reader/tpl/shadow_hdr.ppm";
 import equip1 from "../../static/reader/tpl/equip1.ppm";
@@ -45,6 +51,12 @@ export const SCENE_ASSETS: SceneAssets = {
     ora_title,
     ora_land,
     ora_abyss,
+    innkeeper,
+    rent,
+    already,
+    qty_ok,
+    rented,
+    enter_room,
     shadow_hdr,
     equip1,
     equip2,

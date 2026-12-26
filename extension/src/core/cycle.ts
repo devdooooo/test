@@ -11,6 +11,12 @@ import {
 } from "./turn_settings.ts";
 import type { TurnAction, TurnSettings } from "./turn_settings.ts";
 import { NO_TELE, SlotFailure, TurnSlots } from "./turn_slots.ts";
+import {
+    PcRoute, PcRouteFailure, PcNormalArrival,
+    PC_NORMAL_START, PC_NORMAL_ARRIVAL
+} from "./pc_route.ts";
+import type { TalkRouteOptions } from "./pc_route.ts";
+import { InnRoute, RentLimit } from "./inn_route.ts";
 
 export interface Hands {
     press(key_name: string): Promise<void>;
@@ -127,7 +133,10 @@ export class TurnCycle {
     private readonly settings_error: string | null;
     private readonly report: CycleOptions["report"];
     private readonly slots: TurnSlots;
+    private readonly rent_limit = new RentLimit();
     private danger_tele = false;
+    private pc_travel = false;
+    private inn_travel = false;
 
     private readonly normal = new NormalStay();
     private readonly stray = new StrayNormal();
@@ -410,8 +419,13 @@ export class TurnCycle {
     }
 
     private async _watch_zone(r: Look): Promise<void> {
-        if (this.homing) {
+        if (this.homing || this.pc_travel) {
             return;
+        }
+
+        if (this.settings.route === "PC" && this.phase === "ENTER"
+            && r.zone === "NORMAL") {
+            throw new ReturnRequest("fatal", PC_NORMAL_ARRIVAL);
         }
 
         const t = this._now();
@@ -528,7 +542,8 @@ export class TurnCycle {
                 continue;
             }
 
-            if (this.death_menu || ((r.hp === 0 || r.hp === null) && !this.homing)) {
+            if (this.death_menu || ((r.hp === 0 || r.hp === null)
+                && (!this.homing || this.inn_travel))) {
                 await this.clock.wait(50);
                 continue;
             }
@@ -643,6 +658,8 @@ export class TurnCycle {
         try {
             if (action === "scroll") {
                 await this.slots.scroll();
+            } else if (action === "talk") {
+                await this.slots.talk();
             } else {
                 await this.slots.prepare(action, urgent);
             }
@@ -653,7 +670,7 @@ export class TurnCycle {
 
             const look = this.eyes.look();
 
-            if (!this.homing && look && look.zone !== "SAFE") {
+            if (!this.homing && !this.pc_travel && look && look.zone !== "SAFE") {
                 throw new ReturnRequest("slot", error.message);
             }
 
@@ -674,14 +691,23 @@ export class TurnCycle {
     private async _slot(action: TurnAction, after = 0): Promise<boolean> {
         const key = this.settings[action];
 
-        if (action === "talk" || key === NONE) {
+        if (key === NONE) {
             return false;
+        }
+
+        if (action === "scroll" && this.settings.route === "PC") {
+            throw new Finish("PC방 이동에서는 축순을 쓰지 않아요");
+        }
+
+        if (action === "talk" && !this.pc_travel && !this.inn_travel) {
+            throw new Finish("말하는 두루마리를 쓸 단계가 아니에요");
         }
 
         if (action === "ats" && key === "Alt+G") {
             await this._key(key);
         } else {
-            const scene_change = action === "home" || action === "inn" || action === "tele";
+            // 여관열쇠는 안 들어도 화면이 그대로라 멈춤으로 세지 않는다. 귀환과 방 대여로 넘어간다.
+            const scene_change = action === "home" || action === "tele";
 
             if (action === "tele" && !this._can_tele(await this._read())) {
                 return false;
@@ -819,7 +845,95 @@ export class TurnCycle {
         }
     }
 
+    private _talk_options(): TalkRouteOptions {
+        return {
+            now: () => this._now(),
+            check: () => this._check_stop(),
+            read: () => this._read(),
+            pause: (ms) => this._pause(ms),
+            find: (name) => this.eyes.find(name),
+            click: (point) => this._click(point),
+            close: () => this._close_start_windows(),
+            status: (message) => this._status(message),
+            log: (message) => this.report(message, "log"),
+            talk: async () => {
+                if (!await this._slot("talk")) {
+                    throw new Finish("말하는 두루마리 키를 정해 주세요");
+                }
+            }
+        };
+    }
+
+    private async _pc_go(): Promise<void> {
+        this.pc_travel = true;
+        this.normal.reset();
+        this.stray.reset();
+        this.town.reset();
+
+        try {
+            const route = new PcRoute({
+                ...this._talk_options(),
+                place: this.settings.place,
+                arrived: () => {
+                    this.pc_travel = false;
+                    this.phase = "ENTER";
+                    this.step_at = this._now();
+                    this.normal.reset();
+                    this.stray.reset();
+                    this.town.reset();
+                    this._start_guard();
+                    this.last_sequence = -1;
+                },
+                entry: (base) => this._entry_ats(base)
+            });
+
+            await route.run();
+            this.failures = 0;
+        } catch (error) {
+            if (error instanceof PcNormalArrival) {
+                throw new ReturnRequest("fatal", error.message);
+            }
+
+            if (error instanceof PcRouteFailure) {
+                const look = await this._read();
+
+                if (look.zone === "SAFE" || look.town_combat
+                    || look.place === "TALK"
+                    || await this._hit("ora_npc")
+                    || await this._hit("ora_title")) {
+                    throw new Finish(error.message);
+                }
+
+                throw new ReturnRequest("fatal", error.message);
+            }
+
+            throw error;
+        } finally {
+            this.pc_travel = false;
+        }
+    }
+
     private async _start(): Promise<Phase> {
+        const pc = this.settings.route === "PC";
+
+        if (pc) {
+            const end = this._now() + 3000;
+            let first = await this._screen();
+
+            while (first.zone === "UNKNOWN" && this._now() < end) {
+                await this.clock.wait(50);
+                first = await this._screen();
+            }
+
+            if (first.zone === "NORMAL") {
+                throw new Finish(PC_NORMAL_START);
+            }
+
+            if (first.zone === "UNKNOWN" && !first.ats) {
+                throw new Finish("시작 위치를 읽지 못했어요");
+            }
+        }
+
         this._status("열린 창 닫기");
         await this._close_start_windows();
 
@@ -830,9 +944,15 @@ export class TurnCycle {
             throw new Finish("시작 위치를 읽지 못했어요");
         }
 
-        if (r.zone === "SAFE") {
-            if (!in_room(r)) {
-                await this._back(false);
+        if (pc && r.zone === "NORMAL") {
+            throw new Finish(PC_NORMAL_START);
+        }
+
+        const oracle = pc && Boolean(await this._hit("ora_npc"));
+
+        if (r.zone === "SAFE" || oracle) {
+            if (oracle || !in_room(r)) {
+                await this._back(false, oracle);
             }
 
             if (this.settings.set !== NONE) {
@@ -958,6 +1078,11 @@ export class TurnCycle {
             }
 
             throw error;
+        }
+
+        if (this.settings.route === "PC") {
+            await this._pc_go();
+            return;
         }
 
         this._status("축순 이동");
@@ -1663,6 +1788,81 @@ export class TurnCycle {
         }
     }
 
+    private async _escape_before_talk(): Promise<void> {
+        const r = await this._read();
+
+        if (this.settings.tele === NONE || r.zone !== "COMBAT"
+            || r.town_combat || r.place === "TALK"
+            || r.hp === null || r.hp <= 3 || r.hp > this.settings.hp_return
+            || await this._hit("ora_npc") || await this._hit("innkeeper")) {
+            return;
+        }
+
+        // 일반 사냥 순간이동과 달리 ATS를 끈 뒤 위험에서 한 번 벗어난다.
+        await this._prepare_slot("tele", true);
+
+        const latest = await this._read();
+
+        if (latest.zone !== "COMBAT" || latest.town_combat
+            || latest.place === "TALK" || latest.hp === null
+            || latest.hp <= 3 || latest.hp > this.settings.hp_return) {
+            return;
+        }
+
+        this._check_stop();
+        await this.hands.press(this.settings.tele);
+        this._check_stop();
+        await this._pause(300);
+    }
+
+    private async _rent_inn(safe: boolean): Promise<void> {
+        if (this.settings.talk === NONE) {
+            throw new Finish(safe
+                ? `${NO_INN}. 말하는 두루마리 키가 안 씀으로 설정돼 있어요`
+                : `${NO_INN}. 귀환도 확인하지 못했어요`);
+        }
+
+        this.scenes = [];
+        this.unchanged = 0;
+        this.inn_travel = true;
+
+        try {
+            if ((await this._read()).ats) {
+                this._status("여관 이동 전 ATS 끄기");
+                await this._slot("ats");
+
+                if (!await this._wait_for(4000, (r) => !r.ats, 150)) {
+                    throw new Finish("ATS를 끄지 못해 여관 이동을 멈췄어요");
+                }
+            }
+
+            if (!safe) {
+                await this._escape_before_talk();
+            }
+
+            const route = new InnRoute({
+                ...this._talk_options(),
+                limit: this.rent_limit,
+                room: (r) => r.place === "INN" || in_room(r),
+                inn: async () => {
+                    await this._slot("inn");
+                }
+            });
+
+            await route.run();
+        } catch (error) {
+            if (error instanceof SlotFailure) {
+                throw new Finish(`${NO_INN}. ${error.message}`);
+            }
+
+            throw error;
+        } finally {
+            this.inn_travel = false;
+            this.scenes = [];
+            this.unchanged = 0;
+        }
+    }
+
     private async _urgent_inn(): Promise<void> {
         this.scenes = [];
         this.unchanged = 0;
@@ -1691,10 +1891,10 @@ export class TurnCycle {
 
         const safe = await this._home(true, 6000, false);
 
-        throw new Finish(safe ? NO_INN : `${NO_INN}. 귀환도 확인하지 못했어요`);
+        await this._rent_inn(safe);
     }
 
-    private async _back(urgent: boolean): Promise<void> {
+    private async _back(urgent: boolean, oracle = false): Promise<void> {
         await this._returning(async () => {
             this._status("여관열쇠 사용");
 
@@ -1705,18 +1905,29 @@ export class TurnCycle {
 
             const before = await this._read();
 
-            if (in_room(before)) {
+            if (!oracle && in_room(before)) {
                 return;
             }
 
-            if (town_fight(before) && !await this._leave_town()) {
+            if (!oracle && town_fight(before) && !await this._leave_town()) {
                 throw new Finish("마을 안 전투존에서 귀환하지 못했어요");
             }
 
-            const from_town = (await this._read()).zone === "SAFE";
+            const from_town = oracle || (await this._read()).zone === "SAFE";
             const thumb = from_town ? await this.eyes.thumb() : null;
 
-            await this._slot("inn");
+            try {
+                await this._slot("inn");
+            } catch (error) {
+                if (!(error instanceof SlotFailure)) {
+                    throw error;
+                }
+
+                this.report(error.message, "log");
+                const safe = from_town || await this._home(true, 6000, false);
+                await this._rent_inn(safe);
+                return;
+            }
 
             if (from_town) {
                 const end = this._now() + 5000;
@@ -1746,9 +1957,9 @@ export class TurnCycle {
                 }
             }
 
-            const safe = await this._home(urgent, 6000, false);
+            const safe = from_town || await this._home(urgent, 6000, false);
 
-            throw new Finish(safe ? NO_INN : `${NO_INN}. 귀환도 확인하지 못했어요`);
+            await this._rent_inn(safe);
         });
     }
 
@@ -1988,7 +2199,8 @@ export class TurnCycle {
 
                         case "GO":
                             await this._go();
-                            this.phase = "ENTER";
+                            this.phase = this.settings.route === "PC"
+                                ? "HUNT" : "ENTER";
                             break;
 
                         case "ENTER":

@@ -12,6 +12,7 @@ import type { TestResult } from "../core/tabtest.ts";
 import type { ReadingReport } from "../core/reader.ts";
 import type { ImageName, Look } from "../core/eyes.ts";
 import type { TurnSettings } from "../core/turn_settings.ts";
+import type { SlotBook } from "../core/slot_scan.ts";
 
 export type SceneAsk =
     | { action: "ask"; id: number; kind: "find"; name: ImageName }
@@ -22,7 +23,11 @@ export type SceneAsk =
         previous: boolean;
         avoid: readonly Point[];
     }
-    | { action: "ask"; id: number; kind: "equip" | "lines" | "thumb" | "slots" };
+    | {
+        action: "ask";
+        id: number;
+        kind: "equip" | "lines" | "thumb" | "slots" | "slot_icons";
+    };
 
 export type SceneEvent =
     | { action: "look"; session: number; look: Look }
@@ -83,6 +88,7 @@ export interface PanelState {
     reading: ReadingReport | null;
     reading_history: ReadingReport[];
     session: number;
+    connection_id?: number;
 }
 
 export type PanelAction =
@@ -91,6 +97,7 @@ export type PanelAction =
     | { action: "stop" }
     | { action: "focus" }
     | { action: "test"; threshold: number }
+    | { action: "read_slots" }
     | { action: "hunt"; settings: TurnSettings }
     | { action: "key"; name: string; dangerous: boolean }
     | { action: "click"; ratio: Point; dangerous: boolean }
@@ -128,6 +135,7 @@ export interface PanelReply {
     ok: boolean;
     error?: string;
     state: PanelState;
+    slot_book?: SlotBook;
 }
 
 export function empty_stats(): FrameStats {

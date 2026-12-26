@@ -55,6 +55,14 @@
 
             <fieldset id="hunt-fields" disabled>
                 <label class="hunt-place">
+                    <span>이동</span>
+                    <select id="hunt-route">
+                        <option value="SCROLL">일반 · 축순</option>
+                        <option value="PC">PC방 · 오라클</option>
+                    </select>
+                </label>
+
+                <label class="hunt-place">
                     <span>사냥터</span>
                     <select id="hunt-place">
                         <option value="0">버림받은 자들의 땅</option>
@@ -89,7 +97,7 @@
                 </details>
             </fieldset>
 
-            <p class="hint">주문서는 자동으로 사지 않습니다.</p>
+            <p class="hint">주문서는 자동으로 사지 않습니다. 여관열쇠가 안 되면 말하는 섬 여관에서 방을 빌려요(800아데나쯤, 한 번 실행에 2번까지).</p>
             <p class="warning hunt-warning">주문서와 마법을 실제로 써요</p>
 
             <button id="hunt-start" type="button" class="primary" disabled>

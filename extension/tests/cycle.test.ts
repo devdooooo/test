@@ -439,6 +439,7 @@ test("정상 한 바퀴는 마지막 MP 회복과 지능 세트 복귀까지 마
             const previous = game.inputs[i - 1];
 
             const tab = entry.name === "F6" || entry.name === "F11"
+                || entry.name === "F10"
                 ? "F2" : "F1";
 
             assert.equal(previous?.name, tab);
@@ -519,15 +520,14 @@ test("귀환 주문서가 0장이면 출발하지 않는다", async () => {
     assert.equal(game.count("F6"), 0);
 });
 
-test("여관열쇠는 숫자가 없어도 되지만 빈 칸이면 멈춘다", async () => {
+test("여관열쇠 칸이 비어도 출발한다", async () => {
     const game = new FakeGame();
-    game.inventory[1][5] = "empty";
+    game.inventory[2][5] = "empty";
 
     const result = await game.cycle().run();
 
-    assert.equal(result.ok, false);
-    assert.match(result.message, /여관열쇠/);
-    assert.equal(game.count("F6"), 0);
+    assert.equal(result.ok, true, result.message);
+    assert.equal(game.count("F6"), 1);
 });
 
 test("축순 이동 재시도 전에 남은 개수를 다시 확인한다", async () => {
@@ -747,7 +747,7 @@ test("축순과 귀환의 숫자 없음은 마법으로 보지 않는다", async
     }
 });
 
-test("말하는 두루마리가 빈 칸이어도 확인하거나 누르지 않는다", async () => {
+test("일반 이동은 말하는 두루마리가 빈 칸이어도 누르지 않고 출발한다", async () => {
     const game = new FakeGame();
 
     game.inventory[2][3] = "empty";
@@ -756,9 +756,6 @@ test("말하는 두루마리가 빈 칸이어도 확인하거나 누르지 않�
 
     assert.equal(result.ok, true, result.message);
     assert.equal(game.count("F8"), 0);
-    assert.equal(game.reports.some((line) =>
-        line.includes("말하는 두루마리")
-    ), false);
 });
 
 test("마법 직후 MP 감소도 귀환 기준은 그대로 적용한다", async () => {
@@ -859,7 +856,7 @@ test("이동 중 피격은 귀환 키 다음에 여관열쇠를 누른다", asyn
     const home = game.names().indexOf("F12");
 
     assert.ok(home >= 0);
-    assert.deepEqual(game.names().slice(home, home + 3), ["F12", "F1", "F10"]);
+    assert.deepEqual(game.names().slice(home, home + 3), ["F12", "F2", "F10"]);
     assert.equal(game.count("F6"), 2);
 });
 
@@ -1007,14 +1004,14 @@ test("사냥 중 사망창이 뜬 뒤에는 입력이 없다", async () => {
     assert.equal(game.inputs.length, count);
 });
 
-test("열쇠가 없으면 귀환 키로 안전존에 간 뒤 멈춘다", async () => {
+test("열쇠도 안 되고 말하는 섬에도 못 가면 안전존에서 멈춘다", async () => {
     const game = new FakeGame();
     game.inn_available = false;
 
     const result = await game.cycle().run();
 
     assert.equal(result.ok, false);
-    assert.equal(result.message, "여관 열쇠를 확인해 주세요");
+    assert.match(result.message, /말하는 섬 여관/);
     assert.equal(game.count("F10"), 1);
     assert.equal(game.count("F12"), 1);
     assert.equal(game.r.zone, "SAFE");
@@ -1029,7 +1026,7 @@ test("안전존에서 열쇠가 없으면 사냥을 시작하지 않는다", asy
     const result = await game.cycle().run();
 
     assert.equal(result.ok, false);
-    assert.match(result.message, /여관 열쇠/);
+    assert.match(result.message, /말하는 섬 여관/);
     assert.equal(game.count("F6"), 0);
     assert.equal(game.count("F11"), 0);
 });
@@ -1425,7 +1422,7 @@ test("귀환 중 HP 0이어도 사망창이 없으면 다음 귀환을 시도한
     const home = game.inputs.find((entry) => entry.name === "F12");
 
     assert.equal(result.ok, false);
-    assert.match(result.message, /여관 열쇠/);
+    assert.match(result.message, /말하는 섬 여관/);
     assert.ok(inn);
     assert.ok(home);
     assert.ok(home.at - inn.at < 6000);

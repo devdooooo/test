@@ -275,6 +275,77 @@ test("MP 막대 경계가 숫자를 지나도 다른 값으로 읽지 않는다"
     console.log(`MP 합성 경계 시험 · 정답 ${correct}개 · 못 읽음 ${unknown}개`);
 });
 
+test("빈 MP 막대의 푸른 숫자를 읽는다", () => {
+    const sheet = pgm(assets().pixel);
+    const font = new PixelFont(sheet);
+    const order = "0123456789.%,/";
+
+    for (const [text, bar, current] of [
+        ["7/291", 2, 7],
+        ["28/291", 10, 28]
+    ] as const) {
+        const got = font.read((left, top, w, h) => {
+            const pixels = new Uint32Array(w * h);
+
+            for (let y = 0; y < h; y++) {
+                for (let x = 0; x < w; x++) {
+                    const v = 185 + (x * 7 + y * 13) % 25;
+                    pixels[y * w + x] = packed(v, v, v);
+                }
+            }
+
+            for (let i = 0; i < text.length; i++) {
+                const index = order.indexOf(text[i]!);
+                const start = Math.round(770 + (3 + i) * 11.25) - left;
+                let low = 255;
+                let high = 0;
+
+                for (let y = 0; y < 16; y++) {
+                    for (let x = 0; x < 11; x++) {
+                        const v = sheet.v[y * sheet.w + index * 11 + x]!;
+                        low = Math.min(low, v);
+                        high = Math.max(high, v);
+                    }
+                }
+
+                for (let y = 0; y < 16; y++) {
+                    for (let x = 0; x < 11; x++) {
+                        const v = sheet.v[y * sheet.w + index * 11 + x]!;
+                        const alpha = (v - low) / (high - low);
+
+                        if (alpha > 0.04) {
+                            const b = Math.round(120 + 135 * alpha);
+                            pixels[(858 - top + y) * w + start + x] =
+                                packed(b - 20, b - 10, b);
+                        }
+                    }
+                }
+            }
+
+            return pixels;
+        }, "mp", bar);
+
+        assert.deepEqual(got, { current, maximum: 291 }, text);
+    }
+});
+
+test("낮은 MP라도 빈 막대 무늬만 있으면 숫자로 읽지 않는다", () => {
+    const font = PixelFont.load(assets().pixel);
+
+    const got = font.read((_left, _top, w, h) => {
+        const pixels = new Uint32Array(w * h);
+
+        for (let i = 0; i < pixels.length; i++) {
+            const v = 180 + i % 29;
+            pixels[i] = packed(v, v, v);
+        }
+
+        return pixels;
+    }, "mp", 3);
+
+    assert.equal(got, null);
+});
+
 test("SlotNum 범위와 확실한 개수", () => {
     for (const [text, lo, hi, exact] of [
         ["**55", 1055, 9955, null],

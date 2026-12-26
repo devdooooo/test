@@ -1,0 +1,424 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { TurnCycle } from "../src/core/cycle.ts";
+import type { Eyes, Hit, ImageName, Look, SlotView } from "../src/core/eyes.ts";
+import type { SlotValue } from "../src/core/slots.ts";
+import type { TurnSettings } from "../src/core/turn_settings.ts";
+import { NONE } from "../src/core/turn_settings.ts";
+import type { Point } from "../src/core/ports.ts";
+
+function fixture(settings: Partial<TurnSettings> = {}) {
+    const s = {
+        time: 0,
+        sequence: 1,
+        stage: "inn",
+        tab: 1 as 1 | 2 | 3,
+        hp: 100,
+        mp: 100,
+        ats: false,
+        talk: "none" as SlotValue,
+        scroll: 28 as SlotValue,
+        keeper: true,
+        oracle: true,
+        white: false,
+        stuck: false,
+        normal: false,
+        danger: false,
+        urgent: false,
+        key: true,
+        home: true,
+        paid: 0,
+        entered: -1,
+        first_tele: -1,
+        keys: [] as { name: string; at: number; stage: string }[],
+        logs: [] as string[]
+    };
+
+    function change(stage: string): void {
+        s.stage = stage;
+        s.sequence++;
+    }
+
+    function read(): Look {
+        const oracle = ["oracle", "dialog"].includes(s.stage);
+        const field = s.stage === "field";
+        const normal = s.stage === "normal";
+
+        return {
+            at: s.time,
+            sequence: s.sequence,
+            hp: s.hp,
+            mp: s.mp,
+            zone: normal ? "NORMAL" : oracle || field ? "COMBAT" : "SAFE",
+            zone_seen: true,
+            town_combat: false,
+            place: s.stage === "inn" ? "INN"
+                : oracle || ["outside", "keeper", "quantity",
+                    "rented"].includes(s.stage) ? "TALK"
+                : s.stage === "town" ? "OREN" : null,
+            other_place: false,
+            ats: s.ats,
+            ats_time: s.ats && field,
+            black: s.stage === "inn" ? 0.5 : 0.1
+        };
+    }
+
+    function hit(left: number, top: number, width = 100, height = 26): Hit {
+        return {
+            left,
+            top,
+            width,
+            height,
+            x: left + width / 2,
+            y: top + height / 2,
+            score: 1,
+            yellow: !s.white
+        };
+    }
+
+    async function find(name: ImageName): Promise<Hit[]> {
+        if (name === "talk_inn" && s.stage === "list") {
+            return [hit(70, 120, 132, 80)];
+        }
+
+        if (name === "ora_npc" && s.oracle
+            && ["oracle", "dialog"].includes(s.stage)) {
+            return [hit(700, 230, 206, 32)];
+        }
+
+        if (s.stage === "dialog") {
+            if (name === "ora_title") {
+                return [hit(60, 90)];
+            }
+
+            if (name === "ora_land" || name === "ora_abyss") {
+                return [hit(60, 320)];
+            }
+        }
+
+        if (name === "innkeeper" && s.keeper && s.stage === "outside") {
+            return [hit(800, 300, 62, 88)];
+        }
+
+        if (name === "rent" && s.stage === "keeper") {
+            return [hit(60, 320)];
+        }
+
+        if (name === "qty_ok" && s.stage === "quantity") {
+            return [hit(590, 420, 260, 32)];
+        }
+
+        if (name === "rented" && s.stage === "rented") {
+            return [hit(60, 250)];
+        }
+
+        return [];
+    }
+
+    const eyes: Eyes = {
+        look: read,
+        next: async () => read(),
+        find,
+        portal: async () => null,
+        equip: async () => 1,
+        lines: async () => [],
+        thumb: async () => null,
+        slots: async (): Promise<SlotView> => ({
+            tab: s.tab,
+            slots: s.tab === 2
+                ? ["none", s.scroll, "none", s.talk, "none",
+                    s.key ? "none" : "empty", 14, "none"]
+                : ["none", "none", "none", "none", "none",
+                    "none", "none", 7]
+        })
+    };
+
+    async function press(name: string): Promise<void> {
+        s.keys.push({ name, at: s.time, stage: s.stage });
+
+        if (name === "F1" || name === "F2" || name === "F3") {
+            s.tab = name === "F1" ? 1 : name === "F2" ? 2 : 3;
+        } else if (name === "F8") {
+            assert.equal(s.tab, 2);
+            change("list");
+        } else if (name === "Alt+G") {
+            s.ats = !s.ats;
+        } else if (name === "F11") {
+            assert.equal(s.stage, "field");
+            s.first_tele = s.time;
+        } else if (name === "F10") {
+            assert.equal(s.tab, 2);
+
+            if (s.key) {
+                s.hp = 100;
+                s.mp = 100;
+                s.ats = false;
+                s.first_tele = -1;
+                change("inn");
+            }
+        } else if (name === "F12" && s.home) {
+            s.hp = 100;
+            s.ats = false;
+            change("town");
+        } else if (name === "Escape") {
+            if (s.stage === "dialog") {
+                change("oracle");
+            } else if (s.stage === "rented") {
+                change("outside");
+            }
+        }
+
+        s.sequence++;
+    }
+
+    async function click(p: Point): Promise<void> {
+        if (s.stage === "list") {
+            assert.deepEqual(p, { x: 97, y: 186 });
+
+            if (!s.key && s.keys.some((item) => item.name === "F10")) {
+                change("outside");
+            } else {
+                change("oracle");
+            }
+        } else if (s.stage === "oracle") {
+            assert.deepEqual(p, { x: 803, y: 292 });
+            change("dialog");
+        } else if (s.stage === "dialog") {
+            assert.equal(s.white, false);
+
+            if (!s.stuck) {
+                s.entered = s.time;
+                change(s.normal ? "normal" : "field");
+            }
+        } else if (s.stage === "outside") {
+            change("keeper");
+        } else if (s.stage === "keeper") {
+            change("quantity");
+        } else if (s.stage === "quantity") {
+            assert.deepEqual(p, { x: 620, y: 436 });
+            s.paid++;
+            s.key = true;
+            change("rented");
+        } else {
+            assert.fail(`예상하지 않은 클릭 ${s.stage}`);
+        }
+    }
+
+    const cycle = new TurnCycle({
+        settings: {
+            route: "PC",
+            place: 0,
+            scroll_tab: "F2",
+            talk_tab: "F2",
+            talk: "F8",
+            tele_tab: "F2",
+            inn_tab: "F2",
+            inn: "F10",
+            home_tab: "F1",
+            set: NONE,
+            medi: NONE,
+            ...settings
+        },
+        hands: { press, click },
+        eyes,
+        clock: {
+            now: () => s.time,
+            wait: async (ms) => {
+                assert.ok(ms > 0 && ms <= 50);
+                s.time += ms;
+                s.sequence++;
+                assert.ok(s.time < 180000);
+
+                if (s.stage === "field") {
+                    if (s.danger && s.entered >= 0
+                        && s.time - s.entered >= 200) {
+                        s.hp = 20;
+                    }
+
+                    if (s.first_tele >= 0 && s.time - s.first_tele >= 600) {
+                        if (s.urgent) {
+                            s.hp = 20;
+                        } else {
+                            s.mp = 3;
+                        }
+                    }
+                }
+            }
+        },
+        report: (message) => s.logs.push(message)
+    });
+
+    const count = (name: string) =>
+        s.keys.filter((item) => item.name === name).length;
+
+    return { s, cycle, count };
+}
+
+test("PC방 두 턴 모두 축순 없이 오라클로 간다", async () => {
+    const { s, cycle, count } = fixture({ turns: 2 });
+    s.scroll = "empty";
+
+    const result = await cycle.run();
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.turns, 2);
+    assert.equal(count("F6"), 0);
+    assert.equal(count("F8"), 2);
+    assert.equal(count("F10"), 2);
+});
+
+for (const value of ["empty", 0, null] as const) {
+    test(`PC방 말하는 두루마리 ${value}이면 출발하지 않는다`, async () => {
+        const { s, cycle, count } = fixture();
+
+        s.talk = value;
+
+        const result = await cycle.run();
+
+        assert.equal(result.ok, false);
+        assert.match(result.message, /말하는 두루마리/);
+        assert.equal(count("F8"), 0);
+        assert.equal(count("F6"), 0);
+
+        if (value === null) {
+            assert.ok(s.time >= 3000);
+        }
+    });
+}
+
+test("PC방 노멀존 시작은 Escape도 보내지 않는다", async () => {
+    const { s, cycle } = fixture();
+
+    s.stage = "normal";
+
+    const result = await cycle.run();
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /노멀존/);
+    assert.equal(s.keys.length, 0);
+});
+
+test("PC방 오라클 앞 COMBAT 시작은 여관부터 간다", async () => {
+    const { s, cycle } = fixture();
+
+    s.stage = "oracle";
+
+    const result = await cycle.run();
+
+    assert.equal(result.ok, true, result.message);
+
+    const inn = s.keys.findIndex((item) => item.name === "F10");
+    const ats = s.keys.findIndex((item) => item.name === "Alt+G");
+
+    assert.ok(inn >= 0 && ats > inn);
+});
+
+test("오라클 앞 COMBAT에 머무르면 ATS를 켜지 않는다", async () => {
+    const { s, cycle, count } = fixture();
+
+    s.stuck = true;
+
+    const result = await cycle.run();
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /3번 실패/);
+    assert.equal(count("Alt+G"), 0);
+    assert.equal(count("F10"), 0);
+    assert.equal(count("F12"), 0);
+});
+
+test("오라클이 없으면 마을에서 그대로 멈춘다", async () => {
+    const { s, cycle, count } = fixture();
+
+    s.oracle = false;
+
+    const result = await cycle.run();
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /오라클/);
+    assert.equal(count("F10"), 0);
+    assert.equal(count("F12"), 0);
+});
+
+test("오라클 흰 줄에서는 귀환이나 사냥 입력이 없다", async () => {
+    const { s, cycle, count } = fixture();
+
+    s.white = true;
+
+    const result = await cycle.run();
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /고를 수 없어요/);
+    assert.equal(count("F10"), 0);
+    assert.equal(count("F12"), 0);
+    assert.equal(count("Alt+G"), 0);
+});
+
+test("PC방 도착 직후 1.2초 대기 중에도 HP 귀환", async () => {
+    const { s, cycle, count } = fixture();
+
+    s.danger = true;
+
+    const result = await cycle.run();
+    const inn = s.keys.find((item) => item.name === "F10");
+
+    assert.equal(result.ok, true, result.message);
+    assert.ok(inn);
+    assert.ok(inn.at - s.entered < 1200);
+    assert.equal(count("Alt+G"), 0);
+});
+
+test("PC방에서 노멀존에 내리면 귀환하고 멈춘다", async () => {
+    const { s, cycle, count } = fixture();
+
+    s.normal = true;
+
+    const result = await cycle.run();
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /노멀존/);
+    assert.equal(count("F12"), 1);
+    assert.equal(count("Alt+G"), 0);
+    assert.equal(count("F6"), 0);
+});
+
+for (const urgent of [false, true]) {
+    test(`${urgent ? "HP 위험" : "MP 부족"} 귀환 실패 뒤 대여하고 회복한다`,
+        async () => {
+            const { s, cycle, count } = fixture();
+
+            s.key = false;
+            s.urgent = urgent;
+
+            const result = await cycle.run();
+
+            assert.equal(result.ok, true, result.message);
+            assert.equal(result.turns, 1);
+            assert.equal(count("F10"), 2);
+            assert.equal(count("F12"), 1);
+            assert.equal(count("F8"), 2);
+            assert.equal(s.paid, 1);
+            assert.equal(s.stage, "inn");
+            assert.ok(s.logs.includes("방 대여(아데나 사용) 1번째"));
+        });
+}
+
+test("귀환 주문서도 실패하면 ATS를 끄고 두루마리로 이동한다", async () => {
+    const { s, cycle } = fixture();
+
+    s.key = false;
+    s.home = false;
+    s.urgent = true;
+
+    const result = await cycle.run();
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(s.paid, 1);
+
+    const home = s.keys.findLastIndex((item) => item.name === "F12");
+    const off = s.keys.findLastIndex((item) => item.name === "Alt+G");
+    const tele = s.keys.findLastIndex((item) => item.name === "F11");
+    const talk = s.keys.findLastIndex((item) => item.name === "F8");
+
+    assert.ok(home >= 0 && off > home && tele > off && talk > tele);
+});

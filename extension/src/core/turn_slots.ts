@@ -210,7 +210,11 @@ export class TurnSlots {
         return `${action_tab(this.settings, action)} 탭 ${this.settings[action]}`;
     }
 
-    private validate(action: TurnAction, value: SlotValue): void {
+    private validate(
+        action: TurnAction,
+        value: SlotValue,
+        departure = false
+    ): void {
         const position = this.position(action);
         const label = LABELS[action];
 
@@ -245,7 +249,22 @@ export class TurnSlots {
 
         this.options.log(`${position} ${label} · ${slot_text(value)}`);
 
+        if (departure && action === "inn" && value === "empty") {
+            this.options.log("여관열쇠 칸이 비어 있어요. 귀환 때 방 대여를 시도해요");
+            return;
+        }
+
         if (action === "talk") {
+            if (departure && this.settings.route !== "PC") {
+                if (value === "empty" || value === 0 || value === null) {
+                    this.options.log(
+                        "말하는 두루마리를 확인해 주세요. 여관열쇠가 없으면 멈출 수 있어요"
+                    );
+                }
+
+                return;
+            }
+
             if (value === null) {
                 throw new SlotFailure(
                     `${position}에서 말하는 두루마리 칸을 읽지 못했어요`
@@ -280,7 +299,8 @@ export class TurnSlots {
 
     private async stable(
         tab: TurnTab,
-        actions: readonly TurnAction[]
+        actions: readonly TurnAction[],
+        departure = false
     ): Promise<void> {
         const end = this.now() + COUNT_MS;
         let sequence = -1;
@@ -339,7 +359,7 @@ export class TurnSlots {
                     if ((count_required(action) && slot_exhausted(value))
                         || (!count_required(action) && value === "empty")
                         || (action === "talk" && value === 0)) {
-                        this.validate(action, value);
+                        this.validate(action, value, departure);
                     }
                 }
             }
@@ -352,7 +372,7 @@ export class TurnSlots {
         }
 
         for (const action of actions) {
-            this.validate(action, values.get(action) ?? null);
+            this.validate(action, values.get(action) ?? null, departure);
         }
     }
 
@@ -366,7 +386,6 @@ export class TurnSlots {
 
         for (const action of ACTIONS) {
             if ((pc && action === "scroll")
-                || (!pc && action === "talk")
                 || !uses_tab(this.settings, action)) {
                 continue;
             }
@@ -398,7 +417,7 @@ export class TurnSlots {
             const actions = groups.get(tab) ?? [];
 
             if (actions.length > 0) {
-                await this.stable(tab, actions);
+                await this.stable(tab, actions, true);
             }
         }
     }
@@ -419,7 +438,7 @@ export class TurnSlots {
     }
 
     async talk(): Promise<void> {
-        if (this.settings.route !== "PC" || this.settings.talk === NONE) {
+        if (this.settings.talk === NONE) {
             throw new SlotFailure("말하는 두루마리 키를 정해 주세요");
         }
 
