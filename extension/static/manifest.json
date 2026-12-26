@@ -1,0 +1,38 @@
+{
+    "manifest_version": 3,
+    "name": "두두 PC 매니저",
+    "version": "0.1.0",
+    "description": "퍼플온 게임 화면 수신과 입력 상태를 시험합니다.",
+    "minimum_chrome_version": "118",
+    "permissions": [
+        "tabCapture",
+        "offscreen",
+        "debugger",
+        "scripting",
+        "storage",
+        "notifications"
+    ],
+    "host_permissions": [
+        "https://purpleon.plaync.com/*"
+    ],
+    "background": {
+        "service_worker": "background.js",
+        "type": "module"
+    },
+    "action": {
+        "default_title": "두두 PC 매니저 열기",
+        "default_icon": "icon.png"
+    },
+    "icons": {
+        "128": "icon.png"
+    },
+    "commands": {
+        "stop-manager": {
+            "suggested_key": {
+                "default": "Ctrl+Shift+0"
+            },
+            "description": "두두 PC 매니저 멈춤",
+            "global": true
+        }
+    }
+}

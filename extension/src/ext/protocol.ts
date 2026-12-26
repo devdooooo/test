@@ -1,0 +1,92 @@
+import type {
+    FrameStats,
+    GameSnapshot,
+    PixelSample,
+    Point,
+    Rect,
+    Size
+} from "../core/ports.ts";
+import type { RunState } from "../core/guard.ts";
+import type { TestResult } from "../core/tabtest.ts";
+
+export const PREVIEW_CHANNEL = "dudu-pc-preview-v1";
+
+export interface Layout {
+    game: Rect;
+    viewport: Size;
+}
+
+export interface LogEntry {
+    at: number;
+    message: string;
+}
+
+export interface PanelState {
+    state: RunState;
+    capturing: boolean;
+    attached: boolean;
+    busy: boolean;
+    testing: boolean;
+    focus_emulation: boolean;
+    reason: string;
+    stats: FrameStats;
+    snapshot: GameSnapshot | null;
+    result: TestResult | null;
+    logs: LogEntry[];
+    session: number;
+}
+
+export type PanelAction =
+    | { action: "state" }
+    | { action: "start"; emulate: boolean }
+    | { action: "stop" }
+    | { action: "focus" }
+    | { action: "test"; threshold: number }
+    | { action: "key"; name: string; dangerous: boolean }
+    | { action: "click"; ratio: Point; dangerous: boolean }
+    | { action: "emulate"; enabled: boolean };
+
+export type ScreenAction =
+    | { action: "start"; stream_id: string; session: number }
+    | { action: "close"; session: number }
+    | { action: "reset" }
+    | { action: "layout"; session: number; layout: Layout | null }
+    | { action: "testing"; session: number; enabled: boolean }
+    | { action: "sample"; session: number }
+    | { action: "stats"; session: number };
+
+export type ScreenEvent =
+    | { action: "stats"; session: number; stats: FrameStats }
+    | { action: "ended"; session: number; reason: string };
+
+export interface ScreenReply {
+    ok: boolean;
+    error?: string;
+    stats?: FrameStats;
+    sample?: PixelSample | null;
+}
+
+export interface PanelReply {
+    ok: boolean;
+    error?: string;
+    state: PanelState;
+}
+
+export function empty_stats(): FrameStats {
+    return {
+        fps: 0,
+        longest_gap_ms: 0,
+        last_frame_at: 0,
+        frame_count: 0,
+        width: 0,
+        height: 0
+    };
+}
+
+export function own_sender(
+    sender: chrome.runtime.MessageSender,
+    page: string
+): boolean {
+    return sender.id === chrome.runtime.id
+        && sender.url === chrome.runtime.getURL(page);
+}

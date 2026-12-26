@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ko">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>두두 PC 매니저</title>
+    <link rel="stylesheet" href="panel.css">
+    <script type="module" src="panel.js"></script>
+</head>
+<body>
+    <header>
+        <div class="heading">
+            <h1>두두 PC 매니저</h1>
+            <span id="status" data-state="stopped">멈춤</span>
+        </div>
+        <div class="controls">
+            <button id="start" class="primary" type="button" disabled>시작</button>
+            <button id="stop" class="stop" type="button">멈춤</button>
+        </div>
+        <p class="shortcut">전역 멈춤 Ctrl+Shift+0</p>
+        <p id="reason" role="status">상태를 확인하고 있습니다.</p>
+        <p id="notice" role="alert"></p>
+    </header>
+
+    <main>
+        <section>
+            <h2>게임 화면</h2>
+            <canvas id="preview" width="320" height="240"
+                aria-label="게임 화면 미리보기"></canvas>
+            <dl class="stats">
+                <div><dt>화면 받기</dt><dd id="capture">확인 중</dd></div>
+                <div><dt>입력 연결</dt><dd id="debugger">확인 중</dd></div>
+                <div><dt>초당 화면</dt><dd id="fps">0장</dd></div>
+                <div><dt>최장 끊김</dt><dd id="gap">0ms</dd></div>
+                <div><dt>받은 화면</dt><dd id="frames">0</dd></div>
+                <div><dt>화면 크기</dt><dd id="size">확인 중</dd></div>
+                <div><dt>탭 표시 상태</dt><dd id="visibility">확인 중</dd></div>
+                <div><dt>문서 포커스</dt><dd id="document-focus">확인 중</dd></div>
+                <div><dt>게임 포커스</dt><dd id="video-focus">확인 중</dd></div>
+            </dl>
+        </section>
+
+        <section>
+            <h2>입력 시험</h2>
+            <label class="check">
+                <input id="emulate" type="checkbox" autocomplete="off">
+                <span>크롬이 뒤에 있을 때도 포커스 유지</span>
+            </label>
+            <div class="row">
+                <button id="focus" type="button" disabled>포커스 옮기기</button>
+                <button id="test" type="button" disabled>입력 시험</button>
+            </div>
+            <label class="field">
+                <span>변화 기준</span>
+                <input id="threshold" type="number" min="0" max="255"
+                    step="0.1" value="8" required disabled>
+            </label>
+            <p class="hint">F2 → F3 → F1 순서로 3번 반복합니다. 키 간격은 700ms입니다.</p>
+            <p id="result">아직 시험 기록이 없습니다.</p>
+        </section>
+
+        <section>
+            <h2>직접 입력</h2>
+            <label class="check warning">
+                <input id="danger" type="checkbox" autocomplete="off">
+                <span>물건·마법·ATS가 쓰일 수 있는 키 켜기</span>
+            </label>
+            <div id="keys" class="keys"></div>
+            <div class="coordinates">
+                <label>X %
+                    <input id="x" type="number" min="0" max="99.999"
+                        step="any" placeholder="0~100">
+                </label>
+                <label>Y %
+                    <input id="y" type="number" min="0" max="99.999"
+                        step="any" placeholder="0~100">
+                </label>
+                <button id="click" type="button" disabled>좌표 클릭</button>
+            </div>
+            <p class="hint">좌표 클릭도 위의 체크가 필요합니다. 캐릭터가 이동할 수 있습니다.</p>
+        </section>
+
+        <section>
+            <div class="heading">
+                <h2>최근 기록</h2>
+                <button id="copy" type="button">기록 복사</button>
+            </div>
+            <pre id="logs">기록이 없습니다.</pre>
+            <p class="hint">복사한 기록에는 화면 그림이 들어가지 않습니다.</p>
+        </section>
+    </main>
+</body>
+</html>
