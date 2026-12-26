@@ -19,6 +19,7 @@ class IdentityTest {
     }
 
     @Test fun updateAddress() {
+        assertEquals("https://github.com/devdooooo/test/releases/tag/elfats-latest", Updater.PAGE)
         assertEquals("https://api.github.com/repos/devdooooo/test/releases/tags/elfats-latest", Updater.API)
         assertEquals("https://github.com/devdooooo/test/releases/download/elfats-latest/ElfATS.apk", Updater.APK)
     }

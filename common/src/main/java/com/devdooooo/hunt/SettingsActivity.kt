@@ -69,7 +69,16 @@ abstract class SettingsActivity : Activity() {
     protected lateinit var licText: TextView
     private lateinit var licTop: TextView
     protected lateinit var updateBtn: TextView
+    private lateinit var checkBtn: TextView
     protected var updating = false
+    private val updatePrefs by lazy { getSharedPreferences("update", MODE_PRIVATE) }
+    private val updateListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == "latestCode" || key == "latestName") {
+            if (!isFinishing && !isDestroyed && !updating && ::updateBtn.isInitialized) {
+                showSavedUpdate()
+            }
+        }
+    }
     protected val dp get() = resources.displayMetrics.density
     protected lateinit var pages: Array<LinearLayout>
     protected var selectTab: (Int) -> Unit = {}
@@ -94,9 +103,14 @@ abstract class SettingsActivity : Activity() {
             val code = installCode; installAt = 0
             if (Updater.currentCode(this) < code) installHelp("v${Updater.nameOf(this, code)} 설치가 끝나지 않았어요")
         }
-        // 화면을 열 때마다 새 버전 확인 (10분에 한 번)
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (now - lastAutoCheck > 10 * 60_000L || lastAutoCheck == 0L) { lastAutoCheck = now; checkUpdate(install = false) }
+        if (!updating) {
+            showSavedUpdate()
+            val now = System.currentTimeMillis()
+            val last = updatePrefs.getLong("lastAutoCheck", 0L)
+            if (last == 0L || now < last || now - last >= 60 * 60_000L) {
+                checkUpdate(install = false, automatic = true)
+            }
+        }
     }
 
     protected fun refresh() {
@@ -246,7 +260,6 @@ abstract class SettingsActivity : Activity() {
         }
     }
 
-    protected var lastAutoCheck = 0L
     protected var installAt = 0L
     protected var installCode = 0L
 
@@ -268,7 +281,7 @@ abstract class SettingsActivity : Activity() {
                         1 -> startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
                         2 -> startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
                         3 -> startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Updater.APK)))
-                        else -> { newCode = 0; checkUpdate(install = true) }
+                        else -> checkUpdate(install = true, forceCheck = true)
                     }
                 }.onFailure { Notice.show(this, "그 화면을 열 수 없어요. 설정에서 직접 찾아 주세요", long = true) }
             }
@@ -287,37 +300,85 @@ abstract class SettingsActivity : Activity() {
     }
 
     protected fun showLatest(cur: Long) {
-        updateBtn.text = "✓ 최신 버전 v${Updater.currentName(this)} "
+        newCode = 0L
+        updateBtn.text = "✓ 최신 버전 v${Updater.currentName(this)}"
         updateBtn.setTextColor(ACCENT)
         updateBtn.background = GradientDrawable().apply { setColor(ACCENT_SOFT); cornerRadius = 14 * dp }
     }
 
-    /** install=false: 확인만 (새 버전이면 버튼을 빨갛게), install=true: 새 버전이면 바로 받아서 설치 화면 */
-    protected fun checkUpdate(install: Boolean) {
-        if (updating) return
-        if (install && newCode > 0) {
-            if (!Updater.canInstall(this)) {
-                Notice.show(this, "'이 출처의 앱 설치'를 허용한 뒤 다시 눌러 주세요", long = true)
-                Updater.openInstallPermission(this); return
+    /** 마지막으로 성공한 확인 결과를 표시 */
+    private fun showSavedUpdate() {
+        val cur = Updater.currentCode(this)
+        val code = updatePrefs.getLong("latestCode", 0L)
+        when {
+            code > cur -> {
+                Updater.latestName = updatePrefs.getString("latestName", null)
+                showNew(code)
             }
-            updating = true; download(newCode); return
+            code > 0L -> showLatest(cur)
+            else -> {
+                newCode = 0L
+                updateBtn.text = "현재 버전 v${Updater.currentName(this)}"
+                updateBtn.setTextColor(ACCENT)
+                updateBtn.background = GradientDrawable().apply { setColor(ACCENT_SOFT); cornerRadius = 14 * dp }
+            }
+        }
+    }
+
+    private fun startUpdate(code: Long) {
+        if (updating || isFinishing || isDestroyed) return
+        if (!Updater.canInstall(this)) {
+            Notice.show(this, "'이 출처의 앱 설치'를 허용한 뒤 다시 눌러 주세요", long = true)
+            Updater.openInstallPermission(this)
+            return
         }
         updating = true
-        updateBtn.text = "업데이트 확인 중…"
+        download(code)
+    }
+
+    /** 자동 확인은 조용히, 직접 확인은 결과 안내. 설치 도움말에서만 확인 뒤 바로 설치 */
+    protected fun checkUpdate(install: Boolean, automatic: Boolean = false, forceCheck: Boolean = false) {
+        if (updating || isFinishing || isDestroyed) return
+        if (install && !forceCheck && newCode > 0L) {
+            startUpdate(newCode)
+            return
+        }
+
+        updating = true
+        val prefs = updatePrefs
+        if (automatic) {
+            // 실패해도 한 시간 동안 다시 확인하지 않음
+            prefs.edit().putLong("lastAutoCheck", System.currentTimeMillis()).apply()
+        } else {
+            checkBtn.text = "확인 중…"
+        }
+
         Thread {
-            val latest = Updater.latestCode()
-            val cur = Updater.currentCode(this)
+            val release = Updater.latestRelease()
+            if (release != null) {
+                val edit = prefs.edit()
+                    .putLong("latestCode", release.code)
+                    .putString("latestName", release.name)
+                if (!automatic) edit.putLong("lastAutoCheck", System.currentTimeMillis())
+                edit.apply()
+            }
             ui.post {
+                updating = false
+                if (isFinishing || isDestroyed) return@post
+                checkBtn.text = "버전 확인"
+                showSavedUpdate()
+                if (automatic) return@post
+
                 when {
-                    latest == null -> { updating = false; updateBtn.text = "확인 실패 · 다시 시도" }
-                    latest <= cur -> { updating = false; showLatest(cur) }
-                    !install -> { updating = false; showNew(latest) }
-                    !Updater.canInstall(this) -> {
-                        updating = false; showNew(latest)
-                        Notice.show(this, "'이 출처의 앱 설치'를 허용한 뒤 다시 눌러 주세요", long = true)
-                        Updater.openInstallPermission(this)
+                    release == null -> Notice.show(this,
+                        "버전을 확인하지 못했어요. 인터넷을 확인하고 잠시 뒤 다시 눌러 주세요", long = true)
+                    release.code <= Updater.currentCode(this) ->
+                        Notice.show(this, "최신 버전이에요 (v${Updater.currentName(this)})")
+                    install && forceCheck -> startUpdate(release.code)
+                    else -> {
+                        val name = Updater.nameOf(this, release.code)
+                        Notice.show(this, "새 버전 v${name}이 있어요. 빨간 버튼을 누르면 업데이트해요", long = true)
                     }
-                    else -> download(latest)
                 }
             }
         }.start()
@@ -326,9 +387,16 @@ abstract class SettingsActivity : Activity() {
     protected fun download(code: Long) {
         updateBtn.text = "v${Updater.nameOf(this, code)} 받는 중… 0%"
         Thread {
-            val f = Updater.download(this) { pct -> ui.post { updateBtn.text = "v${Updater.nameOf(this, code)} 받는 중… $pct%" } }
+            val f = Updater.download(this) { pct ->
+                ui.post {
+                    if (!isFinishing && !isDestroyed) {
+                        updateBtn.text = "v${Updater.nameOf(this, code)} 받는 중… ${pct}%"
+                    }
+                }
+            }
             ui.post {
                 updating = false
+                if (isFinishing || isDestroyed) return@post
                 if (f == null) { updateBtn.text = "받기 실패 · 다시 시도"; installHelp("새 버전을 받지 못했어요") }
                 else {
                     showNew(code)
@@ -1196,8 +1264,45 @@ abstract class SettingsActivity : Activity() {
         statusText = sub("")
         stCard.addView(statusText)
 
-        // ---- 자동 업데이트 (화면 열 때 새 버전 확인 → 누르면 받아서 바로 설치) ----
-        updateBtn = button(stCard, "업데이트 확인 중…") { checkUpdate(install = true) }
+        // ---- 버전 표시와 직접 확인 ----
+        val updateRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            isBaselineAligned = false
+        }
+        stCard.addView(updateRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = px(10) })
+
+        updateBtn = button(updateRow, "현재 버전 v${Updater.currentName(this)}") {
+            checkUpdate(install = true)
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+            setPadding(px(6), px(13), px(6), px(13))
+            minHeight = px(48)
+        }
+        checkBtn = button(updateRow, "버전 확인") {
+            checkUpdate(install = false)
+        }.apply {
+            contentDescription = "버전 확인"
+            textSize = 13f
+            setSingleLine(true)
+            setPadding(px(10), px(13), px(10), px(13))
+            minHeight = px(48)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT
+            ).apply { leftMargin = px(6) }
+            addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: android.view.View) {
+                    updatePrefs.registerOnSharedPreferenceChangeListener(updateListener)
+                    if (!updating && !isFinishing && !isDestroyed) showSavedUpdate()
+                }
+
+                override fun onViewDetachedFromWindow(v: android.view.View) {
+                    updatePrefs.unregisterOnSharedPreferenceChangeListener(updateListener)
+                }
+            })
+        }
+        showSavedUpdate()
         button(stCard, "🔧 설치가 안 될 때") { installHelp(null) }
 
         // ---- 처음 설정 ----

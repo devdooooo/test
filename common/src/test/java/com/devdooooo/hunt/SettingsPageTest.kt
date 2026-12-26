@@ -7,12 +7,20 @@ import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
 
 /** 시험이 실제 인증 서버(시트)에 접속하지 않게: 없는 주소를 넣고 6시간 동안 다시 받지 않음 */
-fun offline() { RuntimeEnvironment.getApplication().getSharedPreferences("lic", 0).edit().putString("serverUrl", "https://x").putLong("urlAt", System.currentTimeMillis()).commit() }
+fun offline(skipUpdate: Boolean = true) {
+    val app = RuntimeEnvironment.getApplication()
+    val now = System.currentTimeMillis()
+    app.getSharedPreferences("lic", 0).edit()
+        .putString("serverUrl", "https://x").putLong("urlAt", now).commit()
+    if (skipUpdate) {
+        app.getSharedPreferences("update", 0).edit().putLong("lastAutoCheck", now).commit()
+    }
+}
 
 /** 설정 화면을 열어 글자를 찾고 누르는 시험 도우미 */
-class SettingsPage {
+class SettingsPage(skipUpdate: Boolean = true) {
     val app get() = RuntimeEnvironment.getApplication()
-    init { offline() }
+    init { offline(skipUpdate) }
     val a = Robolectric.buildActivity(MainActivity::class.java).create().start().resume().visible().get()
     fun all(v: View): List<View> = if (v.visibility != View.VISIBLE) emptyList() else listOf(v) + if (v is ViewGroup) (0 until v.childCount).flatMap { all(v.getChildAt(it)) } else emptyList()
     /** 사냥(턴) 설정 탭의 카드 */

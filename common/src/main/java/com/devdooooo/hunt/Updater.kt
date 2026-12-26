@@ -17,6 +17,7 @@ import java.net.URL
  * 릴리즈 본문에 "versionCode=숫자" 가 적혀 있음 (빌드 워크플로가 기록).
  */
 object Updater {
+    val PAGE = "https://github.com/devdooooo/test/releases/tag/${App.id}-latest"
     val API = "https://api.github.com/repos/devdooooo/test/releases/tags/${App.id}-latest"
     val APK = "https://github.com/devdooooo/test/releases/download/${App.id}-latest/${App.folder}.apk"
 
@@ -34,17 +35,70 @@ object Updater {
     /** 화면에 보일 버전 이름: 설치된 것이면 설치된 이름, 아니면 최신 릴리즈 이름 */
     fun nameOf(ctx: Context, code: Long): String = if (code == currentCode(ctx)) currentName(ctx) else latestName ?: "0.$code"
 
-    /** 최신 릴리즈의 versionCode (확인 실패 시 null). 네트워크라서 백그라운드에서 호출 */
-    fun latestCode(): Long? = runCatching {
-        val c = URL(API).openConnection() as HttpURLConnection
-        c.setRequestProperty("Accept", "application/vnd.github+json")
-        c.connectTimeout = 10000; c.readTimeout = 10000
-        val js = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
-        val text = js.optString("body") + " " + js.optString("name")
-        latestName = Regex("version=([0-9]+\\.[0-9]+\\.[0-9]+)").find(text)?.groupValues?.get(1)
-        Regex("versionCode=(\\d+)").find(text)?.groupValues?.get(1)?.toLong()
-            ?: Regex("v0\\.(\\d+)(?![.\\d])").find(text)?.groupValues?.get(1)?.toLong()   // 옛 이름 'v0.89'만 (새 이름 'v0.90.0'은 빌드 번호가 아님)
-    }.getOrNull()
+    internal data class Release(val code: Long, val name: String?)
+
+    /** 릴리즈 본문에 적힌 버전만 읽음 */
+    internal fun parseRelease(text: String, api: Boolean = false): Release? {
+        val code = Regex("""\bversionCode=(\d+)(?![\w.])""")
+            .find(text)?.groupValues?.get(1)?.toLongOrNull()
+            ?: if (api) {
+                // 옛 이름 v0.89만 허용. v0.90.0은 빌드 번호가 아님
+                Regex("""\bv0\.(\d+)(?![.\w])""")
+                    .find(text)?.groupValues?.get(1)?.toLongOrNull()
+            } else null
+        if (code == null || code <= 0L) return null
+        val name = Regex("""\bversion=(\d+\.\d+\.\d+)(?![.\w])""")
+            .find(text)?.groupValues?.get(1)
+        return Release(code, name)
+    }
+
+    private class HttpError(val status: Int) : java.io.IOException()
+
+    /** 시험에서는 인터넷 대신 준비한 글을 읽음 */
+    @Volatile internal var readText: (String) -> String = { address ->
+        val c = URL(address).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 10000
+            c.readTimeout = 10000
+            c.useCaches = false
+            c.setRequestProperty("Accept", if (address == API) "application/vnd.github+json" else "text/html")
+            val status = c.responseCode
+            if (status !in 200..299) throw HttpError(status)
+            c.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    /** 릴리즈 페이지를 먼저 보고, 읽지 못했을 때만 API 사용 */
+    internal fun latestRelease(): Release? {
+        val errors = mutableListOf<String>()
+        for (address in listOf(PAGE, API)) {
+            val api = address == API
+            val source = if (api) "API" else "페이지"
+            try {
+                val raw = readText(address)
+                val text = if (api) {
+                    val js = JSONObject(raw)
+                    js.optString("body") + "\n" + js.optString("name")
+                } else raw
+                val release = parseRelease(text, api)
+                if (release != null) {
+                    latestName = release.name
+                    return release
+                }
+                errors.add("${source} 버전 없음")
+            } catch (e: Exception) {
+                val reason = if (e is HttpError) "HTTP ${e.status}" else e.javaClass.simpleName
+                errors.add("${source} ${reason}")
+            }
+        }
+        DLog.i("버전 확인 실패 · ${errors.joinToString(" · ")}")
+        return null
+    }
+
+    /** 최신 릴리즈의 versionCode (확인 실패 시 null). 백그라운드에서 호출 */
+    fun latestCode(): Long? = latestRelease()?.code
 
     /** APK 다운로드 (진행률 0~100 콜백). 백그라운드에서 호출 */
     fun download(ctx: Context, onProgress: (Int) -> Unit): File? = runCatching {
