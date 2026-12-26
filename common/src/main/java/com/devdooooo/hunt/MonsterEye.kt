@@ -52,17 +52,23 @@ object MonsterEye {
     private fun look(ctx: Context, t: Long): Seen? {
         val rgb = Vision.colorAreas(ctx, Cuts.WORLD)?.first() ?: return null
         val t0 = android.os.SystemClock.uptimeMillis()
-        val n = net ?: Dnn.readNetFromONNX(MatOfByte(*ctx.assets.open(MODEL).use { it.readBytes() })).also { net = it }
+        val n: Net
         val blob: Mat
         try {
+            n = net ?: MatOfByte(*ctx.assets.open(MODEL).use { it.readBytes() }).releasingTyped {
+                Dnn.readNetFromONNX(it)
+            }.also { net = it }
             // 학습은 BGR → swapRB, 값은 -1~1
             blob = Dnn.blobFromImage(rgb, 1 / 127.5, Size(720.0, 424.0), Scalar(127.5, 127.5, 127.5), true, false)
         } finally { rgb.release() }
-        n.setInput(blob)
-        val o = n.forward()   // 1×5×줄×칸
-        val m = o.reshape(1, o.size(1))
-        val p = Core.minMaxLoc(m.row(ETTIN)).maxVal.toFloat()
-        m.release(); o.release(); blob.release()
+        val p = blob.releasing {
+            n.setInput(blob)
+            n.forward().releasing { o ->
+                o.reshape(1, o.size(1)).releasing { m ->
+                    m.row(ETTIN).releasing { row -> Core.minMaxLoc(row).maxVal.toFloat() }
+                }
+            }
+        }
         return Seen(t, p, android.os.SystemClock.uptimeMillis() - t0)
     }
 }

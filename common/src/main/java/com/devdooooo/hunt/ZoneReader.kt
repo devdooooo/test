@@ -33,35 +33,46 @@ object ZoneReader {
         tpl?.let { return it }
         if (!Vision.init(ctx)) return null
         val m = HashMap<Zone, Mat>()
-        for ((z, n) in listOf(Zone.SAFE to "ZONE_SAFE", Zone.COMBAT to "ZONE_COMBAT_C")) {
-            val bytes = runCatching { ctx.assets.open("tpl/$n.png").use { it.readBytes() } }.getOrNull() ?: return null
-            val bgr = Imgcodecs.imdecode(MatOfByte(*bytes), Imgcodecs.IMREAD_COLOR)
-            m[z] = redBlue(bgr, 2, 0)
-            bgr.release()
+        try {
+            for ((z, n) in listOf(Zone.SAFE to "ZONE_SAFE", Zone.COMBAT to "ZONE_COMBAT_C")) {
+                val bytes = runCatching { ctx.assets.open("tpl/$n.png").use { it.readBytes() } }.getOrNull() ?: return null
+                val bgr = MatOfByte(*bytes).releasingTyped { Imgcodecs.imdecode(it, Imgcodecs.IMREAD_COLOR) }
+                m[z] = bgr.releasing { redBlue(it, 2, 0) }
+            }
+            tpl = m
+            return m
+        } finally {
+            if (tpl !== m) m.values.forEach { it.release() }
         }
-        tpl = m
-        return m
     }
 
     /** 빨강−파랑(float). [ri], [bi] = 빨강·파랑 채널 번호 */
     private fun redBlue(src: Mat, ri: Int, bi: Int): Mat {
-        val ch = ArrayList<Mat>(); Core.split(src, ch)
-        val r = Mat(); val b = Mat()
-        ch[ri].convertTo(r, CvType.CV_32F); ch[bi].convertTo(b, CvType.CV_32F)
-        ch.forEach { it.release() }
-        val rb = Mat(); Core.subtract(r, b, rb); r.release(); b.release()
-        return rb
+        return Mat().releasing { r ->
+            Mat().releasing { b ->
+                withChannels(src) { ch ->
+                    ch[ri].convertTo(r, CvType.CV_32F)
+                    ch[bi].convertTo(b, CvType.CV_32F)
+                }
+                Mat().producing { Core.subtract(r, b, it) }
+            }
+        }
     }
 
     /** [t] 모양이 가장 잘 맞는 자리의 점수와 그 자리의 색 변화(표준편차) */
     private fun score(rb: Mat, t: Mat): Pair<Double, Double> {
-        val res = Mat(); Imgproc.matchTemplate(rb, t, res, Imgproc.TM_CCOEFF_NORMED)
-        val mm = Core.minMaxLoc(res); res.release()
-        val roi = rb.submat(Rect(mm.maxLoc.x.toInt(), mm.maxLoc.y.toInt(), t.cols(), t.rows()))
-        val mean = MatOfDouble(); val sd = MatOfDouble()
-        Core.meanStdDev(roi, mean, sd)
-        val s = sd.get(0, 0)[0]
-        roi.release(); mean.release(); sd.release()
+        val mm = Mat().releasing { res ->
+            Imgproc.matchTemplate(rb, t, res, Imgproc.TM_CCOEFF_NORMED)
+            Core.minMaxLoc(res)
+        }
+        val s = rb.submat(Rect(mm.maxLoc.x.toInt(), mm.maxLoc.y.toInt(), t.cols(), t.rows())).releasing { roi ->
+            MatOfDouble().releasingTyped { mean ->
+                MatOfDouble().releasingTyped { sd ->
+                    Core.meanStdDev(roi, mean, sd)
+                    sd.get(0, 0)[0]
+                }
+            }
+        }
         return mm.maxVal to s
     }
 
@@ -80,7 +91,8 @@ object ZoneReader {
         val cw = x1 - x0; val chh = y1 - y0
         val plane = img.planes[0]; val buf = plane.buffer.duplicate(); val rs = plane.rowStride; val ps = plane.pixelStride
         val row = ByteArray(cw * 4)
-        val rgba = Mat(chh, cw, CvType.CV_8UC4)
+        withTempMats { temps ->
+        val rgba = temps.take(Mat(chh, cw, CvType.CV_8UC4))
         for (yy in 0 until chh) {
             val base = (y0 + yy) * rs + x0 * ps
             if (ps == 4) { buf.position(base); buf.get(row, 0, cw * 4) }
@@ -108,10 +120,10 @@ object ZoneReader {
         }
         val wf = white.toFloat() / maxOf(n, 1); val pf = pink.toFloat() / maxOf(n, 1)
         // 1) Safety(파랑) / Combat(빨강): 빨강−파랑 이미지에서 글자 모양 맞추기
-        val small = Mat(); Imgproc.resize(rgba, small, Size(130.0, 30.0), 0.0, 0.0, Imgproc.INTER_AREA); rgba.release()
-        val rb = redBlue(small, 0, 2); small.release()
+        val small = temps.take(); Imgproc.resize(rgba, small, Size(130.0, 30.0), 0.0, 0.0, Imgproc.INTER_AREA); temps.drop(rgba)
+        val rb = temps.take(redBlue(small, 0, 2)); temps.drop(small)
         val (sS, dS) = score(rb, t.getValue(Zone.SAFE)); val (sC, dC) = score(rb, t.getValue(Zone.COMBAT))
-        rb.release()
+        temps.drop(rb)
         val min = if (wf >= 0.035f) MIN_WHITE else MIN
         val z = when {
             sS >= min && sS - sC >= GAP && dS >= MIN_STD -> Zone.SAFE
@@ -122,5 +134,6 @@ object ZoneReader {
         }
         last = "안전%.2f(±%.0f) 전투%.2f(±%.0f) 흰%.3f 분홍%.3f → %s".format(sS, dS, sC, dC, wf, pf, z?.label ?: "존?")
         z
+        }
     }.getOrNull()
 }

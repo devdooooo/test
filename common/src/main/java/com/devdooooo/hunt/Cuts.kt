@@ -95,24 +95,36 @@ object Cuts {
     private fun raw(a: Area): Pair<Mat, Plan>? = synchronized(lock) {
         val p = a.plan ?: return null
         if (a.frame != frames) return null
-        Mat(p.h, p.w, CvType.CV_8UC4).also { it.put(0, 0, a.px) } to p
+        Mat(p.h, p.w, CvType.CV_8UC4).producing { it.put(0, 0, a.px) } to p
     }
 
     /** [a]를 기준 크기로 ([code] = 색 바꾸기). 화면 밖은 검정. 다 쓰면 release */
     private fun canon(a: Area, code: Int, grayFirst: Boolean): Mat? {
         val (rgba, p) = raw(a) ?: return null
-        val size = Size(p.cw.toDouble(), p.ch.toDouble())
-        val one = Mat(); val two = Mat()
-        // 화면 전체로 하던 순서 그대로: 흑백은 색부터, 컬러는 크기부터
-        if (grayFirst) { Imgproc.cvtColor(rgba, one, code); Imgproc.resize(one, two, size, 0.0, 0.0, Imgproc.INTER_AREA) }
-        else { Imgproc.resize(rgba, one, size, 0.0, 0.0, Imgproc.INTER_AREA); Imgproc.cvtColor(one, two, code) }
-        rgba.release(); one.release()
-        val out = Mat.zeros(a.h, a.w, two.type())
-        val sx = maxOf(0, -p.cx); val sy = maxOf(0, -p.cy); val dx = maxOf(0, p.cx); val dy = maxOf(0, p.cy)
-        val w = minOf(p.cw - sx, a.w - dx); val h = minOf(p.ch - sy, a.h - dy)
-        two.submat(Rect(sx, sy, w, h)).copyTo(out.submat(Rect(dx, dy, w, h)))
-        two.release()
-        return out
+        val two = rgba.releasing {
+            val size = Size(p.cw.toDouble(), p.ch.toDouble())
+            Mat().releasing { one ->
+                Mat().producing { result ->
+                    // 화면 전체로 하던 순서 그대로: 흑백은 색부터, 컬러는 크기부터
+                    if (grayFirst) {
+                        Imgproc.cvtColor(rgba, one, code)
+                        Imgproc.resize(one, result, size, 0.0, 0.0, Imgproc.INTER_AREA)
+                    } else {
+                        Imgproc.resize(rgba, one, size, 0.0, 0.0, Imgproc.INTER_AREA)
+                        Imgproc.cvtColor(one, result, code)
+                    }
+                }
+            }
+        }
+        return two.releasing {
+            Mat.zeros(a.h, a.w, two.type()).producing { out ->
+                val sx = maxOf(0, -p.cx); val sy = maxOf(0, -p.cy); val dx = maxOf(0, p.cx); val dy = maxOf(0, p.cy)
+                val w = minOf(p.cw - sx, a.w - dx); val h = minOf(p.ch - sy, a.h - dy)
+                two.submat(Rect(sx, sy, w, h)).releasing { from ->
+                    out.submat(Rect(dx, dy, w, h)).releasing { to -> from.copyTo(to) }
+                }
+            }
+        }
     }
     fun color(a: Area) = canon(a, Imgproc.COLOR_RGBA2RGB, false)
     fun gray(a: Area) = canon(a, Imgproc.COLOR_RGBA2GRAY, true)
@@ -125,9 +137,9 @@ object Cuts {
         if (a.frame != frames) return null
         val (x, y, w, h) = at(Layout.of(p.imgW, p.imgH))
         if (w < 8 || h < 8 || x < p.x || y < p.y || x + w > p.x + p.w || y + h > p.y + p.h) return null
-        val m = Mat(h, w, CvType.CV_8UC4)
-        val row = ByteArray(w * 4)
-        for (j in 0 until h) { System.arraycopy(a.px, ((y - p.y + j) * p.w + x - p.x) * 4, row, 0, row.size); m.put(j, 0, row) }
-        m
+        Mat(h, w, CvType.CV_8UC4).producing { m ->
+            val row = ByteArray(w * 4)
+            for (j in 0 until h) { System.arraycopy(a.px, ((y - p.y + j) * p.w + x - p.x) * 4, row, 0, row.size); m.put(j, 0, row) }
+        }
     }
 }

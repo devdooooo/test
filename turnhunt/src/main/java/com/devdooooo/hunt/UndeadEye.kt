@@ -55,13 +55,19 @@ object UndeadEye {
             // 학습은 BGR → swapRB, 값은 -1~1
             blob = Dnn.blobFromImage(rgb, 1 / 127.5, Size(720.0, 424.0), Scalar(127.5, 127.5, 127.5), true, false)
         } finally { rgb.release() }
-        val n = net ?: Dnn.readNetFromONNX(MatOfByte(*ctx.assets.open(MODEL).use { it.readBytes() })).also { net = it }
-        n.setInput(blob)
-        val o = n.forward()   // 1×2×줄×칸
-        val rows = o.size(2); val cols = o.size(3)
-        val m = o.reshape(1, 2)
-        val p = FloatArray(rows * cols); m.get(1, 0, p)
-        m.release(); o.release(); blob.release()
+        val (p, cols) = blob.releasing {
+            val n = net ?: MatOfByte(*ctx.assets.open(MODEL).use { it.readBytes() }).releasingTyped { bytes ->
+                Dnn.readNetFromONNX(bytes)
+            }.also { net = it }
+            n.setInput(blob)
+            n.forward().releasing { o ->
+                val rows = o.size(2); val cols = o.size(3)
+                o.reshape(1, 2).releasing { m ->
+                    val p = FloatArray(rows * cols); m.get(1, 0, p)
+                    p to cols
+                }
+            }
+        }
         val took = android.os.SystemClock.uptimeMillis() - t0
         if (looks++ % 100 == 0) DLog.i("  턴 언데드 확인 ${took}ms")
         slow = if (took > SLOW && looks > 1) slow + 1 else 0   // 첫 번째는 모델을 읽느라 느림

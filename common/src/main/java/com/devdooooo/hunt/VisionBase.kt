@@ -124,11 +124,12 @@ abstract class VisionBase {
     @Synchronized protected fun tpl(ctx: Context, name: String): Mat? {
         tpls[name]?.let { return it }
         val uf = userFile(ctx, name)
-        val m: Mat? = if (uf.exists()) Imgcodecs.imread(uf.absolutePath, Imgcodecs.IMREAD_GRAYSCALE).takeIf { !it.empty() }
-        else runCatching {
-            val bmp = ctx.assets.open("tpl/$name.png").use { BitmapFactory.decodeStream(it) }
-            val rgba = Mat(); Utils.bitmapToMat(bmp, rgba)
-            val g = Mat(); Imgproc.cvtColor(rgba, g, Imgproc.COLOR_RGBA2GRAY); rgba.release(); g
+        val m: Mat? = if (uf.exists()) {
+            Imgcodecs.imread(uf.absolutePath, Imgcodecs.IMREAD_GRAYSCALE).let {
+                if (it.empty()) { it.release(); null } else it
+            }
+        } else runCatching {
+            decodedMat(ctx, "tpl/$name.png", Imgproc.COLOR_RGBA2GRAY)
         }.getOrNull()
         if (m != null) tpls[name] = m
         return m
@@ -298,11 +299,10 @@ abstract class VisionBase {
                 val y1 = kotlin.math.ceil(cy + dy).toInt().coerceIn(0, f.rows())
                 if (x1 <= x0 || y1 <= y0) continue
 
-                val roi = Mat(f, Rect(x0, y0, x1 - x0, y1 - y0))
-                try {
-                    val best = bestKey(roi, t, scale, alive) ?: continue
+                Mat(f, Rect(x0, y0, x1 - x0, y1 - y0)).releasing { roi ->
+                    val best = bestKey(roi, t, scale, alive) ?: return@releasing
                     k.tpl?.let { last[it] = "%.2f".format(best.score) }
-                    if (best.score < k.minScore) continue
+                    if (best.score < k.minScore) return@releasing
 
                     // F1과 F11처럼 비슷한 버튼 구별
                     var otherWins = false
@@ -322,8 +322,6 @@ abstract class VisionBase {
                             best.score
                         )
                     }
-                } finally {
-                    roi.release()
                 }
             }
             return if (alive()) out else emptyMap()
@@ -352,35 +350,48 @@ abstract class VisionBase {
     /** 실제 화면 Mat → 기준 좌표(게임 x 450~1890, 높이 1080) Mat. 게임 밖(퍼플 버튼 등)도 같은 배율로 옆에 둠 */
     fun canon(src: Mat, m: Layout.M): Mat {
         val sw = Math.round(src.cols() / m.s).coerceAtLeast(1); val sh = Math.round(src.rows() / m.s).coerceAtLeast(1)
-        val sc: Mat
-        if (sw == src.cols() && sh == src.rows()) sc = src
-        else { sc = Mat(); Imgproc.resize(src, sc, Size(sw.toDouble(), sh.toDouble()), 0.0, 0.0, Imgproc.INTER_AREA) }
-        val ox = Math.round(Layout.CGX - m.gx / m.s); val oy = Math.round(-m.gy / m.s)
-        val W = maxOf(Layout.CW, ox + sw); val H = maxOf(Layout.CH, oy + sh)
-        val out = Mat.zeros(H, W, src.type())
-        val sx0 = maxOf(0, -ox); val sy0 = maxOf(0, -oy)
-        val dx0 = maxOf(0, ox); val dy0 = maxOf(0, oy)
-        val cw = minOf(sw - sx0, W - dx0); val ch = minOf(sh - sy0, H - dy0)
-        if (cw > 0 && ch > 0) Mat(sc, Rect(sx0, sy0, cw, ch)).copyTo(Mat(out, Rect(dx0, dy0, cw, ch)))
-        if (sc !== src) sc.release()
-        return out
+        val sc = if (sw == src.cols() && sh == src.rows()) src else Mat()
+        try {
+            if (sc !== src) Imgproc.resize(src, sc, Size(sw.toDouble(), sh.toDouble()), 0.0, 0.0, Imgproc.INTER_AREA)
+            val ox = Math.round(Layout.CGX - m.gx / m.s); val oy = Math.round(-m.gy / m.s)
+            val W = maxOf(Layout.CW, ox + sw); val H = maxOf(Layout.CH, oy + sh)
+            return Mat.zeros(H, W, src.type()).producing { out ->
+                val sx0 = maxOf(0, -ox); val sy0 = maxOf(0, -oy)
+                val dx0 = maxOf(0, ox); val dy0 = maxOf(0, oy)
+                val cw = minOf(sw - sx0, W - dx0); val ch = minOf(sh - sy0, H - dy0)
+                if (cw > 0 && ch > 0) Mat(sc, Rect(sx0, sy0, cw, ch)).releasing { from ->
+                    Mat(out, Rect(dx0, dy0, cw, ch)).releasing { to -> from.copyTo(to) }
+                }
+            }
+        } finally {
+            if (sc !== src) sc.release()
+        }
     }
 
     /** 최근 화면을 기준 좌표 컬러(RGB)로 (디버프 아이콘처럼 색이 중요한 것). 다 쓰면 release */
     fun colorCanon(ctx: Context): Mat? {
         if (!init(ctx)) return null
-        val rgba = Mat(); val w: Int
-        CaptureService.wantAt = android.os.SystemClock.uptimeMillis()
-        synchronized(CaptureService.lock) {
-            val b = CaptureService.bmp ?: return null
-            w = CaptureService.bmpW
-            Utils.bitmapToMat(b, rgba)
+        val (img, _) = rgbaCanon() ?: return null
+        return img.releasing {
+            Mat().producing { rgb -> Imgproc.cvtColor(it, rgb, Imgproc.COLOR_RGBA2RGB) }
         }
-        val crop = Mat(rgba, Rect(0, 0, minOf(w, rgba.cols()), rgba.rows()))
-        val img = canon(crop, Layout.of(crop.cols(), crop.rows()))
-        rgba.release()
-        val rgb = Mat(); Imgproc.cvtColor(img, rgb, Imgproc.COLOR_RGBA2RGB); img.release()
-        return rgb
+    }
+
+    /** 최근 화면을 기준 좌표 RGBA로 + 기준→실제 변환. 다 쓰면 release */
+    protected fun rgbaCanon(): Pair<Mat, Layout.M>? {
+        return Mat().releasing { rgba ->
+            CaptureService.wantAt = android.os.SystemClock.uptimeMillis()
+            val w = synchronized(CaptureService.lock) {
+                val b = CaptureService.bmp ?: return null
+                val width = CaptureService.bmpW
+                Utils.bitmapToMat(b, rgba)
+                width
+            }
+            Mat(rgba, Rect(0, 0, minOf(w, rgba.cols()), rgba.rows())).releasing { crop ->
+                val lm = Layout.of(crop.cols(), crop.rows())
+                canon(crop, lm) to lm
+            }
+        }
     }
 
     /**
@@ -390,19 +401,34 @@ abstract class VisionBase {
     fun colorAreas(ctx: Context, vararg areas: Cuts.Area): List<Mat>? {
         if (!init(ctx)) return null
         areas.forEach { Cuts.need(it) }
-        val cuts = areas.map { Cuts.color(it) }
+        val cuts = buildingMats { made ->
+            areas.map { a -> Cuts.color(a)?.also { made.add(it) } }
+        }
         if (null !in cuts) return cuts.filterNotNull()
         cuts.forEach { it?.release() }
         val img = colorCanon(ctx) ?: return null
-        return areas.map { a -> Mat(img, Rect(a.x0, a.y0, a.w, a.h)).clone() }.also { img.release() }
+        return img.releasing {
+            buildingMats { made ->
+                areas.map { a ->
+                    Mat(img, Rect(a.x0, a.y0, a.w, a.h)).releasing { roi ->
+                        roi.clone().also { made.add(it) }
+                    }
+                }
+            }
+        }
     }
 
     /** HP 바가 보이는 높이 (기준 좌표). 채팅창 크기에 따라 자리가 달라짐 */
     fun findHpBar(ctx: Context): Int? {
         val m = colorCanon(ctx) ?: return null
         val x0 = 760; val y0 = 636; val w = 120; val h = 330
-        val buf = ByteArray(w * h * 3)
-        val cut = Mat(m, Rect(x0, y0, w, h)).clone(); cut.get(0, 0, buf); cut.release(); m.release()
+        val buf = m.releasing {
+            val bytes = ByteArray(w * h * 3)
+            Mat(m, Rect(x0, y0, w, h)).releasing { roi ->
+                roi.clone().releasing { cut -> cut.get(0, 0, bytes) }
+            }
+            bytes
+        }
         return redBarAt { x, y ->
             val o = ((y - y0) * w + (x - x0)) * 3
             ((buf[o].toInt() and 0xff) shl 16) or ((buf[o + 1].toInt() and 0xff) shl 8) or (buf[o + 2].toInt() and 0xff)
@@ -416,25 +442,28 @@ abstract class VisionBase {
     @Synchronized protected fun grab(): Pair<Mat, Layout.M>? {
         val rgba: Mat
         val w: Int
+        val seq: Long
         CaptureService.wantAt = android.os.SystemClock.uptimeMillis()
         synchronized(CaptureService.lock) {
             val b = CaptureService.bmp ?: return null
             val cur = frame
             if (CaptureService.seq == frameSeq && cur != null) return cur to frameMap
-            frameSeq = CaptureService.seq
+            seq = CaptureService.seq
             w = CaptureService.bmpW
-            rgba = Mat()
-            Utils.bitmapToMat(b, rgba)
+            rgba = Mat().producing { Utils.bitmapToMat(b, it) }
         }
-        val crop = Mat(rgba, Rect(0, 0, minOf(w, rgba.cols()), rgba.rows()))
-        val g = Mat(); Imgproc.cvtColor(crop, g, Imgproc.COLOR_RGBA2GRAY)
-        rgba.release()
-        val m = Layout.of(g.cols(), g.rows())
-        val out = canon(g, m)
-        g.release()
-        frame?.release()
-        frame = out; frameMap = m
-        return out to m
+        val g = rgba.releasing {
+            Mat(rgba, Rect(0, 0, minOf(w, rgba.cols()), rgba.rows())).releasing { crop ->
+                Mat().producing { Imgproc.cvtColor(crop, it, Imgproc.COLOR_RGBA2GRAY) }
+            }
+        }
+        return g.releasing {
+            val m = Layout.of(g.cols(), g.rows())
+            val out = canon(g, m)
+            frame?.release()
+            frame = out; frameMap = m; frameSeq = seq
+            out to m
+        }
     }
 
     /**
@@ -451,11 +480,11 @@ abstract class VisionBase {
         val x0 = r[0].coerceIn(0, f.cols() - 1); val y0 = r[1].coerceIn(0, f.rows() - 1)
         val roi = Rect(x0, y0, (r[2] - x0).coerceAtMost(f.cols() - x0), (r[3] - y0).coerceAtMost(f.rows() - y0))
         if (t1.cols() > roi.width || t1.rows() > roi.height || t2.cols() > roi.width || t2.rows() > roi.height) return null
-        val area = Mat(f, roi)
-        fun best(t: Mat, img: Mat): Core.MinMaxLocResult {
-            val res = Mat(); Imgproc.matchTemplate(img, t, res, Imgproc.TM_CCOEFF_NORMED)
-            val mm = Core.minMaxLoc(res); res.release(); return mm
+        fun best(t: Mat, img: Mat): Core.MinMaxLocResult = Mat().releasing { res ->
+            Imgproc.matchTemplate(img, t, res, Imgproc.TM_CCOEFF_NORMED)
+            Core.minMaxLoc(res)
         }
+        Mat(f, roi).releasing { area ->
         val m1 = best(t1, area); val m2 = best(t2, area)
         val icon = if (m1.maxVal >= m2.maxVal) m1 else m2
         val tw = maxOf(t1.cols(), t2.cols()); val th = maxOf(t1.rows(), t2.rows())
@@ -463,11 +492,12 @@ abstract class VisionBase {
         if (icon.maxVal < 0.65) return Triple(null, 0.0, 0.0)
         // 찾은 아이콘 자리 (여유 4px)
         val ix = (icon.maxLoc.x.toInt() - 4).coerceAtLeast(0); val iy = (icon.maxLoc.y.toInt() - 4).coerceAtLeast(0)
-        val box = Mat(area, Rect(ix, iy, minOf(tw + 8, area.cols() - ix), minOf(th + 8, area.rows() - iy)))
-        fun digit(t: Mat) = Mat(t, Rect(t.cols() * 14 / 64, t.rows() * 24 / 64, t.cols() * 36 / 64, t.rows() * 36 / 64))
-        val d1 = digit(t1); val d2 = digit(t2)
-        val a = if (d1.cols() <= box.cols() && d1.rows() <= box.rows()) best(d1, box).maxVal else 0.0
-        val b = if (d2.cols() <= box.cols() && d2.rows() <= box.rows()) best(d2, box).maxVal else 0.0
+        val (a, b) = Mat(area, Rect(ix, iy, minOf(tw + 8, area.cols() - ix), minOf(th + 8, area.rows() - iy))).releasing { box ->
+            fun digit(t: Mat) = Mat(t, Rect(t.cols() * 14 / 64, t.rows() * 24 / 64, t.cols() * 36 / 64, t.rows() * 36 / 64)).releasing { d ->
+                if (d.cols() <= box.cols() && d.rows() <= box.rows()) best(d, box).maxVal else 0.0
+            }
+            digit(t1) to digit(t2)
+        }
         last["EQUIP"] = "아이콘 %.2f · 숫자1 %.2f 숫자2 %.2f".format(icon.maxVal, a, b)
         val res = when {
             maxOf(a, b) < 0.70 -> null
@@ -476,6 +506,7 @@ abstract class VisionBase {
             else -> null
         }
         return Triple(res, a, b)
+        }
     }
 
     /** 이름의 이미지를 최근 화면에서 찾음 (기준 일치율 이상일 때만). 좌표는 실제 화면 px */
@@ -484,41 +515,50 @@ abstract class VisionBase {
         val spec = SPECS[name] ?: Spec(null, 0.85)
         val t = tpl(ctx, name) ?: return null
         val cut = spec.cut?.let { Cuts.gray(it) }
-        val roi: Rect; val area: Mat; val m: Layout.M
-        if (cut != null) {
-            area = cut; roi = Rect(spec.cut.x0, spec.cut.y0, cut.cols(), cut.rows())
-            m = Cuts.layout(spec.cut) ?: frameMap
-        } else {
-            val (f, fm) = grab() ?: return null
-            m = fm
-            roi = spec.roi?.let { r ->
-                val x0 = r[0].coerceIn(0, f.cols() - 1); val y0 = r[1].coerceIn(0, f.rows() - 1)
-                Rect(x0, y0, (r[2] - x0).coerceAtMost(f.cols() - x0), (r[3] - y0).coerceAtMost(f.rows() - y0))
-            } ?: Rect(0, 0, f.cols(), f.rows())
-            if (t.cols() > roi.width || t.rows() > roi.height) return null
-            area = Mat(f, roi)
+        if (cut != null) return cut.releasing { area ->
+            val roi = Rect(spec.cut.x0, spec.cut.y0, area.cols(), area.rows())
+            val m = Cuts.layout(spec.cut) ?: frameMap
+            findIn(ctx, name, spec, t, area, roi, m, true)
         }
-        val res = Mat()
-        Imgproc.matchTemplate(area, t, res, Imgproc.TM_CCOEFF_NORMED)
-        cut?.release()
-        val mm = Core.minMaxLoc(res)
-        var best = mm.maxVal
-        var lx = mm.maxLoc.x; var ly = mm.maxLoc.y
-        if (best >= spec.thr && spec.topmost) {
-            val bin = Mat(); Imgproc.threshold(res, bin, spec.thr, 255.0, Imgproc.THRESH_BINARY)
-            val b8 = Mat(); bin.convertTo(b8, CvType.CV_8U)
-            val pts = MatOfPoint(); Core.findNonZero(b8, pts)
-            pts.toArray().minByOrNull { it.y }?.let { top ->
-                // 맨 위 줄 근처에서 가장 높은 점
-                val near = pts.toArray().filter { abs(it.y - top.y) <= 6 }
-                val pick = near.maxByOrNull { res.get(it.y.toInt(), it.x.toInt())[0] } ?: top
-                lx = pick.x; ly = pick.y; best = res.get(pick.y.toInt(), pick.x.toInt())[0]
+        val (f, m) = grab() ?: return null
+        val roi = spec.roi?.let { r ->
+            val x0 = r[0].coerceIn(0, f.cols() - 1); val y0 = r[1].coerceIn(0, f.rows() - 1)
+            Rect(x0, y0, (r[2] - x0).coerceAtMost(f.cols() - x0), (r[3] - y0).coerceAtMost(f.rows() - y0))
+        } ?: Rect(0, 0, f.cols(), f.rows())
+        if (t.cols() > roi.width || t.rows() > roi.height) return null
+        return Mat(f, roi).releasing { area ->
+            findIn(ctx, name, spec, t, area, roi, m, false)
+        }
+    }
+
+    private fun findIn(ctx: Context, name: String, spec: Spec, t: Mat, area: Mat,
+                       roi: Rect, m: Layout.M, fromCut: Boolean): Hit? {
+        val (best, lx, ly) = Mat().releasing { res ->
+            Imgproc.matchTemplate(area, t, res, Imgproc.TM_CCOEFF_NORMED)
+            val mm = Core.minMaxLoc(res)
+            var best = mm.maxVal
+            var lx = mm.maxLoc.x; var ly = mm.maxLoc.y
+            if (best >= spec.thr && spec.topmost) {
+                Mat().releasing { bin ->
+                    Imgproc.threshold(res, bin, spec.thr, 255.0, Imgproc.THRESH_BINARY)
+                    Mat().releasing { b8 ->
+                        bin.convertTo(b8, CvType.CV_8U)
+                        MatOfPoint().releasingTyped { pts ->
+                            Core.findNonZero(b8, pts)
+                            pts.toArray().minByOrNull { it.y }?.let { top ->
+                                // 맨 위 줄 근처에서 가장 높은 점
+                                val near = pts.toArray().filter { abs(it.y - top.y) <= 6 }
+                                val pick = near.maxByOrNull { res.get(it.y.toInt(), it.x.toInt())[0] } ?: top
+                                lx = pick.x; ly = pick.y; best = res.get(pick.y.toInt(), pick.x.toInt())[0]
+                            }
+                        }
+                    }
+                }
             }
-            bin.release(); b8.release(); pts.release()
+            Triple(best, lx, ly)
         }
-        res.release()
         last[name] = "%.2f@(%d,%d)/기준%.2f".format(best, (roi.x + lx).toInt(), (roi.y + ly).toInt(), spec.thr)
-        if (best < spec.thr) return if (cut == null) wideHits(ctx, name, area, t, roi, m).maxByOrNull { it.score } else null
+        if (best < spec.thr) return if (!fromCut) wideHits(ctx, name, area, t, roi, m).maxByOrNull { it.score } else null
         val tx = spec.tx?.takeIf { !hasUser(ctx, name) } ?: (t.cols() / 2)
         val ty = spec.ty?.takeIf { !hasUser(ctx, name) } ?: (t.rows() / 2)
         val bx = roi.x + lx + tx; val by = roi.y + ly + ty
@@ -539,35 +579,50 @@ abstract class VisionBase {
             val ta = tpl(ctx, an) ?: continue
             val tb = tpl(ctx, bn) ?: continue
             val gx0 = 440; val gx1 = minOf(1900, f.cols()); val gy1 = minOf(860, f.rows())
-            val area0 = Mat(f, Rect(gx0, 0, gx1 - gx0, gy1))
+            Mat().releasing { ra ->
             // 화질이 나쁘면(퍼플 화면 압축·흐림) 글자 모양이 뭉개짐 → 화면과 템플릿을 같이 살짝 흐리게 해서 비교
-            val area = if (wide) Mat().also { Imgproc.GaussianBlur(area0, it, Size(5.0, 5.0), 0.0) } else area0
-            val taB = if (wide) Mat().also { Imgproc.GaussianBlur(ta, it, Size(5.0, 5.0), 0.0) } else ta
-            val ra = Mat()
-            Imgproc.matchTemplate(area, taB, ra, Imgproc.TM_CCOEFF_NORMED)
+            Mat(f, Rect(gx0, 0, gx1 - gx0, gy1)).releasing { area0 ->
+                if (wide) {
+                    Mat().releasing { area ->
+                        Imgproc.GaussianBlur(area0, area, Size(5.0, 5.0), 0.0)
+                        Mat().releasing { taB ->
+                            Imgproc.GaussianBlur(ta, taB, Size(5.0, 5.0), 0.0)
+                            Imgproc.matchTemplate(area, taB, ra, Imgproc.TM_CCOEFF_NORMED)
+                        }
+                    }
+                } else Imgproc.matchTemplate(area0, ta, ra, Imgproc.TM_CCOEFF_NORMED)
+            }
             repeat(if (wide) 10 else 6) {
                 val mm = Core.minMaxLoc(ra)
                 if (mm.maxVal < (if (wide) 0.42 else 0.5)) return@repeat
                 val ax = gx0 + mm.maxLoc.x.toInt(); val ay = mm.maxLoc.y.toInt()
                 // 지운 뒤 다음
                 val x0 = (mm.maxLoc.x.toInt() - 20).coerceAtLeast(0); val y0 = (ay - 10).coerceAtLeast(0)
-                Mat(ra, Rect(x0, y0, minOf(40, ra.cols() - x0), minOf(20, ra.rows() - y0))).setTo(org.opencv.core.Scalar(-1.0))
+                Mat(ra, Rect(x0, y0, minOf(40, ra.cols() - x0), minOf(20, ra.rows() - y0))).releasing { roi ->
+                    val filled = roi.setTo(org.opencv.core.Scalar(-1.0))
+                    if (filled !== roi) filled.release()
+                }
                 if (ay < 80 && ax < 1030) return@repeat          // 대화창 제목
                 val bx = ax + 96 - 12; val by = ay - 8
                 if (bx < 0 || by < 0 || bx + tb.cols() + 24 > f.cols() || by + tb.rows() + 16 > f.rows()) return@repeat
-                val rb = Mat()
-                val bArea = Mat(f, Rect(bx, by, tb.cols() + 24, tb.rows() + 16))
-                if (wide) {
-                    val b2 = Mat(); Imgproc.GaussianBlur(bArea, b2, Size(5.0, 5.0), 0.0)
-                    val t2 = Mat(); Imgproc.GaussianBlur(tb, t2, Size(5.0, 5.0), 0.0)
-                    Imgproc.matchTemplate(b2, t2, rb, Imgproc.TM_CCOEFF_NORMED); b2.release(); t2.release()
-                } else Imgproc.matchTemplate(bArea, tb, rb, Imgproc.TM_CCOEFF_NORMED)
-                val sb = Core.minMaxLoc(rb).maxVal; rb.release()
+                val sb = Mat().releasing { rb ->
+                    Mat(f, Rect(bx, by, tb.cols() + 24, tb.rows() + 16)).releasing { bArea ->
+                        if (wide) {
+                            Mat().releasing { b2 ->
+                                Imgproc.GaussianBlur(bArea, b2, Size(5.0, 5.0), 0.0)
+                                Mat().releasing { t2 ->
+                                    Imgproc.GaussianBlur(tb, t2, Size(5.0, 5.0), 0.0)
+                                    Imgproc.matchTemplate(b2, t2, rb, Imgproc.TM_CCOEFF_NORMED)
+                                }
+                            }
+                        } else Imgproc.matchTemplate(bArea, tb, rb, Imgproc.TM_CCOEFF_NORMED)
+                    }
+                    Core.minMaxLoc(rb).maxVal
+                }
                 val sc = (mm.maxVal + sb) / 2
                 if (sc >= (if (wide) 0.5 else 0.6)) out += Hit(m.x(ax + 86f), m.y(ay + 163f), sc, m.x(ax.toFloat()), m.y(ay.toFloat()), 170 * m.s, 26 * m.s)
             }
-            ra.release()
-            if (wide) { area.release(); taB.release() }
+            }
         }
         last["LABEL"] = out.joinToString(" ") { "%.2f@(%.0f,%.0f)".format(it.score, it.x, it.y) }.ifEmpty { "없음" }
         return out.sortedByDescending { it.score }
@@ -616,25 +671,40 @@ abstract class VisionBase {
         val rb = rect(b, lb) ?: return null
         val ra = if (a != null && la != null) rect(a, la) else null
         val w = rb.width; val h = rb.height; val n = w * h
-        val cb = Mat(); Mat(b, rb).copyTo(cb)
-        val gb = Mat(); Imgproc.cvtColor(cb, gb, Imgproc.COLOR_RGB2GRAY)
-        val hsv = Mat(); Imgproc.cvtColor(cb, hsv, Imgproc.COLOR_RGB2HSV)
-        val pix = ByteArray(n * 3); cb.get(0, 0, pix)
-        val gB = ByteArray(n); gb.get(0, 0, gB)
-        val hs = ByteArray(n * 3); hsv.get(0, 0, hs)
-        val gA = if (a != null && ra != null) { val ca = Mat(); Mat(a, ra).copyTo(ca); val g = Mat(); Imgproc.cvtColor(ca, g, Imgproc.COLOR_RGB2GRAY)
-            ByteArray(n).also { g.get(0, 0, it); ca.release(); g.release() } } else null
-        listOf(cb, gb, hsv).forEach { it.release() }
-        val ell = Mat.zeros(h, w, CvType.CV_8U)
+        val pix = ByteArray(n * 3)
+        val gB = ByteArray(n)
+        val hs = ByteArray(n * 3)
+        Mat().releasing { cb ->
+            Mat(b, rb).releasing { it.copyTo(cb) }
+            Mat().releasing { gb ->
+                Imgproc.cvtColor(cb, gb, Imgproc.COLOR_RGB2GRAY)
+                Mat().releasing { hsv ->
+                    Imgproc.cvtColor(cb, hsv, Imgproc.COLOR_RGB2HSV)
+                    cb.get(0, 0, pix)
+                    gb.get(0, 0, gB)
+                    hsv.get(0, 0, hs)
+                }
+            }
+        }
+        val gA = if (a != null && ra != null) Mat().releasing { ca ->
+            Mat(a, ra).releasing { it.copyTo(ca) }
+            Mat().releasing { g ->
+                Imgproc.cvtColor(ca, g, Imgproc.COLOR_RGB2GRAY)
+                ByteArray(n).also { g.get(0, 0, it) }
+            }
+        } else null
+        return withTempMats { temps ->
+        val ell = temps.take(Mat.zeros(h, w, CvType.CV_8U))
         Imgproc.ellipse(ell, org.opencv.core.Point(w / 2.0, h / 2.0), Size(PT_RX, PT_RY), PT_TILT, 0.0, 360.0, org.opencv.core.Scalar(255.0), -1)
-        val box = Mat.zeros(h, w, CvType.CV_8U)
+        val box = temps.take(Mat.zeros(h, w, CvType.CV_8U))
         Imgproc.rectangle(box, org.opencv.core.Point((w / 2 - PT_BW).toDouble(), (h / 2 - PT_BH).toDouble()),
             org.opencv.core.Point((w / 2 + PT_BW - 1).toDouble(), (h / 2 + PT_BH - 1).toDouble()), org.opencv.core.Scalar(255.0), -1)
         val eB = ByteArray(n); ell.get(0, 0, eB)
+        temps.drop(ell)
         // 타원 안 밝기 중간값 (밤이면 낮아짐)
         val hist = IntArray(256); var cnt = 0
         for (i in 0 until n) if (eB[i].toInt() != 0) { hist[gB[i].toInt() and 255]++; cnt++ }
-        if (cnt == 0) { ell.release(); box.release(); return null }
+        if (cnt == 0) return null
         var med = 0; var acc = 0
         while (med < 255 && acc + hist[med] < cnt / 2) { acc += hist[med]; med++ }
         val occ = ByteArray(n)
@@ -646,18 +716,26 @@ abstract class VisionBase {
             val bad = (g < med - PT_DARK || (hs[i * 3 + 1].toInt() and 255) > PT_SAT) && !purple
             if (mov || bad) occ[i] = 255.toByte()
         }
-        val om = Mat(h, w, CvType.CV_8U); om.put(0, 0, occ)
-        Imgproc.morphologyEx(om, om, Imgproc.MORPH_OPEN, Mat.ones(3, 3, CvType.CV_8U))
-        Imgproc.dilate(om, om, Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(PT_GROW, PT_GROW)))
+        val om = temps.take(Mat(h, w, CvType.CV_8U)); om.put(0, 0, occ)
+        Mat.ones(3, 3, CvType.CV_8U).releasing {
+            Imgproc.morphologyEx(om, om, Imgproc.MORPH_OPEN, it)
+        }
+        Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(PT_GROW, PT_GROW)).releasing {
+            Imgproc.dilate(om, om, it)
+        }
         for ((ox, oy) in avoid) Imgproc.circle(om, org.opencv.core.Point((lb.first + ox - rb.x).toDouble(), (lb.second + oy - rb.y).toDouble()), PT_AVOID, org.opencv.core.Scalar(255.0), -1)
-        val free = Mat(); Core.bitwise_not(om, om); Core.bitwise_and(box, om, free)
+        val free = temps.take(); Core.bitwise_not(om, om); Core.bitwise_and(box, om, free)
+        temps.drop(box); temps.drop(om)
         val vis = Core.countNonZero(free).toFloat() / (4 * PT_BW * PT_BH)
-        val d = Mat(); Imgproc.distanceTransform(free, d, Imgproc.DIST_L2, 5)
-        val mm = Core.minMaxLoc(d)
-        listOf(ell, box, om, free, d).forEach { it.release() }
+        val mm = Mat().releasing { d ->
+            Imgproc.distanceTransform(free, d, Imgproc.DIST_L2, 5)
+            temps.drop(free)
+            Core.minMaxLoc(d)
+        }
         val px = rb.x + mm.maxLoc.x.toFloat(); val py = rb.y + mm.maxLoc.y.toFloat()
         last["PICK"] = "(%.0f,%.0f) 여유 %.0f 보임 %.0f%% 밝기 %d%s".format(px, py, mm.maxVal, vis * 100, med, if (gA == null) " 움직임X" else "")
-        return PortalPick(frameMap.x(px), frameMap.y(py), mm.maxVal.toFloat(), vis, px, py)
+        PortalPick(frameMap.x(px), frameMap.y(py), mm.maxVal.toFloat(), vis, px, py)
+        }
     }
 
     // ---------- 퀵슬롯 개수 · 상점 개수 칸 읽기 (요정사냥에서 가져옴) ----------
@@ -678,10 +756,8 @@ abstract class VisionBase {
             if (x < 0 || y < 0 || w < 8 || h < 8 || x + w > CaptureService.bmpW.coerceAtMost(b.width) || y + h > b.height) return null
             part = android.graphics.Bitmap.createBitmap(b, x, y, w, h)
         }
-        val rgba = Mat(); Utils.bitmapToMat(part, rgba); part.recycle()
-        val small = Mat(); Imgproc.resize(rgba, small, Size(W.toDouble(), H.toDouble()), 0.0, 0.0, Imgproc.INTER_AREA); rgba.release()
-        val ch = ArrayList<Mat>(); Core.split(small, ch); small.release()
-        val mn = Mat(); Core.min(ch[0], ch[1], mn); Core.min(mn, ch[2], mn); ch.forEach { it.release() }
+        return withTempMats { temps ->
+        val mn = temps.take(minChannels(part, W, H))
         val px = ByteArray(W * H); mn.get(0, 0, px)
         // 입력 커서 '|' 열 지우기: 숫자(높이 16)보다 세로로 길게(19 이상) 밝은 열은 커서.
         // 커서가 숫자에 붙으면("16|") 덩어리 높이가 18을 넘어서 그 숫자가 통째로 빠지던 문제 (v0.30.5 녹화)
@@ -712,34 +788,36 @@ abstract class VisionBase {
         for (sg in tall) { val g = groups.lastOrNull(); if (g != null && sg.x0 - g.last().x1 <= 5) g += sg else groups += mutableListOf(sg) }
         val mid = W / 2
         val grp = groups.minByOrNull { g -> val a = g.first().x0; val b = g.last().x1; if (mid in a..b) 0 else minOf(kotlin.math.abs(mid - a), kotlin.math.abs(mid - b)) }
-        if (grp == null) { mn.release(); last["QTY"] = "숫자 없음"; return null }
+        if (grp == null) { last["QTY"] = "숫자 없음"; return null }
         synchronized(sqTpl) {
             if (sqTpl.isEmpty()) for (c in "0123456789") {
                 val m = tpl(ctx, "SQ_$c") ?: continue
-                val f = Mat(); m.convertTo(f, CvType.CV_32F); sqTpl[c] = f
+                sqTpl[c] = Mat().producing { m.convertTo(it, CvType.CV_32F) }
             }
         }
-        val wf = Mat(); mn.convertTo(wf, CvType.CV_32F); mn.release()
-        val res = Mat()
+        val wf = temps.take(); mn.convertTo(wf, CvType.CV_32F); temps.drop(mn)
+        val res = temps.take()
         val sb = StringBuilder(); var worst = 1.0
         for (sg in grp) {
             val rx = (sg.x0 - 3).coerceAtLeast(0); val ry = (sg.y0 - 3).coerceAtLeast(0)
             val rw = (sg.x1 + 3).coerceAtMost(W) - rx; val rh = (sg.y1 + 4).coerceAtMost(H) - ry
-            val area = Mat(wf, Rect(rx, ry, rw, rh))
             var bc = '?'; var bs = -1.0
-            for ((c, t) in sqTpl) {
-                if (t.cols() > area.cols() || t.rows() > area.rows()) continue
-                Imgproc.matchTemplate(area, t, res, Imgproc.TM_CCOEFF_NORMED)
-                val m = Core.minMaxLoc(res).maxVal
-                if (m > bs) { bs = m; bc = c }
+            Mat(wf, Rect(rx, ry, rw, rh)).releasing { area ->
+                for ((c, t) in sqTpl) {
+                    if (t.cols() > area.cols() || t.rows() > area.rows()) continue
+                    Imgproc.matchTemplate(area, t, res, Imgproc.TM_CCOEFF_NORMED)
+                    val m = Core.minMaxLoc(res).maxVal
+                    if (m > bs) { bs = m; bc = c }
+                }
             }
             if (bs < worst) worst = bs
             sb.append(if (bs >= thr) bc else '?')
         }
-        res.release(); wf.release()
+        temps.drop(res); temps.drop(wf)
         val txt = sb.toString()
         last["QTY"] = "%s (최저 %.2f)".format(txt, worst)
-        return txt.takeIf { '?' !in it && it.length in 1..4 }?.toIntOrNull()
+        txt.takeIf { '?' !in it && it.length in 1..4 }?.toIntOrNull()
+        }
     }
 
     /** 퀵슬롯 F5..F12 칸의 개수 숫자 자리 (위 줄 F5~F8, 아래 줄 F9~F12) */
@@ -771,8 +849,15 @@ abstract class VisionBase {
     fun crop(x0: Float, y0: Float, x1: Float, y1: Float): android.graphics.Bitmap? = Cuts.piece(Cuts.SLOTS) { m ->
         val l = m.x(x0).toInt(); val t = m.y(y0).toInt()
         intArrayOf(l, t, m.x(x1).toInt() - l, m.y(y1).toInt() - t)
-    }?.let { p ->
-        android.graphics.Bitmap.createBitmap(p.cols(), p.rows(), android.graphics.Bitmap.Config.ARGB_8888).also { Utils.matToBitmap(p, it); p.release() }
+    }?.releasing { p ->
+        val result = android.graphics.Bitmap.createBitmap(p.cols(), p.rows(), android.graphics.Bitmap.Config.ARGB_8888)
+        try {
+            Utils.matToBitmap(p, result)
+            result
+        } catch (e: Throwable) {
+            result.recycle()
+            throw e
+        }
     } ?: synchronized(CaptureService.lock) {
         val b = CaptureService.bmp ?: return null
         val lm = Layout.of(CaptureService.bmpW, b.height)
@@ -815,9 +900,13 @@ abstract class VisionBase {
 
     /** 조각을 [cw]×[ch] 로 맞춘 RGBA. [piece] 는 여기서 놓아 줌 */
     private fun rgba(piece: Mat, cw: Int, ch: Int): ByteArray {
-        val how = if (piece.cols() >= cw) Imgproc.INTER_AREA else Imgproc.INTER_LINEAR
-        val small = Mat(); Imgproc.resize(piece, small, Size(cw.toDouble(), ch.toDouble()), 0.0, 0.0, how); piece.release()
-        return ByteArray(cw * ch * 4).also { small.get(0, 0, it); small.release() }
+        val small = piece.releasing {
+            val how = if (piece.cols() >= cw) Imgproc.INTER_AREA else Imgproc.INTER_LINEAR
+            Mat().producing { Imgproc.resize(piece, it, Size(cw.toDouble(), ch.toDouble()), 0.0, 0.0, how) }
+        }
+        return small.releasing {
+            ByteArray(cw * ch * 4).also { bytes -> small.get(0, 0, bytes) }
+        }
     }
 
     /** 복사해 둔 화면에서 기준 좌표 ([cx],[cy]) 부터 [w]×[h] 의 색 (R, G, B 순서) */
@@ -837,7 +926,7 @@ abstract class VisionBase {
             if (x < 0 || y < 0 || w < 8 || h < 8 || x + w > CaptureService.bmpW.coerceAtMost(b.width) || y + h > b.height) return null
             part = android.graphics.Bitmap.createBitmap(b, x, y, w, h)
         }
-        return Mat().also { Utils.bitmapToMat(part, it); part.recycle() }
+        return bitmapMat(part)
     }
 
     /** 화면 왼쪽 아래 'LEV:56  45.2323%' 읽기 → 레벨 + 경험치 %. 레벨만 못 읽으면 level = null */
@@ -875,14 +964,15 @@ abstract class VisionBase {
             Rect(x0, y0, (r[2] - x0).coerceAtMost(f.cols() - x0), (r[3] - y0).coerceAtMost(f.rows() - y0))
         } ?: Rect(0, 0, f.cols(), f.rows())
         if (t.cols() > roi.width || t.rows() > roi.height) return emptyList()
-        val area = Mat(f, roi)
-        val res = Mat()
-        Imgproc.matchTemplate(area, t, res, Imgproc.TM_CCOEFF_NORMED)
-        val (out, best) = peaks(res, t, roi, m, th)
-        res.release()
+        Mat(f, roi).releasing { area ->
+        val (out, best) = Mat().releasing { res ->
+            Imgproc.matchTemplate(area, t, res, Imgproc.TM_CCOEFF_NORMED)
+            peaks(res, t, roi, m, th)
+        }
         last[name] = if (out.isEmpty()) "없음(최고 %.2f, 기준%.2f)".format(best, th) else out.joinToString(" ") { "%.2f@(%.0f,%.0f)".format(it.score, it.x, it.y) }
         if (out.size < (WIDE[name]?.rows ?: 0)) wideHits(ctx, name, area, t, roi, m).let { if (it.size > out.size) return it }
         return out
+        }
     }
 
     /** 일치율 [th] 이상인 자리들 (위에서 아래 순서, 최대 8곳)과 가장 높은 일치율. [res]는 지워짐 */
@@ -899,7 +989,10 @@ abstract class VisionBase {
             // 찾은 자리 주변은 지우고 다음 것
             val x0 = (lx - t.cols() / 2).coerceAtLeast(0); val y0 = (ly - t.rows() / 2).coerceAtLeast(0)
             val x1 = (lx + t.cols() / 2).coerceAtMost(res.cols() - 1); val y1 = (ly + t.rows() / 2).coerceAtMost(res.rows() - 1)
-            Mat(res, Rect(x0, y0, x1 - x0 + 1, y1 - y0 + 1)).setTo(org.opencv.core.Scalar(-1.0))
+            Mat(res, Rect(x0, y0, x1 - x0 + 1, y1 - y0 + 1)).releasing { roi ->
+                val filled = roi.setTo(org.opencv.core.Scalar(-1.0))
+                if (filled !== roi) filled.release()
+            }
         }
         return out.sortedBy { it.y } to best
     }
@@ -931,10 +1024,10 @@ abstract class VisionBase {
     private val twice = TwiceSeen()
 
     private fun soft(t: Mat, k: Double): Mat {
-        val s = Mat()
-        if (k == 1.0) t.copyTo(s) else Imgproc.resize(t, s, Size(), k, k, if (k < 1) Imgproc.INTER_AREA else Imgproc.INTER_LINEAR)
-        Imgproc.GaussianBlur(s, s, Size(0.0, 0.0), 1.2)
-        return s
+        return Mat().producing { s ->
+            if (k == 1.0) t.copyTo(s) else Imgproc.resize(t, s, Size(), k, k, if (k < 1) Imgproc.INTER_AREA else Imgproc.INTER_LINEAR)
+            Imgproc.GaussianBlur(s, s, Size(0.0, 0.0), 1.2)
+        }
     }
 
     /** 접는 폰에서만: 흐리게 한 그림으로 다시 찾은 자리들. 다른 화면이거나 확실하지 않으면 빈 목록 */
@@ -943,13 +1036,15 @@ abstract class VisionBase {
         if (!m.fold) return emptyList()
         var hits = emptyList<Hit>(); var best = -1.0
         for (k in if (w.scales) doubleArrayOf(1.0, 0.97, 1.03) else doubleArrayOf(1.0)) {
-            val s = soft(t, k)
-            if (s.cols() <= area.cols() && s.rows() <= area.rows()) {
-                val res = Mat(); Imgproc.matchTemplate(area, s, res, Imgproc.TM_CCOEFF_NORMED)
-                val (h, b) = peaks(res, s, roi, m, w.thr); res.release()
-                if (b > best) { best = b; hits = h }
+            soft(t, k).releasing { s ->
+                if (s.cols() <= area.cols() && s.rows() <= area.rows()) {
+                    val (h, b) = Mat().releasing { res ->
+                        Imgproc.matchTemplate(area, s, res, Imgproc.TM_CCOEFF_NORMED)
+                        peaks(res, s, roi, m, w.thr)
+                    }
+                    if (b > best) { best = b; hits = h }
+                }
             }
-            s.release()
         }
         val rival = w.rivals.mapNotNull { r -> hits.maxByOrNull { it.score }?.let { r to scoreAt(ctx, r, area, roi, m, it) } }.maxByOrNull { it.second }
         last[name] = "${last[name] ?: ""} · 흐린 글자 %.2f/기준%.2f".format(best, w.thr) + (rival?.let { " (${it.first} %.2f)".format(it.second) } ?: "")
@@ -966,9 +1061,12 @@ abstract class VisionBase {
         val x0 = (m.cx(h.left).toInt() - roi.x - 12).coerceAtLeast(0); val y0 = (m.cy(h.top).toInt() - roi.y - 6).coerceAtLeast(0)
         val r = Rect(x0, y0, (t.cols() + 24).coerceAtMost(area.cols() - x0), (t.rows() + 12).coerceAtMost(area.rows() - y0))
         if (r.width < t.cols() || r.height < t.rows()) return 0.0
-        val s = soft(t, 1.0); val res = Mat()
-        Imgproc.matchTemplate(Mat(area, r), s, res, Imgproc.TM_CCOEFF_NORMED)
-        return Core.minMaxLoc(res).maxVal.also { s.release(); res.release() }
+        return soft(t, 1.0).releasing { s ->
+            Mat().releasing { res ->
+                Mat(area, r).releasing { Imgproc.matchTemplate(it, s, res, Imgproc.TM_CCOEFF_NORMED) }
+                Core.minMaxLoc(res).maxVal
+            }
+        }
     }
 
     /**
@@ -1006,9 +1104,8 @@ abstract class VisionBase {
         val dw = CaptureService.bmpW.toFloat(); val dh = (m.gy * 2 + Layout.CH * m.s)
         val cx = m.cx(p.fx(s) * dw).toInt(); val cy = m.cy(p.fy(s) * dh).toInt()
         val x0 = (cx - tw / 2).coerceIn(0, f.cols() - tw); val y0 = (cy - th / 2).coerceIn(0, f.rows() - th)
-        val crop = Mat(f, Rect(x0, y0, tw, th)).clone()
-        val ok = Imgcodecs.imwrite(userFile(ctx, s.tpl).absolutePath, crop)
-        crop.release()
+        val crop = Mat(f, Rect(x0, y0, tw, th)).releasing { it.clone() }
+        val ok = crop.releasing { Imgcodecs.imwrite(userFile(ctx, s.tpl).absolutePath, it) }
         synchronized(this) { tpls.remove(s.tpl)?.release() }
         return ok
     }

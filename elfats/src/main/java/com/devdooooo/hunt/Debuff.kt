@@ -25,17 +25,10 @@ object Debuff {
     @Synchronized private fun load(ctx: Context): Boolean {
         if (tpl != null) return true
         tpl = runCatching {
-            Array(TYPES.size) { i ->
-                val bmp = ctx.assets.open("debuff/${TYPES[i].first}.png").use { android.graphics.BitmapFactory.decodeStream(it) }
-                val rgba = org.opencv.core.Mat(); org.opencv.android.Utils.bitmapToMat(bmp, rgba)
-                val rgb = org.opencv.core.Mat(); org.opencv.imgproc.Imgproc.cvtColor(rgba, rgb, org.opencv.imgproc.Imgproc.COLOR_RGBA2RGB); rgba.release()
-                Array(SCALES.size) { k ->
-                    val t = org.opencv.core.Mat()
-                    org.opencv.imgproc.Imgproc.resize(rgb, t, org.opencv.core.Size(rgb.cols() * SCALES[k], rgb.rows() * SCALES[k]), 0.0, 0.0, org.opencv.imgproc.Imgproc.INTER_AREA)
-                    // 가장자리 15% = 배경은 잘라냄
-                    val m = (minOf(t.rows(), t.cols()) * 0.15).toInt()
-                    org.opencv.core.Mat(t, org.opencv.core.Rect(m, m, t.cols() - 2 * m, t.rows() - 2 * m)).clone().also { t.release() }
-                }.also { rgb.release() }
+            buildingMats { made ->
+                Array(TYPES.size) { i ->
+                    scaledIcons(ctx, "debuff/${TYPES[i].first}.png", SCALES, made)
+                }
             }
         }.getOrNull()
         return tpl != null
@@ -57,19 +50,28 @@ object Debuff {
     @Synchronized fun likely(ctx: Context, t: Long): Set<Int> {
         if (!load(ctx)) return emptySet()
         val zero = org.opencv.core.Size(); val f = org.opencv.imgproc.Imgproc.INTER_AREA
-        fun small(m: org.opencv.core.Mat) = org.opencv.core.Mat().also { org.opencv.imgproc.Imgproc.resize(m, it, zero, 0.5, 0.5, f) }
-        val tp = half ?: tpl!!.map { k -> k.map { small(it) }.toTypedArray() }.toTypedArray().also { half = it }
+        fun small(m: org.opencv.core.Mat) = org.opencv.core.Mat().producing { org.opencv.imgproc.Imgproc.resize(m, it, zero, 0.5, 0.5, f) }
+        val tp = half ?: buildingMats { made ->
+            tpl!!.map { k ->
+                k.map { m -> small(m).also { made.add(it) } }.toTypedArray()
+            }.toTypedArray()
+        }.also { half = it }
         val strips = Vision.colorAreas(ctx, Cuts.BUFF_TOP, Cuts.BUFF_SIDE) ?: return emptySet()
-        val now = strips.map { m -> small(m).also { m.release() } }
+        val now = try {
+            buildingMats { made ->
+                strips.map { m -> small(m).also { made.add(it) } }
+            }
+        } finally { strips.forEach { it.release() } }
         val old = before; before = now
-        val new = old == null || old.indices.any { changed(old[it], now[it]) }
-        old?.forEach { it.release() }
+        val new = try {
+            old == null || old.indices.any { changed(old[it], now[it]) }
+        } finally { old?.forEach { it.release() } }
         // 판독 간격(0.5초)이 조금 흔들려도 한 박자 늦지 않게 0.1초 당겨 봄
         val all = t - allAt >= 1900
         if (!all && !new && t - curseAt < 900) return emptySet()
         curseAt = t; if (all) allAt = t
         val out = HashSet<Int>()
-        val res = org.opencv.core.Mat()
+        org.opencv.core.Mat().releasing { res ->
         for (s in now) for (i in if (all) TYPES.indices else CURSE..CURSE) {
             if (i !in out && tp[i].any { m ->
                     m.rows() <= s.rows() && m.cols() <= s.cols() && run {
@@ -78,7 +80,7 @@ object Debuff {
                     }
                 }) out += i
         }
-        res.release()
+        }
         return out
     }
 
@@ -88,13 +90,15 @@ object Debuff {
      */
     private fun changed(a: org.opencv.core.Mat, b: org.opencv.core.Mat): Boolean {
         if (a.size() != b.size()) return true
-        val d = org.opencv.core.Mat(); org.opencv.core.Core.absdiff(a, b, d)
-        val ch = ArrayList<org.opencv.core.Mat>(); org.opencv.core.Core.split(d, ch)
-        org.opencv.core.Core.max(ch[0], ch[1], d); org.opencv.core.Core.max(d, ch[2], d)
-        org.opencv.imgproc.Imgproc.blur(d, d, org.opencv.core.Size(18.0, 18.0))
-        val v = org.opencv.core.Core.minMaxLoc(d).maxVal
-        d.release(); ch.forEach { it.release() }
-        return v >= CHANGED
+        return org.opencv.core.Mat().releasing { d ->
+            org.opencv.core.Core.absdiff(a, b, d)
+            withChannels(d) { ch ->
+                org.opencv.core.Core.max(ch[0], ch[1], d); org.opencv.core.Core.max(d, ch[2], d)
+            }
+            org.opencv.imgproc.Imgproc.blur(d, d, org.opencv.core.Size(18.0, 18.0))
+            val v = org.opencv.core.Core.minMaxLoc(d).maxVal
+            v >= CHANGED
+        }
     }
     private const val CHANGED = 50.0
     private const val CURSE = 1
@@ -113,10 +117,10 @@ object Debuff {
     @Synchronized fun detect(ctx: Context, only: Set<Int>? = null): String? {
         if (!load(ctx)) return null
         val t = tpl ?: return null
-        val strips = Vision.colorAreas(ctx, Cuts.BUFF_TOP, Cuts.BUFF_SIDE) ?: return null
-        val res = org.opencv.core.Mat()
         val best = DoubleArray(TYPES.size) { -1.0 }
+        val strips = Vision.colorAreas(ctx, Cuts.BUFF_TOP, Cuts.BUFF_SIDE) ?: return null
         try {
+            org.opencv.core.Mat().releasing { res ->
             for (strip in strips) {
                 for (i in TYPES.indices) {
                     if (only != null && i !in only) continue
@@ -132,7 +136,8 @@ object Debuff {
                     if (v > best[i]) best[i] = v
                 }
             }
-        } finally { res.release(); strips.forEach { it.release() } }
+            }
+        } finally { strips.forEach { it.release() } }
         last = TYPES.indices.joinToString(" ") { "%s %.2f".format(TYPES[it].second, best[it]) }
         for (i in TYPES.indices) if (best[i] >= TYPES[i].third) return TYPES[i].second
         return null

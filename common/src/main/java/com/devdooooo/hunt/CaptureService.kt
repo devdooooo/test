@@ -115,7 +115,16 @@ class CaptureService : Service() {
     /** 마지막으로 정상으로 들어온 화면이 새까맸는지 */
     private var wasBlank = false
     private var markedAt = 0L
+    private var trimAt = -10_000L
     private var ended = false
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        val now = SystemClock.elapsedRealtime()
+        if (now - trimAt < 10_000L) return
+        trimAt = now
+        MemLog.note(this, "시스템 알림 $level")
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -145,6 +154,10 @@ class CaptureService : Service() {
         closing = null; broken = false
         frameAt = 0L; startedAt = SystemClock.uptimeMillis(); relinks = 0; relinkNow = false   // 지난 공유의 시각을 이어받지 않음
         ShareLog.started(this)
+        markedAt = SystemClock.uptimeMillis()
+        trimAt = -10_000L
+        MemLog.reset()
+        MemLog.note(this, "시작")
         setupDisplay()
         active = true
         h.post(loop)
@@ -346,6 +359,7 @@ class CaptureService : Service() {
                         if (aliveAt - markedAt > 60_000L) {
                             markedAt = aliveAt
                             ShareLog.alive(this@CaptureService)
+                            MemLog.note(this@CaptureService, "1분")
                         }
                     }
                 } catch (_: Exception) {

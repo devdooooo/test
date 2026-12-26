@@ -141,14 +141,6 @@ object RejoinEye {
         val preview: Double
     )
 
-    private inline fun <T> Mat.releasing(block: (Mat) -> T): T {
-        try {
-            return block(this)
-        } finally {
-            release()
-        }
-    }
-
     private fun gray(ctx: Context): Mat? {
         Vision.init(ctx)
         return Mat().releasing { rgba ->

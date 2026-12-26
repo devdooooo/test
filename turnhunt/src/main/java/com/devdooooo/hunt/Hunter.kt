@@ -1788,19 +1788,34 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     private suspend fun goBackBody(fromTown: Boolean, urgent: Boolean) {
         if (urgent) { goBackNow(); return }
         setStatus("여관열쇠 사용")
-        val before = if (fromTown) withContext(Dispatchers.Default) { Vision.thumb() } else null
-        press(Spot.INN_KEY, 0)
-        if (before != null) {
-            // 마을(안전존)에서 쓰면 존 글자로는 모름 → 화면이 바뀌었는지로 판단
-            var moved = false
-            val end = now() + 5000
-            while (now() < end) {
-                if (inRoom()) { before.release(); DLog.i("  여관열쇠로 방 이동"); return }
-                val t = withContext(Dispatchers.Default) { Vision.thumb() }
-                if (t != null) { val d = Vision.sceneDiff(before, t); t.release(); if (d > 25) { moved = true; break } }
-                pause(250)
+        var ownedBefore: org.opencv.core.Mat? = null
+        var hadBefore = false
+        var moved = false
+        try {
+            // 결과를 돌려받기 전에 취소돼도 놓을 수 있게 함
+            if (fromTown) withContext(Dispatchers.Default) { ownedBefore = Vision.thumb() }
+            val before = ownedBefore
+            press(Spot.INN_KEY, 0)
+            if (before != null) {
+                // 마을(안전존)에서 쓰면 존 글자로는 모름 → 화면이 바뀌었는지로 판단
+                hadBefore = true
+                val end = now() + 5000
+                while (now() < end) {
+                    if (inRoom()) { DLog.i("  여관열쇠로 방 이동"); return }
+                    var ownedT: org.opencv.core.Mat? = null
+                    try {
+                        withContext(Dispatchers.Default) { ownedT = Vision.thumb() }
+                        val t = ownedT
+                        if (t != null) {
+                            val d = Vision.sceneDiff(before, t)
+                            if (d > 25) { moved = true; break }
+                        }
+                    } finally { ownedT?.release() }
+                    pause(250)
+                }
             }
-            before.release()
+        } finally { ownedBefore?.release() }
+        if (hadBefore) {
             if (moved && waitFor(5000) { it.zone == Zone.SAFE }) { DLog.i("  오렌에서 여관열쇠로 이동"); return }
         }
         // 열쇠가 있으면 바로 이동함 → 5초 안에 안전존이 아니면 '여관 열쇠가 없습니다'로 보고 바로 사러 감 (캡처 필요: '여관 열쇠가 없습니다' 글자)

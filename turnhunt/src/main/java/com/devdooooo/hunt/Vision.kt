@@ -47,45 +47,55 @@ object Vision : VisionBase() {
 
     fun portalBlobs(ctx: Context): List<Hit> {
         if (!init(ctx)) return emptyList()
-        val rgba = Mat(); val w: Int
-        CaptureService.wantAt = android.os.SystemClock.uptimeMillis()
-        synchronized(CaptureService.lock) {
-            val b = CaptureService.bmp ?: return emptyList()
-            w = CaptureService.bmpW
-            Utils.bitmapToMat(b, rgba)
-        }
-        val crop = Mat(rgba, Rect(0, 0, minOf(w, rgba.cols()), rgba.rows()))
-        val lm = Layout.of(crop.cols(), crop.rows())
-        val img = canon(crop, lm)
-        rgba.release()
+        val (img, lm) = rgbaCanon() ?: return emptyList()
+        return withTempMats { temps ->
+        temps.take(img)
         // 인벤토리 창이 열려 있으면(오른쪽 위가 어두운 창) 그 안의 보라색 아이템을 일그러짐으로 잘못 봄 (12/21 녹화)
         //  → 그 영역(기준 x 1494~)은 빼고 찾음
         invLeftX = null
         if (img.cols() >= 1870 && img.rows() >= 620) {
-            val gray = Mat(); Imgproc.cvtColor(Mat(img, Rect(1530, 60, 340, 560)), gray, Imgproc.COLOR_RGBA2GRAY)
-            val dark = Mat(); Core.compare(gray, org.opencv.core.Scalar(60.0), dark, Core.CMP_LT)
-            val frac = Core.countNonZero(dark).toDouble() / (dark.rows() * dark.cols())
-            gray.release(); dark.release()
+            val frac = Mat().releasing { gray ->
+                Mat(img, Rect(1530, 60, 340, 560)).releasing {
+                    Imgproc.cvtColor(it, gray, Imgproc.COLOR_RGBA2GRAY)
+                }
+                Mat().releasing { dark ->
+                    Core.compare(gray, org.opencv.core.Scalar(60.0), dark, Core.CMP_LT)
+                    Core.countNonZero(dark).toDouble() / (dark.rows() * dark.cols())
+                }
+            }
             if (frac >= 0.3) invLeftX = lm.x(1494f)
         }
-        val ch = ArrayList<Mat>(); Core.split(img, ch); img.release()
-        val r = Mat(); val g = Mat(); val bl = Mat()
-        ch[0].convertTo(r, CvType.CV_16S); ch[1].convertTo(g, CvType.CV_16S); ch[2].convertTo(bl, CvType.CV_16S)
-        val bg = Mat(); Core.subtract(bl, g, bg)
-        val rg = Mat(); Core.subtract(r, g, rg)
-        val m1 = Mat(); Core.compare(bg, org.opencv.core.Scalar(25.0), m1, Core.CMP_GE)
-        val m2 = Mat(); Core.compare(rg, org.opencv.core.Scalar(5.0), m2, Core.CMP_GE)
-        val m3 = Mat(); Core.compare(bl, org.opencv.core.Scalar(120.0), m3, Core.CMP_GE)
-        val m = Mat(); Core.bitwise_and(m1, m2, m); Core.bitwise_and(m, m3, m)
+        val r = temps.take(); val g = temps.take(); val bl = temps.take()
+        withChannels(img) { ch ->
+            temps.drop(img)
+            ch[0].convertTo(r, CvType.CV_16S); ch[1].convertTo(g, CvType.CV_16S); ch[2].convertTo(bl, CvType.CV_16S)
+        }
+        val bg = temps.take(); Core.subtract(bl, g, bg)
+        val rg = temps.take(); Core.subtract(r, g, rg)
+        temps.drop(r); temps.drop(g)
+        val m1 = temps.take(); Core.compare(bg, org.opencv.core.Scalar(25.0), m1, Core.CMP_GE)
+        temps.drop(bg)
+        val m2 = temps.take(); Core.compare(rg, org.opencv.core.Scalar(5.0), m2, Core.CMP_GE)
+        temps.drop(rg)
+        val m3 = temps.take(); Core.compare(bl, org.opencv.core.Scalar(120.0), m3, Core.CMP_GE)
+        temps.drop(bl)
+        val m = temps.take(); Core.bitwise_and(m1, m2, m); Core.bitwise_and(m, m3, m)
+        temps.drop(m1); temps.drop(m2); temps.drop(m3)
         // 게임 화면만: 가로 440~1900, 세로 60~850 (위쪽 버프 줄·아래 UI 제외)
-        val keep = Mat.zeros(m.size(), m.type())
-        val gx0 = 470; val gx1 = minOf(if (invLeftX != null) 1494 else 1870, m.cols()); val gy0 = 60; val gy1 = minOf(850, m.rows())
-        if (gx1 > gx0 && gy1 > gy0) Mat(keep, Rect(gx0, gy0, gx1 - gx0, gy1 - gy0)).setTo(org.opencv.core.Scalar(255.0))
-        Core.bitwise_and(m, keep, m)
-        val k = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(15.0, 15.0))
-        Imgproc.morphologyEx(m, m, Imgproc.MORPH_CLOSE, k)
-        val lab = Mat(); val st = Mat(); val cen = Mat()
+        Mat.zeros(m.size(), m.type()).releasing { keep ->
+            val gx0 = 470; val gx1 = minOf(if (invLeftX != null) 1494 else 1870, m.cols()); val gy0 = 60; val gy1 = minOf(850, m.rows())
+            if (gx1 > gx0 && gy1 > gy0) Mat(keep, Rect(gx0, gy0, gx1 - gx0, gy1 - gy0)).releasing { roi ->
+                val filled = roi.setTo(org.opencv.core.Scalar(255.0))
+                if (filled !== roi) filled.release()
+            }
+            Core.bitwise_and(m, keep, m)
+        }
+        Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(15.0, 15.0)).releasing { k ->
+            Imgproc.morphologyEx(m, m, Imgproc.MORPH_CLOSE, k)
+        }
+        val lab = temps.take(); val st = temps.take(); val cen = temps.take()
         val n = Imgproc.connectedComponentsWithStats(m, lab, st, cen)
+        temps.drop(m); temps.drop(lab)
         val out = ArrayList<Hit>()
         for (i in 1 until n) {
             val area = st.get(i, Imgproc.CC_STAT_AREA)[0]
@@ -93,9 +103,9 @@ object Vision : VisionBase() {
             val cx = cen.get(i, 0)[0]; val cy = cen.get(i, 1)[0]
             out += Hit(lm.x(cx.toFloat()), lm.y(cy.toFloat()), area * lm.s * lm.s)
         }
-        listOf(r, g, bl, bg, rg, m1, m2, m3, m, keep, lab, st, cen).forEach { it.release() }
-        ch.forEach { it.release() }
-        return out.sortedByDescending { it.score }
+        temps.drop(st); temps.drop(cen)
+        out.sortedByDescending { it.score }
+        }
     }
 
     // ---------- 무게 % 읽기 (왼쪽 아래 가방 칸의 회색 막대) ----------
@@ -134,10 +144,12 @@ object Vision : VisionBase() {
     private fun undeadsByPicture(ctx: Context): List<Hit> {
         if (!init(ctx)) return emptyList()
         val (f, m) = grab() ?: return emptyList()
-        val g = Mat(f, Rect(450, 0, 1440, 850)); val half = Mat()
-        Imgproc.resize(g, half, Size(720.0, 425.0), 0.0, 0.0, Imgproc.INTER_AREA); g.release()
         val out = ArrayList<Hit>()
-        val res = Mat()
+        Mat().releasing { half ->
+        Mat(f, Rect(450, 0, 1440, 850)).releasing { g ->
+            Imgproc.resize(g, half, Size(720.0, 425.0), 0.0, 0.0, Imgproc.INTER_AREA)
+        }
+        Mat().releasing { res ->
         // 모습 12개 (fb 2/5: 태블릿 녹화에서 6개 추가). 기준 0.66 — 눕거나 다른 몬스터는 0.64 이하였음
         for (i in 0 until 12) {
             val t = tpl(ctx, "UD_$i") ?: continue
@@ -146,9 +158,14 @@ object Vision : VisionBase() {
                 val mm = Core.minMaxLoc(res)
                 if (mm.maxVal < 0.66) return@repeat
                 val lx = mm.maxLoc.x.toInt(); val ly = mm.maxLoc.y.toInt()
-                val sub = Mat(half, Rect(lx, ly, t.cols(), t.rows()))
-                val mean = org.opencv.core.MatOfDouble(); val sd = org.opencv.core.MatOfDouble()
-                Core.meanStdDev(sub, mean, sd); val s = sd.toArray()[0]; sub.release()
+                val s = Mat(half, Rect(lx, ly, t.cols(), t.rows())).releasing { sub ->
+                    org.opencv.core.MatOfDouble().releasingTyped { mean ->
+                        org.opencv.core.MatOfDouble().releasingTyped { sd ->
+                            Core.meanStdDev(sub, mean, sd)
+                            sd.toArray()[0]
+                        }
+                    }
+                }
                 val cx = 450f + (lx + t.cols() / 2f) * 2f; val cy = (ly + t.rows() / 2f) * 2f
                 val me = abs(cx - 1170f) < 50 && abs(cy - 390f) < 70   // 내 캐릭터 자리는 빼기
                 if (s >= 8 && !me) {
@@ -158,7 +175,8 @@ object Vision : VisionBase() {
                 Imgproc.rectangle(res, org.opencv.core.Point(lx - 30.0, ly - 30.0), org.opencv.core.Point(lx + 30.0, ly + 30.0), org.opencv.core.Scalar(-1.0), -1)
             }
         }
-        res.release(); half.release()
+        }
+        }
         last["UNDEAD"] = "${out.size}개"
         return out
     }
@@ -166,23 +184,31 @@ object Vision : VisionBase() {
     /** 게임 화면 축소본 (장면이 바뀌었는지 비교용) */
     fun thumb(): Mat? {
         val (f, _) = grab() ?: return null
-        val g = Mat(f, Rect(450, 0, 1440, 850)); val t = Mat()
-        Imgproc.resize(g, t, Size(72.0, 42.0), 0.0, 0.0, Imgproc.INTER_AREA)
-        g.release()   // f는 캐시된 화면이라 놓지 않음
-        return t
+        return Mat(f, Rect(450, 0, 1440, 850)).releasing { g ->
+            Mat().producing { t ->
+                Imgproc.resize(g, t, Size(72.0, 42.0), 0.0, 0.0, Imgproc.INTER_AREA)
+            }
+        }
     }
 
     /** 게임 화면 가운데(가로 550~1790, 세로 60~640)에서 새까만 점의 비율 0~1. 화면이 없으면 null */
     fun blackRatio(): Double? {
         val (f, _) = grab() ?: return null
-        val t = Mat(); Imgproc.resize(Mat(f, Rect(550, 60, 1240, 580)), t, Size(124.0, 58.0), 0.0, 0.0, Imgproc.INTER_NEAREST)
-        val m = Mat(); Core.inRange(t, Scalar(0.0), Scalar(12.0), m)
-        val r = Core.countNonZero(m) / (124.0 * 58.0)
-        t.release(); m.release()
-        return r
+        return Mat().releasing { t ->
+            Mat(f, Rect(550, 60, 1240, 580)).releasing { roi ->
+                Imgproc.resize(roi, t, Size(124.0, 58.0), 0.0, 0.0, Imgproc.INTER_NEAREST)
+            }
+            Mat().releasing { m ->
+                Core.inRange(t, Scalar(0.0), Scalar(12.0), m)
+                Core.countNonZero(m) / (124.0 * 58.0)
+            }
+        }
     }
 
     fun sceneDiff(a: Mat, b: Mat): Double {
-        val d = Mat(); Core.absdiff(a, b, d); val m = Core.mean(d).`val`[0]; d.release(); return m
+        return Mat().releasing { d ->
+            Core.absdiff(a, b, d)
+            Core.mean(d).`val`[0]
+        }
     }
 }

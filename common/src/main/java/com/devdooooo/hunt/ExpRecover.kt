@@ -20,16 +20,7 @@ object ExpRecover {
     @Synchronized private fun load(ctx: Context): Boolean {
         if (tpls != null) return true
         tpls = runCatching {
-            val bmp = ctx.assets.open("exp/exp_recover.png").use { android.graphics.BitmapFactory.decodeStream(it) }
-            val rgba = org.opencv.core.Mat(); org.opencv.android.Utils.bitmapToMat(bmp, rgba)
-            val rgb = org.opencv.core.Mat(); org.opencv.imgproc.Imgproc.cvtColor(rgba, rgb, org.opencv.imgproc.Imgproc.COLOR_RGBA2RGB); rgba.release()
-            Array(SCALES.size) { k ->
-                val t = org.opencv.core.Mat()
-                org.opencv.imgproc.Imgproc.resize(rgb, t, org.opencv.core.Size(rgb.cols() * SCALES[k], rgb.rows() * SCALES[k]), 0.0, 0.0, org.opencv.imgproc.Imgproc.INTER_AREA)
-                // 가장자리 15% = 배경은 잘라냄 (디버프 감지와 같게)
-                val m = (minOf(t.rows(), t.cols()) * 0.15).toInt()
-                org.opencv.core.Mat(t, org.opencv.core.Rect(m, m, t.cols() - 2 * m, t.rows() - 2 * m)).clone().also { t.release() }
-            }.also { rgb.release() }
+            buildingMats { made -> scaledIcons(ctx, "exp/exp_recover.png", SCALES, made) }
         }.getOrNull()
         return tpls != null
     }
@@ -39,9 +30,9 @@ object ExpRecover {
         if (!load(ctx)) return false
         val t = tpls ?: return false
         val strips = Vision.colorAreas(ctx, Cuts.BUFF_TOP, Cuts.BUFF_SIDE) ?: return false
-        val res = org.opencv.core.Mat()
         var best = -1.0
         try {
+            org.opencv.core.Mat().releasing { res ->
             for (strip in strips) {
                 fun at(k: Int): Double {
                     val m = t[k]
@@ -53,7 +44,8 @@ object ExpRecover {
                 if (v < 0.8) for (k in SCALES.indices) { val x = at(k); if (x > v) { v = x; if (x >= 0.8) bestScale = k } }
                 if (v > best) best = v
             }
-        } finally { res.release(); strips.forEach { it.release() } }
+            }
+        } finally { strips.forEach { it.release() } }
         last = "%.2f".format(best)
         return best >= THR
     }

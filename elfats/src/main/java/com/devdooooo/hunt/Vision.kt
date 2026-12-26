@@ -62,15 +62,18 @@ object Vision : VisionBase() {
         val all = portalLabels(ctx, wide = true)
         if (!fold || all.isEmpty()) return all
         val img = colorCanon(ctx) ?: return emptyList()
-        val ok = all.filter { l ->
+        val ok = img.releasing {
+        all.filter { l ->
             val (x, y) = toCanon(l.left, l.top)
             val x0 = Math.round(x + PT_OFF_X) - 94; val y0 = Math.round(y + PT_OFF_Y) - 114
             if (x0 < 0 || y0 < 0 || x0 + 188 > img.cols() || y0 + 228 > img.rows()) return@filter false
-            val part = Mat(); Mat(img, Rect(x0, y0, 188, 228)).copyTo(part)
-            val px = ByteArray(188 * 228 * 3); part.get(0, 0, px); part.release()
+            val px = Mat().releasing { part ->
+                Mat(img, Rect(x0, y0, 188, 228)).releasing { it.copyTo(part) }
+                ByteArray(188 * 228 * 3).also { part.get(0, 0, it) }
+            }
             portalBody(px, 188, 228)
         }
-        img.release()
+        }
         if (ok.size < all.size) last["LABEL"] = (if (ok.isEmpty()) "없음" else "${ok.size}개") + " · 보라색 몸통이 없는 흐린 이름표 ${all.size - ok.size}개 뺌"
         return ok
     }
@@ -83,36 +86,41 @@ object Vision : VisionBase() {
      */
     fun portalBlobs(ctx: Context, wide: Boolean = false): List<Hit> {
         if (!init(ctx)) return emptyList()
-        val rgba = Mat(); val w: Int
-        CaptureService.wantAt = android.os.SystemClock.uptimeMillis()
-        synchronized(CaptureService.lock) {
-            val b = CaptureService.bmp ?: return emptyList()
-            w = CaptureService.bmpW
-            Utils.bitmapToMat(b, rgba)
+        val (img, lm) = rgbaCanon() ?: return emptyList()
+        return withTempMats { temps ->
+        temps.take(img)
+        val r = temps.take(); val g = temps.take(); val bl = temps.take()
+        withChannels(img) { ch ->
+            temps.drop(img)
+            ch[0].convertTo(r, CvType.CV_16S); ch[1].convertTo(g, CvType.CV_16S); ch[2].convertTo(bl, CvType.CV_16S)
         }
-        val crop = Mat(rgba, Rect(0, 0, minOf(w, rgba.cols()), rgba.rows()))
-        val lm = Layout.of(crop.cols(), crop.rows())
-        val img = canon(crop, lm)
-        rgba.release()
-        val ch = ArrayList<Mat>(); Core.split(img, ch); img.release()
-        val r = Mat(); val g = Mat(); val bl = Mat()
-        ch[0].convertTo(r, CvType.CV_16S); ch[1].convertTo(g, CvType.CV_16S); ch[2].convertTo(bl, CvType.CV_16S)
-        val bg = Mat(); Core.subtract(bl, g, bg)
-        val rg = Mat(); Core.subtract(r, g, rg)
+        val bg = temps.take(); Core.subtract(bl, g, bg)
+        val rg = temps.take(); Core.subtract(r, g, rg)
+        temps.drop(r); temps.drop(g)
         // wide = 넓게 찾기: 밤·눈밭에서 연보라로 흐리게 보이는 일그러짐 타원도 잡게 기준을 낮춤
-        val m1 = Mat(); Core.compare(bg, org.opencv.core.Scalar(if (wide) 14.0 else 25.0), m1, Core.CMP_GE)
-        val m2 = Mat(); Core.compare(rg, org.opencv.core.Scalar(if (wide) 2.0 else 5.0), m2, Core.CMP_GE)
-        val m3 = Mat(); Core.compare(bl, org.opencv.core.Scalar(if (wide) 95.0 else 120.0), m3, Core.CMP_GE)
-        val m = Mat(); Core.bitwise_and(m1, m2, m); Core.bitwise_and(m, m3, m)
+        val m1 = temps.take(); Core.compare(bg, org.opencv.core.Scalar(if (wide) 14.0 else 25.0), m1, Core.CMP_GE)
+        temps.drop(bg)
+        val m2 = temps.take(); Core.compare(rg, org.opencv.core.Scalar(if (wide) 2.0 else 5.0), m2, Core.CMP_GE)
+        temps.drop(rg)
+        val m3 = temps.take(); Core.compare(bl, org.opencv.core.Scalar(if (wide) 95.0 else 120.0), m3, Core.CMP_GE)
+        temps.drop(bl)
+        val m = temps.take(); Core.bitwise_and(m1, m2, m); Core.bitwise_and(m, m3, m)
+        temps.drop(m1); temps.drop(m2); temps.drop(m3)
         // 게임 화면만: 가로 440~1900, 세로 60~850 (위쪽 버프 줄·아래 UI 제외)
-        val keep = Mat.zeros(m.size(), m.type())
-        val gx0 = 470; val gx1 = minOf(1870, m.cols()); val gy0 = 60; val gy1 = minOf(850, m.rows())
-        if (gx1 > gx0 && gy1 > gy0) Mat(keep, Rect(gx0, gy0, gx1 - gx0, gy1 - gy0)).setTo(org.opencv.core.Scalar(255.0))
-        Core.bitwise_and(m, keep, m)
-        val k = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(15.0, 15.0))
-        Imgproc.morphologyEx(m, m, Imgproc.MORPH_CLOSE, k)
-        val lab = Mat(); val st = Mat(); val cen = Mat()
+        Mat.zeros(m.size(), m.type()).releasing { keep ->
+            val gx0 = 470; val gx1 = minOf(1870, m.cols()); val gy0 = 60; val gy1 = minOf(850, m.rows())
+            if (gx1 > gx0 && gy1 > gy0) Mat(keep, Rect(gx0, gy0, gx1 - gx0, gy1 - gy0)).releasing { roi ->
+                val filled = roi.setTo(org.opencv.core.Scalar(255.0))
+                if (filled !== roi) filled.release()
+            }
+            Core.bitwise_and(m, keep, m)
+        }
+        Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(15.0, 15.0)).releasing { k ->
+            Imgproc.morphologyEx(m, m, Imgproc.MORPH_CLOSE, k)
+        }
+        val lab = temps.take(); val st = temps.take(); val cen = temps.take()
         val n = Imgproc.connectedComponentsWithStats(m, lab, st, cen)
+        temps.drop(m); temps.drop(lab)
         val out = ArrayList<Hit>()
         for (i in 1 until n) {
             val area = st.get(i, Imgproc.CC_STAT_AREA)[0]
@@ -122,9 +130,9 @@ object Vision : VisionBase() {
             val cx = cen.get(i, 0)[0]; val cy = cen.get(i, 1)[0]
             out += Hit(lm.x(cx.toFloat()), lm.y(cy.toFloat()), area * lm.s * lm.s)
         }
-        listOf(r, g, bl, bg, rg, m1, m2, m3, m, keep, lab, st, cen).forEach { it.release() }
-        ch.forEach { it.release() }
-        return out.sortedByDescending { it.score }
+        temps.drop(st); temps.drop(cen)
+        out.sortedByDescending { it.score }
+        }
     }
 
     /**
@@ -168,27 +176,28 @@ object Vision : VisionBase() {
             if (w < 8 || h < 8 || x0 + w > b.width || y0 + h > b.height) return null
             part = android.graphics.Bitmap.createBitmap(b, x0, y0, w, h)
         }
-        val rgba = Mat(); Utils.bitmapToMat(part, rgba); part.recycle()
-        val small = Mat(); Imgproc.resize(rgba, small, Size(bw.toDouble(), bh.toDouble()), 0.0, 0.0, Imgproc.INTER_AREA); rgba.release()
-        val ch = ArrayList<Mat>(); Core.split(small, ch); small.release()
-        val mn = Mat(); Core.min(ch[0], ch[1], mn); Core.min(mn, ch[2], mn); ch.forEach { it.release() }
-        val wf = Mat(); mn.convertTo(wf, CvType.CV_32F); mn.release()
+        val wf = minChannels(part, bw, bh).releasing { mn ->
+            Mat().producing { mn.convertTo(it, CvType.CV_32F) }
+        }
+        data class Cand(val sc: Float, val x: Int, val c: Char)
+        val cands = wf.releasing {
         synchronized(arrTpl) {
             if (arrTpl.isEmpty()) for (c in "0123456789") {
                 val m = tpl(ctx, "ARR_$c") ?: tpl(ctx, "EXP_$c") ?: continue
-                val f = Mat(); m.convertTo(f, CvType.CV_32F); arrTpl[c] = f
+                arrTpl[c] = Mat().producing { m.convertTo(it, CvType.CV_32F) }
             }
         }
-        data class Cand(val sc: Float, val x: Int, val c: Char)
         val cands = ArrayList<Cand>()
-        val res = Mat()
+        Mat().releasing { res ->
         for ((c, t) in arrTpl) {
             if (t.cols() > wf.cols() || t.rows() > wf.rows()) continue
             Imgproc.matchTemplate(wf, t, res, Imgproc.TM_CCOEFF_NORMED)
             val arr = FloatArray(res.rows() * res.cols()); res.get(0, 0, arr)
             for (i in arr.indices) if (arr[i] >= 0.65f) cands += Cand(arr[i], i % res.cols(), c)
         }
-        res.release(); wf.release()
+        }
+        cands
+        }
         val pick = ArrayList<Cand>()
         for (c in cands.sortedByDescending { it.sc }) if (pick.none { abs(it.x - c.x) < 7 }) pick += c
         val txt = pick.sortedBy { it.x }.joinToString("") { it.c.toString() }

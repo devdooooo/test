@@ -92,7 +92,14 @@ object ShareLog {
         s.edit().remove("on").apply()
         val why = if (Build.VERSION.SDK_INT >= 30) runCatching {
             ctx.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 3)
-                .firstOrNull { it.timestamp >= on }?.let { "${exitText(it.reason)} · ${DLog.stamp(it.timestamp)}" }
+                .firstOrNull { it.timestamp >= on }?.let { exit ->
+                    buildString {
+                        append(exitText(exit.reason))
+                        if (exit.pss > 0L) append(" · PSS ${exit.pss / 1024L}MB")
+                        if (exit.rss > 0L) append(" · RSS ${exit.rss / 1024L}MB")
+                        append(" · ${DLog.stamp(exit.timestamp)}")
+                    }
+                }
         }.getOrNull() else null
         DLog.i("📡 지난 화면 공유는 앱이 통째로 꺼지면서 끊김 · 시작 ${DLog.stamp(on)} · 마지막 동작 ${DLog.stamp(s.getLong("alive", on))} · 이유 ${why ?: "모름"}")
     }

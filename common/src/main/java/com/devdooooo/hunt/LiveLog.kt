@@ -48,7 +48,22 @@ object LiveLog {
             val app = ctx.applicationContext
             val screen = screen()
             // 디버그 기록이 파일에 다 적힌 뒤에 읽음
-            DLog.afterWrite { val log = DLog.linesBetween(now - BEFORE_MS, System.currentTimeMillis()); io.execute { runCatching { save(app, now, msg, log, screen, crops) }; flush(app) } }
+            try {
+                DLog.afterWrite {
+                    try {
+                        val log = DLog.linesBetween(now - BEFORE_MS, System.currentTimeMillis())
+                        io.execute {
+                            runCatching { save(app, now, msg, log, screen, crops) }
+                            flush(app)
+                        }
+                    } catch (_: Throwable) {
+                        screen?.recycle()
+                    }
+                }
+            } catch (e: Throwable) {
+                screen?.recycle()
+                throw e
+            }
         }
     }
 
@@ -57,22 +72,34 @@ object LiveLog {
         val svc = TapService.instance ?: return null
         if (!CaptureService.active || svc.front.hidesBar || svc.front.blocksTap()) return null
         return synchronized(CaptureService.lock) {
-            CaptureService.bmp?.let { b -> Bitmap.createBitmap(b, 0, 0, CaptureService.bmpW.coerceAtMost(b.width), b.height) }
+            CaptureService.bmp?.let { b ->
+                val copy = Bitmap.createBitmap(b, 0, 0, CaptureService.bmpW.coerceAtMost(b.width), b.height)
+                // 원본과 같은 객체면 캡처 캐시를 보호함
+                if (copy === b) b.copy(Bitmap.Config.ARGB_8888, false) else copy
+            }
         }
     }
 
     private fun dir(ctx: Context) = File(ctx.filesDir, "live").apply { mkdirs() }
 
     private fun save(ctx: Context, at: Long, msg: String, log: String, screen: Bitmap?, crops: List<Bitmap>) {
-        val p = Prefs(ctx)
-        val day = SimpleDateFormat("yyyyMMdd", Locale.KOREA).format(Date(at)).toInt()
-        if (p.liveDay != day) { p.liveDay = day; p.liveImages = 0 }
-        val images = JSONArray()
+        val p: Prefs
+        val images: JSONArray
+        val jpeg: ByteArray?
+        try {
+            p = Prefs(ctx)
+            val day = SimpleDateFormat("yyyyMMdd", Locale.KOREA).format(Date(at)).toInt()
+            if (p.liveDay != day) { p.liveDay = day; p.liveImages = 0 }
+            images = JSONArray()
+            jpeg = screen?.let { jpg(it) }
+        } finally {
+            screen?.recycle()
+        }
         fun add(data: ByteArray) {
             if (p.liveImages >= IMAGES_PER_DAY) return
             images.put(Base64.encodeToString(data, Base64.NO_WRAP)); p.liveImages++
         }
-        screen?.let { add(jpg(it)) }
+        jpeg?.let { add(it) }
         for (c in crops.take(2)) add(ByteArrayOutputStream().also { c.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray())
         val v = LogUpload.version(ctx)
         val text = "${App.title} 실시간 실패 기록 · v$v · ${License.deviceCode(ctx)}\n실패: $msg (${DLog.stamp(at)})\n" +
@@ -88,7 +115,11 @@ object LiveLog {
     private fun jpg(b: Bitmap): ByteArray {
         val w = minOf(1560, b.width)
         val s = if (w == b.width) b else Bitmap.createScaledBitmap(b, w, b.height * w / b.width, true)
-        return ByteArrayOutputStream().also { s.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
+        return try {
+            ByteArrayOutputStream().also { s.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
+        } finally {
+            if (s !== b) s.recycle()
+        }
     }
 
     private fun waiting(ctx: Context) = dir(ctx).listFiles { f -> f.name.endsWith(".json") }?.sortedBy { it.name } ?: emptyList()
