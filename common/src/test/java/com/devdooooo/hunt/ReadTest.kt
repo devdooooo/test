@@ -30,6 +30,7 @@ class ReadTest {
     @Test fun expGivenAnswers() = each("exp_made", 42, ::exp)
     @Test fun buyTotal() = each("total", 40) { font.total(it).toString() }
     @Test fun unitPrice() = each("price", 40) { font.price(it).toString() }
+    @Test fun warehouseStock() = each("stock", 40) { font.stock(it).toString() }
     @Test fun emptyScreenIsNotRead() {
         assertNull(font.exp(PixelFont.Gray(250, 42, FloatArray(250 * 42) { 30f })))
         assertNull(font.total(PixelFont.Gray(170, 40, FloatArray(170 * 40) { 30f })))

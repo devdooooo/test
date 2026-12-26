@@ -35,11 +35,19 @@ object Vision : VisionBase() {
         SPECS.apply {
             put("SHOP_NPC", Spec(intArrayOf(800, 150, 1500, 800), 0.75))           // 오렌 텔레포터 옆 잡화상
             put("SHOP_TITLE", Spec(intArrayOf(430, 0, 760, 120), 0.85))            // 대화창 제목 '비우스:'
+            put("WH_TITLE", Spec(intArrayOf(430, 0, 760, 120), 0.82))
+            put("WH_FIND", Spec(DIALOG, 0.82))                                     // '물건을 찾는다' (개인·혈맹 창고에 하나씩)
+            put("WH_MINE", Spec(DIALOG, 0.82))                                     // '개인 창고:'
+            put("WH_CLAN", Spec(DIALOG, 0.82))                                     // '혈맹 창고:'
+            put("WH_OK", Spec(DIALOG, 0.85))
+            put("WH_CANCEL", Spec(DIALOG, 0.85))
+            for (w in Ware.values()) {
+                if (w != Ware.TELE) put(w.tpl, Spec(DIALOG, 0.82))
+            }
             put("TALK_ARROW", Spec(DIALOG, 0.88))                                  // 말하는 두루마리 즐겨찾기 '[하이네] 무기 방어구 상인'
             put("ARROW_NPC", Spec(intArrayOf(700, 60, 1600, 700), 0.75, tx = 30, ty = 80))   // 이름표 '시반 [무기 방어구 상인]' + 몸 → 몸을 누름
             put("ARROW_TITLE", Spec(intArrayOf(430, 0, 760, 120), 0.85))           // 대화창 제목 '시반:'
             put("ARROW_BUY_BTN", Spec(DIALOG, 0.85))                               // 대화창 'Buy'
-            put("ROW_ARROW", Spec(DIALOG, 0.90))                                   // 구매 목록 '+0 화살 [10]'
             put("ROW_SILVER", Spec(DIALOG, 0.90))                                  // 구매 목록 '+0 은 화살 [5]'
             put("TALK_KENT", Spec(DIALOG, 0.88))                                   // 말하는 두루마리 즐겨찾기 '[켄트] 잡화 상인'
             put("PARTY_ELF", Spec(intArrayOf(700, 60, 1700, 700), 0.75))           // 켄트의 어스 요정(몽환) 모습

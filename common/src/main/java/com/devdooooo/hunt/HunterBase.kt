@@ -1711,7 +1711,7 @@ abstract class HunterBase(protected val svc: TapService) {
 
     /** 구매 목록 개수 칸 가운데 x · 스크롤바 x (기준 화면) */
     private val BIUS_QTY_X = 812f
-    private val BIUS_BAR_X = 875f
+    protected val BIUS_BAR_X = 875f
 
     /**
      * 그 줄의 개수 칸까지 목록 안에 다 보이는지. 목록 맨 아래(기준 화면 602)에 걸친 줄은 이름만 보이고 개수 칸이 잘려서
@@ -2274,7 +2274,7 @@ abstract class HunterBase(protected val svc: TapService) {
     }
 
     /** 목록이 멈췄을 때 보이는 줄 (두 번 이어서 같은 자리). 위에서 아래 순서 */
-    private suspend fun stillRows(names: List<String>): List<Pair<String, Hit>> {
+    protected suspend fun stillRows(names: List<String>): List<Pair<String, Hit>> {
         var prev: List<Pair<String, Hit>>? = null
         repeat(8) {
             CaptureService.wantAt = realNow(); pause(250)

@@ -164,11 +164,9 @@ class MainActivity : SettingsActivity() {
         num(ec, "최대 대기 (초)", p.partyWaitSec) { p.partyWaitSec = it.coerceIn(5, 300) }
 
         // ---- 요정: 마을 정리 ----
-        val shop = fold("마을 정리") { "${onOff(p.townOn)} · ${if (p.silverArrow) "은 화살" else "화살"}" }
+        val shop = fold("마을 정리") { onOff(p.townOn) }
         shop.addView(sub("귀환하면 판매 → 구매 → 어스 순서로 진행해요.\n판매할 물건은 [위치] › 상점에서 켜고 꺼요.\n\n말하는 두루마리 즐겨찾기에 필요한 곳\n· [오렌] 텔레포터\n· [하이네] 무기 방어구 상인\n· [트리아] 중앙 시장\n· [켄트] 잡화 상인"))
         toggle(shop, "마을 정리", p.townOn) { p.townOn = it }
-        title(shop, "화살 종류")
-        pickOne(shop, listOf("은 화살", "화살"), if (p.silverArrow) 0 else 1) { p.silverArrow = it == 0 }
         num(shop, "와퍼 구매 개수", p.buyWaferCnt) { p.buyWaferCnt = it.coerceIn(1, 9999) }
 
         if (adminShown) shop.addView(sub("개수 입력 방식: " + listOf("백스페이스 + 숫자 + 엔터", "숫자만 + 엔터", "0 앞 커서: 끝 0 빼고 + 엔터", "백스페이스 + 한 글자씩 + 엔터", "백스페이스 + 숫자 + 보내기 버튼").getOrElse(p.qtyMode) { "?" }))
@@ -391,7 +389,87 @@ class MainActivity : SettingsActivity() {
                 keepNums(box, p.stLess(st), p.stKeep(st), if (st == Stock.ARROW) 99999 else BIUS_MAX, floor = if (st == Stock.ARROW) p.arrowMin + 1 else 0, unit = per) { less, keep ->
                     p.setStLess(st, less); p.setStKeep(st, keep); sum.text = summary(st)
                 }
-                if (st == Stock.TELE) box.addView(sub("트리아 시장 최저가로 구매해요."))
+                if (st == Stock.TELE) {
+                    box.addView(sub(if (p.teleWare) "오렌 창고에서 꺼내요." else "트리아 시장 최저가로 구매해요."))
+                }
+            }
+        }
+        render()
+        wareCard { render() }
+    }
+
+    /** 창고 물건은 개수만 확인하고 사용하지 않음 */
+    private fun wareCard(refreshStock: () -> Unit) {
+        fun summary(): String {
+            val enabled = WareSlot.values().filter { p.wareOn(it) }
+            val missing = enabled.firstOrNull { p.wareSlot(it) == 0 }
+            if (missing != null) return "${missing.label} 칸을 골라 주세요"
+            val parts = enabled.map { s ->
+                "${s.items[p.wareItem(s)].label} ${p.wareKeep(s)}"
+            }.toMutableList()
+            if (p.teleWare && p.buyOn(Stock.TELE)) parts += "축순 ${p.stKeep(Stock.TELE)}"
+            return parts.joinToString(" · ").ifEmpty { "꺼짐" }
+        }
+
+        val c = fold("창고에서 꺼내기") { summary() }
+        c.addView(sub("마을에서 개수를 보고 모자라면 오렌 창고에서 꺼내요.\n물약은 마시지 않아요."))
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        c.addView(list)
+
+        fun render() {
+            list.removeAllViews()
+            for (s in WareSlot.values()) {
+                val box = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    contentDescription = "창고 ${s.name}"
+                }
+                list.addView(box)
+                title(box, s.label)
+                toggle(box, "꺼내기", p.wareOn(s)) { on ->
+                    p.setWareOn(s, on)
+                    box.post { render() }
+                }
+                if (!p.wareOn(s)) continue
+                pickOne(box, s.items.map { it.label }, p.wareItem(s)) { i ->
+                    p.setWareItem(s, i)
+                    box.post { render() }
+                }
+                title(box, "퀵슬롯 탭")
+                segment(box, listOf("F1", "F2", "F3"), p.wareTab(s) - 1) { i ->
+                    p.setWareTab(s, i + 1)
+                    render()
+                }
+                title(box, "단축키")
+                val slot = p.wareSlot(s)
+                for (start in listOf(5, 9)) {
+                    segment(box, (start..start + 3).map { "F$it" }, slot - start) { i ->
+                        p.setWareSlot(s, start + i)
+                        render()
+                    }
+                }
+                if (slot == 0) {
+                    box.addView(sub("${s.label} 칸을 골라 주세요"))
+                } else {
+                    val clash = KeyItem.values().firstOrNull { item ->
+                        val saved = item.saved(p)
+                        !saved.off && saved.tab == p.wareTab(s) && saved.slot == slot
+                    }
+                    if (clash != null) {
+                        box.addView(sub("'${clash.label}' 칸과 겹쳐요").apply {
+                            setTextColor(DANGER)
+                        })
+                    }
+                }
+                title(box, "개수")
+                keepNums(box, p.wareLess(s), p.wareKeep(s), keepMax = 9999, warehouse = true) { less, keep ->
+                    p.setWareLess(s, less)
+                    p.setWareKeep(s, keep)
+                }
+            }
+            title(list, "축순")
+            pickOne(list, listOf("경매장", "창고"), if (p.teleWare) 1 else 0) { i ->
+                p.teleWare = i == 1
+                refreshStock()
             }
         }
         render()

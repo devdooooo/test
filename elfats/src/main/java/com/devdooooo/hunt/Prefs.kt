@@ -86,6 +86,7 @@ enum class Spot(
 
     // 상점 (마을 정리) — 위치는 [위치] › 상점에서 맞춤. 켠 것만 실행
     SHOP_NPC_E("오렌 잡화상 비우스", "비우스", Group.SHOP, 1753, 468),
+    WARE_NPC("오렌 창고지기 히림", "히림", Group.SHOP, 1173, 727),
     SHOP_SELL_TAB("상점 대화: Sell", "판매탭", Group.SHOP, 745, 464, tpl = "SELL_BTN"),
     SELL_NALPPA("판매: 날빠", "날빠판매", Group.SHOP, 620, 360, optional = true),
     SELL_MAMUL("판매: 마물의 기운", "마물판매", Group.SHOP, 620, 420, tpl = "SELL_ROW2", optional = true),
@@ -197,6 +198,33 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
     }
     // 이번 [키찾기]에서 못 찾아도 전에 저장한 위치는 지우지 않음 (Alt+G를 한 번 놓쳐 멈추던 문제, Doo 12/23)
     override val forgetMissingKeys get() = false
+
+    // 창고에서 꺼낼 물건과 개수를 확인할 칸
+    fun wareOn(s: WareSlot) = b("ware_on_${s.name}", false)
+    fun setWareOn(s: WareSlot, v: Boolean) {
+        sp.edit().putBoolean("ware_on_${s.name}", v).apply()
+    }
+
+    fun wareItem(s: WareSlot): Int {
+        val def = if (s == WareSlot.FIRST) Ware.GREEN2 else Ware.BRAVE
+        return i("ware_item_${s.name}", s.items.indexOf(def)).coerceIn(s.items.indices)
+    }
+    fun setWareItem(s: WareSlot, v: Int) = pi("ware_item_${s.name}", v.coerceIn(s.items.indices))
+    fun wareTab(s: WareSlot) = i("ware_tab_${s.name}", 1).coerceIn(1, 3)
+    fun setWareTab(s: WareSlot, v: Int) = pi("ware_tab_${s.name}", v.coerceIn(1, 3))
+    fun wareSlot(s: WareSlot) = i("ware_slot_${s.name}", 0).takeIf { it in 5..12 } ?: 0
+    fun setWareSlot(s: WareSlot, v: Int) = pi("ware_slot_${s.name}", v.takeIf { it in 5..12 } ?: 0)
+    fun wareLess(s: WareSlot) = i("ware_less_${s.name}", 5).coerceIn(1, 9999)
+    fun setWareLess(s: WareSlot, v: Int) = pi("ware_less_${s.name}", v.coerceIn(1, 9999))
+    fun wareKeep(s: WareSlot) = i("ware_keep_${s.name}", 20).coerceIn(1, 9999)
+    fun setWareKeep(s: WareSlot, v: Int) = pi("ware_keep_${s.name}", v.coerceIn(1, 9999))
+    fun wareActive(s: WareSlot) = wareOn(s) && wareSlot(s) != 0
+
+    var teleWare: Boolean
+        get() = b("teleWare", false)
+        set(v) {
+            sp.edit().putBoolean("teleWare", v).apply()
+        }
 
     fun stTab(s: Stock) = i("st_tab_${s.name}", s.defTab).coerceIn(1, 3)
     fun setStTab(s: Stock, v: Int) = pi("st_tab_${s.name}", v.coerceIn(1, 3))
@@ -361,8 +389,6 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
     // ---- 마을 정리 (판매·구매) — 기능만, 좌표는 추후 고도화 ----
     var townOn: Boolean get() = b("townOn", true); set(v) = pb("townOn", v)
     var buyArrowCnt: Int get() = i("buyArrowCnt", 999); set(v) = pi("buyArrowCnt", v)
-    /** 은 화살 (끄면 그냥 화살) */
-    var silverArrow: Boolean get() = b("silverArrow", true); set(v) = pb("silverArrow", v)
     var buyWaferCnt: Int get() = i("buyWaferCnt", 10); set(v) = pi("buyWaferCnt", v)
     var buyRedCnt: Int get() = i("buyRedCnt", 50); set(v) = pi("buyRedCnt", v)
     var redKeep: Int get() = i("redKeep", 100); set(v) = pi("redKeep", v)

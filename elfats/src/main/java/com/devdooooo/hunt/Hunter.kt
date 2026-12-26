@@ -69,6 +69,41 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         }
     }
 
+    private class WarePick(
+        val ware: Ware,
+        val need: Int,
+        val have: SlotNum.Range,
+        val tab: Int,
+        val slot: Int
+    ) {
+        var took = 0
+        var found = false
+        var increased = false
+        val place get() = "F$tab 탭 F$slot"
+        val key get() = "${ware.label}@$place"
+    }
+
+    /** 꺼낸 뒤 개수가 그대로였던 칸. 앱을 다시 실행하면 풀림 */
+    private val wareBlocked = HashMap<String, Int>()
+
+    private fun wareAllowed(pick: WarePick): Boolean {
+        val blocked = wareBlocked[pick.key] ?: return true
+        if (pick.have.lo > blocked) {
+            wareBlocked.remove(pick.key)
+            return true
+        }
+        DLog.i("  ${pick.key} 개수가 늘지 않아 창고 꺼내기 건너뜀")
+        return false
+    }
+
+    private fun wareNotice(msg: String) {
+        noteFail(msg)
+        Notice.show(svc, msg, long = true)
+    }
+
+    private fun stopWareTele(): Nothing =
+        throw Stop("창고에서 축순을 못 꺼냈어요. 창고와 축순 칸을 확인해 주세요", fatal = true)
+
     private enum class Phase { REST, GO, ENTER, HUNT, BACK }
 
     /** 체험 사이클 서버 기록 (백그라운드) */
@@ -497,12 +532,27 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         return out
     }
 
-    override suspend fun readTab(tab: Int, slots: List<Pair<Int, String>>): List<SlotNum.Range> {
+    override suspend fun readTab(tab: Int, slots: List<Pair<Int, String>>): List<SlotNum.Range> =
+        readTab(tab, slots, null)
+
+    /** 탭을 되돌리기 전에 필요한 경우에만 칸 그림도 확인 */
+    private suspend fun readTab(
+        tab: Int,
+        slots: List<Pair<Int, String>>,
+        inspect: ((Board?) -> Unit)?
+    ): List<SlotNum.Range> {
         val check = openTabSure(tab)
-        val r = readSlotRanges(slots, 100).map { checkedSlot(check, it) }
-        unreadCrop = if (r.any { it.exact == null }) listOfNotNull(Vision.cropSlots()) else emptyList()
-        tabReset()
-        return r
+        try {
+            val r = readSlotRanges(slots, 100).map { checkedSlot(check, it) }
+            unreadCrop = if (r.any { it.exact == null }) listOfNotNull(Vision.cropSlots()) else emptyList()
+            if (inspect != null) {
+                val board = withContext(Dispatchers.Default) { Vision.board(svc) }
+                inspect(board?.takeIf { it.tab == tab })
+            }
+            return r
+        } finally {
+            tabReset()
+        }
     }
 
     /** 마지막으로 개수를 못 읽었을 때의 퀵슬롯 그림 */
@@ -1131,10 +1181,19 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     if (have.known && !have.empty) setBlockedAfterBuy(label, false)
                     if (have.lo > 0) throw Stop("축순이 ${have}장 있는데 기억 목록이 안 열려요. 플로팅 바 [키설정]의 축순 칸(${p.placeText(Spot.TELEPORT)})·기억 목록 첫 줄을 확인해 주세요")
                     if (!have.empty) throw Stop("축순 기억 목록이 안 열리고 축순 개수도 못 읽었어요. 플로팅 바 [키설정]의 축순 칸(${p.placeText(Spot.TELEPORT)})를 확인해 주세요")
-                    if (blockedAfterBuy(label)) throw Stop(emptySlotText(label))
                     bought = true
-                    DLog.i("  축순 기억 목록이 2번 안 열림 + 개수 $have → 구매")
-                    buyScrollsOrStop(0, p.stKeep(Stock.TELE), must = true)
+                    if (p.teleWare) {
+                        val pick = telePick(have, p.stKeep(Stock.TELE))
+                        if (!wareAllowed(pick)) stopWareTele()
+                        goTown()
+                        withdraw(listOf(pick))
+                        atOren = false
+                        if (!pick.increased) stopWareTele()
+                    } else {
+                        if (blockedAfterBuy(label)) throw Stop(emptySlotText(label))
+                        DLog.i("  축순 기억 목록이 2번 안 열림 + 개수 $have → 구매")
+                        buyScrollsOrStop(0, p.stKeep(Stock.TELE), must = true)
+                    }
                     return@repeat
                 }
                 if (bought || !p.buyOn(Stock.TELE)) { svc.doubleTapSpot(Spot.BOOKMARK); pause(300) } else return@repeat
@@ -2154,8 +2213,11 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val pr = p
         if (!pr.townOn) return
         val sells = Spot.SELLS.filter { pr.isOn(it) }
-        val buys = Spot.BUYS.filter { pr.isOn(it) }
-        if (sells.isEmpty() && buys.isEmpty()) return
+        val wareSlots = WareSlot.values().filter { pr.wareActive(it) }
+        val second = WareSlot.SECOND
+        val wareWafer = pr.wareOn(second) && second.items[pr.wareItem(second)] == Ware.WAFER
+        val buys = Spot.BUYS.filter { pr.isOn(it) && !(it == Spot.BUY_WAFER && wareWafer) }
+        if (sells.isEmpty() && buys.isEmpty() && wareSlots.isEmpty()) return
         val gap = pr.shopGap.coerceIn(300, 10_000).toLong()
 
         // ---- 먼저 모든 물건 개수를 한 번에 확인 → 살 게 있는 곳만 감 ----
@@ -2175,6 +2237,14 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             val n = buyCount(h, pr.buyLess(st) - 1, pr.stKeep(st))
             val label = buyName(st)
             have[st] = h; needs[st] = n ?: 0
+            if (st == Stock.TELE && pr.teleWare) {
+                if (h.known && !h.empty) setBlockedAfterBuy(label, false)
+                if (n == null) {
+                    unsure += st
+                    noteFail("축순 개수를 못 읽어 이번 꺼내기 건너뜀 ($h)", crops[st].orEmpty())
+                }
+                return
+            }
             if (h.known && !h.empty) {
                 setBlockedAfterBuy(label, false)
             } else if (h.empty && blockedAfterBuy(label)) {
@@ -2193,10 +2263,30 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             }
         }
         asks.forEach { check(it) }
-        val toBuy = needs.filterValues { it > 0 }
+        val picks = readWarePicks(wareSlots).toMutableList()
+        val teleHave = have[Stock.TELE]
+        val teleNeed = needs[Stock.TELE] ?: 0
+        val telePick = if (pr.teleWare && teleHave != null && teleNeed > 0) {
+            telePick(teleHave, teleNeed)
+        } else null
+        if (telePick != null && wareAllowed(telePick)) picks += telePick
+        if (pr.teleWare && teleHave != null && teleNeed == 0) {
+            wareAllowed(telePick(teleHave, 0))
+        }
+        val mustTele = telePick != null && teleHave?.empty == true
+        val toBuy = needs.filter { (st, n) -> n > 0 && !(st == Stock.TELE && pr.teleWare) }
         EventLog.add(svc, EventLog.Kind.INFO, "개수 확인: " + have.keys.sortedBy { it.ordinal }.joinToString(" · ") { st ->
-            "${st.label.substringBefore(" (")} ${have[st] ?: "?"}/${pr.stKeep(st)}${if ((needs[st] ?: 0) > 0) " → 구매" else if (st in unsure) " → 개수 확인 실패" else " ✓"}"
+            val action = when {
+                st in unsure -> " → 개수 확인 실패"
+                st == Stock.TELE && telePick != null -> " → 창고"
+                st in toBuy -> " → 구매"
+                else -> " ✓"
+            }
+            "${st.label.substringBefore(" (")} ${have[st] ?: "?"}/${pr.stKeep(st)}$action"
         } + if (toBuy.isEmpty()) " · 살 것 없음" else "")
+
+        val canWithdraw = picks.isNotEmpty()
+        if (mustTele && telePick !in picks) stopWareTele()
 
         // 판매: 날빠는 이미지로 찾아서 (오렌 잡화상 비우스 › Sell › 목록 맨 밑 › '날이 빠진 무기' 줄마다 ▲ › Sell)
         // 오렌 비우스 한 번에: 날빠·마물 팔기 + 뚱빨·순간이동·귀환 사기 — 팔 것(켜짐)이나 살 게 있을 때만
@@ -2204,24 +2294,29 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val sell = pr.isOn(Spot.SELL_NALPPA) || pr.isOn(Spot.SELL_MAMUL)
         val whet = whetItem()
         val biusBuy = listOf(Stock.RED, Stock.TP, Stock.RET).any { (needs[it] ?: 0) > 0 } || whet != null
-        if (sell || biusBuy) {
+        if (sell || canWithdraw || biusBuy) {
             if (!atOren || elsewhere(Place.OREN)) goTown()
             if (sell) sellNalppa()
-            // 하나씩 따로 삼 (같은 화면의 물건끼리: 뚱빨 → 숫돌 → 순간이동 → 귀환)
-            buyAllAtBius(listOfNotNull(
-                biusItem(Stock.RED, have[Stock.RED]?.exact, needs[Stock.RED] ?: 0),
-                biusItem(Stock.TP, have[Stock.TP]?.exact, needs[Stock.TP] ?: 0),
-                biusItem(Stock.RET, have[Stock.RET]?.exact, needs[Stock.RET] ?: 0),
-                whet))
-            if (whet != null) whetBought = true
+            if (canWithdraw) {
+                withdraw(picks)
+                if (mustTele && telePick?.increased != true) stopWareTele()
+            }
+            if (biusBuy) {
+                buyAllAtBius(listOfNotNull(
+                    biusItem(Stock.RED, have[Stock.RED]?.exact, needs[Stock.RED] ?: 0),
+                    biusItem(Stock.TP, have[Stock.TP]?.exact, needs[Stock.TP] ?: 0),
+                    biusItem(Stock.RET, have[Stock.RET]?.exact, needs[Stock.RET] ?: 0),
+                    whet))
+                if (whet != null) whetBought = true
+            }
             atOren = false
         }
         // 화살: 하이네 무기 방어구 상인(시반)에서 이미지로 — 기준 이하일 때만 유지 개수까지
         arrowKnown = have[Stock.ARROW]?.exact
         if ((needs[Stock.ARROW] ?: 0) > 0) buyArrows(have.getValue(Stock.ARROW))
         else if (pr.buyOn(Stock.ARROW) && Stock.ARROW !in unsure) DLog.i("  화살 ${have[Stock.ARROW]}발 ≥ 기준 ${pr.buyLess(Stock.ARROW)}발 → 하이네 안 감")
-        // 축순: 정한 개수 미만이면 채울 개수까지 트리아 시장 최저가로
-        if ((needs[Stock.TELE] ?: 0) > 0) {
+        // 축순 구매처가 경매장일 때만 시장으로 이동
+        if (!pr.teleWare && (needs[Stock.TELE] ?: 0) > 0) {
             val need = needs[Stock.TELE]!!
             EventLog.add(svc, EventLog.Kind.INFO, "축순 ${have[Stock.TELE] ?: "?"}장 → ${pr.stKeep(Stock.TELE)}장 유지: ${need}장 구매하러")
             buyScrollsOrStop(have[Stock.TELE]?.exact, need, must = have[Stock.TELE]?.empty == true)
@@ -2238,6 +2333,341 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             svc.tapSpot(Spot.SHOP_OK); pause(gap)
             EventLog.add(svc, EventLog.Kind.BUY, "$name ${cnt}개 구매 시도")
             closeWindows()
+        }
+    }
+
+    // ---------- 오렌 창고에서 꺼내기 ----------
+
+    private fun telePick(have: SlotNum.Range, need: Int) =
+        WarePick(Ware.TELE, need, have, p.stTab(Stock.TELE), p.stSlot(Stock.TELE))
+
+    /** 같은 탭의 가속 물건을 한 번에 확인 */
+    private suspend fun readWarePicks(slots: List<WareSlot>): List<WarePick> {
+        val pr = p
+        val out = ArrayList<WarePick>()
+        for ((tab, group) in slots.groupBy { pr.wareTab(it) }.toSortedMap()) {
+            val places = group.map { s ->
+                pr.wareSlot(s) to "${s.items[pr.wareItem(s)].label} · F$tab 탭"
+            }
+            var board: Board? = null
+            val ranges = readTab(tab, places) { board = it }
+            for ((i, s) in group.withIndex()) {
+                val ware = s.items[pr.wareItem(s)]
+                val slot = places[i].first
+                val range = ranges[i]
+                val icon = board?.get(slot)?.icon
+                if (icon?.label != null) {
+                    wareNotice("F$tab 탭 F${slot}에 다른 물건이 있어요")
+                    continue
+                }
+                val need = buyCount(range, pr.wareLess(s) - 1, pr.wareKeep(s))
+                if (need == null) {
+                    noteFail("${ware.label} 개수를 못 읽어 이번 꺼내기 건너뜀 ($range)", unreadCrop)
+                    continue
+                }
+                val pick = WarePick(ware, need, range, tab, slot)
+                if (!wareAllowed(pick)) continue
+                if (need > 0) out += pick
+            }
+        }
+        return out
+    }
+
+    /** '물건을 찾는다'는 개인 창고와 혈맹 창고에 똑같이 있음 → '개인 창고:' 두 줄 아래 것만 누름. 확실하지 않으면 누르지 않음 */
+    private suspend fun tapMyWare(): Boolean {
+        val end = now() + 1500
+        while (true) {
+            val hit = withContext(Dispatchers.Default) {
+                fun at(name: String) = Vision.findAll(svc, name).map { it to Vision.toCanon(it.left, it.top) }
+                val finds = at("WH_FIND")
+                WareRules.myFind(at("WH_MINE").map { it.second }, at("WH_CLAN").map { it.second }, finds.map { it.second })
+                    ?.let { finds[it].first }
+            }
+            if (hit != null) {
+                DLog.i("  [개인 창고 · 물건을 찾는다] 찾음 %.2f".format(hit.score))
+                svc.tap(hit.x, hit.y)
+                return true
+            }
+            if (now() >= end) break
+            pause(150)
+        }
+        DLog.i("  개인 창고의 '물건을 찾는다' 줄을 못 찾아 누르지 않음")
+        DLog.shot("ware_menu")
+        return false
+    }
+
+    /** 히림은 오렌 텔레포터 도착 자리에서 좌표로 누름 */
+    private suspend fun openWare(): Boolean {
+        if (find("WH_TITLE") != null) return true
+        repeat(3) { n ->
+            setStatus("창고지기 히림 대화 (${n + 1}/3)")
+            svc.tapSpot(Spot.WARE_NPC)
+            if (waitTpl("WH_TITLE", 3000)) return true
+            closeWindows()
+            if (n == 0) goTown()
+        }
+        return false
+    }
+
+    /** 취소한 목록이 남아 있으면 다음 시도를 시작하지 않음 */
+    private suspend fun cancelWare(): Boolean {
+        if (find("WH_OK") != null && find("WH_CANCEL") != null) {
+            tapTpl("WH_CANCEL", 1000, 0)
+            pause(300)
+        }
+        if (find("WH_OK") != null || find("WH_TITLE") != null) {
+            closeWindows()
+            pause(300)
+        }
+        return find("WH_OK") == null
+    }
+
+    private fun wareRowOk(ware: Ware, h: Hit): Boolean {
+        val (left, top) = Vision.toCanon(h.left, h.top)
+        if (!WareRules.nameOk(left) || top + 49f > BIUS_QTY_MAX_Y) return false
+        return ware != Ware.TELE || Vision.isYellow(h)
+    }
+
+    private suspend fun wareRow(ware: Ware): Hit? =
+        withContext(Dispatchers.Default) {
+            Vision.findAll(svc, ware.tpl)
+                .filter { wareRowOk(ware, it) }
+                .maxByOrNull { it.score }
+        }
+
+    /** 물건 그림을 누른 뒤 목록이 움직일 수 있어 줄을 다시 찾음 */
+    private suspend fun stableWareRow(ware: Ware): Hit? {
+        var prev: Hit? = null
+        repeat(8) {
+            CaptureService.wantAt = realNow()
+            pause(200)
+            val cur = wareRow(ware)
+            val old = prev
+            if (cur != null && old != null &&
+                abs(cur.left - old.left) < 4f && abs(cur.top - old.top) < 4f) {
+                return cur
+            }
+            prev = cur
+        }
+        return null
+    }
+
+    private fun warePoint(row: Hit, dx: Float, dy: Float): Pair<Float, Float> {
+        val (left, top) = Vision.toCanon(row.left, row.top)
+        return Vision.toDev(left + dx, top + dy)
+    }
+
+    /** 개수 칸을 두 번 같은 값으로 읽은 경우만 사용 */
+    private suspend fun wareQty(row: Hit): Int? {
+        val (x, y) = warePoint(row, 262f, 49f)
+        val result = readTwiceSame(5, 260, { ms ->
+            CaptureService.wantAt = realNow()
+            pause(ms)
+        }) {
+            withContext(Dispatchers.Default) { Vision.readShopQty(svc, x, y) }
+        }
+        return if (result.sure) result.value else null
+    }
+
+    /** 숫자 입력 뒤 ▲·▼로 최대 세 번 맞춤 */
+    private suspend fun fillWare(pick: WarePick, first: Hit, arrowsOnly: Boolean): Boolean {
+        val ware = pick.ware
+        val stock = withContext(Dispatchers.Default) {
+            Vision.readStockCount(svc, first, ware.units)
+        }
+        val want = WareRules.take(pick.need, stock)
+        if (want !in 1..9999) return false
+        setStatus("창고 · ${ware.label} ${want}개")
+
+        if (!arrowsOnly) {
+            val (x, y) = warePoint(first, 262f, 49f)
+            val (_, bottom) = warePoint(first, 262f, 149f)
+            val box = QtyBox(x, y, bottom - y, 100f)
+            val tries = QtyTry()
+            fillQty(ware.label, want, box, null, tries, trustCell = true, max = 9999)
+            if (svc.editField() != null) keyboardGone()
+            if (svc.editField() != null) return false
+        } else {
+            buyNormalGuard.begin()
+        }
+
+        var row = stableWareRow(ware) ?: return false
+        var cur = wareQty(row) ?: return false
+        var unchanged = 0
+        for (attempt in 0..3) {
+            if (cur == want) {
+                pick.took = cur
+                return true
+            }
+            if (attempt == 3) break
+            val diff = WareRules.presses(cur, want) ?: return false
+            if (arrowsOnly && diff < 0) return false
+            if (find("WH_OK") == null) return false
+            val (x, y) = warePoint(row, if (diff > 0) 287f else 237f, 50f)
+            repeat(abs(diff)) {
+                svc.tap(x, y)
+                pause(120)
+            }
+            row = stableWareRow(ware) ?: return false
+            val next = wareQty(row) ?: return false
+            if (stock == null && diff > 0 && next == cur && next in 1 until want) {
+                unchanged++
+                if (unchanged >= 2) {
+                    pick.took = next
+                    return true
+                }
+            } else {
+                unchanged = 0
+            }
+            cur = next
+        }
+        return false
+    }
+
+    /** 스크롤바를 한 번씩 눌러 위에서 아래로 확인 */
+    private suspend fun markWare(picks: List<WarePick>, arrowsOnly: Boolean): Boolean {
+        var y: Int? = null
+        var moved = true
+        var still = 0
+        while (picks.any { !it.found }) {
+            val next = WareRules.nextY(y, moved, still) ?: break
+            if (find("WH_OK") == null) return false
+            val before = withContext(Dispatchers.Default) { Vision.shopList() }
+            val (x, tapY) = Vision.toDev(BIUS_BAR_X, next.toFloat())
+            svc.tap(x, tapY)
+            pause(300)
+            val names = picks.filter { !it.found }.map { it.ware.tpl }.distinct()
+            val rows = stillRows(names)
+            val after = withContext(Dispatchers.Default) { Vision.shopList() }
+            moved = y == null || before == null || after == null || listMoved(before, after)
+            still = if (moved) 0 else still + 1
+            y = next
+
+            for (pick in picks) {
+                if (pick.found) continue
+                val ware = pick.ware
+                val seen = rows.any { (name, h) ->
+                    name == ware.tpl && wareRowOk(ware, h)
+                }
+                if (!seen) continue
+                // 앞 줄 입력으로 자리가 바뀌었을 수 있음
+                val row = stableWareRow(ware) ?: continue
+                if (!fillWare(pick, row, arrowsOnly)) {
+                    DLog.i("  ${ware.label} 창고 개수 확인 실패")
+                    return false
+                }
+                pick.found = true
+            }
+        }
+        return true
+    }
+
+    /** 확인 버튼은 한 번만 누르고 결과가 불분명하면 다시 꺼내지 않음 */
+    private suspend fun withdraw(picks: List<WarePick>): Boolean {
+        if (picks.isEmpty()) return false
+        val active = picks.filter { it.need > 0 && wareAllowed(it) }
+        if (active.isEmpty()) return false
+        var confirmed = false
+        var uncertain = false
+        var missing = false
+
+        buyNormalGuard.during {
+            for (attempt in 1..2) {
+                active.forEach {
+                    it.found = false
+                    it.took = 0
+                    it.increased = false
+                }
+                if (!openWare()) {
+                    noteFail("창고지기 히림 대화창이 안 열려요")
+                    continue
+                }
+                val opened = actUntil("창고 목록", 4000,
+                    act = { tapMyWare() },
+                    ok = { find("WH_OK") != null })
+                if (!opened) {
+                    noteFail("창고 목록이 안 열려요")
+                    if (!cancelWare()) break
+                    continue
+                }
+                if (!markWare(active, arrowsOnly = attempt == 2)) {
+                    noteFail("창고 개수를 확인하지 못해 취소했어요")
+                    if (!cancelWare()) break
+                    continue
+                }
+                if (active.none { it.found }) {
+                    missing = true
+                    cancelWare()
+                    break
+                }
+                if (active.any { it.found && it.took !in 1..it.need }) {
+                    if (!cancelWare()) break
+                    continue
+                }
+                if (!tapTpl("WH_OK", 1500, 0)) {
+                    noteFail("창고 O.K. 버튼을 찾지 못했어요")
+                    cancelWare()
+                    break
+                }
+                val end = now() + 3000
+                while (now() < end && find("WH_OK") != null) pause(200)
+                if (find("WH_OK") != null) {
+                    uncertain = true
+                    cancelWare()
+                    wareNotice("창고 목록이 닫히지 않아 꺼내기를 확인하지 못했어요")
+                } else {
+                    confirmed = true
+                }
+                break
+            }
+        }
+        if (confirmed || uncertain || missing) {
+            for (pick in active.filter { !it.found }) {
+                wareNotice("창고에서 ${pick.ware.label}${objectParticle(pick.ware.label)} 못 찾았어요")
+            }
+        }
+        if (!confirmed && !uncertain) {
+            if (!missing) wareNotice("창고에서 꺼내지 못했어요. 창고 화면을 확인해 주세요")
+            return false
+        }
+
+        closeWindows()
+        pause(300)
+        for (pick in active.filter { it.found }) {
+            checkWareAfter(pick)
+        }
+        return confirmed && active.any { it.increased }
+    }
+
+    /** 꺼낸 뒤 그대로인 칸은 개수가 늘 때까지 다시 시도하지 않음 */
+    private suspend fun checkWareAfter(pick: WarePick) {
+        val label = pick.ware.label
+        val before = pick.have.exact
+        suspend fun readAgain() =
+            readTab(pick.tab, listOf(pick.slot to "$label · F${pick.tab} 탭")).single()
+
+        var r = readAgain()
+        if (WareRules.after(before, r) == WareRules.After.SAME) {
+            pause(1500)
+            r = readAgain()
+        }
+        when (WareRules.after(before, r)) {
+            WareRules.After.OK -> {
+                pick.increased = true
+                wareBlocked.remove(pick.key)
+                val old = before?.toString() ?: "?"
+                noteBuy("$label ${pick.took}개 꺼냄 (${old}개 → ${r.exact}개)")
+                if (pick.took < pick.need) {
+                    wareNotice("$label · 창고에 있던 ${pick.took}개만 꺼냈어요")
+                }
+            }
+            WareRules.After.SAME -> {
+                wareBlocked[pick.key] = r.exact ?: pick.have.hi
+                wareNotice("$label${objectParticle(label)} 꺼냈는데 ${pick.place} 개수가 그대로예요. 칸에 등록해 주세요")
+            }
+            WareRules.After.UNKNOWN -> {
+                noteFail("$label 꺼낸 뒤 ${pick.place} 개수를 못 읽었어요", unreadCrop)
+            }
         }
     }
 
@@ -2259,7 +2689,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     }
 
     /**
-     * 화살 구매: 말하는 두루마리 › [하이네] 무기 방어구 상인 → 시반 → Buy → (은)화살 줄 개수칸 → 개수 입력 → Buy
+     * 은 화살 구매: 말하는 두루마리 › [하이네] 무기 방어구 상인 → 시반 → Buy → 은 화살 줄 개수칸 → 개수 입력 → Buy
      * 개수 1 = 화살 5발, 한 번에 최대 999개(4,995발) → 모자란 만큼 나눠서 삼 (예: 0발 · 10,000발까지 → 999개 → 999개 → 2개).
      * 다 산 뒤 개수를 다시 읽어 모자란 만큼만 한 번 더. 개수가 틀리면 창을 닫고 처음부터, 3번까지
      */
@@ -2270,10 +2700,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val maxUnits = pr.arrowMaxUnits.coerceIn(1, 9999)
         // 정확히 모르면 가장 많을 때 기준으로 (채울 개수를 넘겨 사지 않게)
         var left = keep - have.hi
-        if (left < per) { DLog.i("  화살 ${have}발 (${keep}발까지) → 안 삼"); return true }
-        val rowName = if (pr.silverArrow) "ROW_SILVER" else "ROW_ARROW"
-        val label = if (pr.silverArrow) "은 화살" else "화살"
-        EventLog.add(svc, EventLog.Kind.INFO, "$label ${have}발 → ${keep}발까지: ${left}발 사러 (개수 1 = ${per}발)")
+        if (left < per) { DLog.i("  은 화살 ${have}발 (${keep}발까지) → 안 삼"); return true }
+        EventLog.add(svc, EventLog.Kind.INFO, "은 화살 ${have}발 → ${keep}발까지: ${left}발 사러 (개수 1 = ${per}발)")
         var fails = 0; var buys = 0; var boughtUnits = 0; var checked = false
         val modes = QtyTry()
         while (true) {
@@ -2281,7 +2709,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             while (left >= per && fails < BUY_TRIES && buys < 10) {
                 val units = (left / per).coerceAtMost(maxUnits)
                 val result = buyNormalGuard.during {
-                    buyArrowOnce(rowName, label, units, fails, modes, maxUnits)
+                    buyArrowOnce(units, fails, modes, maxUnits)
                 }
                 when (result) {
                     Bought.RETRY -> { fails++; continue }
@@ -2305,17 +2733,17 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             if (cur == null) { left = 0; break }
             left = keep - cur
             if (left < per || fails >= BUY_TRIES) break
-            DLog.i("  $label ${cur}발 < ${keep}발 → 모자란 ${left}발만 한 번 더")
+            DLog.i("  은 화살 ${cur}발 < ${keep}발 → 모자란 ${left}발만 한 번 더")
         }
         closeWindows()
-        if (buys > 0) EventLog.add(svc, EventLog.Kind.BUY, "$label ${boughtUnits}개(${boughtUnits * per}발) 구매 · ${buys}번 (${have}발 → ${keep}발까지, 하이네 시반)")
-        if (left >= per) { EventLog.add(svc, EventLog.Kind.FAIL, "$label 구매 덜 됨 · 아직 ${left}발 모자람"); return false }
+        if (buys > 0) EventLog.add(svc, EventLog.Kind.BUY, "은 화살 ${boughtUnits}개(${boughtUnits * per}발) 구매 · ${buys}번 (${have}발 → ${keep}발까지, 하이네 시반)")
+        if (left >= per) { EventLog.add(svc, EventLog.Kind.FAIL, "은 화살 구매 덜 됨 · 아직 ${left}발 모자람"); return false }
         return true
     }
 
-    /** 시반 구매 목록에서 화살 [units]개 한 번 사기. 시반 대화창이 없으면 두루마리로 하이네에 감 */
-    private suspend fun buyArrowOnce(rowName: String, label: String, units: Int, tries: Int, modes: QtyTry, maxUnits: Int): Bought {
-        setStatus("화살 구매 · 하이네 시반 (${tries + 1}/$BUY_TRIES)")
+    /** 시반 구매 목록에서 은 화살 [units]개 한 번 사기. 시반 대화창이 없으면 두루마리로 하이네에 감 */
+    private suspend fun buyArrowOnce(units: Int, tries: Int, modes: QtyTry, maxUnits: Int): Bought {
+        setStatus("은 화살 구매 · 하이네 시반 (${tries + 1}/$BUY_TRIES)")
         if (find("ARROW_TITLE") == null) {
             // 이미 하이네면 시반만 다시 누름, 아니면 말하는 두루마리로
             var opened = false
@@ -2340,25 +2768,25 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             }
             if (!opened) { DLog.i("  시반 대화창 안 열림 — 제목 ${Vision.last["ARROW_TITLE"]} · NPC ${Vision.last["ARROW_NPC"]}"); DLog.shot("arrow_nonpc"); closeWindows(); return Bought.RETRY }
         }
-        setStatus("화살 구매")
+        setStatus("은 화살 구매")
         // Buy → 구매 목록 확인 (안 열리면 Buy 다시, 최대 3번). 예전: 누르고 0.8초 고정 → 목록 기다림
         if (!actUntil("시반 구매 목록", 4000, act = { tapTpl("ARROW_BUY_BTN", 3000, 0) }, ok = { find("ARROW_BUY_OK") != null })) {
             DLog.i("  구매 목록 안 열림"); DLog.shot("arrow_nolist"); closeWindows(); return Bought.RETRY }
         // 줄이 그려질 때까지 (예전 0.3초 고정 후 한 번만 찾음)
         var row: Hit? = null
         val rowEnd = now() + 2000
-        while (row == null) { row = withContext(Dispatchers.Default) { Vision.findAll(svc, rowName) }.firstOrNull(); if (row != null || now() >= rowEnd) break; pause(POLL) }
-        if (row == null) { DLog.i("  구매 목록에 $label 줄 없음 — ${Vision.last[rowName]}"); DLog.shot("arrow_norow"); closeWindows(); return Bought.RETRY }
+        while (row == null) { row = withContext(Dispatchers.Default) { Vision.findAll(svc, "ROW_SILVER") }.firstOrNull(); if (row != null || now() >= rowEnd) break; pause(POLL) }
+        if (row == null) { DLog.i("  구매 목록에 은 화살 줄 없음 — ${Vision.last["ROW_SILVER"]}"); DLog.shot("arrow_norow"); closeWindows(); return Bought.RETRY }
         // 개수칸 = 이름 템플릿 왼쪽 위에서 (262, 49) (기준 화면, 템플릿 높이 25)
         val k = row.h / 25f
-        setStatus("화살 구매 · $label ${units}개 입력")
+        setStatus("은 화살 구매 · ${units}개 입력")
         val qx = row.left + 262 * k; val qy = row.top + 49 * k
         // 비우스와 같은 방식: Total 로 확인하고, 틀리면 창을 닫고 처음부터 다시
-        val q = fillQty(label, units, QtyBox(qx, qy, row.h, 25f), readPrice(qx, qy), modes, trustCell = true, max = maxUnits)
+        val q = fillQty("은 화살", units, QtyBox(qx, qy, row.h, 25f), readPrice(qx, qy), modes, trustCell = true, max = maxUnits)
         if (q == null) {
-            noteFail("$label ${units}개 입력이 안 맞음 → 사지 않고 다시 시도 (${tries + 1}/$BUY_TRIES)", cropBuyList()); closeBuyList(); return Bought.RETRY
+            noteFail("은 화살 ${units}개 입력이 안 맞음 → 사지 않고 다시 시도 (${tries + 1}/$BUY_TRIES)", cropBuyList()); closeBuyList(); return Bought.RETRY
         }
-        setStatus("화살 구매 · $label ${q.n}개")
+        setStatus("은 화살 구매 · ${q.n}개")
         // Buy 뒤에는 아래에서 목록이 닫히는지 확인 (예전: 0.5초 + 1.2초 고정)
         if (!tapTpl("ARROW_BUY_OK", 2000, 0)) { closeWindows(); return Bought.RETRY }
         val end = now() + 3000
