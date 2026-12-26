@@ -53,6 +53,8 @@ export async function open_live(): Promise<void> {
         }
 
         item.set(draft, next);
+        draft.stop_at = draft.stop_on && original.stop_on && draft.stop_min === original.stop_min
+            ? original.stop_at : 0;
         window.clearTimeout(saved_timer);
         view.heading.textContent = "실시간 설정";
         view.heading.style.color = "";

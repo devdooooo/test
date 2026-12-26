@@ -36,6 +36,9 @@ export interface TurnSettings {
     other_place: number;
     loop_on: boolean;
     loop_min: number;
+    stop_on: boolean;
+    stop_min: number;
+    stop_at: number;
     death_resume: boolean;
     death_wait_min: number;
     urgent_resume: boolean;
@@ -113,6 +116,9 @@ export const DEFAULT_TURN_SETTINGS: Readonly<TurnSettings> = Object.freeze({
     other_place: 0,
     loop_on: false,
     loop_min: 20,
+    stop_on: false,
+    stop_min: 60,
+    stop_at: 0,
     death_resume: true,
     death_wait_min: 10,
     urgent_resume: true,
@@ -269,7 +275,7 @@ export type BooleanSetting = {
 }[keyof TurnSettings];
 
 export const BOOLEAN_SETTINGS = [
-    "loop_on", "death_resume", "urgent_resume", "trouble_resume",
+    "loop_on", "stop_on", "death_resume", "urgent_resume", "trouble_resume",
     "hp_tele_on", "tele_magic", "buy_scroll", "buy_tele", "buy_home",
     "home_clan", "sell_nalppa", "sell_mamul", "undead_on",
     "potion_on", "set_swap"
@@ -292,6 +298,8 @@ export const LIMITS: Readonly<Record<
     rest_max_min: [1, 120],
     turns: [0, 999],
     loop_min: [1, 600],
+    stop_min: [10, 1440],
+    stop_at: [0, 8640000000000000],
     death_wait_min: [0, 120],
     scroll_min: [0, 99999],
     scroll_keep: [1, 9999],
@@ -395,6 +403,10 @@ export function check_turn_settings(raw: unknown): CheckedTurnSettings {
         }
 
         settings[name] = Math.min(max, Math.max(min, value));
+    }
+
+    if (settings.stop_min % 10 !== 0) {
+        error = "예약 종료는 10분 단위로 입력해 주세요.";
     }
 
     // 예전 설정에는 이동 방법별 사냥터가 따로 없었다.

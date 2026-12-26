@@ -1,3 +1,4 @@
+import { schedule_label } from "./scheduled_stop.ts";
 import {
     LIMITS,
     NONE,
@@ -224,6 +225,10 @@ export function live_items(
         live_num("loop_min", "사냥 시간", "HUNT", {
             unit: "분",
             visible: (s) => s.loop_on
+        }),
+        live_toggle("stop_on", "예약 종료", "HUNT"),
+        live_num("stop_min", "종료까지", "HUNT", {
+            unit: "분", step: 10, visible: (s) => s.stop_on, hint: schedule_label
         }),
         live_num("mp_return", "귀환 MP", "DANGER", {
             unit: "%"

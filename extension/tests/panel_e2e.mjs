@@ -439,8 +439,19 @@ async function run() {
     ), 10);
 
     await fold("귀환 · MP 회복", true);
+    assert.equal(await panel.evaluate('document.querySelector("#setting-stop_min").value'), "60");
+    await set_input("#setting-stop_min", 35);
+    assert.equal(await panel.evaluate('document.querySelector("#setting-stop_min").getAttribute("aria-invalid")'), "true");
+    await set_input("#setting-stop_min", 30);
+    await wait_setting("stop_min", 30);
+    await click("#setting-stop_on");
+    await wait_setting("stop_on", true);
+    const deadline = await setting("stop_at");
+    assert.ok(Math.abs(deadline - Date.now() - 1800000) < 10000);
+    assert.ok(await panel.evaluate('document.querySelector("#settings").textContent.includes("종료 예정")'));
     await set_input("#hunt-hp", 42);
     await wait_setting("hp_return", 42);
+    assert.equal(await setting("stop_at"), deadline);
 
     await set_input("#hunt-hp", 101);
 
@@ -460,9 +471,13 @@ async function run() {
 
     await click("#quick");
     await dialog_title("실시간 설정");
+    await click('[data-item="stop_min"] button:last-child');
+    await click('[data-item="stop_on"] button');
     await click('[data-item="hp_return"] button:last-child');
     await click("#live-save");
     await wait_setting("hp_return", 43);
+    await wait_setting("stop_min", 40);
+    await wait_setting("stop_at", 0);
     await dialog_title("저장했어요");
     await click_text("닫기");
 

@@ -33,7 +33,7 @@ test("폰 퀵 설정의 순서와 묶음을 따른다", () => {
 
     assert.deepEqual(items.map((value) => value.id), [
         "hp_return", "hp_tele_on", "tele_hp", "tele_drop",
-        "loop_on", "loop_min", "mp_return",
+        "loop_on", "loop_min", "stop_on", "stop_min", "mp_return",
         "tele_idle_sec", "tele_max_sec", "undead_on",
         "route", "pc_place", "portal_place",
         "mp_full", "potion_on", "sell_nalppa",

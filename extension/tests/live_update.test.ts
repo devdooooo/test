@@ -12,6 +12,7 @@ function fixture(settings: Partial<TurnSettings> = {}) {
         hp: 100,
         mp: 100,
         field: true,
+        town: false,
         tab: 1 as 1 | 2 | 3,
         keys: [] as string[],
         done: [] as number[],
@@ -29,7 +30,7 @@ function fixture(settings: Partial<TurnSettings> = {}) {
             zone: s.field ? "COMBAT" : "SAFE",
             zone_seen: true,
             town_combat: false,
-            place: s.field ? null : "INN",
+            place: s.field ? null : s.town ? "OREN" : "INN",
             other_place: false,
             ats: s.field,
             ats_time: s.field,
@@ -106,6 +107,46 @@ function fixture(settings: Partial<TurnSettings> = {}) {
 
     return { s, cycle };
 }
+
+test("지난 예약은 새 사냥보다 귀환이 먼저이며 마을 확인 후 끝난다", async () => {
+    const { s, cycle } = fixture({ stop_on: true, stop_at: 1, home_tab: "F3" });
+    s.town = true;
+    const result = await cycle.run();
+    assert.equal(result.ok, true);
+    assert.deepEqual(s.keys, ["F3", "F12"]);
+    assert.equal(result.scheduled_at, 1);
+});
+
+test("예약 종료는 안전존만 보이면 3초마다 총 다섯 번 시도 후 알린다", async () => {
+    const { s, cycle } = fixture({ stop_on: true, stop_at: 1 });
+    const result = await cycle.run();
+    assert.equal(result.ok, false);
+    assert.match(result.message, /5회/);
+    assert.equal(s.keys.filter((key) => key === "F12").length, 5);
+    assert.equal(s.time, 15000);
+});
+
+test("사냥 중 예약 시각이 지나면 귀환하고 재출발하지 않는다", async () => {
+    const { s, cycle } = fixture();
+    s.town = true;
+    s.tick = () => {
+        if (s.time > 1500 && !s.updated) {
+            s.updated = true;
+            cycle.update({ stop_on: true, stop_at: 1 });
+        }
+    };
+    const result = await cycle.run();
+    assert.equal(result.scheduled_at, 1);
+    assert.equal(result.ok, true);
+    assert.deepEqual(s.keys.slice(-2), ["F1", "F12"]);
+});
+
+test("예약 중 사용자가 멈추면 추가 귀환 입력을 취소한다", async () => {
+    const { s, cycle } = fixture({ stop_on: true, stop_at: 1 });
+    s.tick = () => { if (s.time >= 500) cycle.stop(); };
+    await assert.rejects(cycle.run(), /정지/);
+    assert.equal(s.keys.filter((key) => key === "F12").length, 1);
+});
 
 test("실행 중 HP 귀환 기준은 바로 바뀌고 단축키는 유지한다", async () => {
     const { s, cycle } = fixture();

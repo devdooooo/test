@@ -1,3 +1,4 @@
+import { schedule_change } from "../core/scheduled_stop.ts";
 import {
     DEFAULT_TURN_SETTINGS
 } from "../core/turn_settings.ts";
@@ -83,7 +84,9 @@ export function change_settings(
     return serial(async () => {
         const next = await read_current();
 
+        const before = { ...next };
         change(next);
+        schedule_change(before, next, Date.now());
 
         const checked = validate_hunt_settings(next);
 

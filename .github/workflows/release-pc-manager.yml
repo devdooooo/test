@@ -1,0 +1,52 @@
+name: PC 매니저 크롬 확장 릴리즈
+on:
+  push:
+    tags: ["pc-manager-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: 버전 확인 및 확장 빌드
+        working-directory: extension
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          test "$GITHUB_REF_NAME" = "pc-manager-v$version"
+          test "$(node -p 'require("./static/manifest.json").version')" = "$version"
+          npm ci
+          npm run check
+          cd dist
+          zip -qr "../../Dudu-PC-Manager-$version.zip" .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extension
+          path: Dudu-PC-Manager-*.zip
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: extension
+      - name: PC 매니저 배포
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#pc-manager-v}
+          gh release create "$GITHUB_REF_NAME" "Dudu-PC-Manager-$version.zip" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false \
+            --title "두두 PC 매니저 v$version" \
+            --notes "크롬 확장용 ZIP입니다. 압축을 풀고 확장 프로그램 관리에서 폴더를 불러오세요. 변경 사항과 알려진 제한은 해당 버전의 extension/README.md를 확인하세요."

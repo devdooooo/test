@@ -1,4 +1,5 @@
 import type { Clock, Point } from "./ports.ts";
+import { TOWNS } from "./place.ts";
 import type { Eyes, Hit, ImageName, Look, MenuLine } from "./eyes.ts";
 import { InputBlocked } from "./guard.ts";
 import { DangerTele, HuntGuard } from "./danger.ts";
@@ -53,6 +54,7 @@ export interface CycleOptions {
 }
 
 export interface CycleResult {
+    scheduled_at?: number;
     ok: boolean;
     message: string;
     turns: number;
@@ -63,6 +65,7 @@ type Route = "urgent" | "move" | "normal" | "town" | "portal"
     | "fatal" | "time" | "frozen" | "depleted" | "slot" | "trouble";
 
 class Finish extends Error {}
+class ScheduledReturn extends Error {}
 
 class ReturnRequest extends Error {
     readonly route: Route;
@@ -170,6 +173,7 @@ export class TurnCycle {
     private readonly resume_limit = new ResumeLimit();
 
     private pending_settings: TurnSettings | null = null;
+    private scheduled = false;
     private resume_reason: ResumeReason | null = null;
     private shopping = false;
     private restarting = false;
@@ -371,6 +375,10 @@ export class TurnCycle {
     private _check_stop(): void {
         if (this.stopped) {
             throw new Finish("정지했어요");
+        }
+        if (!this.scheduled && this.settings.stop_on && this.settings.stop_at > 0
+            && Date.now() >= this.settings.stop_at) {
+            throw new ScheduledReturn();
         }
     }
 
@@ -2907,6 +2915,60 @@ export class TurnCycle {
         return this.settings.turns > 0 && this.turns >= this.settings.turns;
     }
 
+    private async _scheduled_return(): Promise<CycleResult> {
+        this.scheduled = true;
+        this._end_guard();
+        this.scenes = [];
+        this.homing = true;
+        this.skip_thumb = true;
+        const scheduled_at = this.settings.stop_at;
+        const result = (ok: boolean, message: string) =>
+            ({ ok, message, turns: this.turns, scheduled_at });
+        let sent = -1;
+        const arrived = () => {
+            const r = this.eyes.look();
+            return sent >= 0 && this._fresh(r) && r.sequence > sent
+                && r.zone_seen && r.zone === "SAFE" && !r.town_combat
+                && r.place !== null && TOWNS.has(r.place);
+        };
+        const success = () => result(true, "예약 종료 · 귀환 후 마을 도착 확인");
+        for (let i = 1; i <= 5; i++) {
+            this._check_stop();
+            if (arrived()) return success();
+            const end = this.clock.now() + 3000;
+            this._status(`예약 종료 · 귀환 확인 ${i}/5`);
+            const first = this.eyes.look();
+            if (this._fresh(first) && first.hp !== null && first.hp > 0) {
+                // 기존 입력 가드를 거치고, 퀵슬롯 탭을 실제로 읽은 경우만 주문서를 누른다.
+                await this.hands.press(this.settings.home_tab);
+                for (let n = 0; n < 4; n++) {
+                    this._check_stop();
+                    await this.clock.wait(50);
+                }
+                this._check_stop();
+                const view = await this.eyes.slots(350).catch(() => null);
+                this._check_stop();
+                if (arrived()) return success();
+                const r = this.eyes.look();
+                if (view && "F" + view.tab === this.settings.home_tab
+                    && this._fresh(r) && r.sequence > first.sequence
+                    && r.hp !== null && r.hp > 0 && this.clock.now() < end) {
+                    await this.hands.press(this.settings.home);
+                    this._check_stop();
+                    sent = this.eyes.look()?.sequence ?? r.sequence;
+                }
+            }
+            while (this.clock.now() < end) {
+                this._check_stop();
+                if (arrived()) return success();
+                await this.clock.wait(Math.min(50, Math.max(1, end - this.clock.now())));
+            }
+        }
+        this._check_stop();
+        return arrived() ? success() : result(false,
+            "예약 귀환 실패 · 5회 시도 후 마을을 확인하지 못했어요. 캐릭터 위치와 귀환 주문서를 확인하세요.");
+    }
+
     async run(): Promise<CycleResult> {
         if (this.started) {
             return { ok: false, message: "이미 실행한 사이클이에요", turns: this.turns };
@@ -3040,6 +3102,9 @@ export class TurnCycle {
                 turns: this.turns
             };
         } catch (error) {
+            if (error instanceof ScheduledReturn && !this.stopped) {
+                return await this._scheduled_return();
+            }
             let message = "사냥을 진행하지 못했어요";
 
             if (error instanceof InputBlocked || error instanceof Finish) {

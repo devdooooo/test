@@ -1,3 +1,4 @@
+import { schedule_label } from "../core/scheduled_stop.ts";
 import {
     DEFAULT_TURN_SETTINGS,
     LIMITS,
@@ -227,6 +228,7 @@ export function install_settings_view(
         }, unit);
 
         numbers.set(key, field);
+        if (key === "stop_min") field.input.step = "10";
 
         field.input.addEventListener("input", refresh);
         field.input.addEventListener("change", refresh);
@@ -410,6 +412,14 @@ export function install_settings_view(
 
     toggle(back, "loop_on", "시간마다 귀환해서 다시 준비");
     num(back, "loop_min", "사냥 시간 (분)");
+    toggle(back, "stop_on", "예약 종료");
+    num(back, "stop_min", "종료까지 (분, 10분 단위)");
+    const schedule = document.createElement("p");
+    schedule.setAttribute("role", "status");
+    back.append(schedule);
+    draws.push((s) => {
+        schedule.textContent = schedule_label(s) + " · 단축키에서 귀환 키를 지정하세요. 재시작해도 예약은 유지됩니다.";
+    });
     num(back, "mp_return", "귀환 MP (% 이하)");
     num(back, "hp_return", "귀환 HP (% 이하)");
     num(back, "move_hp", "오렌 설벽 귀환 HP (% 이하)");

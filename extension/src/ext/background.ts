@@ -1968,6 +1968,11 @@ function start_hunt(raw: TurnSettings): void {
             }
 
             hunt_turns = result.turns;
+            if (result.scheduled_at !== undefined) {
+                void change_settings((s) => {
+                    if (s.stop_at === result.scheduled_at) s.stop_on = false;
+                }).catch(() => notify("종료 예약을 해제하지 못했어요. 다음 시작 전에 확인하세요."));
+            }
 
             const message = result.ok
                 ? `턴사냥 완료 · ${result.turns}바퀴`

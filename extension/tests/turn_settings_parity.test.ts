@@ -55,20 +55,20 @@ test("새 기능 기본값이 맞는다", () => {
     const s = DEFAULT_TURN_SETTINGS;
 
     assert.deepEqual(BOOLEAN_SETTINGS.map((name) => s[name]), [
-        false, true, true, false, true,
+        false, false, true, true, false, true,
         true, true, true, true, false,
         false, true, false, false, false
     ]);
 
     assert.deepEqual([
-        s.loop_min, s.death_wait_min,
+        s.loop_min, s.stop_min, s.stop_at, s.death_wait_min,
         s.scroll_min, s.scroll_keep,
         s.tele_min, s.tele_keep,
         s.home_min, s.home_keep,
         s.undead_gap_ms, s.buff_gap_ms,
         s.talk_wait_ms, s.last_level, s.turns
     ], [
-        20, 10, 1, 100, 20, 100, 5, 20,
+        20, 60, 0, 10, 1, 100, 20, 100, 5, 20,
         1000, 1500, 3000, 0, 0
     ]);
 });

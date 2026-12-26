@@ -176,6 +176,7 @@ function profile_settings(raw: unknown): TurnSettings | null {
 
     for (const name of names) {
         if (!Object.hasOwn(raw, name)) {
+            if (name === "stop_on" || name === "stop_min" || name === "stop_at") continue;
             return null;
         }
 
@@ -294,6 +295,9 @@ export function apply_profile(
     }
 
     next.last_level = now.last_level;
+    next.stop_on = now.stop_on;
+    next.stop_min = now.stop_min;
+    next.stop_at = now.stop_at;
 
     // 지금 레벨로 들어갈 수 없는 일반 사냥터는 기존 선택을 유지한다.
     if (place_blocked(route_place(next, "SCROLL"), now.last_level)) {
