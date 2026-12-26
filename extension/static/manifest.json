@@ -13,7 +13,10 @@
         "notifications"
     ],
     "host_permissions": [
-        "https://purpleon.plaync.com/*"
+        "https://purpleon.plaync.com/*",
+        "https://raw.githubusercontent.com/devdooooo/test/*",
+        "https://script.google.com/*",
+        "https://script.googleusercontent.com/*"
     ],
     "background": {
         "service_worker": "background.js",
