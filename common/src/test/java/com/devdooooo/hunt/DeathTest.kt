@@ -25,6 +25,15 @@ class DeathTest {
         var homeTaps = 0
         var homeAvailable = true
         override val homeWaitMs = 0L
+        var safeWait = 0L
+        override val safeZeroMs get() = safeWait
+        var onRecheck: Game.() -> Unit = {}
+
+        override suspend fun recheckDelay(ms: Long) {
+            SystemClock.sleep(ms)
+            onRecheck()
+            show()
+        }
 
         override suspend fun pressHome(s: Spot): Boolean {
             assertTrue(dying)
@@ -92,6 +101,64 @@ class DeathTest {
         g.zone = Zone.SAFE
         assertEquals("멈춤", g.watch(12))
         assertEquals(0, g.homeTaps)
+        assertTrue(g.taps.isEmpty())
+    }
+
+    @Test fun safeZeroRecoversAfterTwelveSeconds() {
+        val g = game(0, false, mp = 100)
+        g.zone = Zone.SAFE
+        g.safeWait = 30_000L
+        CaptureService.active = true
+        val start = SystemClock.uptimeMillis()
+        val oldStatus = g.status
+        g.onRecheck = {
+            if (SystemClock.uptimeMillis() - start >= 12_000L) hp = 100
+        }
+        assertEquals("계속", g.watch(12))
+        assertEquals(100, g.hp)
+        assertEquals(oldStatus, g.status)
+        assertEquals(0, g.homeTaps)
+        assertTrue(g.taps.isEmpty())
+    }
+
+    @Test fun safeZeroStopsAfterFortySeconds() {
+        val g = game(0, false, mp = 100)
+        g.zone = Zone.SAFE
+        g.safeWait = 30_000L
+        CaptureService.active = true
+        val start = SystemClock.uptimeMillis()
+        assertEquals("멈춤", g.watch(12))
+        assertTrue(SystemClock.uptimeMillis() - start in 40_000L..42_000L)
+        assertEquals(0, g.homeTaps)
+        assertTrue(g.taps.isEmpty())
+    }
+
+    @Test fun safeZeroFindsRestartDuringRecheck() {
+        val g = game(0, false, mp = 100)
+        g.zone = Zone.SAFE
+        g.safeWait = 30_000L
+        CaptureService.active = true
+        val start = SystemClock.uptimeMillis()
+        g.onRecheck = {
+            if (SystemClock.uptimeMillis() - start >= 12_000L) open = true
+        }
+        assertEquals("사망", g.watch(12))
+        assertTrue(SystemClock.uptimeMillis() - start in 12_500L..14_000L)
+        assertEquals(0, g.homeTaps)
+        assertTrue(g.taps.isEmpty())
+    }
+
+    @Test fun normalZeroIgnoresSafeWait() {
+        val g = game(0, false, mp = 100)
+        g.zone = Zone.NORMAL
+        g.safeWait = 30_000L
+        CaptureService.active = true
+        val start = SystemClock.uptimeMillis()
+        assertEquals("계속", g.watch(9))
+        assertEquals(0, g.homeTaps)
+        assertEquals("멈춤", g.watch(3))
+        assertTrue(SystemClock.uptimeMillis() - start in 10_000L..12_000L)
+        assertEquals(1, g.homeTaps)
         assertTrue(g.taps.isEmpty())
     }
 

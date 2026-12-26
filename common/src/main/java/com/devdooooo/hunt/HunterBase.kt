@@ -1200,6 +1200,9 @@ abstract class HunterBase(protected val svc: TapService) {
 
     // ---------- 사망 확인 · 리스타트 (Doo 12/23) ----------
     protected val death = DeathWatch()
+    /** 안전존에서 HP 0%를 다시 읽는 시간 */
+    protected open val safeZeroMs = 0L
+    protected open suspend fun recheckDelay(ms: Long) = delay(ms)
     /** 이번 실행에서 HP 바를 제대로 읽은 적 있음 (위치가 틀려 늘 0 으로 읽히는 경우 사망으로 오인 방지) */
     protected var hpSeen = false
     /** 이번 실행에서 죽은 횟수 */
@@ -1221,6 +1224,51 @@ abstract class HunterBase(protected val svc: TapService) {
     protected open suspend fun hpBarShown() = withContext(Dispatchers.Default) { Vision.findHpBar(svc) != null }
 
     protected open fun tapHit(h: Hit) = svc.tap(h.x, h.y)
+
+    /** 안전존에서 새 화면으로 생존·사망을 다시 확인 */
+    protected suspend fun recheckSafeZero(): Boolean {
+        val oldStatus = status
+        val end = now() + safeZeroMs
+        var previous = CaptureService.reading
+        var alive = 0
+        var menus = 0
+        val msg = "안전존 HP 0% → 멈추지 않고 다시 읽음"
+        DLog.i(msg)
+        setStatus(msg)
+        fun resumeWatch(): Boolean {
+            death.reset()
+            setStatus(oldStatus)
+            return true
+        }
+        try {
+            while (now() < end) {
+                Cuts.need(Cuts.MENU, 2 * DeathWatch.LEAD_MS)
+                recheckDelay(minOf(500L, (end - now()).coerceAtLeast(1L)))
+                CaptureService.wantAt = realNow()
+                if (CaptureService.broken) stopBlind(CaptureService.reading)
+                if (!CaptureService.active || outOfGame() || ReportActivity.covering()) return resumeWatch()
+                checkOtherDevice()
+                val r = CaptureService.reading ?: continue
+                if (r === previous) continue
+                previous = r
+                if (r.zone != Zone.SAFE && r.zone != Zone.UNKNOWN) return resumeWatch()
+                alive = if (r.hp > 3) alive + 1 else 0
+                if (alive >= 2) {
+                    DLog.i("HP ${r.hp}%로 다시 읽음 → 계속")
+                    return resumeWatch()
+                }
+                menus = if (r.hp == 0 && !hpBarShown() && findMenu() != null) menus + 1 else 0
+                if (menus >= 2) {
+                    DLog.shot("dead", force = true, always = true)
+                    logDeathHp("사망 확인", r.at)
+                    throw Died("💀 캐릭터가 죽었어요")
+                }
+            }
+            return false
+        } finally {
+            Cuts.done(Cuts.MENU)
+        }
+    }
 
     /** 감시 중에 부름. 죽었으면 Died, HP 0 인데 창이 안 뜨면 Stop, 살아 있는데 창이 열려 있으면 창만 닫음 */
     protected suspend fun checkDeath(r: Reading?) {
@@ -1258,6 +1306,7 @@ abstract class HunterBase(protected val svc: TapService) {
                 logDeathHp("리스타트 창 없음", r.at)
                 DLog.shot("dead", force = true, always = true)
                 if (moved) throw Stop("HP 바 위치가 달라져 HP를 못 읽어요. 게임 채팅창을 원래 크기로 줄여 주세요", fatal = true)
+                if (r.zone == Zone.SAFE && safeZeroMs > 0 && recheckSafeZero()) return
                 if (r.zone != Zone.SAFE) {
                     setStatus("HP 0% · 리스타트 창 없음 → 귀환 누름")
                     val pressed = try {

@@ -22,6 +22,7 @@ import kotlin.math.abs
  *                  → (이미 빌렸으면 그대로) → 셀레나 → '방 또는 홀로 들어간다'
  */
 class Hunter(svc: TapService) : HunterBase(svc) {
+    override val safeZeroMs get() = 30_000L
     override val dialogTpls = super.dialogTpls + "SHADOW_HDR"
     override fun noteQty(failed: Boolean, msg: String) = DLog.i("  $msg" + if (failed) " → 이 물건만 취소하고 다시" else "")
     override fun noteBuy(msg: String) = DLog.i("  $msg")
@@ -748,14 +749,17 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     // ---------- 정비 ----------
     private var restRoom = false
 
+    private fun mpSure(r: Reading) = !hpSeen || r.hp > 3
+
     private suspend fun rest() {
         val pr = p
         // 시작은 지능 세트로 가정. MP가 가득이면 세트 안 바꾸고 바로 출발,
         // 모자라면 마나회복 세트로 한 번 바꾸고 → 가득 차면 지능 세트로 바꾼 뒤 축순
-        if (read().mp >= pr.mpFull) {
+        val first = read()
+        if (mpSure(first) && first.mp >= pr.mpFull) {
             recovering = false
             if (manaSet) { DLog.i("  MP 가득 → 지능 세트로"); switchSet(1) }
-            else DLog.i("  MP 가득 ${read().mp}% → 세트 그대로(지능) 바로 출발")
+            else DLog.i("  MP 가득 ${first.mp}% → 세트 그대로(지능) 바로 출발")
         } else {
             if (!recovering) startRecover()
             recovering = false
@@ -773,7 +777,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             while (true) {
                 pause(1000)   // [시간 필요] MP 회복 확인 간격 (메디테이션)
                 checkPotion()
-                val r = CaptureService.reading ?: continue
+                val r = CaptureService.reading
+                if (r == null || !mpSure(r)) {
+                    full = 0
+                    if (now() > end) throw Stop("MP가 ${pr.restMaxMin}분 안에 다 차지 않았어요")
+                    continue
+                }
                 setStatus("턴 ${turn + 1} · MP 회복 ${r.mp}% / ${pr.mpFull}%")
                 if (now() - lastLog > 10_000) { lastLog = now(); DLog.i("  회복 판독 ${r.text()}") }
                 if (r.mp >= pr.mpFull) { if (++full >= 2) break } else full = 0
