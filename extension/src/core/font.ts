@@ -49,7 +49,12 @@ function digit_ok(c: Cell): boolean {
         && c.score > c.slash + 0.015;
 }
 
-function slash_ok(c: Cell, mp: boolean): boolean {
+function slash_ok(c: Cell, mp: boolean, light = false): boolean {
+    // 빈 막대에서는 얇은 빗금이 거의 지워진다. 숫자가 아닌 획이 한 칸 있는지만 본다.
+    if (light) {
+        return c.contrast >= 8 && c.score < 0.5 && c.slash >= 0.1;
+    }
+
     if (mp) {
         // 작은 화면에서는 얇은 빗금이 흐려지므로 숫자보다 뚜렷한지로 가린다.
         return c.contrast >= 10
@@ -119,15 +124,31 @@ export class PixelFont {
 
     // HP는 오른쪽 끝부터, MP는 접두사 세 글자 다음부터 읽는다.
     read(crop: Crop, kind: "hp" | "mp", bar: number | null): Amount | null {
+        const value = this._read(crop, kind, bar, false);
+
+        // MP가 낮으면 숫자 뒤가 밝은 빈 막대라서, 푸른 글자만 남기고 다시 읽는다.
+        return value ?? (kind === "mp" && bar !== null && bar <= 45
+            ? this._read(crop, kind, bar, true) : null);
+    }
+
+    private _read(
+        crop: Crop,
+        kind: "hp" | "mp",
+        bar: number | null,
+        light: boolean
+    ): Amount | null {
         const hp = kind === "hp";
         const mp = !hp;
         const left = hp ? 450 : 780;
-        const g = gray(crop(left, 850, 166, 34), 166, mp);
+        const pixels = crop(left, 850, 166, 34);
+        const g = gray(pixels, 166, mp);
 
         // MP는 파란 막대와 밝은 빈 막대 사이의 배경 차이를 줄인다.
         if (mp) {
             for (let i = 0; i < g.v.length; i++) {
-                g.v[i] = Math.max(120, g.v[i]!);
+                const c = pixels[i]!;
+                const plain = light && (c & 255) - (c >>> 16) < 8;
+                g.v[i] = plain ? 120 : Math.max(120, g.v[i]!);
             }
         }
 
@@ -151,7 +172,7 @@ export class PixelFont {
                     const c = this._cell(g, xx, y);
                     cells.push(c);
 
-                    if (!digit_ok(c) && !slash_ok(c, mp)) {
+                    if (!digit_ok(c) && !slash_ok(c, mp, light)) {
                         break;
                     }
                 }
@@ -164,7 +185,7 @@ export class PixelFont {
                 for (let i = 0; i < cells.length; i++) {
                     const c = cells[i]!;
 
-                    if (slash_ok(c, mp)) {
+                    if (slash_ok(c, mp, light)) {
                         if (slash !== -1 || i < 1 || i > 5) {
                             break;
                         }
@@ -196,7 +217,7 @@ export class PixelFont {
                     // 다음 자리에도 숫자 획이 있으면 짧게 잘라 읽지 않는다.
                     const next = cells[i + 1];
 
-                    if (!next || digit_ok(next) || slash_ok(next, mp)
+                    if (!next || digit_ok(next) || slash_ok(next, mp, light)
                         || (next.contrast >= 18 && next.score >= 0.5)) {
                         continue;
                     }
