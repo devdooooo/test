@@ -273,6 +273,12 @@ export function sure_blank(
         return probability === null || probability > 0.6;
     }
 
+    // 화질이 낮으면 아이콘 무늬 점수가 0.62까지 오른다. 숫자는 0.86보다 높다.
+    // 숫자 획처럼 세로로 이어지지 않는 어두운 무늬만 빈칸으로 본다.
+    if (maximum < 200 && score < 0.62 && rows <= 2 && light <= 5) {
+        return probability === null ? score < 0.58 : probability > 0.4;
+    }
+
     // 실제 PC 화면으로 확인 필요
     if (score >= 0.58
         || (probability !== null && !(probability >= 0.90))) {

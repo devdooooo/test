@@ -579,6 +579,12 @@ function render(state: PanelState): void {
         : state.reason || "연결됨. 직접 입력과 입력 시험을 사용할 수 있습니다.");
     render_reading(state.reading ?? null);
 
+    // 영상은 있는데 못 읽으면 크기를 보여서 원인을 알 수 있게 한다.
+    if (!state.reading && state.snapshot) {
+        const { width, height } = state.snapshot.source;
+        text("read-source", `못 읽음 · 영상 ${width}×${height}`);
+    }
+
     const reading = state.reading;
 
     function vital(

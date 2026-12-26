@@ -40,6 +40,9 @@ const EXTENSION_URL = `chrome-extension://${EXTENSION_ID}`;
 const PROFILE_PREFIX = "dudu-hunt-e2e-";
 const TOKEN = randomUUID();
 
+// HUNT_VIDEO=1078x808 처럼 화질이 낮은 영상으로도 돌려 본다.
+const VIDEO = (process.env.HUNT_VIDEO ?? "1440x1080").split("x").map(Number);
+
 const STARTED = Date.now();
 const TOTAL_MS = 355000 + 12 * 40000;
 const DEADLINE = STARTED + TOTAL_MS;
@@ -320,7 +323,7 @@ async function prepare() {
     await access(join(DIST, "page_reader.js"));
 
     const templates = await load_templates();
-    const html = fake_html(templates, TOKEN);
+    const html = fake_html(templates, TOKEN, VIDEO);
 
     profile_parent = await realpath(tmpdir());
     profile = await mkdtemp(join(profile_parent, PROFILE_PREFIX));
@@ -458,8 +461,8 @@ async function prepare() {
 
         return window.test_token === ${JSON.stringify(TOKEN)}
             && video?.readyState >= 2
-            && video.videoWidth === 1440
-            && video.videoHeight === 1080
+            && video.videoWidth === ${VIDEO[0]}
+            && video.videoHeight === ${VIDEO[1]}
             && window.draw_count >= 5;
     })()`), "가짜 게임 영상 준비", 7000);
 

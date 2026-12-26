@@ -13,12 +13,17 @@ import { ReadingManager } from "../src/core/reader.ts";
 import type { ReaderSource } from "../src/core/reader.ts";
 import { valid_video_report } from "../src/ext/reading_validation.ts";
 
-test("원본 영상은 정확한 4대3만 허용한다", () => {
+test("원본 영상은 4대3과 조금 어긋난 작은 영상까지 허용한다", () => {
     assert.equal(video_size_ok(1440, 1080), true);
     assert.equal(video_size_ok(960, 720), true);
     assert.equal(video_size_ok(800, 600), true);
     assert.equal(video_size_ok(1920, 1080), false);
-    assert.equal(video_size_ok(1441, 1080), false);
+    // 실제 퍼플온에서 나온 크기
+    assert.equal(video_size_ok(1078, 808), true);
+    assert.equal(video_size_ok(1441, 1080), true);
+    assert.equal(video_size_ok(1450, 1080), false);
+    assert.equal(video_size_ok(1280, 720), false);
+    assert.equal(video_size_ok(720, 540), false);
     assert.equal(video_size_ok(0, 0), false);
     assert.equal(video_size_ok(Number.NaN, 1080), false);
 });

@@ -1,12 +1,15 @@
 import { game_crop } from "./pixels.ts";
 import type { Crop, Raster } from "./pixels.ts";
 
+// 이보다 작은 영상에서는 숫자를 확인해 보지 않았다.
+const MIN_HEIGHT = 600;
+
+// 퍼플온은 화질에 따라 1440×1080 대신 1078×808처럼 4:3에서 조금 어긋난 영상을 보낸다.
 export function video_size_ok(width: number, height: number): boolean {
     return Number.isSafeInteger(width)
         && Number.isSafeInteger(height)
-        && width > 0
-        && height > 0
-        && width * 3 === height * 4;
+        && height >= MIN_HEIGHT
+        && Math.abs(width * 3 - height * 4) <= 12;
 }
 
 export function band_top(height: number): number {

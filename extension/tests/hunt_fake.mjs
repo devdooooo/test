@@ -99,7 +99,7 @@ export async function load_templates() {
     return templates;
 }
 
-function install_game(templates, token) {
+function install_game(templates, token, size) {
     const canvas = document.createElement("canvas");
     canvas.width = 1440;
     canvas.height = 1080;
@@ -857,7 +857,7 @@ function install_game(templates, token) {
         draw_bars();
         draw_slots();
 
-        paste(`equip${state.equip}`, 1181, 901);
+        paste(`equip${state.equip}`, 1141, 951);
 
         if (state.mode === "sell") {
             // 66칸 중 40칸을 채워 무게를 60%로 표시한다.
@@ -1720,13 +1720,29 @@ function install_game(templates, token) {
 
     reset("normal");
 
-    video.srcObject = canvas.captureStream(30);
+    // 퍼플온이 화질을 낮춰 작은 영상을 보내는 경우를 흉내 낸다.
+    const output = document.createElement("canvas");
+    output.width = size[0];
+    output.height = size[1];
+
+    const output_context = output.getContext("2d", { alpha: false });
+    output_context.imageSmoothingQuality = "high";
+
+    const small = size[0] !== canvas.width || size[1] !== canvas.height;
+
+    video.srcObject = (small ? output : canvas).captureStream(30);
     video.play().catch(() => undefined);
 
-    setInterval(draw, 33);
+    setInterval(() => {
+        draw();
+
+        if (small) {
+            output_context.drawImage(canvas, 0, 0, size[0], size[1]);
+        }
+    }, 33);
 }
 
-export function fake_html(templates, token) {
+export function fake_html(templates, token, size = [1440, 1080]) {
     return `<!doctype html>
 <html lang="ko">
 <head>
@@ -1773,7 +1789,8 @@ export function fake_html(templates, token) {
     <script>
         (${install_game.toString()})(
             ${JSON.stringify(templates)},
-            ${JSON.stringify(token)}
+            ${JSON.stringify(token)},
+            ${JSON.stringify(size)}
         );
     </script>
 </body>
