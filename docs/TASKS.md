@@ -39,7 +39,7 @@ TASK-023: **사용자 지시 (2026-12-26 14:56)** · 안전장치. 긴급 정지
 | TASK-013 | 조작 환경 결정 (PC 2대, 가상 윈도우 등) | BLOCKED | UNASSIGNED | 먼저 | 사용자가 방법을 정함 |
 | TASK-007 | 1단계 조작 확인: 크롬의 퍼플 창 찾기, 클릭, F1~F12·Alt+G·Tab, 화면 반응 시간 재기 | BLOCKED | UNASSIGNED | 1 | 프로그램이 누른 것이 게임에 그대로 전달됨 |
 | TASK-008 | 2단계 화면 읽기 (**사용자 지시 2026-12-26 13:57**, 크롬 확장 `extension/`, 브랜치 `codex/chrome-ext`, `35c7b42`) | REVIEW | CODEX (코드·시험), CLAUDE (검토) | 2 | 창 크기가 달라도 안드로이드 앱만큼, 또는 더 정확하게 읽음 |
-| TASK-009 | 3단계 한 사이클: 축순 이동, 포탈, ATS 사냥, 귀환, MP 회복 (**사용자 지시 2026-12-26 15:20**, 브랜치 `codex/turn-cycle`, 수정 예정 `extension/src/core`, `extension/src/ext`, `extension/tests`). 코드와 자동 시험 완료 `985566c`, 실제 시험은 사용자 확인 대기 | REVIEW | CODEX (코드·시험), CLAUDE (검토) | 3 | 마을에서 출발해 마을로 돌아와 MP를 채우기까지 혼자 함 |
+| TASK-009 | 3단계 한 사이클: 축순 이동, 포탈, ATS 사냥, 귀환, MP 회복 (**사용자 지시 2026-12-26 15:20**, 브랜치 `codex/turn-cycle`, 수정 예정 `extension/src/core`, `extension/src/ext`, `extension/tests`). 코드와 자동 시험 완료 `112bbb6`, 첫 실제 시험 승인받아 안내함 | REVIEW | CODEX (코드·시험), CLAUDE (검토) | 3 | 마을에서 출발해 마을로 돌아와 MP를 채우기까지 혼자 함 |
 | TASK-010 | 4단계 안전 기능과 구매 | BLOCKED | UNASSIGNED | 4 | 확인 필요 (세부 미정) |
 | TASK-011 | 5단계 설정 화면 (윈도우다운 모양, 공식 사전 아이콘) | BLOCKED | UNASSIGNED | 5 | 확인 필요 (세부 미정) |
 | TASK-012 | 6단계 고도화 | BLOCKED | UNASSIGNED | 6 | 확인 필요 (세부 미정) |
