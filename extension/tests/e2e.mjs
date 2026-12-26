@@ -482,6 +482,7 @@ async function prepare_browser() {
 
     browser = spawn(BROWSER, [
         "--headless=new",
+        "--mute-audio",
         "--remote-debugging-address=127.0.0.1",
         "--remote-debugging-port=0",
         `--user-data-dir=${profile}`,

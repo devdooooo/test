@@ -55,9 +55,13 @@ export interface MenuLine {
 export interface Eyes {
     look(): Look | null;                                    // 가장 새 판독
     next(after: number, timeout: number): Promise<Look | null>;  // sequence > after
-    find(name: ImageName): Promise<Hit[]>;                  // 점수순. opt_land는 위쪽 줄부터
-    portal(previous: boolean, avoid: readonly Point[]): Promise<PortalView | null>;
-    equip(): Promise<1 | 2 | null>;                         // 장비 세트 아이콘 숫자
-    lines(): Promise<MenuLine[]>;                           // 왼쪽 대화창의 글자 줄
-    thumb(): Promise<Uint8Array | null>;                    // 72x42 회색 축소본
+    find(name: ImageName, timeout?: number): Promise<Hit[]>;
+    portal(
+        previous: boolean,
+        avoid: readonly Point[],
+        timeout?: number
+    ): Promise<PortalView | null>;
+    equip(timeout?: number): Promise<1 | 2 | null>;
+    lines(timeout?: number): Promise<MenuLine[]>;
+    thumb(timeout?: number): Promise<Uint8Array | null>;
 }

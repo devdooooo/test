@@ -5,6 +5,7 @@ import type { TurnSettings } from "../core/turn_settings.ts";
 import { BLOCK, InputBlocked } from "../core/guard.ts";
 
 import { RemoteEyes } from "./remote_eyes.ts";
+import { HuntEyes } from "./hunt_eyes.ts";
 import { retry_hunt_input } from "./hunt_retry.ts";
 import type { PageCommand } from "./protocol.ts";
 
@@ -71,8 +72,14 @@ export class HuntRunner {
             }
         };
 
-        this.cycle = new TurnCycle({
+        const eyes = new HuntEyes({
             eyes: this.eyes,
+            clock: options.clock,
+            current: () => !this.stopped && options.current()
+        });
+
+        this.cycle = new TurnCycle({
+            eyes,
             hands,
             clock: options.clock,
             settings: options.settings,

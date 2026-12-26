@@ -1,0 +1,1203 @@
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import {
+    access,
+    mkdtemp,
+    readFile,
+    realpath,
+    rm
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { setTimeout as delay } from "node:timers/promises";
+
+import { fake_html, load_templates } from "./hunt_fake.mjs";
+
+const ROOT = fileURLToPath(new URL("../", import.meta.url));
+const DIST = resolve(ROOT, "dist");
+const BROWSER = process.env.E2E_BROWSER
+    || "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
+
+const GAME_URL = "https://purpleon.plaync.com/webplay/linclassic";
+
+const EXTENSION_ID = createHash("sha256")
+    .update(DIST, "utf16le")
+    .digest("hex")
+    .slice(0, 32)
+    .split("")
+    .map((digit) => String.fromCharCode(97 + Number.parseInt(digit, 16)))
+    .join("");
+
+const EXTENSION_URL = `chrome-extension://${EXTENSION_ID}`;
+const PROFILE_PREFIX = "dudu-hunt-e2e-";
+const TOKEN = randomUUID();
+
+const STARTED = Date.now();
+const TOTAL_MS = 235000;
+const DEADLINE = STARTED + TOTAL_MS;
+
+const CASES = [
+    ["a", "여관방에서 출발해 한 바퀴 완료"],
+    ["b", "HP 부족 뒤 1초 안에 여관열쇠"],
+    ["c", "사망창 뒤 입력 정지"],
+    ["d", "축순이 없으면 구매 없이 정지"],
+    ["e", "같은 그림이 계속 오면 변화 없음 정지"],
+    ["f", "사냥 도중 긴급 정지"],
+    ["g", "노멀존 3초 뒤 귀환"],
+    ["h", "사냥 중 입력 시험과 직접 입력 거절"]
+];
+
+const connections = new Set();
+const passed = new Set();
+
+let profile = "";
+let profile_parent = "";
+let browser = null;
+let port = 0;
+let page = null;
+let worker = null;
+let panel = null;
+let active_case = "준비";
+let last_game = null;
+let last_state = null;
+let problem = null;
+let cleaning = false;
+let cleanup_task = null;
+let document_count = 0;
+let navigation_count = 0;
+
+function remaining() {
+    return DEADLINE - Date.now();
+}
+
+function check() {
+    if (problem) {
+        throw problem;
+    }
+
+    if (remaining() <= 0) {
+        throw new Error("전체 시험 시간이 지났습니다.");
+    }
+}
+
+async function wait_for(check_value, description, timeout = 5000, interval = 60) {
+    const end = Math.min(DEADLINE, Date.now() + timeout);
+
+    while (Date.now() < end) {
+        check();
+
+        const value = await check_value();
+
+        if (value) {
+            return value;
+        }
+
+        await delay(Math.min(interval, Math.max(1, end - Date.now())));
+    }
+
+    throw new Error(`${description} 시간 초과`);
+}
+
+class Cdp {
+    constructor(socket) {
+        this.socket = socket;
+        this.next_id = 0;
+        this.pending = new Map();
+        this.listeners = new Map();
+
+        connections.add(this);
+
+        socket.addEventListener("message", (event) => {
+            const message = JSON.parse(event.data);
+
+            if (message.id !== undefined) {
+                const request = this.pending.get(message.id);
+
+                if (!request) {
+                    return;
+                }
+
+                clearTimeout(request.timer);
+                this.pending.delete(message.id);
+
+                if (message.error) {
+                    request.reject(new Error(
+                        `${request.method} ${message.error.message}`
+                    ));
+                } else {
+                    request.resolve(message.result);
+                }
+
+                return;
+            }
+
+            for (const listener of this.listeners.get(message.method) ?? []) {
+                void Promise.resolve().then(() =>
+                    listener(message.params)
+                ).catch((error) => {
+                    if (!cleaning) {
+                        problem = error;
+                    }
+                });
+            }
+        });
+
+        socket.addEventListener("close", () => {
+            this.reject_all("CDP 연결이 끊어졌습니다.");
+        });
+
+        socket.addEventListener("error", () => {
+            this.reject_all("CDP 통신 오류");
+        });
+    }
+
+    static async connect(url) {
+        const address = new URL(url);
+
+        assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(address.hostname));
+        assert.equal(address.protocol, "ws:");
+
+        const socket = new WebSocket(url);
+
+        await new Promise((resolve_open, reject) => {
+            const timer = setTimeout(() => {
+                socket.close();
+                reject(new Error("CDP 연결 시간 초과"));
+            }, 3000);
+
+            socket.addEventListener("open", () => {
+                clearTimeout(timer);
+                resolve_open();
+            }, { once: true });
+
+            socket.addEventListener("error", () => {
+                clearTimeout(timer);
+                reject(new Error("CDP 연결 실패"));
+            }, { once: true });
+        });
+
+        return new Cdp(socket);
+    }
+
+    on(method, listener) {
+        const list = this.listeners.get(method) ?? [];
+        list.push(listener);
+        this.listeners.set(method, list);
+    }
+
+    reject_all(message) {
+        for (const request of this.pending.values()) {
+            clearTimeout(request.timer);
+            request.reject(new Error(message));
+        }
+
+        this.pending.clear();
+        connections.delete(this);
+    }
+
+    send(method, params = {}, timeout = 5000) {
+        if (this.socket.readyState !== WebSocket.OPEN) {
+            return Promise.reject(new Error("CDP 연결이 닫혀 있습니다."));
+        }
+
+        const id = ++this.next_id;
+
+        return new Promise((resolve_command, reject) => {
+            const timer = setTimeout(() => {
+                this.pending.delete(id);
+                reject(new Error(`${method} 응답 시간 초과`));
+            }, Math.max(1, Math.min(timeout, remaining())));
+
+            this.pending.set(id, {
+                method,
+                timer,
+                resolve: resolve_command,
+                reject
+            });
+
+            try {
+                this.socket.send(JSON.stringify({ id, method, params }));
+            } catch (error) {
+                clearTimeout(timer);
+                this.pending.delete(id);
+                reject(error);
+            }
+        });
+    }
+
+    async evaluate(expression, timeout = 5000) {
+        const response = await this.send("Runtime.evaluate", {
+            expression,
+            awaitPromise: true,
+            returnByValue: true,
+            userGesture: true
+        }, timeout);
+
+        if (response.exceptionDetails) {
+            const details = response.exceptionDetails;
+
+            throw new Error(
+                details.exception?.description ?? details.text
+            );
+        }
+
+        return response.result?.value;
+    }
+
+    close() {
+        this.reject_all("시험 종료");
+        this.socket.close();
+    }
+}
+
+async function targets() {
+    const response = await fetch(
+        `http://127.0.0.1:${port}/json/list`,
+        {
+            signal: AbortSignal.timeout(1500),
+            redirect: "error"
+        }
+    );
+
+    if (!response.ok) {
+        throw new Error("디버거 대상 목록 조회 실패");
+    }
+
+    return response.json();
+}
+
+async function target(predicate, description) {
+    return wait_for(async () => {
+        const list = await targets();
+
+        return list.find((item) =>
+            item.webSocketDebuggerUrl && predicate(item)
+        );
+    }, description, 8000);
+}
+
+async function prepare() {
+    await access(BROWSER);
+    await access(join(DIST, "manifest.json"));
+    await access(join(DIST, "background.js"));
+    await access(join(DIST, "page_reader.js"));
+
+    const templates = await load_templates();
+    const html = fake_html(templates, TOKEN);
+
+    profile_parent = await realpath(tmpdir());
+    profile = await mkdtemp(join(profile_parent, PROFILE_PREFIX));
+
+    browser = spawn(BROWSER, [
+        "--headless=new",
+        "--mute-audio",
+        "--remote-debugging-address=127.0.0.1",
+        "--remote-debugging-port=0",
+        `--user-data-dir=${profile}`,
+        `--load-extension=${DIST}`,
+        `--disable-extensions-except=${DIST}`,
+        `--allowlisted-extension-id=${EXTENSION_ID}`,
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-background-networking",
+        "--disable-component-update",
+        "--disable-sync",
+        "--disable-default-apps",
+        "--disable-domain-reliability",
+        "--disable-client-side-phishing-detection",
+        "--disable-breakpad",
+        "--disable-background-timer-throttling",
+        "--disable-renderer-backgrounding",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-features=OptimizationHints,MediaRouter",
+        "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost",
+        "--proxy-server=http://127.0.0.1:1",
+        "--proxy-bypass-list=localhost;127.0.0.1;[::1]",
+        "--window-size=1300,900",
+        "about:blank"
+    ], {
+        windowsHide: true,
+        stdio: "ignore",
+        shell: false
+    });
+
+    browser.once("error", (error) => {
+        problem = error;
+    });
+
+    browser.once("exit", (code) => {
+        if (!cleaning) {
+            problem = new Error(`시험 브라우저 종료 ${code}`);
+        }
+    });
+
+    port = await wait_for(async () => {
+        try {
+            const text = await readFile(
+                join(profile, "DevToolsActivePort"),
+                "utf8"
+            );
+
+            const value = Number(text.split(/\r?\n/)[0]);
+
+            return Number.isInteger(value) && value > 0 && value <= 65535
+                ? value : null;
+        } catch {
+            return null;
+        }
+    }, "디버거 포트 준비", 8000);
+
+    const blank = await target(
+        (item) => item.type === "page" && item.url === "about:blank",
+        "빈 시험 탭"
+    );
+
+    page = await Cdp.connect(blank.webSocketDebuggerUrl);
+
+    await page.send("Page.enable");
+    await page.send("Runtime.enable");
+
+    page.on("Page.frameNavigated", ({ frame }) => {
+        if (!frame.parentId) {
+            navigation_count++;
+        }
+    });
+
+    page.on("Fetch.requestPaused", async (request) => {
+        const url = request.request.url;
+
+        if (url !== GAME_URL || request.resourceType !== "Document"
+            || document_count !== 0) {
+            await page.send("Fetch.failRequest", {
+                requestId: request.requestId,
+                errorReason: "BlockedByClient"
+            });
+
+            if (request.resourceType === "Document") {
+                throw new Error("예상하지 않은 페이지 이동");
+            }
+
+            return;
+        }
+
+        document_count++;
+
+        await page.send("Fetch.fulfillRequest", {
+            requestId: request.requestId,
+            responseCode: 200,
+            responseHeaders: [
+                {
+                    name: "Content-Type",
+                    value: "text/html; charset=utf-8"
+                },
+                {
+                    name: "Cache-Control",
+                    value: "no-store"
+                }
+            ],
+            body: Buffer.from(html, "utf8").toString("base64")
+        });
+    });
+
+    await page.send("Fetch.enable", {
+        patterns: [{ urlPattern: "*", requestStage: "Request" }]
+    });
+
+    const background = await target(
+        (item) => item.type === "service_worker"
+            && item.url === `${EXTENSION_URL}/background.js`,
+        "확장 서비스 워커"
+    );
+
+    worker = await Cdp.connect(background.webSocketDebuggerUrl);
+
+    const navigation = await page.send("Page.navigate", { url: GAME_URL });
+
+    assert.equal(navigation.errorText, undefined);
+
+    await wait_for(async () => page.evaluate(`(() => {
+        const video = document.querySelector("video");
+
+        return window.test_token === ${JSON.stringify(TOKEN)}
+            && video?.readyState >= 2
+            && video.videoWidth === 1440
+            && video.videoHeight === 1080
+            && window.draw_count >= 5;
+    })()`), "가짜 게임 영상 준비", 7000);
+
+    assert.equal(document_count, 1);
+
+    await worker.evaluate(`(async () => {
+        const tabs = await chrome.tabs.query({
+            url: "https://purpleon.plaync.com/*"
+        });
+
+        const tab = tabs.find((item) =>
+            item.url === ${JSON.stringify(GAME_URL)}
+        );
+
+        if (!tab || typeof chrome.action.onClicked.dispatch !== "function") {
+            throw new Error("가짜 게임 탭의 확장 아이콘 호출 실패");
+        }
+
+        chrome.action.onClicked.dispatch(tab);
+        return true;
+    })()`);
+
+    const popup = await target(
+        (item) => item.type === "page"
+            && item.url === `${EXTENSION_URL}/panel.html`,
+        "조작 창 열기"
+    );
+
+    panel = await Cdp.connect(popup.webSocketDebuggerUrl);
+    await panel.send("Runtime.enable");
+
+    await wait_for(async () => panel.evaluate(`Boolean(
+        document.getElementById("hunt-start")
+        && document.querySelectorAll("#hunt-keys select").length === 8
+    )`), "턴사냥 조작 창 준비");
+
+    await wait_state(
+        (state) => state.capturing && state.video_reader
+            && state.reading?.source === "video"
+            && state.stats.fps > 5,
+        "원본 영상 읽기 시작",
+        8000
+    );
+
+    // 사냥 중 순간이동 대기 시간만 줄인다.
+    await panel.evaluate(`(async () => {
+        const stored = await chrome.storage.local.get("turn_settings");
+
+        await chrome.storage.local.set({
+            turn_settings: {
+                ...stored.turn_settings,
+                tele_idle_sec: 1,
+                tele_max_sec: 2,
+                turns: 1,
+                place: 0
+            }
+        });
+
+        return true;
+    })()`);
+
+    await panel.send("Page.reload", { ignoreCache: true });
+    await delay(400);
+
+    await wait_for(async () => panel.evaluate(`Boolean(
+        document.querySelectorAll("#hunt-keys select").length === 8
+        && !document.getElementById("hunt-fields").disabled
+    )`), "시험 설정 다시 읽기");
+}
+
+async function game() {
+    last_game = await page.evaluate("window.hunt_game.snapshot()");
+    return last_game;
+}
+
+async function state() {
+    last_state = await panel.evaluate(`(async () => {
+        const reply = await chrome.runtime.sendMessage({
+            to: "background",
+            action: "state"
+        });
+
+        const element = (id) => document.getElementById(id);
+        const halt = element("halt");
+
+        return {
+            ...reply.state,
+            ui: {
+                title: element("halt-title").textContent,
+                message: element("halt-reason").textContent,
+                visible: !halt.hidden && halt.getClientRects().length > 0,
+                completed: halt.dataset.completed,
+                status: element("hunt-status").textContent,
+                notice: element("notice").textContent,
+                start_disabled: element("start").disabled,
+                hunt_disabled: element("hunt-start").disabled,
+                test_disabled: element("test").disabled,
+                click_disabled: element("click").disabled,
+                keys_disabled: [...document.querySelectorAll("#keys button")]
+                    .every((button) => button.disabled)
+            }
+        };
+    })()`);
+
+    return last_state;
+}
+
+async function wait_state(predicate, description, timeout = 5000) {
+    return wait_for(async () => {
+        const value = await state();
+        return predicate(value) ? value : null;
+    }, description, timeout);
+}
+
+async function wait_game(predicate, description, timeout = 20000) {
+    return wait_for(async () => {
+        const value = await game();
+
+        if (predicate(value)) {
+            return value;
+        }
+
+        const current = await state();
+
+        if (current.state === "stopped") {
+            throw new Error(`${description} 전에 정지 ${current.reason}`);
+        }
+
+        return null;
+    }, description, timeout, 80);
+}
+
+async function click(id) {
+    const result = await panel.evaluate(`(() => {
+        const button = document.getElementById(${JSON.stringify(id)});
+
+        if (!button || button.disabled) {
+            return false;
+        }
+
+        button.click();
+        return true;
+    })()`);
+
+    assert.equal(result, true, `${id} 버튼 비활성`);
+}
+
+async function command(action) {
+    return panel.evaluate(`chrome.runtime.sendMessage(
+        ${JSON.stringify({ to: "background", ...action })}
+    )`);
+}
+
+function downs(value) {
+    return value.inputs.filter((item) =>
+        item.type === "keydown" || item.type === "mousedown"
+    );
+}
+
+function keys(value, code) {
+    return value.inputs.filter((item) =>
+        item.type === "keydown" && item.code === code
+    );
+}
+
+function ordered(values, expected) {
+    let index = 0;
+
+    for (const value of values) {
+        if (value === expected[index]) {
+            index++;
+        }
+    }
+
+    assert.equal(
+        index,
+        expected.length,
+        `순서 확인 실패 ${expected[index] ?? ""} · ${values.join(", ")}`
+    );
+}
+
+function check_inputs(value) {
+    for (const item of downs(value)) {
+        assert.equal(item.trusted, true, "신뢰되지 않은 입력");
+        assert.equal(item.video, true, "게임 영상 밖의 입력");
+        assert.ok(Number.isSafeInteger(item.at));
+        assert.ok(["SAFE", "NORMAL", "COMBAT"].includes(item.zone));
+    }
+
+    assert.deepEqual(value.unexpected, []);
+}
+
+async function start(mode = "normal") {
+    const before = await state();
+
+    if (before.state === "running") {
+        await click("stop");
+    }
+
+    await wait_state(
+        (value) => !value.attached && !value.hunting
+            && !value.busy && !value.ui.start_disabled,
+        "앞선 입력 정리",
+        5000
+    );
+
+    await page.evaluate(
+        `window.hunt_game.reset(${JSON.stringify(mode)})`
+    );
+
+    await delay(650);
+
+    await wait_state(
+        (value) => value.video_reader
+            && value.reading?.source === "video"
+            && value.reading.hp_bar >= 95
+            && value.reading.mp_bar >= 97
+            && value.stream.live,
+        "여관방 HP와 MP 판독",
+        5000
+    );
+
+    await click("start");
+
+    await wait_state(
+        (value) => value.state === "running"
+            && value.attached
+            && !value.busy
+            && !value.ui.hunt_disabled,
+        "턴사냥 시작 가능",
+        5000
+    );
+
+    await click("hunt-start");
+
+    await wait_state(
+        (value) => value.hunting && value.busy && value.attached,
+        "턴사냥 시작 응답",
+        3000
+    );
+
+    assert.equal(await page.evaluate("window.test_token"), TOKEN);
+}
+
+async function combat() {
+    await start();
+
+    const value = await wait_game(
+        (item) => item.stage === "combat" && item.ats,
+        "전투존 진입과 ATS 켜기",
+        30000
+    );
+
+    ordered(value.history.map((item) => item.name), [
+        "inn",
+        "book",
+        "double",
+        "portal",
+        "portal_click",
+        "dialog",
+        "land_click",
+        "step",
+        "step_click",
+        "combat",
+        "ats_on"
+    ]);
+
+    const clicks = downs(value).filter((item) =>
+        item.type === "mousedown" && item.stage === "book"
+    );
+
+    assert.ok(clicks.length >= 2);
+    assert.equal(clicks[0].count, 1);
+    assert.equal(clicks[1].count, 2);
+    assert.ok(clicks[1].at - clicks[0].at >= 70);
+
+    assert.ok(keys(value, "F6").length >= 1);
+    assert.ok(keys(value, "KeyG").some((item) =>
+        item.alt && item.zone === "COMBAT"
+    ));
+
+    check_inputs(value);
+    return value;
+}
+
+async function trigger(mode) {
+    return page.evaluate(
+        `window.hunt_game.trigger(${JSON.stringify(mode)})`
+    );
+}
+
+async function stopped(timeout = 12000) {
+    return wait_state(
+        (value) => value.state === "stopped"
+            && !value.hunting
+            && !value.attached
+            && !value.busy
+            && value.ui.visible,
+        "停止 띠와 입력 연결 해제",
+        timeout
+    );
+}
+
+async function no_more_inputs(ms = 1200) {
+    const before = await game();
+    const count = downs(before).length;
+
+    await delay(ms);
+
+    const after = await game();
+
+    assert.equal(downs(after).length, count, "정지 뒤 추가 입력");
+    check_inputs(after);
+}
+
+async function stop_if_running() {
+    const current = await state();
+
+    if (current.hunting || current.state === "running") {
+        await click("stop");
+    }
+
+    await stopped(5000);
+}
+
+async function run_case(id, execute) {
+    active_case = id;
+
+    const title = CASES.find(([key]) => key === id)[1];
+    const started = Date.now();
+
+    check();
+
+    await execute();
+
+    assert.equal(document_count, 1);
+    assert.equal(navigation_count, 1);
+    assert.equal(await page.evaluate("window.test_token"), TOKEN);
+
+    const current = await state();
+
+    assert.ok(current.logs.length <= 300);
+
+    passed.add(id);
+
+    console.log(`[통과] ${id} ${title} · ${Date.now() - started}ms`);
+}
+
+async function run() {
+    await prepare();
+
+    await run_case("a", async () => {
+        await combat();
+
+        const hunting = await wait_game(
+            (value) => value.tele_count >= 1,
+            "전투존 순간이동",
+            10000
+        );
+
+        assert.ok(keys(hunting, "F11").some((item) =>
+            item.zone === "COMBAT"
+        ));
+
+        const at = await trigger("mp");
+
+        await wait_game(
+            (value) => keys(value, "F10").some((item) => item.at >= at),
+            "MP 부족 뒤 여관열쇠",
+            6000
+        );
+
+        const result = await stopped(18000);
+        const value = await game();
+
+        assert.equal(result.halt?.completed, true);
+        assert.equal(result.ui.completed, "true");
+        assert.equal(result.ui.title, "턴사냥 완료");
+        assert.match(result.ui.message, /턴사냥 완료/);
+        assert.equal(result.hunt_turns, 1);
+        assert.equal(result.attached, false);
+        assert.equal(value.stage, "inn");
+        assert.equal(value.mp, 100);
+        assert.ok(value.recovered_at >= at);
+
+        ordered(value.history.map((item) => item.name), [
+            "double",
+            "portal_click",
+            "land_click",
+            "step_click",
+            "ats_on",
+            "tele",
+            "mp_low",
+            "inn_key",
+            "recovered"
+        ]);
+
+        assert.equal(keys(value, "F10").length, 1);
+
+        check_inputs(value);
+        await no_more_inputs(600);
+    });
+
+    await run_case("b", async () => {
+        await combat();
+
+        const at = await trigger("hp");
+
+        const value = await wait_game(
+            (item) => keys(item, "F10").some((key) => key.at >= at),
+            "HP 부족 뒤 여관열쇠",
+            2000
+        );
+
+        const key = keys(value, "F10").find((item) => item.at >= at);
+        const elapsed = key.at - at;
+
+        assert.ok(elapsed >= 0 && elapsed <= 1000,
+            `HP 귀환에 ${elapsed}ms 걸렸습니다.`);
+
+        assert.equal(key.zone, "COMBAT");
+
+        console.log(`HP 귀환 ${elapsed}ms`);
+
+        await stop_if_running();
+        await no_more_inputs(500);
+    });
+
+    await run_case("c", async () => {
+        await combat();
+
+        const at = await trigger("death");
+        const result = await stopped(12000);
+        const value = await game();
+
+        assert.equal(result.halt?.kind, "auto");
+        assert.notEqual(result.halt?.completed, true);
+        assert.equal(result.ui.title, "자동으로 멈춤");
+        assert.match(result.ui.message, /사망|죽|부활/);
+
+        assert.equal(
+            downs(value).filter((item) => item.at > at).length,
+            0,
+            "사망창 뒤 입력이 전달되었습니다."
+        );
+
+        await no_more_inputs();
+    });
+
+    await run_case("d", async () => {
+        await start("missing");
+
+        const result = await stopped(25000);
+        const value = await game();
+
+        assert.equal(result.halt?.kind, "auto");
+        assert.notEqual(result.halt?.completed, true);
+        assert.match(result.ui.message, /축순|주문서|기억|목록/);
+
+        assert.ok(keys(value, "F6").length >= 1);
+        assert.equal(value.stage, "inn");
+
+        assert.equal(downs(value).some((item) =>
+            item.type === "mousedown"
+        ), false, "축순이 없는데 클릭했습니다.");
+
+        assert.equal(value.history.some((item) =>
+            item.name === "book"
+        ), false);
+
+        assert.equal(keys(value, "KeyG").length, 0);
+        assert.equal(keys(value, "F11").length, 0);
+
+        await no_more_inputs(600);
+    });
+
+    await run_case("e", async () => {
+        await start("frozen");
+
+        const before = await game();
+        const result = await stopped(75000);
+        const after = await game();
+
+        assert.ok(after.frames > before.frames + 5,
+            "같은 그림의 새 영상 프레임이 들어오지 않았습니다.");
+
+        assert.ok(downs(after).length > 0);
+        assert.equal(result.halt?.kind, "auto");
+        assert.notEqual(result.halt?.completed, true);
+        assert.match(result.ui.message, /화면이 바뀌지 않아/);
+        assert.equal(result.stream.stalled, false);
+
+        await no_more_inputs(600);
+    });
+
+    await run_case("f", async () => {
+        await combat();
+
+        const supported = await worker.evaluate(
+            `typeof chrome.commands.onCommand.dispatch === "function"`
+        );
+
+        const at = supported
+            ? await worker.evaluate(`(() => {
+                const at = Date.now();
+                chrome.commands.onCommand.dispatch("stop-manager");
+                return at;
+            })()`)
+            : await panel.evaluate(`(() => {
+                const at = Date.now();
+                document.getElementById("stop").click();
+                return at;
+            })()`);
+
+        const result = await stopped(4000);
+        const value = await game();
+
+        assert.equal(result.halt?.kind, "emergency");
+        assert.equal(result.ui.title, "긴급 정지됨");
+
+        assert.equal(downs(value).some((item) =>
+            item.at > Math.max(at, result.halt.at)
+        ), false);
+
+        await no_more_inputs(1500);
+    });
+
+    await run_case("g", async () => {
+        await combat();
+
+        const at = await trigger("normal");
+
+        const value = await wait_game(
+            (item) => keys(item, "F12").some((key) => key.at >= at),
+            "노멀존 3초 뒤 귀환키",
+            6500
+        );
+
+        const key = keys(value, "F12").find((item) => item.at >= at);
+        const elapsed = key.at - at;
+
+        assert.equal(key.zone, "NORMAL");
+        assert.ok(elapsed >= 2900 && elapsed <= 5500,
+            `노멀존 귀환에 ${elapsed}ms 걸렸습니다.`);
+
+        console.log(`노멀존 귀환 ${elapsed}ms`);
+
+        await stop_if_running();
+        await no_more_inputs(500);
+    });
+
+    await run_case("h", async () => {
+        await combat();
+
+        const current = await wait_state(
+            (value) => value.hunting
+                && value.ui.test_disabled
+                && value.ui.click_disabled
+                && value.ui.keys_disabled,
+            "사냥 중 직접 입력 버튼 비활성"
+        );
+
+        assert.equal(current.busy, true);
+
+        const before = await game();
+
+        for (const action of [
+            { action: "test", threshold: 8 },
+            { action: "key", name: "F5", dangerous: true },
+            {
+                action: "click",
+                ratio: { x: 0.11, y: 0.11 },
+                dangerous: true
+            },
+            { action: "focus" },
+            { action: "emulate", enabled: true }
+        ]) {
+            const reply = await command(action);
+
+            assert.equal(reply.ok, false);
+            assert.match(reply.error, /턴사냥 중/);
+            assert.equal(reply.state.hunting, true);
+            assert.equal(reply.state.testing, false);
+        }
+
+        const after = await game();
+        const extra = after.inputs.slice(before.inputs.length);
+
+        assert.equal(extra.some((item) =>
+            item.type === "keydown"
+                && ["F2", "F3", "F5"].includes(item.code)
+        ), false);
+
+        assert.equal(extra.some((item) =>
+            item.type === "mousedown"
+                && Math.abs(item.x - 158) < 5
+                && Math.abs(item.y - 119) < 5
+        ), false);
+
+        await stop_if_running();
+        await no_more_inputs(700);
+    });
+}
+
+async function print_failure(error) {
+    if (remaining() > 500) {
+        try {
+            await game();
+        } catch {
+            // 마지막으로 읽은 상태를 사용한다.
+        }
+
+        try {
+            await state();
+        } catch {
+            // 마지막으로 읽은 상태를 사용한다.
+        }
+    }
+
+    console.error(JSON.stringify({
+        case: active_case,
+        error: error instanceof Error ? error.message : String(error),
+        elapsed_ms: Date.now() - STARTED,
+        document_count,
+        navigation_count,
+        passed: [...passed],
+        game: last_game,
+        extension: last_state ? {
+            state: last_state.state,
+            attached: last_state.attached,
+            hunting: last_state.hunting,
+            hunt_status: last_state.hunt_status,
+            hunt_turns: last_state.hunt_turns,
+            reason: last_state.reason,
+            halt: last_state.halt,
+            reading: last_state.reading,
+            stream: last_state.stream,
+            stats: last_state.stats,
+            ui: last_state.ui,
+            logs: last_state.logs
+        } : null
+    }, null, 4));
+
+    for (const [id, title] of CASES) {
+        if (!passed.has(id) && id !== active_case) {
+            console.error(`[미실행] ${id} ${title}`);
+        }
+    }
+}
+
+async function cleanup() {
+    if (cleanup_task) {
+        return cleanup_task;
+    }
+
+    cleaning = true;
+
+    cleanup_task = (async () => {
+        for (const connection of [...connections]) {
+            connection.close();
+        }
+
+        if (browser?.pid && browser.exitCode === null
+            && browser.signalCode === null) {
+            if (process.platform === "win32") {
+                const result = spawnSync(
+                    "taskkill.exe",
+                    ["/PID", String(browser.pid), "/T", "/F"],
+                    {
+                        windowsHide: true,
+                        stdio: "ignore",
+                        timeout: 2000,
+                        shell: false
+                    }
+                );
+
+                if (result.error || result.status !== 0) {
+                    browser.kill();
+                }
+            } else {
+                browser.kill("SIGKILL");
+            }
+        }
+
+        if (browser && browser.exitCode === null) {
+            await Promise.race([
+                new Promise((resolve_exit) => {
+                    browser.once("exit", resolve_exit);
+                }),
+                delay(500)
+            ]);
+        }
+
+        if (!profile) {
+            return;
+        }
+
+        const absolute = resolve(profile);
+        const parent = resolve(profile_parent);
+        const name = basename(absolute);
+
+        if (dirname(absolute) !== parent
+            || !name.startsWith(PROFILE_PREFIX)
+            || name.length <= PROFILE_PREFIX.length
+            || absolute === parent) {
+            throw new Error("임시 시험 폴더 경로 확인 실패");
+        }
+
+        const actual = await realpath(absolute).catch(() => null);
+
+        if (actual !== null) {
+            if (resolve(actual) !== absolute) {
+                throw new Error("임시 시험 폴더 경로가 바뀌었습니다.");
+            }
+
+            await rm(absolute, {
+                recursive: true,
+                force: true,
+                maxRetries: 3,
+                retryDelay: 100
+            });
+        }
+    })();
+
+    return cleanup_task;
+}
+
+const watchdog = setTimeout(() => {
+    process.exitCode = 1;
+
+    void print_failure(new Error("전체 시험 235초 제한 초과"))
+        .finally(() => cleanup())
+        .finally(() => process.exit(1));
+}, TOTAL_MS);
+
+const hard_timeout = setTimeout(() => {
+    console.error("[실패] 전체 4분 제한 초과");
+    process.exit(1);
+}, 240000);
+
+async function interrupted() {
+    try {
+        await cleanup();
+    } finally {
+        process.exit(1);
+    }
+}
+
+process.once("SIGINT", () => void interrupted());
+process.once("SIGTERM", () => void interrupted());
+
+try {
+    await run();
+
+    assert.equal(passed.size, CASES.length);
+
+    console.log(
+        `턴사냥 전체 ${passed.size}개 통과 · ${Date.now() - STARTED}ms`
+    );
+} catch (error) {
+    process.exitCode = 1;
+    await print_failure(error);
+} finally {
+    clearTimeout(watchdog);
+
+    try {
+        await cleanup();
+    } catch (error) {
+        process.exitCode = 1;
+        console.error(
+            "[실패] 시험 환경 정리",
+            error instanceof Error ? error.message : String(error)
+        );
+    }
+
+    clearTimeout(hard_timeout);
+}

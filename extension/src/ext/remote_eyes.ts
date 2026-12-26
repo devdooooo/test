@@ -316,19 +316,27 @@ export class RemoteEyes implements Eyes {
 
     private ask<T>(
         make: (id: number) => SceneAsk,
-        decode: (value: unknown) => T
+        decode: (value: unknown) => T,
+        timeout = REQUEST_MS
     ): Promise<T> {
         if (this.closed) {
             return Promise.reject(new Error("화면 읽기 연결이 끊어졌습니다."));
         }
 
+        if (!Number.isFinite(timeout) || timeout <= 0) {
+            return Promise.reject(new Error("화면 판독 시간이 지났습니다."));
+        }
+
         const id = ++request_id;
+        const limit = Math.min(REQUEST_MS, timeout);
 
         return new Promise<T>((resolve, reject) => {
             const timer = setTimeout(() => {
                 this.pending.delete(id);
-                reject(new Error("화면 판독 응답이 3초를 넘었습니다."));
-            }, REQUEST_MS);
+                reject(new Error(limit === REQUEST_MS
+                    ? "화면 판독 응답이 3초를 넘었습니다."
+                    : "사냥 화면 판독 시간이 지났습니다."));
+            }, limit);
 
             this.pending.set(id, {
                 timer,
@@ -352,7 +360,7 @@ export class RemoteEyes implements Eyes {
         });
     }
 
-    find(name: ImageName): Promise<Hit[]> {
+    find(name: ImageName, timeout = REQUEST_MS): Promise<Hit[]> {
         return this.ask(
             (id) => ({ action: "ask", id, kind: "find", name }),
             (value) => {
@@ -361,13 +369,15 @@ export class RemoteEyes implements Eyes {
                 }
 
                 return value;
-            }
+            },
+            timeout
         );
     }
 
     portal(
         previous: boolean,
-        avoid: readonly Point[]
+        avoid: readonly Point[],
+        timeout = REQUEST_MS
     ): Promise<PortalView | null> {
         return this.ask(
             (id) => ({
@@ -383,11 +393,12 @@ export class RemoteEyes implements Eyes {
                 }
 
                 return value;
-            }
+            },
+            timeout
         );
     }
 
-    equip(): Promise<1 | 2 | null> {
+    equip(timeout = REQUEST_MS): Promise<1 | 2 | null> {
         return this.ask(
             (id) => ({ action: "ask", id, kind: "equip" }),
             (value) => {
@@ -396,11 +407,12 @@ export class RemoteEyes implements Eyes {
                 }
 
                 return value;
-            }
+            },
+            timeout
         );
     }
 
-    lines(): Promise<MenuLine[]> {
+    lines(timeout = REQUEST_MS): Promise<MenuLine[]> {
         return this.ask(
             (id) => ({ action: "ask", id, kind: "lines" }),
             (value) => {
@@ -409,11 +421,12 @@ export class RemoteEyes implements Eyes {
                 }
 
                 return value;
-            }
+            },
+            timeout
         );
     }
 
-    thumb(): Promise<Uint8Array | null> {
+    thumb(timeout = REQUEST_MS): Promise<Uint8Array | null> {
         return this.ask(
             (id) => ({ action: "ask", id, kind: "thumb" }),
             (value) => {
@@ -438,7 +451,8 @@ export class RemoteEyes implements Eyes {
                 }
 
                 return result;
-            }
+            },
+            timeout
         );
     }
 }

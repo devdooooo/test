@@ -1428,3 +1428,38 @@ test("순간이동 위험 조건과 최대 간격은 0으로 끌 수 있다", ()
     assert.equal(checked.settings.tele_drop, 0);
     assert.equal(checked.settings.tele_max_sec, 0);
 });
+
+test("숫자가 바뀌는 순간 1초쯤 못 읽어도 그대로 이어 간다", async () => {
+    const plain = new FakeGame();
+    assert.equal((await plain.cycle().run()).ok, true);
+
+    const game = new FakeGame();
+    let blinks = 0;
+    let saved: { hp: number | null; mp: number | null } | null = null;
+
+    // 5초마다 1초씩 HP와 MP를 못 읽는다.
+    game.on_tick = (g) => {
+        const blind = g.clock.now() % 5000 >= 1000 && g.clock.now() % 5000 < 2000;
+
+        if (blind && saved === null) {
+            saved = { hp: g.r.hp, mp: g.r.mp };
+            blinks++;
+        }
+
+        if (blind) {
+            g.r.hp = null;
+            g.r.mp = null;
+        } else if (saved !== null) {
+            g.r.hp = saved.hp;
+            g.r.mp = saved.mp;
+            saved = null;
+        }
+    };
+
+    const result = await game.cycle().run();
+
+    assert.ok(blinks > 0);
+    assert.equal(result.ok, true, result.message);
+    assert.equal(game.count("F12"), 0);
+    assert.equal(game.count("F10"), plain.count("F10"));
+});

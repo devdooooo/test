@@ -1,0 +1,666 @@
+import { readFile } from "node:fs/promises";
+
+const GRAY = [
+    "bookmark", "opt_land", "opt_abyss", "opt_step",
+    "portal_title", "lbl_a", "lbl_b", "menu_restart", "menu_cancel"
+];
+
+const COLOR = [
+    "zone_safe", "zone_combat_c", "equip1", "equip2"
+];
+
+function decode(bytes) {
+    let offset = 0;
+
+    function token() {
+        while (offset < bytes.length) {
+            if (bytes[offset] === 35) {
+                while (offset < bytes.length && bytes[offset] !== 10) {
+                    offset++;
+                }
+            } else if (bytes[offset] <= 32) {
+                offset++;
+            } else {
+                break;
+            }
+        }
+
+        const start = offset;
+
+        while (offset < bytes.length && bytes[offset] > 32) {
+            offset++;
+        }
+
+        return bytes.subarray(start, offset).toString("ascii");
+    }
+
+    const kind = token();
+    const width = Number(token());
+    const height = Number(token());
+    const depth = Number(token());
+    const channels = kind === "P5" ? 1 : kind === "P6" ? 3 : 0;
+
+    if (bytes[offset] === 13 && bytes[offset + 1] === 10) {
+        offset++;
+    }
+
+    offset++;
+
+    if (!channels || depth !== 255
+        || !Number.isSafeInteger(width) || width <= 0
+        || !Number.isSafeInteger(height) || height <= 0
+        || bytes.length - offset !== width * height * channels) {
+        throw new Error("시험용 그림 형식을 확인해 주세요.");
+    }
+
+    return {
+        width,
+        height,
+        channels,
+        data: bytes.subarray(offset).toString("base64")
+    };
+}
+
+export async function load_templates() {
+    const templates = {};
+
+    for (const name of [...GRAY, ...COLOR]) {
+        const suffix = COLOR.includes(name) ? "ppm" : "pgm";
+        const url = new URL(
+            `../static/reader/tpl/${name}.${suffix}`,
+            import.meta.url
+        );
+
+        templates[name] = decode(await readFile(url));
+    }
+
+    return templates;
+}
+
+function install_game(templates, token) {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1440;
+    canvas.height = 1080;
+
+    const context = canvas.getContext("2d", { alpha: false });
+    const video = document.querySelector("video");
+
+    context.imageSmoothingEnabled = false;
+
+    const pictures = {};
+
+    for (const [name, template] of Object.entries(templates)) {
+        const bytes = Uint8Array.from(
+            atob(template.data),
+            (character) => character.charCodeAt(0)
+        );
+
+        const picture = document.createElement("canvas");
+        picture.width = template.width;
+        picture.height = template.height;
+
+        const drawing = picture.getContext("2d");
+        const image = drawing.createImageData(picture.width, picture.height);
+
+        for (let i = 0; i < picture.width * picture.height; i++) {
+            const p = i * template.channels;
+            const q = i * 4;
+
+            if (template.channels === 3) {
+                image.data[q] = bytes[p];
+                image.data[q + 1] = bytes[p + 1];
+                image.data[q + 2] = bytes[p + 2];
+            } else {
+                const value = bytes[p];
+                const yellow = ["opt_land", "opt_step"].includes(name);
+
+                image.data[q] = value;
+                image.data[q + 1] = yellow ? Math.round(value * 0.94) : value;
+                image.data[q + 2] = yellow ? Math.round(value * 0.72) : value;
+            }
+
+            image.data[q + 3] = 255;
+        }
+
+        drawing.putImageData(image, 0, 0);
+        pictures[name] = picture;
+    }
+
+    const pattern = document.createElement("canvas");
+    pattern.width = 1440;
+    pattern.height = 1080;
+
+    const pattern_context = pattern.getContext("2d");
+    const pixels = pattern_context.createImageData(1440, 1080);
+    let seed = 123456;
+
+    for (let i = 0; i < pixels.data.length; i += 4) {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+
+        const value = 18 + (seed >>> 28);
+
+        pixels.data[i] = value;
+        pixels.data[i + 1] = value;
+        pixels.data[i + 2] = value;
+        pixels.data[i + 3] = 255;
+    }
+
+    pattern_context.putImageData(pixels, 0, 0);
+
+    const positions = {
+        bookmark: [73, 121],
+        portal_title: [61, 90],
+        opt_land: [61, 321],
+        opt_step: [61, 501],
+        menu_restart: [590, 360],
+        menu_cancel: [590, 460]
+    };
+
+    let state;
+    let draw_count = 0;
+
+    function fill(x, y, width, height, color) {
+        context.fillStyle = color;
+        context.fillRect(x, y, width, height);
+    }
+
+    function paste(name, x, y, scale = 1) {
+        const picture = pictures[name];
+
+        context.drawImage(
+            picture,
+            x,
+            y,
+            picture.width * scale,
+            picture.height * scale
+        );
+    }
+
+    function option(name) {
+        const [x, y] = positions[name];
+        paste(name, x, y);
+    }
+
+    function inside(name, x, y) {
+        const [left, top] = positions[name];
+        const picture = pictures[name];
+
+        return x >= left - 5 && x < left + picture.width + 5
+            && y >= top - 5 && y < top + picture.height + 5;
+    }
+
+    function mark(name) {
+        state.history.push({
+            name,
+            at: Date.now(),
+            zone: state.zone,
+            stage: state.stage
+        });
+    }
+
+    function change(stage, zone) {
+        state.stage = stage;
+        state.zone = zone;
+        state.changed_at = Date.now();
+        state.revision++;
+        mark(stage);
+        draw();
+    }
+
+    function reset(mode) {
+        state = {
+            mode,
+            stage: "inn",
+            zone: "SAFE",
+            hp: 100,
+            mp: 100,
+            ats: false,
+            equip: 1,
+            slot: 1,
+            revision: 0,
+            changed_at: Date.now(),
+            trigger_at: 0,
+            recovered_at: 0,
+            combat_at: 0,
+            tele_count: 0,
+            history: [],
+            inputs: [],
+            unexpected: []
+        };
+
+        mark("inn");
+        draw();
+
+        return snapshot();
+    }
+
+    function snapshot() {
+        return {
+            ...state,
+            draw_count,
+            frames: video.getVideoPlaybackQuality().totalVideoFrames
+        };
+    }
+
+    function trigger(mode) {
+        if (state.stage !== "combat") {
+            throw new Error("전투존에 들어오지 않았습니다.");
+        }
+
+        state.trigger_at = Date.now();
+
+        switch (mode) {
+            case "mp":
+                state.mp = 0;
+                mark("mp_low");
+                break;
+
+            case "hp":
+                state.hp = 20;
+                mark("hp_low");
+                break;
+
+            case "death":
+                state.hp = 0;
+                state.ats = false;
+                state.stage = "death";
+                mark("death");
+                break;
+
+            case "normal":
+                state.zone = "NORMAL";
+                mark("normal");
+                break;
+
+            default:
+                throw new Error("알 수 없는 시험 조건");
+        }
+
+        draw();
+        return state.trigger_at;
+    }
+
+    function draw_zone() {
+        if (state.zone === "NORMAL") {
+            fill(1280, 817, 120, 14, "#f0f0f0");
+            return;
+        }
+
+        const name = state.zone === "SAFE"
+            ? "zone_safe" : "zone_combat_c";
+
+        const picture = pictures[name];
+
+        paste(
+            name,
+            1210 + 2 * Math.floor((115 - picture.width) / 2),
+            796 + 2 * Math.floor((30 - picture.height) / 2),
+            2
+        );
+    }
+
+    function draw_bars() {
+        fill(310, 870, 322, 20, "#131313");
+
+        if (state.hp > 0) {
+            const width = Math.round(312 * state.hp / 100);
+
+            fill(315, 873, width, 12, "#bc292c");
+        } else {
+            fill(312, 873, 318, 4, "#b4b4b4");
+            fill(312, 877, 318, 3, "#888888");
+            fill(312, 880, 318, 3, "#505050");
+            fill(312, 883, 318, 3, "#303030");
+        }
+
+        fill(747, 870, 306, 18, "#101010");
+
+        if (state.mp > 0) {
+            fill(
+                750, 874,
+                Math.round(300 * state.mp / 100),
+                7,
+                "#294c87"
+            );
+        }
+
+        // 空 막대도 단색 화면과 구별한다.
+        fill(750, 882, 300, 4, "#969696");
+
+        context.font = "bold 16px monospace";
+        context.fillStyle = "#ffffff";
+        context.fillText(`${state.hp * 10}/1000`, 430, 910);
+        context.fillText(`${state.mp * 10}/1000`, 850, 910);
+    }
+
+    function draw() {
+        if (!state) {
+            return;
+        }
+
+        draw_count++;
+
+        context.drawImage(pattern, 0, 0);
+
+        const frozen = (state.mode === "frozen" && state.tele_count > 0);
+
+        if (state.stage === "inn" || state.stage === "book") {
+            fill(0, 0, 1440, 790, "#050505");
+            fill(420, 180, 600, 380, "#373048");
+            fill(520, 230, 400, 280, "#57422f");
+        } else {
+            fill(0, 0, 1440, 790, "#314554");
+            fill(120, 120, 1200, 520, "#364c61");
+        }
+
+        if (!frozen) {
+            const x = 240 + (draw_count * 8) % 850;
+            fill(x, 600, 65, 42, "#769a87");
+        }
+
+        if (state.stage === "book") {
+            fill(10, 45, 540, 620, "#202020");
+            option("bookmark");
+        }
+
+        if (state.stage === "portal") {
+            fill(683, 282, 196, 252, "#916eb4");
+            paste("lbl_a", 700, 220);
+            paste("lbl_b", 796, 220);
+        }
+
+        if (state.stage === "dialog" || state.stage === "step") {
+            fill(0, 0, 570, 710, "#191919");
+            option("portal_title");
+
+            if (state.stage === "dialog") {
+                option("opt_land");
+            } else {
+                option("opt_step");
+            }
+        }
+
+        if (state.stage === "combat") {
+            fill(200, 140, 900, 360, "#405942");
+
+            if (!frozen) {
+                const x = 300 + (draw_count * 13) % 650;
+
+                fill(x, 270, 100, 100, "#8e9f6c");
+            }
+        }
+
+        draw_zone();
+        draw_bars();
+
+        paste(`equip${state.equip}`, 1181, 901);
+
+        if (state.ats) {
+            fill(673, 723, 34, 34, "#e4bd46");
+            fill(678, 728, 24, 24, "#dc2823");
+            fill(630, 776, 120, 8, "#cd9b87");
+
+            context.font = "14px monospace";
+            context.fillStyle = "#dc9b72";
+            context.fillText("00:59:59", 653, 799);
+        }
+
+        if (state.stage === "death") {
+            fill(480, 230, 480, 360, "#1c1c1c");
+            option("menu_restart");
+            option("menu_cancel");
+        }
+
+        // 같은 그림도 새 영상 프레임으로 계속 보낸다.
+        if (frozen) {
+            context.drawImage(pattern, 0, 0, 1, 1, 0, 0, 1, 1);
+        }
+
+        window.draw_count = draw_count;
+    }
+
+    function record(event, extra = {}) {
+        const item = {
+            type: event.type,
+            code: event.code ?? "",
+            key: event.key ?? "",
+            alt: event.altKey ?? false,
+            trusted: event.isTrusted,
+            video: event.target === video,
+            at: Date.now(),
+            zone: state.zone,
+            stage: state.stage,
+            ...extra
+        };
+
+        state.inputs.push(item);
+        return item;
+    }
+
+    function return_inn() {
+        state.ats = false;
+        state.mp = 20;
+        state.hp = 100;
+
+        change("inn", "SAFE");
+
+        const current = state;
+
+        setTimeout(() => {
+            if (state !== current || state.stage !== "inn") {
+                return;
+            }
+
+            state.mp = 100;
+            state.recovered_at = Date.now();
+
+            mark("recovered");
+            draw();
+        }, 900);
+    }
+
+    window.addEventListener("keydown", (event) => {
+        event.preventDefault();
+
+        const item = record(event);
+
+        if (event.target !== video || !event.isTrusted) {
+            state.unexpected.push(item);
+            return;
+        }
+
+        if ((state.mode === "frozen" && state.tele_count > 0) || state.stage === "death") {
+            return;
+        }
+
+        switch (event.code) {
+            case "AltLeft":
+            case "AltRight":
+                return;
+
+            case "F1":
+            case "F2":
+            case "F3":
+                state.slot = Number(event.code.slice(1));
+                break;
+
+            case "F6":
+                if (state.mode === "missing") {
+                    mark("no_scroll");
+                    return;
+                }
+
+                if (state.stage === "inn") {
+                    change("book", "SAFE");
+                    return;
+                }
+
+                break;
+
+            case "KeyG":
+                if (event.altKey) {
+                    state.ats = !state.ats;
+                    mark(state.ats ? "ats_on" : "ats_off");
+                }
+
+                break;
+
+            case "F9":
+                state.equip = state.equip === 1 ? 2 : 1;
+                mark(`equip${state.equip}`);
+                break;
+
+            case "F11":
+                if (state.stage === "combat") {
+                    state.tele_count++;
+                    mark("tele");
+                }
+
+                break;
+
+            case "F10":
+                mark("inn_key");
+                return_inn();
+                return;
+
+            case "F12":
+                state.ats = false;
+                mark("home_key");
+                change("town", "SAFE");
+                return;
+
+            case "F7":
+                mark("meditation");
+                break;
+
+            case "Escape":
+                if (state.stage === "dialog" || state.stage === "step") {
+                    change("portal", "NORMAL");
+                    return;
+                }
+
+                break;
+
+            default:
+                state.unexpected.push(item);
+        }
+
+        draw();
+    }, true);
+
+    window.addEventListener("keyup", (event) => {
+        event.preventDefault();
+        record(event);
+    }, true);
+
+    video.addEventListener("mousedown", (event) => {
+        const rect = video.getBoundingClientRect();
+
+        const x = Math.round((event.clientX - rect.left) * 1440 / rect.width);
+        const y = Math.round((event.clientY - rect.top) * 1080 / rect.height);
+
+        record(event, { x, y, count: event.detail });
+
+        video.focus({ preventScroll: true });
+
+        if ((state.mode === "frozen" && state.tele_count > 0) || state.stage === "death") {
+            return;
+        }
+
+        if (state.stage === "book"
+            && inside("bookmark", x, y)
+            && event.detail === 2) {
+            mark("double");
+            change("portal", "NORMAL");
+            return;
+        }
+
+        if (state.stage === "portal"
+            && x >= 683 && x < 879
+            && y >= 282 && y < 534) {
+            mark("portal_click");
+            change("dialog", "NORMAL");
+            return;
+        }
+
+        if (state.stage === "dialog" && inside("opt_land", x, y)) {
+            mark("land_click");
+            change("step", "NORMAL");
+            return;
+        }
+
+        if (state.stage === "step" && inside("opt_step", x, y)) {
+            mark("step_click");
+            state.combat_at = Date.now();
+            change("combat", "COMBAT");
+        }
+    });
+
+    video.addEventListener("mouseup", (event) => {
+        record(event, { count: event.detail });
+    });
+
+    window.test_token = token;
+    window.hunt_game = { reset, snapshot, trigger };
+
+    reset("normal");
+
+    video.srcObject = canvas.captureStream(30);
+    video.play().catch(() => undefined);
+
+    setInterval(draw, 33);
+}
+
+export function fake_html(templates, token) {
+    return `<!doctype html>
+<html lang="ko">
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob:; img-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">
+    <link rel="icon" href="data:,">
+    <title>두두 PC 턴사냥 시험</title>
+    <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background: #101820;
+        }
+
+        video {
+            display: block;
+            width: 960px;
+            height: 720px;
+            object-fit: contain;
+            outline: none;
+        }
+
+        #activity {
+            position: fixed;
+            left: 970px;
+            top: 10px;
+            width: 12px;
+            height: 12px;
+            background: #ffad42;
+            animation: moving 500ms linear infinite alternate;
+        }
+
+        @keyframes moving {
+            from { transform: translateY(0); }
+            to { transform: translateY(100px); }
+        }
+    </style>
+</head>
+<body>
+    <video tabindex="0" muted autoplay playsinline></video>
+    <div id="activity"></div>
+    <script>
+        (${install_game.toString()})(
+            ${JSON.stringify(templates)},
+            ${JSON.stringify(token)}
+        );
+    </script>
+</body>
+</html>`;
+}

@@ -402,7 +402,7 @@ function refresh_buttons(): void {
     threshold.disabled = disabled;
     emulate.disabled = current?.busy === true || pending > 0;
 
-    for (const key of KEYS) {
+    for (const key of KEYS.filter((item) => item.name !== "Escape")) {
         const button = key_buttons.get(key.name);
 
         if (button) {
@@ -630,7 +630,7 @@ async function poll(): Promise<void> {
     }
 }
 
-for (const key of KEYS) {
+for (const key of KEYS.filter((item) => item.name !== "Escape")) {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = key.name;
