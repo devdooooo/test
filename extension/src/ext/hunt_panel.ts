@@ -29,7 +29,6 @@ export function install_hunt_panel(
     const button = element<HTMLButtonElement>("hunt-start");
     const route = element<HTMLSelectElement>("hunt-route");
     const place = element<HTMLSelectElement>("hunt-place");
-    const place_labels = Array.from(place.options, (option) => option.text);
     const hp = element<HTMLInputElement>("hunt-hp");
     const mp = element<HTMLInputElement>("hunt-mp");
     const turns = element<HTMLInputElement>("hunt-turns");
@@ -46,19 +45,6 @@ export function install_hunt_panel(
 
     const shortcuts = install_shortcut_panel(changed, refresh);
 
-    // PC방은 버림받은 자들의 땅 두 곳만 고를 수 있다.
-    function refresh_places(): void {
-        const pc = route.value === "PC";
-
-        for (let i = 0; i < place.options.length; i++) {
-            const option = place.options[i]!;
-            const waiting = pc && Number(option.value) >= 2;
-
-            option.disabled = waiting;
-            option.text = `${place_labels[i] ?? ""}${waiting ? " (준비 중)" : ""}`;
-        }
-    }
-
     function fill(settings: TurnSettings): void {
         base = { ...settings };
         route.value = settings.route;
@@ -66,7 +52,6 @@ export function install_hunt_panel(
         hp.value = String(settings.hp_return);
         mp.value = String(settings.mp_return);
         turns.value = String(settings.turns);
-        refresh_places();
         shortcuts.fill(settings);
         shortcut_error = shortcuts.render(settings);
     }
@@ -100,8 +85,6 @@ export function install_hunt_panel(
         if (!ready || saving || shortcuts.scanning()) {
             return;
         }
-
-        refresh_places();
 
         const current = ++revision;
         const settings = read();

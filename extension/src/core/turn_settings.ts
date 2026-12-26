@@ -1,5 +1,5 @@
 import { find_key } from "./keys.ts";
-import { PC_NO_TALK, PC_SHADOW } from "./pc_route.ts";
+import { PC_BAD_PLACE, PC_NO_TALK } from "./pc_route.ts";
 
 export type TurnRoute = "SCROLL" | "PC";
 export type TurnTab = "F1" | "F2" | "F3";
@@ -211,10 +211,15 @@ export function check_turn_settings(raw: unknown): CheckedTurnSettings {
         settings.mp_full = DEFAULT_TURN_SETTINGS.mp_full;
     }
 
+    if (source.place !== undefined
+        && (typeof source.place !== "number"
+            || !Number.isSafeInteger(source.place)
+            || source.place < 0 || source.place > 4)) {
+        error = PC_BAD_PLACE;
+    }
+
     if (settings.route === "PC") {
-        if (settings.place !== 0 && settings.place !== 1) {
-            error = PC_SHADOW;
-        } else if (settings.talk === NONE) {
+        if (settings.talk === NONE) {
             error = PC_NO_TALK;
         } else if (source.talk !== undefined
             && (typeof source.talk !== "string"

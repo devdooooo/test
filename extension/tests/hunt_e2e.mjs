@@ -36,7 +36,7 @@ const PROFILE_PREFIX = "dudu-hunt-e2e-";
 const TOKEN = randomUUID();
 
 const STARTED = Date.now();
-const TOTAL_MS = 295000;
+const TOTAL_MS = 355000;
 const DEADLINE = STARTED + TOTAL_MS;
 
 const CASES = [
@@ -56,7 +56,9 @@ const CASES = [
     ["m", "축순 칸이 비어도 PC방 출발"],
     ["n", "오라클 흰 줄이면 선택 없이 정지"],
     ["o", "여관열쇠 실패 뒤 방 대여 한 번으로 완료"],
-    ["p", "이미 빌린 방은 대여 확인 없이 완료"]
+    ["p", "이미 빌린 방은 대여 확인 없이 완료"],
+    ["r", "PC방 그림자 신전 2층으로 한 바퀴 완료"],
+    ["s", "PC방 그림자 신전 심연에서 예상 못 한 층 창이면 정지"]
 ];
 
 const connections = new Set();
@@ -701,8 +703,12 @@ async function start(mode = "normal", hunt = true) {
         return;
     }
 
-    const route = ["pc", "pc_empty", "pc_white"].includes(mode)
-        ? "PC" : "SCROLL";
+    const route = [
+        "pc", "pc_empty", "pc_white", "pc_floor2", "pc_abyss_floor"
+    ].includes(mode) ? "PC" : "SCROLL";
+
+    const destination = mode === "pc_floor2" ? "3"
+        : mode === "pc_abyss_floor" ? "4" : "0";
 
     const selected = await panel.evaluate(`(() => {
         const route = document.getElementById("hunt-route");
@@ -710,7 +716,7 @@ async function start(mode = "normal", hunt = true) {
         const inn = document.getElementById("hunt-tab-inn");
 
         route.value = ${JSON.stringify(route)};
-        place.value = "0";
+        place.value = ${JSON.stringify(destination)};
         inn.value = "F2";
 
         route.dispatchEvent(new Event("change", { bubbles: true }));
@@ -727,15 +733,13 @@ async function start(mode = "normal", hunt = true) {
     })()`);
 
     assert.equal(selected.route, route);
-    assert.equal(selected.place, "0");
+    assert.equal(selected.place, destination);
     assert.equal(selected.inn, "F2");
+    assert.equal(selected.shadow.length, 3);
 
     for (const option of selected.shadow) {
-        assert.equal(option.disabled, route === "PC");
-
-        if (route === "PC") {
-            assert.match(option.text, /준비 중/);
-        }
+        assert.equal(option.disabled, false);
+        assert.doesNotMatch(option.text, /준비 중/);
     }
 
     await click("hunt-start");
@@ -1429,6 +1433,110 @@ async function run() {
             await no_more_inputs(400);
         });
     }
+
+    await run_case("r", async () => {
+        await start("pc_floor2");
+
+        const hunting = await wait_game(
+            (value) => value.stage === "combat"
+                && value.ats && value.tele_count >= 1,
+            "PC방 그림자 신전 2층 입장과 순간이동",
+            40000
+        );
+
+        assert.deepEqual(hunting.floor_clicks, [2]);
+        assert.equal(keys(hunting, "F6").length, 0);
+        assert.equal(keys(hunting, "F8").length, 1);
+
+        const floor_inputs = downs(hunting).filter((item) =>
+            item.type === "mousedown" && item.stage === "floor"
+        );
+
+        assert.equal(floor_inputs.length, 1);
+        assert.ok(Math.abs(floor_inputs[0].x - 144) <= 6);
+        assert.ok(Math.abs(floor_inputs[0].y - 364) <= 6);
+
+        const ats = keys(hunting, "KeyG")[0];
+
+        assert.ok(ats);
+        assert.equal(ats.stage, "combat");
+        assert.ok(ats.at - hunting.combat_at >= 1100);
+
+        ordered(hunting.history.map((item) => item.name), [
+            "talk_key",
+            "talk_click",
+            "oracle",
+            "oracle_click",
+            "oracle_dialog",
+            "ora_shadow",
+            "floor",
+            "floor_2",
+            "combat",
+            "ats_on",
+            "tele"
+        ]);
+
+        await trigger("mp");
+
+        const result = await stopped(20000);
+        const value = await game();
+
+        assert.equal(result.halt?.completed, true);
+        assert.equal(result.ui.title, "턴사냥 완료");
+        assert.equal(result.hunt_turns, 1);
+        assert.equal(result.attached, false);
+        assert.equal(value.stage, "inn");
+        assert.equal(value.mp, 100);
+        assert.deepEqual(value.floor_clicks, [2]);
+        assert.equal(keys(value, "F10").length, 1);
+        assert.equal(keys(value, "F12").length, 0);
+
+        ordered(value.history.map((item) => item.name), [
+            "floor_2", "combat", "ats_on", "tele",
+            "mp_low", "inn_key", "inn", "recovered"
+        ]);
+
+        check_inputs(value);
+        await no_more_inputs(400);
+    });
+
+    await run_case("s", async () => {
+        await start("pc_abyss_floor");
+
+        const result = await stopped(35000);
+        const value = await game();
+
+        assert.equal(result.halt?.kind, "auto");
+        assert.notEqual(result.halt?.completed, true);
+        assert.equal(result.attached, false);
+        assert.match(result.ui.message, /그림자 신전 심연.*예상하지 못한 층 선택 창/);
+
+        ordered(value.history.map((item) => item.name), [
+            "oracle_click",
+            "oracle_dialog",
+            "ora_shadow_abyss",
+            "floor",
+            "floor_closed",
+            "oracle"
+        ]);
+
+        assert.deepEqual(value.floor_clicks, []);
+        assert.equal(value.stage, "oracle");
+        assert.equal(value.tele_count, 0);
+        assert.equal(keys(value, "F6").length, 0);
+        assert.equal(keys(value, "F8").length, 1);
+        assert.equal(keys(value, "F10").length, 0);
+        assert.equal(keys(value, "F11").length, 0);
+        assert.equal(keys(value, "F12").length, 0);
+        assert.equal(keys(value, "KeyG").length, 0);
+
+        assert.equal(downs(value).some((item) =>
+            item.stage === "floor" && item.type === "mousedown"
+        ), false);
+
+        check_inputs(value);
+        await no_more_inputs(500);
+    });
 }
 
 async function print_failure(error) {
@@ -1557,15 +1665,15 @@ async function cleanup() {
 const watchdog = setTimeout(() => {
     process.exitCode = 1;
 
-    void print_failure(new Error("전체 시험 295초 제한 초과"))
+    void print_failure(new Error("전체 시험 355초 제한 초과"))
         .finally(() => cleanup())
         .finally(() => process.exit(1));
 }, TOTAL_MS);
 
 const hard_timeout = setTimeout(() => {
-    console.error("[실패] 전체 300초 제한 초과");
+    console.error("[실패] 전체 360초 제한 초과");
     process.exit(1);
-}, 300000);
+}, 360000);
 
 async function interrupted() {
     try {

@@ -7,8 +7,41 @@ export const PC_NORMAL_START =
 export const PC_NORMAL_ARRIVAL =
     "PC방 이동 후 노멀존에 도착했어요";
 
-export const PC_SHADOW =
-    "PC방 그림자 신전은 준비 중이에요. 버림받은 자들의 땅을 골라 주세요";
+export const PC_BAD_PLACE = "사냥터를 확인해 주세요";
+
+const PC_PLACES = [
+    {
+        image: "ora_land",
+        label: "버림받은 자들의 땅",
+        floor: 0
+    },
+    {
+        image: "ora_abyss",
+        label: "버림받은 자들의 땅:심연",
+        floor: 0
+    },
+    {
+        image: "ora_shadow",
+        label: "그림자 신전 1층",
+        floor: 1
+    },
+    {
+        image: "ora_shadow",
+        label: "그림자 신전 2층",
+        floor: 2
+    },
+    {
+        image: "ora_shadow_abyss",
+        label: "그림자 신전 심연",
+        floor: 0
+    }
+] as const;
+
+type PcDestination = typeof PC_PLACES[number]["image"];
+type PcFloor = 0 | 1 | 2;
+
+// 층 선택 오류는 마을에서 창만 닫고 멈춘다.
+export class PcFloorFailure extends Error {}
 
 export const PC_NO_TALK =
     "PC방 이동에 사용할 말하는 두루마리 키를 정해 주세요";
@@ -177,20 +210,23 @@ export class TalkRoute<T extends TalkRouteOptions = TalkRouteOptions> {
 }
 
 export class PcRoute extends TalkRoute<PcRouteOptions> {
-    private readonly destination: "ora_land" | "ora_abyss";
+    private readonly destination: PcDestination;
     private readonly label: string;
+    private readonly floor: PcFloor;
+    private floor_taps = 0;
 
     constructor(options: PcRouteOptions) {
         super(options);
 
-        if (options.place !== 0 && options.place !== 1) {
-            throw new PcRouteFailure(PC_SHADOW);
+        const place = PC_PLACES[options.place];
+
+        if (!Number.isSafeInteger(options.place) || !place) {
+            throw new PcRouteFailure(PC_BAD_PLACE);
         }
 
-        this.destination = options.place === 1 ? "ora_abyss" : "ora_land";
-        this.label = options.place === 1
-            ? "버림받은 자들의 땅:심연"
-            : "버림받은 자들의 땅";
+        this.destination = place.image;
+        this.label = place.label;
+        this.floor = place.floor;
     }
 
     private async reach_oracle(): Promise<boolean> {
@@ -266,11 +302,119 @@ export class PcRoute extends TalkRoute<PcRouteOptions> {
         return null;
     }
 
+    private async floor_failure(message: string): Promise<never> {
+        this.options.log(message);
+        this.options.check();
+        await this.options.close();
+        this.options.check();
+        throw new PcFloorFailure(message);
+    }
+
+    private async floor_row(floor: 1 | 2): Promise<Hit | null> {
+        if (!await this.hit("ora_floor_ask")) {
+            return null;
+        }
+
+        const rows = (await this.find("ora_floor_row"))
+            .sort((a, b) => a.y - b.y);
+
+        if (rows.length !== 2) {
+            this.options.log(`층 선택 줄이 ${rows.length}개라서 다시 봐요`);
+            return null;
+        }
+
+        const first = rows[0]!;
+        const second = rows[1]!;
+
+        // 같은 줄에서 중복 검출된 두 후보는 층 두 개로 세지 않는다.
+        if (second.y - first.y < Math.min(first.height, second.height) / 2) {
+            return null;
+        }
+
+        const row = rows[floor - 1]!;
+
+        if (!row.yellow) {
+            return this.floor_failure(
+                `그림자 신전 ${floor}층을 고를 수 없어요. 레벨이나 이용 시간을 확인해 주세요`
+            );
+        }
+
+        function best(hits: Hit[]): number {
+            let score = 0;
+
+            for (const item of hits) {
+                if (Math.abs(item.y - row.y) < row.height / 2
+                    && item.x > row.x && item.score >= 0.60) {
+                    score = Math.max(score, item.score);
+                }
+            }
+
+            return score;
+        }
+
+        const one = best(await this.find("ora_fl1"));
+        const two = best(await this.find("ora_fl2"));
+        const ok = floor === 1 ? one > two : two > one;
+
+        this.options.log(
+            `층 선택 ${floor}층 · 1층 ${one.toFixed(2)} / 2층 ${two.toFixed(2)}`
+            + (ok ? " · 일치" : " · 다시 확인")
+        );
+
+        return ok ? row : null;
+    }
+
+    private async tap_floor(floor: 1 | 2, end: number): Promise<boolean> {
+        const o = this.options;
+        const first = await this.floor_row(floor);
+
+        if (!first) {
+            return false;
+        }
+
+        // 첫 판독이 끝난 뒤 들어온 새 화면에서 줄 순서와 숫자를 다시 본다.
+        const sequence = (await o.read()).sequence;
+        let latest = await o.read();
+
+        while (latest.sequence <= sequence && o.now() < end) {
+            latest = await o.pause(50);
+        }
+
+        if (latest.sequence <= sequence || o.now() >= end) {
+            return false;
+        }
+
+        const fresh = await this.floor_row(floor);
+
+        if (!fresh || Math.abs(first.x - fresh.x) > 5
+            || Math.abs(first.y - fresh.y) > 5
+            || o.now() >= end) {
+            return false;
+        }
+
+        if (!await this.hit("ora_floor_ask") || o.now() >= end) {
+            return false;
+        }
+
+        o.check();
+        this.floor_taps++;
+        o.log(`그림자 신전 ${floor}층 누름 ${this.floor_taps}/3`);
+        o.check();
+
+        await o.click(fresh);
+        o.check();
+
+        return true;
+    }
+
     private async moved(after: number): Promise<boolean> {
-        const end = this.options.now() + 10000;
+        let end = this.options.now() + 10000;
         let last_sequence = after;
         let absent = 0;
         let last_step = -Infinity;
+        let last_floor = -Infinity;
+        let floor_selected = this.floor === 0;
+        let floor_seen = false;
 
         while (this.options.now() < end) {
             const r = await this.options.read();
@@ -281,6 +425,49 @@ export class PcRoute extends TalkRoute<PcRouteOptions> {
             }
 
             last_sequence = r.sequence;
+
+            // 층 창은 오라클 이름표와 대화창을 가릴 수 있다.
+            if (await this.hit("ora_floor_ask")) {
+                absent = 0;
+                floor_seen = true;
+
+                if (this.floor === 0) {
+                    return this.floor_failure(
+                        `PC방 ${this.label}에서 예상하지 못한 층 선택 창이 나와 멈췄어요`
+                    );
+                }
+
+                if (this.options.now() - last_floor < 1200) {
+                    await this.options.pause(100);
+                    continue;
+                }
+
+                if (this.floor_taps >= 3) {
+                    return this.floor_failure(
+                        `그림자 신전 ${this.floor}층을 3번 눌렀지만 이동하지 못했어요`
+                    );
+                }
+
+                this.options.status(`PC방 · ${this.label} 선택`);
+
+                if (await this.tap_floor(this.floor, end)) {
+                    floor_selected = true;
+                    last_floor = this.options.now();
+                    end = last_floor + 10000;
+                    last_sequence = (await this.options.read()).sequence;
+                } else {
+                    await this.options.pause(250);
+                }
+
+                continue;
+            }
+
+            // 1층과 2층은 반드시 층 선택을 거쳐야 한다.
+            if (!floor_selected) {
+                absent = 0;
+                await this.options.pause(100);
+                continue;
+            }
 
             if (r.place === "LAND") {
                 if (r.zone === "NORMAL") {
@@ -306,6 +493,13 @@ export class PcRoute extends TalkRoute<PcRouteOptions> {
 
             const npc = await this.hit("ora_npc");
             const title = await this.hit("ora_title");
+
+            if (await this.hit("ora_floor_ask")) {
+                absent = 0;
+                await this.options.pause(50);
+                continue;
+            }
+
             const latest = await this.options.read();
 
             if (latest.place === "LAND") {
@@ -333,6 +527,12 @@ export class PcRoute extends TalkRoute<PcRouteOptions> {
             last_sequence = Math.max(last_sequence, latest.sequence);
 
             await this.options.pause(100);
+        }
+
+        if (this.floor !== 0 && !floor_selected) {
+            this.options.log(floor_seen
+                ? `그림자 신전 ${this.floor}층의 두 줄과 숫자를 확인하지 못했어요`
+                : "층 선택 창을 찾지 못했어요");
         }
 
         return false;
@@ -385,7 +585,14 @@ export class PcRoute extends TalkRoute<PcRouteOptions> {
             await this.options.click(fresh);
 
             if (!await this.moved(before.sequence)) {
-                why = "오라클 앞에서 이동하지 못했어요";
+                why = this.floor === 0
+                    ? "오라클 앞에서 이동하지 못했어요"
+                    : `층 선택 창에서 ${this.floor}층으로 이동하지 못했어요`;
+
+                if (this.floor !== 0 && this.floor_taps >= 3) {
+                    await this.floor_failure(why);
+                }
+
                 await this.options.close();
                 continue;
             }

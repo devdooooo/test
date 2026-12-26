@@ -1348,7 +1348,7 @@ test("설정 기본값과 범위를 검사한다", () => {
         rest_max_min: 0
     });
 
-    assert.equal(checked.error, null);
+    assert.equal(checked.error, "사냥터를 확인해 주세요");
 
     assert.deepEqual(checked.settings, {
         ...DEFAULT_TURN_SETTINGS,

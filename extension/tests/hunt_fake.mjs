@@ -4,6 +4,8 @@ const GRAY = [
     "bookmark", "opt_land", "opt_abyss", "opt_step",
     "portal_title", "lbl_a", "lbl_b", "menu_restart", "menu_cancel",
     "talk_inn", "ora_npc", "ora_title", "ora_land", "ora_abyss",
+    "ora_shadow", "ora_shadow_abyss", "ora_floor_ask",
+    "ora_floor_row", "ora_fl1", "ora_fl2",
     "innkeeper", "rent", "already", "qty_ok", "rented", "enter_room"
 ];
 
@@ -121,7 +123,9 @@ function install_game(templates, token) {
             } else {
                 const value = bytes[p];
                 const yellow = [
-                    "opt_land", "opt_step", "ora_land", "ora_abyss"
+                    "opt_land", "opt_step", "ora_land", "ora_abyss",
+                    "ora_shadow", "ora_shadow_abyss",
+                    "ora_floor_row", "ora_fl1", "ora_fl2"
                 ].includes(name);
 
                 image.data[q] = value;
@@ -170,6 +174,12 @@ function install_game(templates, token) {
         ora_land: [61, 321],
         ora_white: [61, 321],
         ora_abyss: [61, 371],
+        ora_shadow: [61, 421],
+        ora_shadow_abyss: [61, 471],
+        ora_floor_ask: [61, 151],
+        ora_floor_row: [81, 301],
+        ora_fl1: [221, 301],
+        ora_fl2: [221, 351],
         innkeeper: [801, 301],
         rent: [61, 321],
         already: [61, 241],
@@ -248,7 +258,11 @@ function install_game(templates, token) {
             tele_remaining: mode === "spell" ? null
                 : mode === "two_tele" ? 2 : 14,
             scroll_remaining: mode === "pc_empty" ? 0 : 28,
-            pc: ["pc", "pc_empty", "pc_white"].includes(mode),
+            pc: [
+                "pc", "pc_empty", "pc_white",
+                "pc_floor2", "pc_abyss_floor"
+            ].includes(mode),
+            floor_clicks: [],
             rent_mode: ["rent", "already"].includes(mode),
             has_key: !["rent", "already"].includes(mode),
             owned: mode === "already",
@@ -474,7 +488,19 @@ function install_game(templates, token) {
                 option("ora_title");
                 option(state.mode === "pc_white" ? "ora_white" : "ora_land");
                 option("ora_abyss");
+                option("ora_shadow");
+                option("ora_shadow_abyss");
             }
+        }
+
+        if (state.stage === "floor") {
+            // NPC와 제목이 안 보여도 층 창 자체로 입장을 막아야 한다.
+            fill(0, 0, 570, 710, "#191919");
+            option("ora_floor_ask");
+            paste("ora_floor_row", 81, 301);
+            paste("ora_floor_row", 81, 351);
+            option("ora_fl1");
+            option("ora_fl2");
         }
 
         if (["outside", "keeper_dialog", "quantity",
@@ -738,7 +764,11 @@ function install_game(templates, token) {
                     return;
                 }
 
-                if (state.stage === "oracle_dialog") {
+                if (state.stage === "oracle_dialog" || state.stage === "floor") {
+                    if (state.stage === "floor") {
+                        mark("floor_closed");
+                    }
+
                     change("oracle", "COMBAT");
                     return;
                 }
@@ -811,7 +841,40 @@ function install_game(templates, token) {
             return;
         }
 
+        if (state.stage === "floor") {
+            const floor = Math.abs(x - 144) <= 6
+                ? Math.abs(y - 314) <= 6 ? 1
+                    : Math.abs(y - 364) <= 6 ? 2 : 0
+                : 0;
+
+            state.floor_clicks.push(floor);
+
+            if (floor !== 2 || state.mode !== "pc_floor2") {
+                state.unexpected.push(state.inputs.at(-1));
+                return;
+            }
+
+            mark("floor_2");
+            state.combat_at = Date.now();
+            change("combat", "COMBAT");
+            return;
+        }
+
         if (state.stage === "oracle_dialog") {
+            if (state.mode === "pc_floor2" || state.mode === "pc_abyss_floor") {
+                const name = state.mode === "pc_floor2"
+                    ? "ora_shadow" : "ora_shadow_abyss";
+
+                if (!inside(name, x, y)) {
+                    state.unexpected.push(state.inputs.at(-1));
+                    return;
+                }
+
+                mark(name);
+                change("floor", "COMBAT");
+                return;
+            }
+
             if (state.mode === "pc_white" || !inside("ora_land", x, y)) {
                 state.unexpected.push(state.inputs.at(-1));
                 return;

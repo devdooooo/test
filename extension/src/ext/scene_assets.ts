@@ -17,6 +17,12 @@ import ora_npc from "../../static/reader/tpl/ora_npc.pgm";
 import ora_title from "../../static/reader/tpl/ora_title.pgm";
 import ora_land from "../../static/reader/tpl/ora_land.pgm";
 import ora_abyss from "../../static/reader/tpl/ora_abyss.pgm";
+import ora_shadow from "../../static/reader/tpl/ora_shadow.pgm";
+import ora_shadow_abyss from "../../static/reader/tpl/ora_shadow_abyss.pgm";
+import ora_floor_ask from "../../static/reader/tpl/ora_floor_ask.pgm";
+import ora_floor_row from "../../static/reader/tpl/ora_floor_row.pgm";
+import ora_fl1 from "../../static/reader/tpl/ora_fl1.pgm";
+import ora_fl2 from "../../static/reader/tpl/ora_fl2.pgm";
 import innkeeper from "../../static/reader/tpl/innkeeper.pgm";
 import rent from "../../static/reader/tpl/rent.pgm";
 import already from "../../static/reader/tpl/already.pgm";
@@ -51,6 +57,12 @@ export const SCENE_ASSETS: SceneAssets = {
     ora_title,
     ora_land,
     ora_abyss,
+    ora_shadow,
+    ora_shadow_abyss,
+    ora_floor_ask,
+    ora_floor_row,
+    ora_fl1,
+    ora_fl2,
     innkeeper,
     rent,
     already,

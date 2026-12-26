@@ -20,6 +20,8 @@ function fixture(settings: Partial<TurnSettings> = {}) {
         scroll: 28 as SlotValue,
         keeper: true,
         oracle: true,
+        floor_clicks: [] as number[],
+        unexpected_floor: false,
         white: false,
         stuck: false,
         normal: false,
@@ -40,7 +42,7 @@ function fixture(settings: Partial<TurnSettings> = {}) {
     }
 
     function read(): Look {
-        const oracle = ["oracle", "dialog"].includes(s.stage);
+        const oracle = ["oracle", "dialog", "floor"].includes(s.stage);
         const field = s.stage === "field";
         const normal = s.stage === "normal";
 
@@ -91,8 +93,31 @@ function fixture(settings: Partial<TurnSettings> = {}) {
                 return [hit(60, 90)];
             }
 
-            if (name === "ora_land" || name === "ora_abyss") {
+            const destination = [
+                "ora_land", "ora_abyss", "ora_shadow",
+                "ora_shadow", "ora_shadow_abyss"
+            ][settings.place ?? 0];
+
+            if (name === destination) {
                 return [hit(60, 320)];
+            }
+        }
+
+        if (s.stage === "floor") {
+            if (name === "ora_floor_ask") {
+                return [hit(60, 150, 296, 26)];
+            }
+
+            if (name === "ora_floor_row") {
+                return [hit(80, 300, 126, 26), hit(80, 350, 126, 26)];
+            }
+
+            if (name === "ora_fl1") {
+                return [hit(220, 300, 40, 26)];
+            }
+
+            if (name === "ora_fl2") {
+                return [hit(220, 350, 40, 26)];
             }
         }
 
@@ -161,7 +186,7 @@ function fixture(settings: Partial<TurnSettings> = {}) {
             s.ats = false;
             change("town");
         } else if (name === "Escape") {
-            if (s.stage === "dialog") {
+            if (s.stage === "dialog" || s.stage === "floor") {
                 change("oracle");
             } else if (s.stage === "rented") {
                 change("outside");
@@ -187,9 +212,21 @@ function fixture(settings: Partial<TurnSettings> = {}) {
             assert.equal(s.white, false);
 
             if (!s.stuck) {
-                s.entered = s.time;
-                change(s.normal ? "normal" : "field");
+                if (settings.place === 2 || settings.place === 3
+                    || s.unexpected_floor) {
+                    change("floor");
+                } else {
+                    s.entered = s.time;
+                    change(s.normal ? "normal" : "field");
+                }
             }
+        } else if (s.stage === "floor") {
+            assert.equal(p.x, 143);
+            assert.ok(p.y === 313 || p.y === 363);
+
+            s.floor_clicks.push(p.y === 313 ? 1 : 2);
+            s.entered = s.time;
+            change(s.normal ? "normal" : "field");
         } else if (s.stage === "outside") {
             change("keeper");
         } else if (s.stage === "keeper") {
@@ -253,6 +290,55 @@ function fixture(settings: Partial<TurnSettings> = {}) {
 
     return { s, cycle, count };
 }
+
+for (const [place, floor] of [[2, 1], [3, 2], [4, 0]] as const) {
+    test(`PC방 그림자 신전 ${place} 두 턴과 여관 회복`, async () => {
+        const { s, cycle, count } = fixture({ place, turns: 2 });
+
+        s.scroll = "empty";
+
+        const result = await cycle.run();
+
+        assert.equal(result.ok, true, result.message);
+        assert.equal(result.turns, 2);
+        assert.deepEqual(s.floor_clicks, floor ? [floor, floor] : []);
+        assert.equal(count("F6"), 0);
+        assert.equal(count("F8"), 2);
+        assert.equal(count("F10"), 2);
+        assert.equal(count("Alt+G"), 2);
+    });
+}
+
+test("PC방 그림자 신전 2층 도착 직후에도 HP를 감시한다", async () => {
+    const { s, cycle, count } = fixture({ place: 3 });
+
+    s.danger = true;
+
+    const result = await cycle.run();
+    const inn = s.keys.find((item) => item.name === "F10");
+
+    assert.equal(result.ok, true, result.message);
+    assert.deepEqual(s.floor_clicks, [2]);
+    assert.ok(inn);
+    assert.ok(inn.at - s.entered < 1200);
+    assert.equal(count("Alt+G"), 0);
+});
+
+test("PC방 심연에서 예상 못 한 층 창이면 닫고 귀환 입력 없이 정지", async () => {
+    const { s, cycle, count } = fixture({ place: 4 });
+
+    s.unexpected_floor = true;
+
+    const result = await cycle.run();
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /예상하지 못한 층 선택 창/);
+    assert.deepEqual(s.floor_clicks, []);
+    assert.equal(count("F10"), 0);
+    assert.equal(count("F12"), 0);
+    assert.equal(count("Alt+G"), 0);
+    assert.equal(s.stage, "oracle");
+});
 
 test("PC방 두 턴 모두 축순 없이 오라클로 간다", async () => {
     const { s, cycle, count } = fixture({ turns: 2 });

@@ -5,7 +5,8 @@ import {
     PcRoute,
     PcNormalArrival,
     PC_NO_TALK,
-    PC_SHADOW
+    PC_BAD_PLACE,
+    PcFloorFailure
 } from "../src/core/pc_route.ts";
 
 import type { Hit, ImageName, Look } from "../src/core/eyes.ts";
@@ -30,8 +31,18 @@ function hit(left: number, top: number, yellow = true): Hit {
     };
 }
 
-function fixture() {
+function fixture(place = 0) {
     const state = {
+        unexpected_floor: false,
+        single_row: false,
+        wrong_digit: false,
+        tied_digit: false,
+        white_floor: false,
+        change_digit: false,
+        floor_stuck: false,
+        floor_reads: 0,
+        floor_clicks: [] as number[],
+        floor_sequences: [] as number[],
         time: 0,
         sequence: 1,
         stage: "inn",
@@ -49,7 +60,7 @@ function fixture() {
     };
 
     function read(): Look {
-        const town = state.stage === "oracle" || state.stage === "dialog";
+        const town = ["oracle", "dialog", "floor"].includes(state.stage);
         const land = state.stage === "land";
 
         return {
@@ -83,15 +94,61 @@ function fixture() {
             return [hit(60, 90)];
         }
 
-        if (name === "ora_land" && state.stage === "dialog") {
-            return [hit(60, 320, !state.white)];
+        if (state.stage === "dialog") {
+            const expected = [
+                "ora_land", "ora_abyss", "ora_shadow",
+                "ora_shadow", "ora_shadow_abyss"
+            ][place];
+
+            if (name === expected) {
+                return [hit(60, 320, !state.white)];
+            }
+        }
+
+        if (state.stage === "floor") {
+            if (name === "ora_floor_ask") {
+                return [hit(60, 150)];
+            }
+
+            if (name === "ora_floor_row") {
+                state.floor_reads++;
+                state.floor_sequences.push(state.sequence);
+
+                const first = hit(80, 300, !state.white_floor);
+                const second = hit(80, 350, !state.white_floor);
+
+                // 故의로 역순을 돌려줘서 화면 y 좌표로 정렬하는지 본다.
+                return state.single_row ? [first] : [second, first];
+            }
+
+            if (name === "ora_fl1" || name === "ora_fl2") {
+                const reverse = state.wrong_digit
+                    || (state.change_digit && state.floor_reads % 2 === 0);
+                const one = name === "ora_fl1";
+
+                function score(first: boolean): number {
+                    if (state.tied_digit) {
+                        return 0.85;
+                    }
+
+                    return (one === first) !== reverse ? 0.98 : 0.72;
+                }
+
+                return [
+                    { ...hit(240, 300), score: score(true) },
+                    { ...hit(240, 350), score: score(false) },
+                    // 선택 줄 왼쪽의 높은 점수는 무시한다.
+                    { ...hit(10, 300), score: 1 },
+                    { ...hit(10, 350), score: 1 }
+                ];
+            }
         }
 
         return [];
     }
 
     const route = new PcRoute({
-        place: 0,
+        place,
         now: () => state.time,
 
         check() {
@@ -126,7 +183,16 @@ function fixture() {
             } else if (point.x === 703 && point.y === 362) {
                 state.stage = "dialog";
             } else if (point.x === 110 && point.y === 332 && !state.stuck) {
-                state.stage = "land";
+                state.stage = place === 2 || place === 3 || state.unexpected_floor
+                    ? "floor" : "land";
+            } else if (state.stage === "floor" && point.x === 130) {
+                assert.ok(point.y === 312 || point.y === 362);
+
+                state.floor_clicks.push(point.y === 312 ? 1 : 2);
+
+                if (!state.floor_stuck) {
+                    state.stage = "land";
+                }
             }
 
             state.sequence++;
@@ -135,7 +201,7 @@ function fixture() {
         async close() {
             state.close++;
 
-            if (state.stage === "dialog") {
+            if (state.stage === "dialog" || state.stage === "floor") {
                 state.stage = "oracle";
             } else if (state.stage === "book") {
                 state.stage = "inn";
@@ -261,7 +327,7 @@ test("PC방에서 두 버땅 사냥터를 선택할 수 있다", () => {
     }
 });
 
-test("PC방 그림자 신전은 시작 전에 막는다", () => {
+test("PC방 그림자 신전 세 곳을 선택할 수 있다", () => {
     for (const place of [2, 3, 4]) {
         const result = check_turn_settings({
             ...DEFAULT_TURN_SETTINGS,
@@ -269,8 +335,126 @@ test("PC방 그림자 신전은 시작 전에 막는다", () => {
             place
         });
 
-        assert.equal(result.error, PC_SHADOW);
+        assert.equal(result.error, null);
+        assert.equal(result.settings.place, place);
     }
+});
+
+test("범위 밖 사냥터와 정수가 아닌 사냥터를 거절한다", () => {
+    for (const place of [-1, 5, 1.5, NaN, Infinity, "3", null]) {
+        const result = check_turn_settings({ route: "PC", place });
+
+        assert.equal(result.error, PC_BAD_PLACE);
+    }
+
+    assert.throws(() => fixture(5), /사냥터/);
+    assert.throws(() => fixture(-1), /사냥터/);
+});
+
+for (const [place, floor] of [[2, 1], [3, 2]] as const) {
+    test(`PC방 그림자 신전 ${floor}층은 두 화면 확인 뒤 해당 줄만 누른다`,
+        async () => {
+            const { state, route } = fixture(place);
+
+            await route.run();
+
+            assert.deepEqual(state.floor_clicks, [floor]);
+            assert.ok(state.floor_reads >= 2);
+            assert.ok(state.floor_sequences[1]! > state.floor_sequences[0]!);
+            assert.ok(state.arrived_at >= 0);
+            assert.equal(state.entry_at - state.arrived_at, 1200);
+            assert.equal(state.talk, 1);
+        });
+}
+
+test("PC방 그림자 신전 심연은 층 선택 없이 입장한다", async () => {
+    const { state, route } = fixture(4);
+
+    await route.run();
+
+    assert.equal(state.floor_reads, 0);
+    assert.deepEqual(state.floor_clicks, []);
+    assert.equal(state.clicks.length, 3);
+    assert.ok(state.entry_at >= 0);
+});
+
+for (const property of [
+    "single_row", "wrong_digit", "tied_digit", "change_digit"
+] as const) {
+    test(`층 판독 실패 ${property}이면 층을 누르지 않는다`, async () => {
+        const { state, route } = fixture(3);
+
+        state[property] = true;
+
+        await assert.rejects(route.run(), /층 선택|3번 실패/);
+
+        assert.equal(state.floor_clicks.length, 0);
+        assert.equal(state.arrived_at, -1);
+        assert.equal(state.entry_at, -1);
+    });
+}
+
+test("그림자 신전의 흰 사냥터 줄은 누르지 않는다", async () => {
+    const { state, route } = fixture(2);
+
+    state.white = true;
+
+    await assert.rejects(route.run(), /고를 수 없어요/);
+
+    assert.equal(state.clicks.length, 2);
+    assert.equal(state.floor_clicks.length, 0);
+});
+
+test("그림자 신전의 흰 층 줄은 누르지 않고 닫는다", async () => {
+    const { state, route } = fixture(3);
+
+    state.white_floor = true;
+
+    await assert.rejects(route.run(), /2층을 고를 수 없어요/);
+
+    assert.equal(state.floor_clicks.length, 0);
+    assert.equal(state.close, 1);
+    assert.equal(state.entry_at, -1);
+});
+
+for (const place of [0, 1, 4]) {
+    test(`사냥터 ${place}에서 예상하지 못한 층 창은 닫고 정지`,
+        async () => {
+            const { state, route } = fixture(place);
+
+            state.unexpected_floor = true;
+
+            await assert.rejects(route.run(), PcFloorFailure);
+
+            assert.equal(state.floor_clicks.length, 0);
+            assert.equal(state.floor_reads, 0);
+            assert.equal(state.close, 1);
+            assert.equal(state.stage, "oracle");
+            assert.equal(state.arrived_at, -1);
+            assert.equal(state.entry_at, -1);
+        });
+}
+
+test("층 창이 그대로여도 최대 세 번만 누른다", async () => {
+    const { state, route } = fixture(2);
+
+    state.floor_stuck = true;
+
+    await assert.rejects(route.run(), /3번/);
+
+    assert.deepEqual(state.floor_clicks, [1, 1, 1]);
+    assert.equal(state.entry_at, -1);
+});
+
+test("그림자 신전 층 이동 뒤 노멀존이면 귀환 요청을 한다", async () => {
+    const { state, route } = fixture(3);
+
+    state.normal = true;
+
+    await assert.rejects(route.run(), PcNormalArrival);
+
+    assert.deepEqual(state.floor_clicks, [2]);
+    assert.equal(state.entry_at, -1);
 });
 
 test("PC방 말하는 두루마리 안 씀은 시작 전에 막는다", () => {

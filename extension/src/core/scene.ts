@@ -17,6 +17,8 @@ const GRAY_NAMES = [
     "lbl_a", "lbl_b", "lbl_a2", "lbl_b2", "menu_restart",
     "menu_cancel", "time_over", "shadow_abyss",
     "talk_inn", "ora_npc", "ora_title", "ora_land", "ora_abyss",
+    "ora_shadow", "ora_shadow_abyss", "ora_floor_ask",
+    "ora_floor_row", "ora_fl1", "ora_fl2",
     "innkeeper", "rent", "already", "qty_ok", "rented", "enter_room"
 ] as const;
 
@@ -56,6 +58,12 @@ const SPECS: Record<ImageName, readonly [Rect, number]> = {
     ora_title: [DIALOG, 0.88],
     ora_land: [DIALOG, 0.88],
     ora_abyss: [DIALOG, 0.90],
+    ora_shadow: [DIALOG, 0.90],
+    ora_shadow_abyss: [DIALOG, 0.90],
+    ora_floor_ask: [DIALOG, 0.80],
+    ora_floor_row: [DIALOG, 0.82],
+    ora_fl1: [DIALOG, 0.60],
+    ora_fl2: [DIALOG, 0.60],
     innkeeper: [GAME, 0.78],
     // 바로 아래 "홀을 대여한다"가 0.89까지 나와서 높게 둔다.
     rent: [DIALOG, 0.94],
@@ -64,6 +72,22 @@ const SPECS: Record<ImageName, readonly [Rect, number]> = {
     rented: [DIALOG, 0.85],
     enter_room: [DIALOG, 0.85]
 };
+
+const ORACLE_CHOICES = [
+    "ora_land", "ora_abyss", "ora_shadow", "ora_shadow_abyss"
+] as const;
+
+function rivals(name: ImageName): readonly ImageName[] {
+    if (name === "opt_land") {
+        return ["opt_abyss"];
+    }
+
+    if (ORACLE_CHOICES.some((item) => item === name)) {
+        return ORACLE_CHOICES.filter((item) => item !== name);
+    }
+
+    return [];
+}
 
 const PW = 196;
 const PH = 252;
@@ -616,25 +640,34 @@ export class SceneReader {
             const left = rect.x + p.x;
             const top = rect.y + p.y;
 
-            // 심연 글자가 겹치는 줄은 땅 선택지에서 뺀다.
-            if (name === "opt_land" || name === "ora_land") {
-                const rival = this.templates.get(
-                    name === "ora_land" ? "ora_abyss" : "opt_abyss"
-                )!;
+            // 같은 줄의 다른 사냥터 그림이 더 잘 맞으면 후보에서 뺀다.
+            let rejected = false;
+
+            for (const rival_name of rivals(name)) {
+                const rival = this.templates.get(rival_name)!;
                 const x = Math.max(0, p.x - 12);
                 const y = Math.max(0, p.y - 6);
                 const w = Math.min(area.w - x, rival.w + 24);
                 const h = Math.min(area.h - y, rival.h + 12);
 
-                if (w >= rival.w && h >= rival.h) {
-                    const around = cut_gray(area, x, y, w, h);
-                    const other = (yield* match(around, rival, 0.92,
-                        { exact: true, limit: 1 }, clock))[0];
-
-                    if (other && other.score > p.score) {
-                        continue;
-                    }
+                if (w < rival.w || h < rival.h) {
+                    continue;
                 }
+
+                const around = cut_gray(area, x, y, w, h);
+                const minimum = name === "opt_land" ? 0.92 : p.score;
+
+                const other = (yield* match(around, rival, minimum,
+                    { exact: true, limit: 1 }, clock))[0];
+
+                if (other && other.score > p.score) {
+                    rejected = true;
+                    break;
+                }
+            }
+
+            if (rejected) {
+                continue;
             }
 
             hits.push({
@@ -652,7 +685,8 @@ export class SceneReader {
             yield* checkpoint(clock);
         }
 
-        if (name === "opt_land") {
+        if (name === "opt_land" || name === "ora_floor_row"
+            || ORACLE_CHOICES.some((item) => item === name)) {
             hits.sort((a, b) => a.top - b.top || b.score - a.score);
         }
 

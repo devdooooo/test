@@ -17,6 +17,8 @@ const NAMES = [
     "menu_cancel", "time_over", "shadow_hdr", "equip1", "equip2",
     "zone_safe", "zone_combat_c", "shadow_abyss",
     "talk_inn", "ora_npc", "ora_title", "ora_land", "ora_abyss",
+    "ora_shadow", "ora_shadow_abyss", "ora_floor_ask",
+    "ora_floor_row", "ora_fl1", "ora_fl2",
     "innkeeper", "rent", "already", "qty_ok", "rented", "enter_room"
 ] as const;
 
@@ -41,6 +43,12 @@ test("PC방과 여관 그림을 합성 화면에서 읽는다", () => {
         ["ora_title", 61, 91],
         ["ora_land", 61, 321],
         ["ora_abyss", 61, 371],
+        ["ora_shadow", 61, 421],
+        ["ora_shadow_abyss", 61, 471],
+        ["ora_floor_ask", 61, 151],
+        ["ora_floor_row", 81, 301],
+        ["ora_fl1", 221, 301],
+        ["ora_fl2", 221, 351],
         ["innkeeper", 801, 301],
         ["rent", 61, 321],
         ["already", 61, 241],
@@ -50,7 +58,10 @@ test("PC방과 여관 그림을 합성 화면에서 읽는다", () => {
     ] as const) {
         const image = frame();
         const tpl = pgm(ASSETS[name]);
-        const yellow = name === "ora_land" || name === "ora_abyss";
+        const yellow = [
+            "ora_land", "ora_abyss", "ora_shadow", "ora_shadow_abyss",
+            "ora_floor_row", "ora_fl1", "ora_fl2"
+        ].includes(name);
 
         for (let y = 0; y < tpl.h; y++) {
             for (let x = 0; x < tpl.w; x++) {
@@ -72,6 +83,105 @@ test("PC방과 여관 그림을 합성 화면에서 읽는다", () => {
             assert.equal(found.yellow, true, `${name} 노란 줄`);
         }
     }
+});
+
+function oracle_picture(
+    image: Raster,
+    name: "ora_land" | "ora_abyss" | "ora_shadow" | "ora_shadow_abyss"
+        | "ora_floor_ask" | "ora_floor_row" | "ora_fl1" | "ora_fl2",
+    left: number,
+    top: number,
+    colored = true
+): void {
+    const tpl = pgm(ASSETS[name]);
+
+    for (let y = 0; y < tpl.h; y++) {
+        for (let x = 0; x < tpl.w; x++) {
+            const v = tpl.v[y * tpl.w + x]!;
+
+            put(image, left + x, top + y,
+                v, colored ? v * 0.94 : v, colored ? v * 0.72 : v);
+        }
+    }
+}
+
+test("오라클 네 사냥터를 같은 목록에서 구별한다", () => {
+    const scene = reader();
+    const image = frame();
+    const choices = [
+        "ora_land", "ora_abyss", "ora_shadow", "ora_shadow_abyss"
+    ] as const;
+
+    for (const [index, name] of choices.entries()) {
+        oracle_picture(image, name, 61, 221 + index * 50);
+    }
+
+    for (const [index, name] of choices.entries()) {
+        const hits = finish(scene.find(image, name));
+        const top = 221 + index * 50;
+
+        assert.ok(hits.some((item) =>
+            Math.abs(item.top - top) <= 2 && item.yellow
+        ), `${name} 자기 줄`);
+
+        for (const [other, rival] of choices.entries()) {
+            if (index === other) {
+                continue;
+            }
+
+            assert.equal(hits.some((item) =>
+                Math.abs(item.top - (221 + other * 50)) <= 3
+            ), false, `${name}이 ${rival} 줄과 겹침`);
+        }
+    }
+});
+
+test("층 선택 창의 두 줄과 오른쪽 층 숫자를 구별한다", () => {
+    const scene = reader();
+    const image = frame();
+
+    oracle_picture(image, "ora_floor_ask", 61, 151, false);
+    oracle_picture(image, "ora_floor_row", 81, 301);
+    oracle_picture(image, "ora_floor_row", 81, 351);
+    oracle_picture(image, "ora_fl1", 221, 301);
+    oracle_picture(image, "ora_fl2", 221, 351);
+
+    assert.ok(finish(scene.find(image, "ora_floor_ask")).length > 0);
+
+    const rows = finish(scene.find(image, "ora_floor_row"));
+
+    assert.equal(rows.length, 2);
+    assert.ok(rows[0]!.y < rows[1]!.y);
+    assert.ok(rows.every((item) => item.yellow));
+
+    const one = finish(scene.find(image, "ora_fl1"));
+    const two = finish(scene.find(image, "ora_fl2"));
+
+    for (const [i, row] of rows.entries()) {
+        const best = (hits: typeof one) => Math.max(0, ...hits
+            .filter((item) => item.x > row.x
+                && Math.abs(item.y - row.y) < row.height / 2)
+            .map((item) => item.score));
+
+        if (i === 0) {
+            assert.ok(best(one) > best(two));
+        } else {
+            assert.ok(best(two) > best(one));
+        }
+    }
+});
+
+test("층 선택 창의 흰 줄과 노란 줄을 구별한다", () => {
+    const image = frame();
+
+    oracle_picture(image, "ora_floor_row", 81, 301, false);
+    oracle_picture(image, "ora_floor_row", 81, 351, true);
+
+    const rows = finish(reader().find(image, "ora_floor_row"));
+
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0]!.yellow, false);
+    assert.equal(rows[1]!.yellow, true);
 });
 
 test("오라클 흰 줄은 선택 가능한 줄로 읽지 않는다", () => {

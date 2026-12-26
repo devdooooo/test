@@ -1,7 +1,7 @@
 {
     "manifest_version": 3,
     "name": "두두 PC 매니저",
-    "version": "0.4.3",
+    "version": "0.4.4",
     "description": "퍼플온 게임 화면에서 HP, MP, 지역 이름과 퀵슬롯을 읽습니다.",
     "minimum_chrome_version": "118",
     "permissions": [
