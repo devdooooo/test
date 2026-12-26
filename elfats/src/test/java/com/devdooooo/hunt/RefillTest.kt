@@ -42,6 +42,98 @@ class RefillTest {
         check(Refill(true, true).next(100, 90) == Act.DONE && Refill(false, false).next(100, 90) == Act.DONE)
     }
 
+    @Test fun finishStaysOn() {
+        val r = Refill(true, true, 100, 100, finish = true)
+        check(r.next(90, 98) == Act.HEAL)
+        check(r.next(100, 94) == Act.WAIT)
+        check(r.next(100, 99) == Act.WAIT)
+        check(r.next(89, 94) == Act.HEAL)
+        check(r.next(100, 100) == Act.DONE)
+
+        val normal = Refill(true, true, 100, 100)
+        check(normal.next(90, 98) == Act.HEAL)
+        check(normal.next(100, 94) == Act.SOUL)
+
+        val below = Refill(true, true, 100, 100, finish = true)
+        check(below.next(89, 98) == Act.HEAL)
+        check(below.next(100, 94) == Act.SOUL)
+
+        val lowMp = Refill(true, true, 100, 100, finish = true)
+        check(lowMp.next(90, 97) == Act.SOUL)
+
+        val noHeal = Refill(true, false, 100, 100, finish = true)
+        check(noHeal.next(90, 98) == Act.WAIT)
+        check(noHeal.next(100, 100) == Act.DONE)
+    }
+
+    /** HP와 MP가 서로 다른 때에 자연 회복돼요. */
+    private fun finishSim(
+        startHp: Int, startMp: Int, big: Boolean, hpAt: Int, mpAt: Int
+    ) {
+        val r = Refill(true, true, 100, 100, finish = true)
+        var hp = startHp
+        var mp = startMp
+        var ms = 0
+        var nextHp = hpAt
+        var nextMp = mpAt
+        var finishing = false
+        val cost = if (big) 11 else 4
+        val gain = if (big) 62 else 37
+
+        fun step(time: Int) {
+            ms += time
+            while (ms >= nextHp) {
+                hp = minOf(576, hp + 5)
+                nextHp += 3000
+            }
+            while (ms >= nextMp) {
+                mp = minOf(296, mp + 4)
+                nextMp += 16_000
+            }
+        }
+
+        step(0)
+        while (ms <= 300_000) {
+            val hpPct = hp * 100 / 576
+            val mpPct = mp * 100 / 296
+            if (hpPct >= 90 && mpPct >= 98) finishing = true
+            when (r.next(hpPct, mpPct)) {
+                Act.DONE -> {
+                    check(hp == 576 && mp == 296)
+                    return
+                }
+                Act.SOUL -> {
+                    check(!finishing && hp > 50)
+                    hp -= 50
+                    mp = minOf(296, mp + 15)
+                    step(1250)
+                }
+                Act.HEAL -> {
+                    check(mp >= cost && hp < 576)
+                    mp -= cost
+                    hp = minOf(576, hp + gain)
+                    step(750)
+                }
+                Act.WAIT -> step(1000)
+            }
+        }
+        error("5분 안에 못 채웠어요. HP $startHp MP $startMp 익힐 $big 회복 $hpAt/$mpAt → $hp/$mp")
+    }
+
+    @Test fun finishWithinFiveMinutes() {
+        for (big in listOf(false, true)) {
+            for (hp in listOf(200, 400, 519, 576)) {
+                for (mp in listOf(66, 150, 266, 291, 296)) {
+                    for (hpAt in listOf(0, 1500, 3000)) {
+                        for (mpAt in listOf(0, 8000, 16_000)) {
+                            finishSim(hp, mp, big, hpAt, mpAt)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /** 눌러도 MP가 안 오르면 5번 만에 그만둠 */
     @Test fun givesUp() { val s = Sim(576, 10, soulWorks = false); s.run(Refill(true, true)); check(s.acts.count { it == Act.SOUL } in 5..6) { s.acts.count { it == Act.SOUL } } }
 }

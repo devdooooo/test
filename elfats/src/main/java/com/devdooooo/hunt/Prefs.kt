@@ -311,6 +311,9 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
     fun setBuyOn(s: Stock, v: Boolean) { setOn(s.buy, v); if (s == Stock.TELE) autoBuy = v }
 
     companion object {
+        val COMBO_KINDS = listOf("소울 + 힐 2번", "소울 + 익힐", "소울 + 힐 2번 + 트리플", "소울 + 익힐 + 트리플")
+        val COMBO_POLYS = listOf("안 고름", "샤르나", "불타는 궁수", "다크 엘프", "다크레인저", "직접")
+
         /** 개수도 세고 누르기도 하는 물건 → 누르는 행동 */
         val STOCK_SPOT = mapOf(Stock.TELE to Spot.TELEPORT, Stock.TP to Spot.TELE)
         // 사냥터 목록은 두 앱 공통 (HuntPlaces)
@@ -325,6 +328,141 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
     var hpReturn: Int get() = i("hpReturn2", 35); set(v) = pi("hpReturn2", v)
     /** 말하는 두루마리로 여관 도착까지 대기(ms) */
     var talkWait: Int get() = i("talkWait", 1500); set(v) = pi("talkWait", v)
+
+    // ---- 자동 조합 ----
+    var comboOn: Boolean
+        get() = b("comboOn", false)
+        set(v) {
+            if (comboOn != v) sp.edit().putBoolean("comboOn", v).remove("comboNext").apply()
+        }
+
+    var comboKind: Int
+        get() = i("comboKind", 0).coerceIn(0, 3)
+        set(v) {
+            val n = v.coerceIn(0, 3)
+            if (comboKind != n) sp.edit().putInt("comboKind", n).remove("comboNext").apply()
+        }
+
+    var comboGoal: Int
+        get() {
+            val n = i("comboGoal", 1).coerceIn(0, 2)
+            return if (Combo.allowed(comboTriple, ComboGoal.values()[n])) n else 1
+        }
+        set(v) {
+            val n = v.coerceIn(0, 2)
+            if (i("comboGoal", 1) != n) sp.edit().putInt("comboGoal", n).remove("comboNext").apply()
+        }
+
+    var comboTripleSec: Int
+        get() = i("comboTripleSec", 0).coerceIn(0, 600)
+        set(v) = pi("comboTripleSec", v.coerceIn(0, 600))
+    var comboNext: Int
+        get() = if (sp.getString("comboNextFor", "") == comboNextFor()) i("comboNext", 0).coerceAtLeast(-2) else 0
+        set(v) = sp.edit().putInt("comboNext", v.coerceAtLeast(-2)).putString("comboNextFor", comboNextFor()).apply()
+
+    /** 다음 추천은 조합·목표·사냥 시간·캐릭터 수치가 그대로일 때만 써요 */
+    private fun comboNextFor() = "$comboKind/$comboGoal/$loopMinNow/${comboStats()}"
+
+    var comboPoly: Int
+        get() = i("comboPoly", 0).coerceIn(0, 5)
+        set(v) = pi("comboPoly", v.coerceIn(0, 5))
+    var comboRate: Int
+        get() = i("comboRate", 1700).coerceIn(500, 5000)
+        set(v) = pi("comboRate", v.coerceIn(500, 5000))
+
+    var comboMaxHp: Int
+        get() = i("comboMaxHp", 576).coerceAtLeast(1)
+        set(v) = pi("comboMaxHp", v.coerceAtLeast(1))
+    var comboMaxMp: Int
+        get() = i("comboMaxMp", 296).coerceAtLeast(1)
+        set(v) = pi("comboMaxMp", v.coerceAtLeast(1))
+    var comboSoulHp: Int
+        get() = i("comboSoulHp", 50).coerceAtLeast(1)
+        set(v) = pi("comboSoulHp", v.coerceAtLeast(1))
+    var comboSoulMp: Int
+        get() = i("comboSoulMp", 15).coerceAtLeast(1)
+        set(v) = pi("comboSoulMp", v.coerceAtLeast(1))
+    var comboHealMp: Int
+        get() = i("comboHealMp", 4).coerceAtLeast(1)
+        set(v) = pi("comboHealMp", v.coerceAtLeast(1))
+    var comboGhealMp: Int
+        get() = i("comboGhealMp", 11).coerceAtLeast(1)
+        set(v) = pi("comboGhealMp", v.coerceAtLeast(1))
+    var comboTripleMp: Int
+        get() = i("comboTripleMp", 15).coerceAtLeast(1)
+        set(v) = pi("comboTripleMp", v.coerceAtLeast(1))
+
+    val comboGheal get() = comboKind % 2 == 1
+    val comboTriple get() = comboKind >= 2
+    val comboDrain get() = comboOn && comboGoal == ComboGoal.DRAIN.ordinal
+
+    fun comboStats() = ComboStats(
+        comboMaxHp, comboMaxMp, comboSoulHp, comboSoulMp,
+        comboHealMp, comboGhealMp, comboTripleMp
+    )
+
+    fun comboCfg(): ComboCfg {
+        val s = comboStats()
+        return ComboCfg(
+            comboGheal, comboTriple, ComboGoal.values()[comboGoal], s,
+            comboTripleSec,
+            Combo.soulMinHp(s, soulMinHp, if (hpTele) hpTelePct else 0, hpReturn),
+            hpReturn + 15, loopMinNow * 60_000L
+        )
+    }
+
+    fun comboTip(): Int? {
+        if (!comboTriple) return null
+        return when (val next = comboNext) {
+            -2 -> comboTripleSec
+            -1 -> null
+            0 -> Combo.tripleSec(ComboGoal.values()[comboGoal], comboStats(), 100, loopMinNow * 60)
+            else -> next
+        }
+    }
+
+    fun comboMissing(): List<String> = listOf(
+        Spot.SOUL, if (comboGheal) Spot.GHEAL else Spot.HEAL
+    ).filter { key(it) == Key.NONE }.map { it.label }
+
+    fun comboSummary() = if (!comboOn) "꺼짐"
+        else "${ComboGoal.values()[comboGoal].label} · ${COMBO_KINDS[comboKind]}"
+
+    fun comboGuide(): String {
+        if (!comboTriple) return "게임 ATS의 트리플을 꺼 주세요."
+        if (comboGoal != ComboGoal.DRAIN.ordinal)
+            return "이 목표는 트리플을 빼는 게 화살을 더 쏴요."
+        val sec = comboTip()
+        return if (sec != null && sec > 0) "게임 ATS의 트리플을 ${sec}초로 넣어 주세요."
+            else "게임 ATS의 트리플을 꺼 주세요."
+    }
+
+    fun comboSpeed(): Int? = when (comboPoly) {
+        1 -> 1537
+        2 -> 1644
+        3 -> 1779
+        4 -> 1841
+        5 -> comboRate
+        else -> null
+    }
+
+    fun comboArrowSec(): Int {
+        if (!comboTriple) return 0
+        return comboTripleSec.takeIf { it > 0 } ?: comboTip() ?: 0
+    }
+
+    fun comboArrows(): Int? {
+        if (!comboOn || !(loopOnNow || comboDrain)) return null
+        val speed = comboSpeed() ?: return null
+        return Combo.arrows(speed, loopMinNow * 60, comboArrowSec(), arrowMin)
+    }
+
+    fun lessNow(s: Stock): Int =
+        if (s == Stock.ARROW) comboArrows() ?: buyLess(s) else buyLess(s)
+
+    fun keepNow(s: Stock): Int =
+        if (s == Stock.ARROW) comboArrows()?.let { it + arrowPerUnit } ?: stKeep(s)
+        else stKeep(s)
 
     // ---- 요정: MP 관리 (소울 + 힐) — 기능만, 수치는 추후 고도화 ----
     /** MP가 이 % 이하이고 HP가 soulMinHp % 이상이면 소울 (HP → MP) */
@@ -347,9 +485,9 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
     var healOn: Boolean get() = b("healOn", b("healHpOn", true)); set(v) = pb("healOn", v)
     /** 지금 설정으로 이 키를 쓰는 곳이 있는지: 스위치가 켜져 있고 키도 있음. 힐 키는 힐 옵션과 소울 세트가 같이 씀 */
     fun uses(s: Spot): Boolean = isOn(s) && when (s) {
-        Spot.SOUL -> soulOn
-        Spot.HEAL -> healOn || uses(Spot.SOUL)
-        Spot.GHEAL -> uses(Spot.SOUL)
+        Spot.SOUL -> comboOn || soulOn
+        Spot.HEAL -> comboOn || healOn || uses(Spot.SOUL)
+        Spot.GHEAL -> if (comboOn) comboGheal || !isOn(Spot.HEAL) else uses(Spot.SOUL)
         Spot.PARTY -> partyOn
         else -> true
     }
