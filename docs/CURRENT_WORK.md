@@ -5,7 +5,8 @@
 ## 한눈에
 
 - **진행 중: TASK-022 크롬 확장 첫 버전** (사용자 지시 2026-12-26 13:17). 범위는 [PC_MANAGER_PLAN.md](PC_MANAGER_PLAN.md) 13절. 코드는 `codex/chrome-ext` 브랜치의 `extension/`, 로컬 사본은 `linmanage/private/pc-ext`.
-- 지금 위치: Codex가 첫 코드를 쓰는 중. 다음은 `extension/`에서 `npm install`, `npm run check`, 그다음 Claude 검토와 실제 화면 시험.
+- 지금 위치: 첫 코드와 검토 수정 완료(`codex/chrome-ext`). `npm run check` 자동 시험 39개, `npm run e2e` 가짜 게임 화면 전체 시험 8개 통과. **실제 퍼플온에서는 미검증.**
+- 다음: 사용자가 `extension/dist`를 크롬에 로드하고 실제 화면 시험. 순서는 앞에 있을 때 → 다른 창에 가렸을 때 → 최소화했을 때 [입력 시험]. 가려서 안 되면 "포커스 유지"를 켜고 다시. CPU·메모리는 받기 전과 받는 중을 비교한다.
 - Codex 혼자 이어서 할 수 있는 일: `extension/`의 코드, 버그 수정, `npm run check`. 실제 화면 시험, 업로드, 합치기, 릴리즈는 Claude와 사용자를 기다린다.
 - 아래 "보류" 내용은 파이썬 첫 버전(`dudu-pc`)에 대한 것이다.
 
