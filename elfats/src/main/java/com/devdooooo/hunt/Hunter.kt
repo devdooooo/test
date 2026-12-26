@@ -1185,10 +1185,6 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     if (p.teleWare) {
                         val pick = telePick(have, p.stKeep(Stock.TELE))
                         if (!wareAllowed(pick)) stopWareTele()
-                        if (!hasWareFind()) {
-                            noteFail("창고 대화창 그림이 아직 없어 꺼내기를 건너뜀")
-                            stopWareTele()
-                        }
                         goTown()
                         withdraw(listOf(pick))
                         atOren = false
@@ -2289,11 +2285,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             "${st.label.substringBefore(" (")} ${have[st] ?: "?"}/${pr.stKeep(st)}$action"
         } + if (toBuy.isEmpty()) " · 살 것 없음" else "")
 
-        val canWithdraw = picks.isNotEmpty() && hasWareFind()
-        if (picks.isNotEmpty() && !canWithdraw) {
-            noteFail("창고 대화창 그림이 아직 없어 꺼내기를 건너뜀")
-        }
-        if (mustTele && (!canWithdraw || telePick !in picks)) stopWareTele()
+        val canWithdraw = picks.isNotEmpty()
+        if (mustTele && telePick !in picks) stopWareTele()
 
         // 판매: 날빠는 이미지로 찾아서 (오렌 잡화상 비우스 › Sell › 목록 맨 밑 › '날이 빠진 무기' 줄마다 ▲ › Sell)
         // 오렌 비우스 한 번에: 날빠·마물 팔기 + 뚱빨·순간이동·귀환 사기 — 팔 것(켜짐)이나 살 게 있을 때만
@@ -2380,12 +2373,27 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         return out
     }
 
-    private fun hasWareFind(): Boolean = try {
-        svc.assets.list("tpl").orEmpty().any {
-            it.substringBeforeLast('.').equals("WH_FIND", ignoreCase = true)
+    /** '물건을 찾는다'는 개인 창고와 혈맹 창고에 똑같이 있음 → '개인 창고:' 두 줄 아래 것만 누름. 확실하지 않으면 누르지 않음 */
+    private suspend fun tapMyWare(): Boolean {
+        val end = now() + 1500
+        while (true) {
+            val hit = withContext(Dispatchers.Default) {
+                fun at(name: String) = Vision.findAll(svc, name).map { it to Vision.toCanon(it.left, it.top) }
+                val finds = at("WH_FIND")
+                WareRules.myFind(at("WH_MINE").map { it.second }, at("WH_CLAN").map { it.second }, finds.map { it.second })
+                    ?.let { finds[it].first }
+            }
+            if (hit != null) {
+                DLog.i("  [개인 창고 · 물건을 찾는다] 찾음 %.2f".format(hit.score))
+                svc.tap(hit.x, hit.y)
+                return true
+            }
+            if (now() >= end) break
+            pause(150)
         }
-    } catch (_: java.io.IOException) {
-        false
+        DLog.i("  개인 창고의 '물건을 찾는다' 줄을 못 찾아 누르지 않음")
+        DLog.shot("ware_menu")
+        return false
     }
 
     /** 히림은 오렌 텔레포터 도착 자리에서 좌표로 누름 */
@@ -2557,10 +2565,6 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     /** 확인 버튼은 한 번만 누르고 결과가 불분명하면 다시 꺼내지 않음 */
     private suspend fun withdraw(picks: List<WarePick>): Boolean {
         if (picks.isEmpty()) return false
-        if (!hasWareFind()) {
-            noteFail("창고 대화창 그림이 아직 없어 꺼내기를 건너뜀")
-            return false
-        }
         val active = picks.filter { it.need > 0 && wareAllowed(it) }
         if (active.isEmpty()) return false
         var confirmed = false
@@ -2579,7 +2583,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     continue
                 }
                 val opened = actUntil("창고 목록", 4000,
-                    act = { tapTpl("WH_FIND", 1500, 0) },
+                    act = { tapMyWare() },
                     ok = { find("WH_OK") != null })
                 if (!opened) {
                     noteFail("창고 목록이 안 열려요")

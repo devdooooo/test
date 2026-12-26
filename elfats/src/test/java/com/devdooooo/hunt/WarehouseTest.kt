@@ -34,6 +34,21 @@ class WarehouseTest {
         check(!WareRules.nameOk(551f + 5 * 11.25f))
     }
 
+    /** Doo가 보낸 히림 대화창 12/26 에서 잰 자리 */
+    @Test fun onlyMyWarehouse() {
+        val mine = listOf(53f to 221f)
+        val clan = listOf(53f to 325f, 53f to 404f)
+        val finds = listOf(53f to 378f, 53f to 273f)
+        check(WareRules.myFind(mine, clan, finds) == 1)
+        check(WareRules.myFind(mine, emptyList(), listOf(53f to 273f)) == 0)
+        // 혈맹 창고 줄만 보이거나, 어느 쪽인지 모르면 누르지 않음
+        check(WareRules.myFind(mine, clan, listOf(53f to 378f)) == null)
+        check(WareRules.myFind(emptyList(), clan, finds) == null)
+        check(WareRules.myFind(mine + clan, clan, finds) == null)
+        check(WareRules.myFind(listOf(53f to 325f), listOf(53f to 325f), finds) == null)
+        check(WareRules.myFind(mine, clan, emptyList()) == null)
+    }
+
     @Test fun scrollFromTopToBottom() {
         val ys = ArrayList<Int>()
         var y: Int? = null

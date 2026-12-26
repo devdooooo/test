@@ -31,6 +31,20 @@ object WareRules {
     /** 긴 이름 안에 들어 있는 짧은 이름은 제외 */
     fun nameOk(canonLeft: Float) = abs(canonLeft - NAME_X) <= 12f
 
+    /**
+     * 대화창에서 누를 '물건을 찾는다'의 번호. 자리는 모두 기준 화면의 왼쪽 위.
+     * '개인 창고:'가 하나만 보이고 그 두 줄 아래(줄 간격 26) 같은 왼쪽에 하나만 있을 때만. 혈맹 창고 것이면 null
+     */
+    fun myFind(mine: List<Pair<Float, Float>>, clan: List<Pair<Float, Float>>, finds: List<Pair<Float, Float>>): Int? {
+        val (mx, my) = mine.singleOrNull() ?: return null
+        val ok = finds.indices.filter { i ->
+            val (x, y) = finds[i]
+            abs(x - mx) <= 10f && y - my in 44f..60f &&
+                clan.none { (_, cy) -> cy > my - 10f && cy < y }
+        }
+        return ok.singleOrNull()
+    }
+
     /** y가 null이면 처음. still은 이번 판독까지 연속으로 안 움직인 횟수 */
     fun nextY(y: Int?, moved: Boolean, still: Int): Int? = when {
         y == null || y < TOP_Y -> TOP_Y

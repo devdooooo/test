@@ -36,7 +36,9 @@ object Vision : VisionBase() {
             put("SHOP_NPC", Spec(intArrayOf(800, 150, 1500, 800), 0.75))           // 오렌 텔레포터 옆 잡화상
             put("SHOP_TITLE", Spec(intArrayOf(430, 0, 760, 120), 0.85))            // 대화창 제목 '비우스:'
             put("WH_TITLE", Spec(intArrayOf(430, 0, 760, 120), 0.82))
-            put("WH_FIND", Spec(DIALOG, 0.85))
+            put("WH_FIND", Spec(DIALOG, 0.82))                                     // '물건을 찾는다' (개인·혈맹 창고에 하나씩)
+            put("WH_MINE", Spec(DIALOG, 0.82))                                     // '개인 창고:'
+            put("WH_CLAN", Spec(DIALOG, 0.82))                                     // '혈맹 창고:'
             put("WH_OK", Spec(DIALOG, 0.85))
             put("WH_CANCEL", Spec(DIALOG, 0.85))
             for (w in Ware.values()) {
