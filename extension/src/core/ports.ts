@@ -18,6 +18,8 @@ export interface GameSnapshot {
     document_focused: boolean;
     visibility: string;
     disconnected: boolean;
+    other_device?: boolean;
+    video_frames?: number | null;
     click_on_video: boolean;
     device_scale?: number;
     reader_visible?: boolean;

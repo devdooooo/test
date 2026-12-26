@@ -17,6 +17,7 @@ const facts: GuardFacts = {
     game_found: true,
     fully_visible: true,
     last_frame_at: 9500,
+    video_live: true,
     video_focused: true,
     disconnected: false,
     click_on_video: true
@@ -90,12 +91,12 @@ test("모든 입력 차단 이유를 구분한다", () => {
 
     assert.equal(guard.reason({
         ...facts,
-        last_frame_at: 7999
+        last_frame_at: 8999
     }, 10000), BLOCK.frame);
 
     assert.equal(guard.reason({
         ...facts,
-        last_frame_at: 8000
+        last_frame_at: 9000
     }, 10000), null);
 
     assert.equal(guard.reason({
@@ -154,6 +155,7 @@ test("멈춤이 다른 차단 이유보다 우선한다", () => {
         game_found: false,
         fully_visible: false,
         last_frame_at: 0,
+        video_live: false,
         video_focused: false,
         disconnected: true,
         click_on_video: false
@@ -253,8 +255,14 @@ test("키가 눌린 동안 멈추면 키를 떼고 다음 입력을 취소한다
 
     const clock: Clock = {
         now: () => 10000,
-        async wait() {
-            await input.stop();
+        async wait(ms) {
+            if (ms === 50) {
+                await input.stop();
+                return;
+            }
+
+            // 정상 떼기 응답보다 시간 제한을 먼저 완료하지 않는다.
+            await new Promise<void>(() => {});
         }
     };
 

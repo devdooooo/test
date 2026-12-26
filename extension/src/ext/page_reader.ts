@@ -209,9 +209,11 @@ function install(): void {
 
         const videos = document.querySelectorAll("video");
         const current = videos.length === 1 ? videos[0] : undefined;
-        const disconnected = (document.body?.innerText ?? "")
-            .replace(/\s+/g, "")
-            .includes("스트리밍연결이끊어졌습니다");
+        const text = (document.body?.innerText ?? "").replace(/\s+/g, "");
+
+        // 다른 기기 안내는 실제 퍼플온 문구 확인이 필요하다.
+        const disconnected = text.includes("스트리밍연결이끊어졌습니다")
+            || text.includes("다른기기에서퍼플온을이용하고있습니다");
 
         if (!current || disconnected
             || current.readyState < 2

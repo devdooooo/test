@@ -29,7 +29,8 @@ const EXTENSION_ID = createHash("sha256")
 
 const EXTENSION_URL = `chrome-extension://${EXTENSION_ID}`;
 const STARTED_AT = Date.now();
-const DEADLINE = STARTED_AT + 55000;
+const TOTAL_TIMEOUT = 90000;
+const DEADLINE = STARTED_AT + TOTAL_TIMEOUT;
 const PROFILE_PREFIX = "dudu-pc-e2e-";
 const connections = new Set();
 const completed = new Set();
@@ -46,7 +47,13 @@ const cases = [
     ["g", "아이콘을 다시 눌러 화면 수신"],
     ["h", "새로고침 뒤 멈춤"],
     ["i", "원본 영상에서 1440×1080 읽기"],
-    ["j", "새로고침 뒤 원본 읽기 종료"]
+    ["j", "새로고침 뒤 원본 읽기 종료"],
+    ["k", "페이지가 움직여도 원본 영상 정지 감지와 입력 해제"],
+    ["l", "영상 회복 뒤 연결만 눌러 입력 재개"],
+    ["m", "1.5초 영상 정지 뒤 연결 유지"],
+    ["n", "같은 그림의 새 프레임을 5초 동안 정상으로 판단"],
+    ["p", "원본 영상이 사라지면 정지하고 복원 뒤 연결 재개"],
+    ["o", "입력 시험 도중 긴급 정지 단축키 명령"]
 ];
 
 let profile = "";
@@ -304,6 +311,20 @@ content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inlin
         object-fit: contain;
         outline: none;
     }
+    #activity {
+        position: fixed;
+        top: 10px;
+        left: 965px;
+        width: 12px;
+        height: 12px;
+        background: #ffad42;
+        pointer-events: none;
+        animation: activity 400ms linear infinite alternate;
+    }
+    @keyframes activity {
+        from { transform: translateY(0); }
+        to { transform: translateY(100px); }
+    }
     #notice {
         position: fixed;
         left: 20px;
@@ -317,6 +338,7 @@ content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inlin
 <body>
 <video tabindex="0" muted autoplay playsinline></video>
 <div id="notice"></div>
+<div id="activity"></div>
 <script>
     const canvas = document.createElement("canvas");
     canvas.width = 1440;
@@ -330,6 +352,15 @@ content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inlin
     window.received = [];
     window.current_slot = 1;
     window.draw_count = 0;
+    window.drawing_mode = "moving";
+    window.set_drawing = (mode) => {
+        if (!["moving", "paused", "same"].includes(mode)) {
+            throw new Error("알 수 없는 그리기 모드");
+        }
+
+        window.drawing_mode = mode;
+        return Date.now();
+    };
 
     const colors = {
         1: "#242424",
@@ -338,13 +369,19 @@ content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inlin
     };
 
     function draw() {
+        if (window.drawing_mode === "paused") {
+            return;
+        }
+
         window.draw_count++;
 
         context.fillStyle = "#203f4e";
         context.fillRect(0, 0, 1440, 1080);
 
         context.fillStyle = "#65dfae";
-        context.fillRect((window.draw_count * 11) % 1000, 180, 85, 85);
+        const x = window.drawing_mode === "same"
+            ? 200 : (window.draw_count * 11) % 1000;
+        context.fillRect(x, 180, 85, 85);
 
         context.fillStyle = colors[window.current_slot];
         context.fillRect(1125, 866, 303, 144);
@@ -670,6 +707,9 @@ async function panel_state() {
                 source: read("read-source"),
                 version: read("version"),
                 warning: read("reading-warning"),
+                stream: read("stream"),
+                shortcut: read("shortcut"),
+                stop_label: read("stop"),
                 start_disabled: document.getElementById("start").disabled,
                 test_disabled: document.getElementById("test").disabled
             }
@@ -850,6 +890,94 @@ async function print_failure_state() {
         navigation_count,
         panel: state
     }, null, 4));
+}
+
+async function set_drawing(mode) {
+    return page.evaluate(
+        `window.set_drawing(${JSON.stringify(mode)})`
+    );
+}
+
+async function video_frames() {
+    return page.evaluate(
+        `document.querySelector("video").getVideoPlaybackQuality().totalVideoFrames`
+    );
+}
+
+async function check_detached() {
+    // 시험용 CDP 연결도 attached로 표시되므로 잠시 분리한다.
+    page.close();
+    page = null;
+
+    try {
+        await wait_for(
+            async () => !(await debugger_attached()),
+            "확장 디버거 실제 해제",
+            2500
+        );
+    } finally {
+        const target = await find_target(
+            (item) => item.id === page_target_id,
+            "가짜 게임 탭 다시 연결"
+        );
+
+        page = await Cdp.connect(target.webSocketDebuggerUrl);
+
+        await page.send("Page.enable");
+        await page.send("Runtime.enable");
+
+        page.on("Page.frameNavigated", ({ frame }) => {
+            if (!frame.parentId) {
+                navigation_count++;
+            }
+        });
+
+        page.on("Fetch.requestPaused", async (request) => {
+            const url = new URL(request.request.url);
+
+            if (url.origin !== "https://purpleon.plaync.com") {
+                await page.send("Fetch.failRequest", {
+                    requestId: request.requestId,
+                    errorReason: "BlockedByClient"
+                });
+
+                throw new Error("허용하지 않은 주소로 요청이 발생했습니다.");
+            }
+
+            if (request.resourceType !== "Document") {
+                await page.send("Fetch.fulfillRequest", {
+                    requestId: request.requestId,
+                    responseCode: 204,
+                    body: ""
+                });
+                return;
+            }
+
+            fake_document_count++;
+
+            await page.send("Fetch.fulfillRequest", {
+                requestId: request.requestId,
+                responseCode: 200,
+                responseHeaders: [
+                    {
+                        name: "Content-Type",
+                        value: "text/html; charset=utf-8"
+                    },
+                    {
+                        name: "Cache-Control",
+                        value: "no-store"
+                    }
+                ],
+                body: Buffer.from(fake_html(), "utf8").toString("base64")
+            });
+        });
+
+        await page.send("Fetch.enable", {
+            patterns: [
+                { urlPattern: "*", requestStage: "Request" }
+            ]
+        });
+    }
 }
 
 async function run_tests() {
@@ -1102,80 +1230,392 @@ async function run_tests() {
         assert.equal((await keydowns()).length, count_at_stop);
         assert_key_pairs(await events());
 
-        // 시험용 CDP 연결 자체도 attached로 표시될 수 있다.
-        // 해당 연결을 잠시 닫고 확장의 디버거 해제를 확인한다.
-        page.close();
-        page = null;
+        await check_detached();
+    });
 
-        try {
-            await wait_for(
-                async () => !(await debugger_attached()),
-                "확장 디버거 실제 해제",
-                2000
-            );
-        } finally {
-            const target = await find_target(
-                (item) => item.id === page_target_id,
-                "가짜 게임 탭 다시 연결"
-            );
+    await run_case("k", async () => {
+        await start_input();
 
-            page = await Cdp.connect(target.webSocketDebuggerUrl);
+        const initial = await wait_state(
+            (state) => state.stream?.live && state.state === "running",
+            "원본 영상 정상 확인"
+        );
 
-            await page.send("Page.enable");
-            await page.send("Runtime.enable");
+        assert.equal(initial.ui.stop_label, "긴급 정지");
 
-            page.on("Page.frameNavigated", ({ frame }) => {
-                if (!frame.parentId) {
-                    navigation_count++;
-                }
-            });
+        const before = (await keydowns()).length;
+        const started = await set_drawing("paused");
 
-            page.on("Fetch.requestPaused", async (request) => {
-                const url = new URL(request.request.url);
+        // 마지막 그리기가 영상으로 전달될 시간을 둔다.
+        await delay(200);
+        const frozen = await video_frames();
 
-                if (url.origin !== "https://purpleon.plaync.com") {
-                    await page.send("Fetch.failRequest", {
-                        requestId: request.requestId,
-                        errorReason: "BlockedByClient"
-                    });
+        const paused = await wait_state(
+            (state) => state.state === "running"
+                && state.stream?.state === "paused"
+                && state.stats.frame_count > initial.stats.frame_count,
+            "원본만 멈추고 탭 캡처는 계속 수신",
+            2600
+        );
 
-                    throw new Error("허용하지 않은 주소로 요청이 발생했습니다.");
-                }
+        assert.equal(paused.capturing, true);
+        assert.equal(paused.attached, true);
+        assert.equal(await video_frames(), frozen);
 
-                if (request.resourceType !== "Document") {
-                    await page.send("Fetch.fulfillRequest", {
-                        requestId: request.requestId,
-                        responseCode: 204,
-                        body: ""
-                    });
-                    return;
-                }
+        await click_key("F1");
 
-                fake_document_count++;
+        await wait_state(
+            (state) => state.logs.some((entry) =>
+                entry.at >= started
+                && entry.message.includes("게임 화면이 멈춰 입력을 쉬고 있습니다")
+            ),
+            "정지 중 F1 차단",
+            1500
+        );
 
-                await page.send("Fetch.fulfillRequest", {
-                    requestId: request.requestId,
-                    responseCode: 200,
-                    responseHeaders: [
-                        {
-                            name: "Content-Type",
-                            value: "text/html; charset=utf-8"
-                        },
-                        {
-                            name: "Cache-Control",
-                            value: "no-store"
-                        }
-                    ],
-                    body: Buffer.from(fake_html(), "utf8").toString("base64")
-                });
-            });
+        const stopped = await wait_state(
+            (state) => state.state === "stopped"
+                && !state.attached
+                && state.capturing
+                && state.stream?.stalled
+                && state.reason === "게임 화면이 3초 이상 멈춰 입력을 정지했습니다.",
+            "원본 영상 정지와 디버거 해제",
+            Math.max(1, 4800 - (Date.now() - started))
+        );
 
-            await page.send("Fetch.enable", {
-                patterns: [
-                    { urlPattern: "*", requestStage: "Request" }
-                ]
-            });
+        const elapsed = Date.now() - started;
+
+        assert.ok(elapsed >= 2400 && elapsed < 4800,
+            `원본 정지 감지 ${elapsed}ms`);
+        assert.equal(stopped.session, initial.session);
+        assert.equal((await keydowns()).length, before);
+        assert.equal(await video_frames(), frozen);
+        assert.ok(stopped.stream.longest_gap_ms >= 3000);
+        assert_key_pairs(await events());
+
+        await check_detached();
+
+        await delay(1100);
+
+        const after = await panel_state();
+
+        assert.equal(after.capturing, true);
+        assert.equal(after.state, "stopped");
+        assert.equal(after.session, initial.session);
+        assert.match(after.ui.stream, /화면 멈춤/);
+        assert.equal(after.logs.filter((entry) =>
+            entry.at >= started
+            && entry.message === "게임 화면이 3초 이상 멈춰 입력을 정지했습니다."
+        ).length, 1);
+
+        console.log(`원본 정지 감지 ${elapsed}ms`);
+    });
+
+    await run_case("l", async () => {
+        const previous = await panel_state();
+        const before = (await keydowns()).length;
+
+        await set_drawing("moving");
+
+        const recovered = await wait_state(
+            (state) => state.capturing
+                && state.stream?.live
+                && state.ui.stream?.includes("정상"),
+            "원본 영상 정상 회복",
+            3500
+        );
+
+        assert.equal(recovered.session, previous.session);
+        assert.equal(recovered.state, "stopped");
+        assert.equal(recovered.attached, false);
+        assert.equal((await keydowns()).length, before);
+
+        await start_input();
+
+        await wait_for(
+            async () => !(await key_disabled("F1")),
+            "연결 뒤 F1 활성화"
+        );
+
+        await click_key("F1");
+
+        await wait_for(async () => {
+            const received = await events();
+            const downs = received.filter((event) => event.type === "keydown");
+
+            return downs.length === before + 1
+                && downs.at(-1)?.key === "F1"
+                && received.at(-1)?.type === "keyup";
+        }, "연결만 눌러 F1 입력 재개", 3000);
+
+        assert_key_pairs(await events());
+
+        const state = await panel_state();
+
+        assert.equal(state.session, previous.session);
+        assert.equal(state.state, "running");
+    });
+
+    await run_case("m", async () => {
+        const before = await wait_state(
+            (state) => state.state === "running"
+                && !state.busy
+                && state.stream?.live,
+            "짧은 정지 시험 준비"
+        );
+
+        const started = await set_drawing("paused");
+
+        await delay(Math.max(0, 1500 - (Date.now() - started)));
+
+        const paused = await panel_state();
+
+        assert.equal(paused.state, "running");
+        assert.equal(paused.attached, true);
+        assert.equal(paused.capturing, true);
+
+        await set_drawing("moving");
+
+        const recovered = await wait_state(
+            (state) => state.state === "running"
+                && state.stream?.live
+                && state.stream.last_change_at > started + 1400,
+            "1.5초 정지 뒤 자동으로 입력 허용",
+            3000
+        );
+
+        assert.equal(recovered.session, before.session);
+        assert.equal(recovered.attached, true);
+
+        const count = (await keydowns()).length;
+
+        await click_key("F1");
+
+        await wait_for(
+            async () => (await keydowns()).length === count + 1,
+            "짧은 정지 회복 뒤 F1",
+            2000
+        );
+
+        await wait_state((state) => !state.busy, "F1 해제");
+        assert_key_pairs(await events());
+    });
+
+    await run_case("n", async () => {
+        await set_drawing("same");
+        await delay(250);
+
+        const before = await panel_state();
+        const frames = await video_frames();
+        const started = Date.now();
+
+        while (Date.now() - started < 5000) {
+            await delay(250);
+
+            const state = await panel_state();
+
+            assert.equal(state.state, "running");
+            assert.equal(state.attached, true);
+            assert.equal(state.capturing, true);
+            assert.equal(state.session, before.session);
+            assert.equal(state.stream.live, true);
+            assert.equal(state.stream.stalled, false);
         }
+
+        assert.ok(await video_frames() > frames + 5);
+        await set_drawing("moving");
+    });
+
+    await run_case("p", async () => {
+        const initial = await wait_state(
+            (state) => state.state === "running"
+                && state.attached
+                && state.capturing
+                && state.stream?.live
+                && !state.busy,
+            "원본 영상 제거 시험 준비"
+        );
+
+        const expected = "게임 화면이 3초 이상 보이지 않아 입력을 정지했습니다.";
+        const before = (await keydowns()).length;
+
+        const started = await page.evaluate(`(() => {
+            const video = document.querySelector("video");
+
+            if (!video) {
+                throw new Error("제거할 원본 영상이 없습니다.");
+            }
+
+            window.removed_video = video;
+            video.remove();
+
+            return Date.now();
+        })()`);
+
+        const stopped = await wait_state(
+            (state) => state.state === "stopped"
+                && !state.attached
+                && !state.busy
+                && state.capturing
+                && state.snapshot?.video === null
+                && state.stream?.stalled
+                && state.reason === expected,
+            "원본 영상 제거 뒤 정지와 디버거 해제",
+            Math.max(1, 4500 - (Date.now() - started))
+        );
+
+        const elapsed = Date.now() - started;
+
+        assert.ok(elapsed <= 4500, `원본 영상 제거 감지 ${elapsed}ms`);
+        assert.equal(stopped.session, initial.session);
+        assert.ok(stopped.stats.frame_count > initial.stats.frame_count);
+        assert.ok(Date.now() - stopped.stats.last_frame_at <= 1000);
+        assert.equal((await keydowns()).length, before);
+        assert_key_pairs(await events());
+
+        await check_detached();
+        await delay(1100);
+
+        const after = await panel_state();
+
+        assert.equal(after.state, "stopped");
+        assert.equal(after.attached, false);
+        assert.equal(after.capturing, true);
+        assert.equal(after.session, initial.session);
+        assert.equal(after.reason, expected);
+        assert.match(after.ui.stream, /화면 멈춤/);
+        assert.ok(after.stats.frame_count > stopped.stats.frame_count);
+        assert.equal(after.logs.filter((entry) =>
+            entry.at >= started && entry.message === expected
+        ).length, 1);
+
+        await page.evaluate(`(async () => {
+            const video = window.removed_video;
+
+            if (!video) {
+                throw new Error("복원할 원본 영상이 없습니다.");
+            }
+
+            document.body.prepend(video);
+            delete window.removed_video;
+            await video.play();
+
+            return true;
+        })()`);
+
+        const recovered = await wait_state(
+            (state) => state.capturing
+                && state.snapshot?.video
+                && state.stream?.live
+                && state.ui.stream?.includes("정상"),
+            "원본 영상 복원 뒤 정상 확인",
+            4000
+        );
+
+        assert.equal(recovered.session, initial.session);
+        assert.equal(recovered.state, "stopped");
+        assert.equal(recovered.attached, false);
+        assert.equal((await keydowns()).length, before);
+
+        await start_input();
+
+        const connected = await panel_state();
+
+        assert.equal(connected.state, "running");
+        assert.equal(connected.attached, true);
+        assert.equal(connected.capturing, true);
+        assert.equal(connected.session, initial.session);
+        assert.equal(connected.logs.filter((entry) =>
+            entry.at >= started && entry.message === expected
+        ).length, 1);
+
+        console.log(`원본 영상 제거 감지 ${elapsed}ms`);
+    });
+
+    await run_case("o", async () => {
+        const supported = await worker.evaluate(
+            `typeof chrome.commands.onCommand.dispatch === "function"`
+        );
+
+        if (!supported) {
+            console.log("[미검증] 단축키 명령 dispatch 미지원");
+
+            // 다음 기존 시험은 입력이 멈춘 상태에서 시작한다.
+            await click("stop");
+            await wait_state(
+                (state) => state.state === "stopped" && !state.attached,
+                "단축키 미지원 환경 정리"
+            );
+
+            return;
+        }
+
+        await wait_state(
+            (state) => state.state === "running"
+                && !state.busy
+                && !state.ui.test_disabled,
+            "단축키 시험 준비"
+        );
+
+        const before = (await keydowns()).length;
+
+        await click("test");
+
+        await wait_for(
+            async () => (await keydowns()).length >= before + 2,
+            "단축키 시험 중 두 번째 키",
+            4000,
+            10
+        );
+
+        await worker.evaluate(`(() => {
+            chrome.commands.onCommand.dispatch("stop-manager");
+            return true;
+        })()`);
+
+        const stopped = await wait_state(
+            (state) => state.state === "stopped"
+                && !state.attached
+                && !state.testing
+                && !state.busy
+                && state.reason === "긴급 정지했습니다. 다시 하려면 연결을 눌러 주세요.",
+            "단축키 긴급 정지",
+            3000
+        );
+
+        assert.equal(stopped.capturing, true);
+
+        const count = (await keydowns()).length;
+
+        assert.ok(count >= before + 2);
+        assert.ok(count < before + 9);
+
+        await delay(1000);
+
+        assert.equal((await keydowns()).length, count);
+        assert_key_pairs(await events());
+
+        // 이미 멈춘 상태에서도 명령을 다시 받을 수 있다.
+        await worker.evaluate(`(() => {
+            chrome.commands.onCommand.dispatch("stop-manager");
+            return true;
+        })()`);
+
+        const again = await wait_state(
+            (state) => state.state === "stopped"
+                && !state.attached
+                && state.capturing
+                && state.logs.filter((entry) =>
+                    entry.message === "긴급 정지했습니다. 다시 하려면 연결을 눌러 주세요."
+                ).length >= 2,
+            "긴급 정지 반복 호출",
+            2500
+        );
+
+        assert.equal(again.session, stopped.session);
+        assert.equal((await keydowns()).length, count);
+
+        await check_detached();
     });
 
     await run_case("f", async () => {
@@ -1391,12 +1831,12 @@ const watchdog = setTimeout(() => {
             console.error("시험 환경 정리에 실패했습니다.");
         })
         .finally(() => process.exit(1));
-}, 55000);
+}, TOTAL_TIMEOUT);
 
 const hard_timeout = setTimeout(() => {
-    console.error("[실패] 전체 60초 제한 초과");
+    console.error("[실패] 전체 95초 제한 초과");
     process.exit(1);
-}, 60000);
+}, TOTAL_TIMEOUT + 5000);
 
 async function interrupted() {
     process.exitCode = 1;

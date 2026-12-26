@@ -57,6 +57,38 @@ function text(id: string, value: string): void {
 
 text("version", `v${chrome.runtime.getManifest().version}`);
 
+let shortcut_request = 0;
+
+async function refresh_shortcut(): Promise<void> {
+    const number = ++shortcut_request;
+    const line = element("shortcut");
+
+    try {
+        const commands = await chrome.commands.getAll();
+
+        if (number !== shortcut_request) {
+            return;
+        }
+
+        const shortcut = commands.find(
+            (command) => command.name === "stop-manager"
+        )?.shortcut?.trim();
+
+        line.dataset.warning = String(!shortcut);
+        line.textContent = shortcut
+            ? `긴급 정지 ${shortcut}`
+            : "긴급 정지 단축키가 없습니다. chrome://extensions/shortcuts에서 정해 주세요.";
+    } catch {
+        if (number === shortcut_request) {
+            line.dataset.warning = "true";
+            line.textContent = "긴급 정지 단축키를 확인하지 못했습니다.";
+        }
+    }
+}
+
+window.addEventListener("focus", () => void refresh_shortcut());
+void refresh_shortcut();
+
 const slot_labels = Array.from({ length: 8 }, (_, i) => {
     const row = document.createElement("div");
     const key = document.createElement("dt");
@@ -193,6 +225,22 @@ function render(state: PanelState): void {
     text("fps", `${state.stats.fps.toFixed(1)}장`);
     text("gap", `${Math.round(state.stats.longest_gap_ms)}ms`);
     text("frames", String(state.stats.frame_count));
+
+    const stream = state.stream;
+    const stream_label = !state.capturing ? "꺼짐"
+        : stream?.live ? "정상"
+        : stream?.state === "paused" || stream?.state === "stalled"
+            ? "화면 멈춤"
+            : "확인 중";
+
+    const stream_gap = stream && stream.last_change_at !== null
+        ? `최장 약 ${Math.round(stream.longest_gap_ms)}ms`
+        : "최장 간격 미확인";
+
+    text("stream", `${stream_label} · ${stream_gap}`);
+    element("stream").dataset.warning = String(
+        state.capturing && stream_label === "화면 멈춤"
+    );
 
     text("size", state.stats.width > 0
         ? `${state.stats.width} × ${state.stats.height}`
@@ -415,6 +463,8 @@ copy_button.addEventListener("click", async () => {
         focus_emulation: current.focus_emulation,
         reason: current.reason,
         stats: current.stats,
+        stream: current.stream,
+        stream_gap_note: "원본 영상 프레임 수 변화 관찰 기준 추정값",
         snapshot: current.snapshot,
         result: current.result,
         logs: current.logs,

@@ -15,9 +15,9 @@
         </div>
         <div class="controls">
             <button id="start" class="primary" type="button" disabled>연결</button>
-            <button id="stop" class="stop" type="button">멈춤</button>
+            <button id="stop" class="stop" type="button">긴급 정지</button>
         </div>
-        <p class="shortcut">전역 멈춤 Ctrl+Shift+0</p>
+        <p id="shortcut" class="shortcut" role="status">긴급 정지 단축키 확인 중</p>
         <p id="reason" role="status">상태를 확인하고 있습니다.</p>
         <p id="notice" role="alert"></p>
     </header>
@@ -45,6 +45,7 @@
             <dl class="stats">
                 <div><dt>화면 받기</dt><dd id="capture">확인 중</dd></div>
                 <div><dt>입력 연결</dt><dd id="debugger">확인 중</dd></div>
+                <div><dt>원본 영상</dt><dd id="stream">확인 중</dd></div>
                 <div><dt>초당 화면</dt><dd id="fps">0장</dd></div>
                 <div><dt>최장 끊김</dt><dd id="gap">0ms</dd></div>
                 <div><dt>받은 화면</dt><dd id="frames">0</dd></div>

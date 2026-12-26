@@ -7,6 +7,7 @@ import type {
     Size
 } from "../core/ports.ts";
 import type { RunState } from "../core/guard.ts";
+import type { StreamStatus } from "../core/stream_watch.ts";
 import type { TestResult } from "../core/tabtest.ts";
 import type { ReadingReport } from "../core/reader.ts";
 
@@ -42,6 +43,7 @@ export interface PanelState {
     focus_emulation: boolean;
     reason: string;
     stats: FrameStats;
+    stream: StreamStatus;
     snapshot: GameSnapshot | null;
     result: TestResult | null;
     logs: LogEntry[];

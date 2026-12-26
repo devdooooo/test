@@ -359,7 +359,7 @@ function current_stats(): FrameStats {
 }
 
 function save_stats(): void {
-    if (!active_session || stats.frame_count === 0) {
+    if (!active_session) {
         return;
     }
 
@@ -750,13 +750,10 @@ setInterval(() => {
     }
 
     const now = Date.now();
-    const last = stats.last_frame_at || started_at;
 
-    if (now - last >= 3000) {
-        signal_end(active_session, "화면이 3초 이상 끊겨 멈췄습니다.");
-        return;
-    }
-
+    // 원본 영상도 멈춘 경우 화면 받기를 유지한다.
+    // 프레임 지연은 background에서 페이지 상태와 함께 판단한다.
+    // 트랙 종료와 읽기 실패는 기존 signal_end로 처리한다.
     publish_reading(now);
 
     if (now - stored_at >= 500) {

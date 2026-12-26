@@ -18,6 +18,8 @@ import type {
     InputKind
 } from "../core/guard.ts";
 import { require_key } from "../core/keys.ts";
+import { PAUSE_MS, STOP_MS, StreamWatch } from "../core/stream_watch.ts";
+import { TimeoutError, with_timeout } from "../core/timeout.ts";
 import type {
     Clock,
     FrameStats,
@@ -49,6 +51,19 @@ import type {
 } from "./protocol.ts";
 
 const guard = new Guard();
+const stream_watch = new StreamWatch();
+const DEBUGGER_TIMEOUT_MS = 700;
+const EMERGENCY_MESSAGE = "긴급 정지했습니다. 다시 하려면 연결을 눌러 주세요.";
+const PAGE_TIMEOUT_MESSAGE = "게임 페이지가 3초 이상 응답하지 않아 멈췄습니다.";
+
+let inspect_sequence = 0;
+let applied_inspection = 0;
+let capture_recovery_at = 0;
+let source_stalled = false;
+let page_timeout_session: number | null = null;
+let recovering = true;
+let emergency_revision = 0;
+let pending_cancel: (() => void) | null = null;
 
 const clock: Clock = {
     now: () => Date.now(),
@@ -345,6 +360,7 @@ function panel_state(): PanelState {
         focus_emulation,
         reason,
         stats: { ...stats },
+        stream: stream_watch.status(Date.now()),
         snapshot,
         result: last_result,
         logs: [...logs],
@@ -457,10 +473,12 @@ function inspect_page(ratio?: Point): GameSnapshot {
 
     const videos = document.querySelectorAll("video");
     const video = videos.length === 1 ? videos[0] : undefined;
-    const text = document.body?.innerText ?? "";
-    const disconnected = text.replace(/\s+/g, "").includes(
-        "스트리밍연결이끊어졌습니다"
-    );
+    const text = (document.body?.innerText ?? "").replace(/\s+/g, "");
+
+    // 다른 기기 안내는 실제 퍼플온 문구 확인이 필요하다.
+    const other_device = text.includes("다른기기에서퍼플온을이용하고있습니다");
+    const disconnected = other_device
+        || text.includes("스트리밍연결이끊어졌습니다");
 
     const base: GameSnapshot = {
         video: null,
@@ -470,6 +488,8 @@ function inspect_page(ratio?: Point): GameSnapshot {
         document_focused: document.hasFocus(),
         visibility: document.visibilityState,
         disconnected,
+        other_device,
+        video_frames: null,
         click_on_video: false,
         device_scale: window.devicePixelRatio || 1,
         reader_visible: false
@@ -491,6 +511,15 @@ function inspect_page(ratio?: Point): GameSnapshot {
         || video.videoWidth <= 0
         || video.videoHeight <= 0) {
         return base;
+    }
+
+    try {
+        const frames = video.getVideoPlaybackQuality().totalVideoFrames;
+
+        base.video_frames = Number.isSafeInteger(frames) && frames >= 0
+            ? frames : null;
+    } catch {
+        base.video_frames = null;
     }
 
     base.video = {
@@ -552,19 +581,121 @@ function inspect_page(ratio?: Point): GameSnapshot {
     return base;
 }
 
+function disconnect_message(value: GameSnapshot): string {
+    return value.other_device ? BLOCK.other_device : BLOCK.disconnected;
+}
+
+function fresh_capture(now: number): boolean {
+    const age = now - stats.last_frame_at;
+
+    return Number.isFinite(age)
+        && stats.last_frame_at > 0
+        && age >= 0
+        && age <= PAUSE_MS;
+}
+
+function inspect_health(value: GameSnapshot, now: number): void {
+    if (value.disconnected) {
+        void stop(disconnect_message(value), true, true);
+        return;
+    }
+
+    const stream = stream_watch.status(now);
+    const last_capture = stats.last_frame_at || capture_started_at;
+
+    // 원본 정지와 캡처 정지가 겹치면 원본 상태를 먼저 처리한다.
+    if (stream.stalled) {
+        if (value.video === null) {
+            const capture_stalled = last_capture > 0
+                && now - last_capture >= STOP_MS;
+            const running = guard.state === "running";
+
+            source_stalled = false;
+            capture_recovery_at = 0;
+
+            if (running || capture_stalled) {
+                void stop(
+                    running ? BLOCK.missing_stream
+                        : "화면이 3초 이상 끊겨 멈췄습니다.",
+                    running,
+                    capture_stalled
+                );
+            }
+
+            return;
+        }
+
+        source_stalled = true;
+
+        if (guard.state === "running") {
+            void stop(BLOCK.stalled, true);
+        }
+
+        return;
+    }
+
+    if (source_stalled) {
+        if (!stream.live) {
+            return;
+        }
+
+        source_stalled = false;
+        // 원본이 돌아온 뒤 첫 캡처 프레임을 기다릴 시간을 준다.
+        capture_recovery_at = now;
+    }
+
+    if (last_capture <= 0 || now - last_capture < STOP_MS) {
+        return;
+    }
+
+    if (capture_recovery_at > 0 && now - capture_recovery_at < STOP_MS) {
+        return;
+    }
+
+    // 마지막 원본 관찰이 캡처보다 조금 늦을 수 있다.
+    // 원본까지 쉬고 있으면 다음 관찰에서 3초 여부를 확정한다.
+    if (value.video !== null && !stream.live
+        && stream.state === "paused") {
+        return;
+    }
+
+    void stop("화면이 3초 이상 끊겨 멈췄습니다.", true, true);
+}
+
 const game_port: GamePort = {
     async inspect(point?: Point): Promise<GameSnapshot> {
         const id = target_id;
         const current_session = session;
+        const sequence = ++inspect_sequence;
 
         if (id === null || !capturing) {
             throw new InputBlocked("먼저 퍼플온 화면을 받아 주세요.");
         }
 
-        const results = await chrome.scripting.executeScript({
+        const request = chrome.scripting.executeScript({
             target: { tabId: id, frameIds: [0] },
             func: inspect_page,
             args: point ? [point] : []
+        });
+
+        const results = await with_timeout(
+            request,
+            clock,
+            STOP_MS,
+            PAGE_TIMEOUT_MESSAGE
+        ).catch((error: unknown) => {
+            if (error instanceof TimeoutError
+                && current_session === session
+                && id === target_id
+                && capturing
+                && sequence > applied_inspection
+                && page_timeout_session !== session) {
+                page_timeout_session = session;
+                applied_inspection = sequence;
+                void stop(PAGE_TIMEOUT_MESSAGE, true, true);
+            }
+
+            throw error;
         });
 
         const value = results[0]?.result;
@@ -572,11 +703,18 @@ const game_port: GamePort = {
         if (!value
             || current_session !== session
             || id !== target_id
-            || !capturing) {
-            throw new InputBlocked("게임 화면을 다시 확인해 주세요.");
+            || !capturing
+            || sequence <= applied_inspection) {
+            throw new InputBlocked(BLOCK.cancelled);
         }
 
+        applied_inspection = sequence;
         snapshot = value;
+
+        const now = Date.now();
+        stream_watch.observe(value.video_frames ?? null, now);
+        inspect_health(value, now);
+
         return value;
     }
 };
@@ -605,6 +743,8 @@ function get_facts(value: GameSnapshot): GuardFacts {
         fully_visible: layout !== null
             && fully_visible(layout.game, layout.viewport),
         last_frame_at: stats.last_frame_at,
+        video_live: value === snapshot
+            && stream_watch.status(Date.now()).live,
         video_focused: value.video_focused,
         disconnected: value.disconnected,
         click_on_video: value.click_on_video
@@ -623,7 +763,10 @@ const screen_port: ScreenPort = {
             throw new InputBlocked(BLOCK.frame);
         }
 
-        stats = reply.stats;
+        if (reply.stats.frame_count >= stats.frame_count) {
+            stats = reply.stats;
+        }
+
         return stats;
     },
 
@@ -702,14 +845,52 @@ const input_port: InputPort = {
 
 let input = new SafeInput(guard, input_port, clock);
 
+async function disable_focus(id: number): Promise<void> {
+    try {
+        await with_timeout(
+            chrome.debugger.sendCommand(
+                { tabId: id },
+                "Emulation.setFocusEmulationEnabled",
+                { enabled: false }
+            ),
+            clock,
+            DEBUGGER_TIMEOUT_MS,
+            "포커스 유지 해제 응답 시간 초과"
+        );
+    } catch {
+        log("포커스 유지 해제를 확인하지 못했습니다.");
+    }
+}
+
+async function detach_debugger(id: number): Promise<boolean> {
+    try {
+        await with_timeout(
+            chrome.debugger.detach({ tabId: id }),
+            clock,
+            DEBUGGER_TIMEOUT_MS,
+            "디버거 해제 응답 시간 초과"
+        );
+
+        return true;
+    } catch (error) {
+        log(error instanceof TimeoutError
+            ? "디버거 해제 응답이 700ms를 넘었습니다. 실제 해제 여부를 확인해 주세요."
+            : "디버거 해제 여부를 확인하지 못했습니다.");
+
+        return false;
+    }
+}
+
 async function stop(
     message: string,
     alert = false,
     close_capture = false
 ): Promise<void> {
     guard.stop();
-    stop_reader();
     operation++;
+    pending_cancel?.();
+    pending_cancel = null;
+    stop_reader();
     reason = message;
     busy = false;
     testing = false;
@@ -747,32 +928,25 @@ async function stop(
         }
 
         try {
-            await old_input.release_all();
-        } catch {
-            log("눌린 키를 떼는 중 연결이 끊겼습니다.");
+            await old_input.release_for_stop();
+        } catch (error) {
+            log(error instanceof TimeoutError
+                ? error.message
+                : "눌린 키나 마우스를 모두 떼지 못했습니다.");
         }
 
         const id = attached_id;
+        let detached = id === null;
 
         if (id !== null) {
-            if (focus_emulation) {
-                try {
-                    await chrome.debugger.sendCommand(
-                        { tabId: id },
-                        "Emulation.setFocusEmulationEnabled",
-                        { enabled: false }
-                    );
-                } catch {
-                    log("포커스 유지 해제를 확인하지 못했습니다.");
-                }
-            }
+            // 유지 설정 명령 자체가 응답 대기 중일 수도 있다.
+            await disable_focus(id);
 
-            attached_id = null;
-
-            try {
-                await chrome.debugger.detach({ tabId: id });
-            } catch {
-                log("입력 연결이 이미 해제되었습니다.");
+            if (attached_id === id) {
+                attached_id = null;
+                detached = await detach_debugger(id);
+            } else {
+                detached = true;
             }
         }
 
@@ -783,8 +957,10 @@ async function stop(
             await close_screen();
         }
 
-        await chrome.storage.session.remove("debugger_tab")
-            .catch(() => undefined);
+        if (detached && !recovering) {
+            await chrome.storage.session.remove("debugger_tab")
+                .catch(() => undefined);
+        }
     })().finally(() => {
         stopping = null;
     });
@@ -799,6 +975,8 @@ async function close_screen(): Promise<void> {
     target_id = null;
     snapshot = null;
     reading = null;
+    source_stalled = false;
+    capture_recovery_at = 0;
     session++;
 
     await screen_message({
@@ -827,13 +1005,12 @@ async function inspect_for_input(
     guard.assert_current(token);
 
     const value = await game_port.inspect(ratio);
-    guard.assert_current(token);
 
     if (value.disconnected) {
-        await stop(BLOCK.disconnected, true, true);
-        throw new InputBlocked(BLOCK.disconnected);
+        throw new InputBlocked(disconnect_message(value));
     }
 
+    guard.assert_current(token);
     guard.check(get_facts(value), Date.now(), kind, token);
     return value;
 }
@@ -915,14 +1092,73 @@ async function start(emulate: boolean): Promise<void> {
     const id = target_id;
     const current_session = session;
     const op = operation;
+    const deadline = Date.now() + PAUSE_MS;
 
-    await screen_port.stats();
-    const value = await game_port.inspect();
-
-    if (value.disconnected) {
-        await stop(BLOCK.disconnected, true, true);
-        return;
+    function assert_starting(): void {
+        if (op !== operation || current_session !== session
+            || target_id !== id || !capturing) {
+            throw new InputBlocked(BLOCK.cancelled);
+        }
     }
+
+    async function inspect_start(): Promise<GameSnapshot> {
+        let value: GameSnapshot;
+
+        for (;;) {
+            assert_starting();
+
+            const remaining = deadline - Date.now();
+
+            if (remaining <= 0) {
+                throw new InputBlocked(BLOCK.stream);
+            }
+
+            try {
+                value = await with_timeout(
+                    game_port.inspect(),
+                    clock,
+                    remaining,
+                    BLOCK.stream
+                );
+            } catch (error) {
+                assert_starting();
+
+                if (error instanceof TimeoutError) {
+                    throw new InputBlocked(BLOCK.stream);
+                }
+
+                if (error instanceof InputBlocked
+                    && error.message === BLOCK.cancelled
+                    && Date.now() < deadline) {
+                    continue;
+                }
+
+                throw error;
+            }
+
+            if (value.disconnected) {
+                throw new InputBlocked(disconnect_message(value));
+            }
+
+            assert_starting();
+
+            if (!value.video || stream_watch.status(Date.now()).live) {
+                return value;
+            }
+
+            const wait_ms = Math.min(100, deadline - Date.now());
+
+            if (wait_ms <= 0) {
+                throw new InputBlocked(BLOCK.stream);
+            }
+
+            await clock.wait(wait_ms);
+        }
+    }
+
+    const value = await inspect_start();
+    await screen_port.stats();
+    assert_starting();
 
     const facts = get_facts(value);
 
@@ -934,8 +1170,11 @@ async function start(emulate: boolean): Promise<void> {
         throw new InputBlocked(BLOCK.clipped);
     }
 
-    if (facts.last_frame_at <= 0
-        || Date.now() - facts.last_frame_at > 2000) {
+    if (!stream_watch.status(Date.now()).live) {
+        throw new InputBlocked(BLOCK.stream);
+    }
+
+    if (!fresh_capture(Date.now())) {
         throw new InputBlocked(BLOCK.frame);
     }
 
@@ -958,8 +1197,10 @@ async function start(emulate: boolean): Promise<void> {
     }
 
     if (op !== operation || current_session !== session || !capturing) {
-        await chrome.debugger.detach({ tabId: id }).catch(() => undefined);
-        await chrome.storage.session.remove("debugger_tab");
+        if (await detach_debugger(id)) {
+            await chrome.storage.session.remove("debugger_tab");
+        }
+
         throw new InputBlocked(BLOCK.cancelled);
     }
 
@@ -980,11 +1221,16 @@ async function start(emulate: boolean): Promise<void> {
 
         if (!focused) {
             try {
-                const results = await chrome.scripting.executeScript({
-                    target: { tabId: id, frameIds: [0] },
-                    world: "ISOLATED",
-                    func: focus_video
-                });
+                const results = await with_timeout(
+                    chrome.scripting.executeScript({
+                        target: { tabId: id, frameIds: [0] },
+                        world: "ISOLATED",
+                        func: focus_video
+                    }),
+                    clock,
+                    STOP_MS,
+                    PAGE_TIMEOUT_MESSAGE
+                );
 
                 focused = results[0]?.result === true;
             } catch {
@@ -997,16 +1243,45 @@ async function start(emulate: boolean): Promise<void> {
             throw new InputBlocked(BLOCK.cancelled);
         }
 
+        const checked = await game_port.inspect();
+        assert_starting();
+
+        if (checked.disconnected) {
+            throw new InputBlocked(disconnect_message(checked));
+        }
+
+        const checked_facts = get_facts(checked);
+
+        if (!checked_facts.game_found) {
+            throw new InputBlocked(BLOCK.missing);
+        }
+
+        if (!checked_facts.fully_visible) {
+            throw new InputBlocked(BLOCK.clipped);
+        }
+
+        if (!checked_facts.video_live) {
+            throw new InputBlocked(BLOCK.stream);
+        }
+
+        if (!fresh_capture(Date.now())) {
+            throw new InputBlocked(BLOCK.frame);
+        }
+
         focus_emulation = emulate;
         guard.start();
-        reason = focused ? "" : BLOCK.focus;
+        reason = focused && checked.video_focused ? "" : BLOCK.focus;
         log("입력 시험에 연결했습니다.");
 
         if (reader_mode === "off") {
             void start_reader();
         }
     } catch (error) {
-        await stop("입력 연결을 완료하지 못했습니다.");
+        if (op === operation && current_session === session) {
+            await stop(error instanceof InputBlocked
+                ? error.message : "입력 연결을 완료하지 못했습니다.");
+        }
+
         throw error;
     }
 }
@@ -1063,7 +1338,8 @@ async function run_test(token: number, threshold: number): Promise<void> {
             }
         });
 
-        if (current_session === session || guard.state === "stopped") {
+        if (current_session === session
+            && (guard.current(token) || guard.state === "stopped")) {
             last_result = result;
             await chrome.storage.local.set({ last_result: result });
 
@@ -1076,7 +1352,8 @@ async function run_test(token: number, threshold: number): Promise<void> {
             }
         }
     } finally {
-        if (current_session === session) {
+        if (current_session === session
+            && (guard.current(token) || guard.state === "stopped")) {
             testing = false;
 
             await screen_message({
@@ -1105,7 +1382,11 @@ async function handle_panel(action: PanelAction): Promise<void> {
     const op = ++operation;
     busy = true;
 
-    try {
+    const cancelled = new Promise<void>((_, reject) => {
+        pending_cancel = () => reject(new InputBlocked(BLOCK.cancelled));
+    });
+
+    async function execute(): Promise<void> {
         if (action.action === "start") {
             await start(action.emulate === true);
             return;
@@ -1158,8 +1439,13 @@ async function handle_panel(action: PanelAction): Promise<void> {
                 await run_test(token, action.threshold);
                 break;
         }
+    }
+
+    try {
+        await Promise.race([execute(), cancelled]);
     } finally {
         if (operation === op) {
+            pending_cancel = null;
             busy = false;
         }
     }
@@ -1180,33 +1466,49 @@ async function monitor(): Promise<void> {
             return;
         }
 
-        if (value.disconnected) {
-            await stop(BLOCK.disconnected, true, true);
+        if (value.disconnected || value !== snapshot) {
             return;
         }
 
         const layout = get_layout(value);
 
-        await screen_message({
-            action: "layout",
-            session: current_session,
-            layout
-        });
+        await with_timeout(
+            screen_message({
+                action: "layout",
+                session: current_session,
+                layout
+            }),
+            clock,
+            STOP_MS,
+            "화면 받기 창이 응답하지 않습니다."
+        );
 
         if (current_session !== session || !capturing) {
             return;
         }
 
-        if (guard.state === "running" && !busy) {
+        if (guard.state === "running" && !busy && value === snapshot) {
             reason = guard.reason(
                 get_facts(value),
                 Date.now(),
                 "key"
             ) ?? "";
         }
-    } catch {
+    } catch (error) {
+        if (error instanceof InputBlocked && error.message === BLOCK.cancelled) {
+            return;
+        }
+
         if (current_session === session && capturing) {
-            await stop("게임 탭을 확인할 수 없어 멈췄습니다.", true, true);
+            if (error instanceof TimeoutError
+                && error.message === PAGE_TIMEOUT_MESSAGE) {
+                // inspect에서 최신 요청의 시간 초과를 처리한다.
+                return;
+            }
+
+            void stop(error instanceof TimeoutError
+                ? error.message
+                : "게임 탭을 확인할 수 없어 멈췄습니다.", true, true);
         }
     } finally {
         monitor_busy = false;
@@ -1219,14 +1521,9 @@ function check_health(): void {
     }
 
     const now = Date.now();
-    const last_frame = stats.last_frame_at || capture_started_at;
 
-    if (last_frame > 0 && now - last_frame >= 3000) {
-        void stop("화면이 3초 이상 끊겨 멈췄습니다.", true, true);
-        return;
-    }
-
-    if (now - last_monitor_at >= 500) {
+    // 캡처 종료 여부는 최신 페이지 확인이 끝난 뒤에만 결정한다.
+    if (now < last_monitor_at || now - last_monitor_at >= 500) {
         last_monitor_at = now;
         void monitor();
     }
@@ -1272,6 +1569,11 @@ async function activate(
         capturing = true;
         stats = empty_stats();
         snapshot = null;
+        stream_watch.reset();
+        source_stalled = false;
+        capture_recovery_at = 0;
+        page_timeout_session = null;
+        applied_inspection = inspect_sequence;
         capture_started_at = Date.now();
         last_monitor_at = 0;
         reading = null;
@@ -1337,17 +1639,16 @@ async function recover(): Promise<void> {
     const id = previous.debugger_tab;
 
     if (typeof id === "number") {
-        await chrome.debugger.sendCommand(
-            { tabId: id },
-            "Emulation.setFocusEmulationEnabled",
-            { enabled: false }
-        ).catch(() => undefined);
+        await disable_focus(id);
 
-        await chrome.debugger.detach({ tabId: id }).catch(() => undefined);
-        await chrome.storage.session.remove("debugger_tab");
+        if (await detach_debugger(id)) {
+            await chrome.storage.session.remove("debugger_tab");
+        }
 
-        reason = "입력 연결을 정리했습니다. 확장 아이콘을 다시 눌러 주세요.";
-        log(reason);
+        if (emergency_revision === 0) {
+            reason = "입력 연결을 정리했습니다. 확장 아이콘을 다시 눌러 주세요.";
+            log(reason);
+        }
     }
 
     if (await offscreen_exists()) {
@@ -1357,8 +1658,13 @@ async function recover(): Promise<void> {
 
 const ready = recover().catch(() => {
     guard.stop();
-    reason = "이전 상태를 복구하지 못했습니다. 확장 아이콘을 다시 눌러 주세요.";
-    log(reason);
+
+    if (emergency_revision === 0) {
+        reason = "이전 상태를 복구하지 못했습니다. 확장 아이콘을 다시 눌러 주세요.";
+        log(reason);
+    }
+}).finally(() => {
+    recovering = false;
 });
 
 chrome.action.onClicked.addListener((tab) => {
@@ -1382,7 +1688,17 @@ chrome.action.onClicked.addListener((tab) => {
 
 chrome.commands.onCommand.addListener((command) => {
     if (command === "stop-manager") {
-        void stop("전역 단축키로 멈췄습니다.");
+        emergency_revision++;
+        const already_stopping = stopping !== null;
+
+        // 복구 완료나 앞선 정지 작업을 기다리지 않는다.
+        void stop(EMERGENCY_MESSAGE);
+
+        if (already_stopping) {
+            log(EMERGENCY_MESSAGE);
+        }
+
+        notify(EMERGENCY_MESSAGE);
     }
 });
 
@@ -1427,7 +1743,10 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
         }
 
         if (event.action === "stats") {
-            stats = event.stats;
+            if (event.stats.frame_count >= stats.frame_count) {
+                stats = event.stats;
+            }
+
             check_health();
         }
 
@@ -1455,9 +1774,20 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     const action = message as PanelAction;
 
     void (async () => {
-        await ready;
+        const revision = emergency_revision;
+        const received_token = guard.token;
+
+        if (action.action !== "stop") {
+            await ready;
+        }
 
         try {
+            if (action.action !== "stop" && action.action !== "state"
+                && (revision !== emergency_revision
+                    || received_token !== guard.token)) {
+                throw new InputBlocked(BLOCK.cancelled);
+            }
+
             await handle_panel(action);
 
             const reply: PanelReply = {
@@ -1469,19 +1799,27 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
         } catch (error) {
             const message_text = error_text(error);
 
-            if (guard.state !== "stopped"
-                || action.action === "start") {
-                reason = message_text;
-            }
+            const cancelled = error instanceof InputBlocked
+                && error.message === BLOCK.cancelled;
+            const obsolete = revision !== emergency_revision
+                || (received_token !== guard.token
+                    && action.action !== "start");
 
-            if (action.action !== "state") {
-                log(message_text);
-            }
+            if (!cancelled && !obsolete) {
+                if (guard.state !== "stopped"
+                    || (action.action === "start" && received_token === guard.token)) {
+                    reason = message_text;
+                }
 
-            if (!(error instanceof InputBlocked)
-                && !(error instanceof RangeError)
-                && guard.state === "running") {
-                await stop("입력 오류가 생겨 멈췄습니다.", true);
+                if (action.action !== "state") {
+                    log(message_text);
+                }
+
+                if (!(error instanceof InputBlocked)
+                    && !(error instanceof RangeError)
+                    && guard.state === "running") {
+                    await stop("입력 오류가 생겨 멈췄습니다.", true);
+                }
             }
 
             const reply: PanelReply = {

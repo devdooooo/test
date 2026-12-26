@@ -156,6 +156,17 @@ input:focus-visible {
     text-align: right;
 }
 
+.shortcut[data-warning="true"],
+#stream[data-warning="true"] {
+    color: #a5222e;
+    font-weight: 600;
+}
+
+.shortcut[data-warning="true"] {
+    overflow-wrap: anywhere;
+    line-height: 1.5;
+}
+
 #reason,
 #notice,
 #result {
