@@ -32,11 +32,13 @@ object App : AppSpec {
             put("st_tab_${s.name}", 1..3)
             put("st_slot_${s.name}", 5..12)
         }
+        putAll(wareProfileButtons())
     }
 
     override val profileItems: List<ProfItem> by lazy {
         buildList {
             addAll(commonProfileItems(500))
+            addAll(wareProfileItems())
             add(profNum(Prefs::pcDungeon, "PC방 사냥터", Prefs.PC_DUNGEONS.indices)
                 .copy(show = { Prefs.PC_DUNGEONS.getOrNull(it)?.name ?: "$it" }))
             add(profNum(Prefs::portalDungeon, "일그러짐 사냥터", Prefs.PORTAL_DUNGEONS.indices)

@@ -35,6 +35,13 @@ object Vision : VisionBase() {
         SPECS.apply {
             put("SHOP_NPC", Spec(intArrayOf(800, 150, 1500, 800), 0.75))           // 오렌 텔레포터 옆 잡화상
             put("SHOP_TITLE", Spec(intArrayOf(430, 0, 760, 120), 0.85))            // 대화창 제목 '비우스:'
+            put("WH_TITLE", Spec(intArrayOf(430, 0, 760, 120), 0.82))
+            put("WH_FIND", Spec(DIALOG, 0.85))
+            put("WH_OK", Spec(DIALOG, 0.85))
+            put("WH_CANCEL", Spec(DIALOG, 0.85))
+            for (w in Ware.values()) {
+                if (w != Ware.TELE) put(w.tpl, Spec(DIALOG, 0.82))
+            }
             put("TALK_ARROW", Spec(DIALOG, 0.88))                                  // 말하는 두루마리 즐겨찾기 '[하이네] 무기 방어구 상인'
             put("ARROW_NPC", Spec(intArrayOf(700, 60, 1600, 700), 0.75, tx = 30, ty = 80))   // 이름표 '시반 [무기 방어구 상인]' + 몸 → 몸을 누름
             put("ARROW_TITLE", Spec(intArrayOf(430, 0, 760, 120), 0.85))           // 대화창 제목 '시반:'

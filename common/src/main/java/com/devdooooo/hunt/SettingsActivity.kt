@@ -529,7 +529,7 @@ abstract class SettingsActivity : Activity() {
      * 물건 개수 유지: [less]개 미만이면 [keep]개까지. 아래에 지금 설정이면 몇 개를 사는지 예를 보여 줌.
      * [floor] = 이 값보다 낮은 '미만'은 이 값으로 봄 (화살: 사냥 중 귀환 기준), [unit] = 한 번에 사는 묶음
      */
-    protected fun keepNums(parent: LinearLayout, less: Int, keep: Int, keepMax: Int, floor: Int = 0, unit: Int = 1, save: (Int, Int) -> Unit) {
+    protected fun keepNums(parent: LinearLayout, less: Int, keep: Int, keepMax: Int, floor: Int = 0, unit: Int = 1, warehouse: Boolean = false, save: (Int, Int) -> Unit) {
         var a = less; var b = keep
         val hint = TextView(this).apply { textSize = 14f; setLineSpacing(0f, 1.2f); setPadding(0, px(8), 0, 0) }
         fun show() {
@@ -538,6 +538,7 @@ abstract class SettingsActivity : Activity() {
             val (msg, bad) = when {
                 lim <= 0 -> "구매 기준이 0이면 구매하지 않아요." to true
                 b < lim -> "채울 개수를 ${lim}개 이상으로 정해 주세요." to true
+                warehouse -> "${left}개 남으면 ${b - left}개 꺼내요." to false
                 else -> ((if (floor > a) "사냥 중 귀환 기준에 맞춰 ${floor}개 미만이면 구매해요.\n" else "") +
                     "${left}개 남으면 ${(b - left) / unit * unit}개 구매") to false
             }
@@ -561,7 +562,11 @@ abstract class SettingsActivity : Activity() {
             row.addView(TextView(this).apply { text = tail; textSize = 15.5f; setTextColor(TEXT); setPadding(px(8), 0, 0, 0); minWidth = (60 * resources.displayMetrics.scaledDensity).toInt() })
             parent.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = px(8) })
         }
-        line("구매 기준", less, "개 미만") { a = it.coerceIn(0, 99999) }
+        if (warehouse) {
+            line("꺼내기 기준", less, "개 미만") { a = it.coerceIn(1, keepMax) }
+        } else {
+            line("구매 기준", less, "개 미만") { a = it.coerceIn(0, 99999) }
+        }
         line("채울 개수", keep, "개") { b = it.coerceIn(1, keepMax) }
         show(); parent.addView(hint)
     }

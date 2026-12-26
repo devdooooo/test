@@ -90,6 +90,33 @@ class PixelFont(private val glyphs: Map<Char, FloatArray>) {
         return null
     }
 
+    /** 창고 물건 이름 뒤의 괄호 안 개수. 괄호가 없으면 한 개 */
+    fun stock(g: Gray): Int? {
+        val buf = FloatArray(W * H)
+        fun x(i: Int) = 8f + PITCH * (1 + i)
+        val (dx, dy) = align(g, listOf(x(0) to DIGITS), 12f)
+        val first = cell(g, x(0) + dx, 12f + dy, DIGITS, buf)
+        if (first.blank) {
+            // 숫자를 못 읽은 것과 괄호 자체가 없는 것을 구분
+            var bright = 0
+            for (y in 9 until minOf(31, g.h)) {
+                for (xx in 6 until minOf(20, g.w)) {
+                    if (g.v[y * g.w + xx] >= 145f) bright++
+                }
+            }
+            return if (bright < 3) 1 else null
+        }
+        if (first.score < 0.8f || first.contrast < 18f) return null
+        var value = 0
+        // 숫자는 0.95 이상, 닫는 괄호는 '1'과 0.60 까지 비슷함 (실측 14줄)
+        for (i in 0 until 5) {
+            val c = cell(g, x(i) + dx, 12f + dy, DIGITS, buf)
+            if (c.score < 0.8f || c.contrast < 18f) break
+            value = value * 10 + (c.c - '0')
+        }
+        return value.takeIf { it > 0 }
+    }
+
     /** 물건 한 개 값: 개수 칸 가운데가 (130, 20) 에 오는 150×40 그림에서 ▼ 왼쪽에 오른쪽 정렬된 숫자 */
     fun price(g: Gray): Int? {
         val buf = FloatArray(W * H)

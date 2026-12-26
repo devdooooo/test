@@ -945,6 +945,14 @@ abstract class VisionBase {
     /** 상점 목록(판매·구매)의 줄이 있는 자리를 작게 줄인 밝기 (끌었을 때 목록이 움직였는지 비교용, [listMoved]) */
     fun shopList(): FloatArray? = grayAt(485f, 75f, 180, 255, srcW = 360, srcH = 510)?.v
 
+    /** 창고 이름 뒤 괄호 안 개수. units는 이름의 글자 칸 수 */
+    fun readStockCount(ctx: Context, h: Hit, units: Int): Int? {
+        if (!init(ctx)) return null
+        val (left, top) = toCanon(h.left, h.top)
+        val x = left + 1.88f + (units + 1) * PixelFont.PITCH - 8f
+        return grayAt(x, top - 8f, 100, 40)?.let { font(ctx).stock(it) }
+    }
+
     /** 구매 목록에서 개수 칸 가운데가 실제 화면 ([devX],[devY]) 인 줄의 한 개 값. 못 읽으면 null */
     fun readUnitPrice(ctx: Context, devX: Float, devY: Float): Int? {
         if (!init(ctx)) return null
