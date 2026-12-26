@@ -40,6 +40,8 @@ fun commonProfileItems(talkMin: Int) = listOf(
     profNum(Prefs::attackQuietSec, "공격 알림 대기", 3..600, "초"),
     profNum(Prefs::deathWaitMin, "사망 후 대기", 0..120, "분"),
     profSwitch(Prefs::rejoinOn, "다른 기기 접속 후 재접속"),
+    profSwitch(Prefs::urgentResume, "비상 귀환 후 사냥 재개"),
+    profSwitch(Prefs::troubleResume, "문제 생기면 귀환 후 재개"),
     profNum(Prefs::maxTurns, "최대 반복", 0..999, "회"),
     profSwitch(Prefs::retClan, "혈맹 귀환 주문서"),
     profNum(Prefs::talkWait, "두루마리 이동 대기", talkMin..20000, "ms"),

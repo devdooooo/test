@@ -101,6 +101,7 @@ class MainActivity : SettingsActivity() {
         num(back, "MP 회복 제한 시간 (분)", p.restMaxMin) { p.restMaxMin = it.coerceIn(1, 120) }
         num(back, "사망 후 대기 (분)", p.deathWaitMin) { p.deathWaitMin = it.coerceIn(0, 120) }
         toggle(back, "다른 기기가 접속하면 1분 뒤 다시 접속", p.rejoinOn) { p.rejoinOn = it }
+        resumeRows(back)
 
         dangerCard()
         val tele = fold("텔레포트") { "MP 유지 ${p.teleIdleSec}초 · 최대 ${p.teleMaxSec}초" }

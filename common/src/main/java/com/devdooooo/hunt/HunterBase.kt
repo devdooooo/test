@@ -804,6 +804,7 @@ abstract class HunterBase(protected val svc: TapService) {
                         val verified = checked + named
                         if (wanted.all { it in verified }) {
                             keys = verified
+                            keysSeen = verified.keys
                             DLog.i("  저장된 자리 그대로 → 바로 시작")
                             return@async
                         }
@@ -817,6 +818,7 @@ abstract class HunterBase(protected val svc: TapService) {
                     }
                     currentCoroutineContext().ensureActive()
                     val found = visual + named
+                    keysSeen = found.keys
                     if (found.isNotEmpty()) {
                         pr.saveKeyPos(found.mapValues { (_, h) ->
                             h.x / scr.x to h.y / scr.y
@@ -1106,6 +1108,82 @@ abstract class HunterBase(protected val svc: TapService) {
             }
             return false
         } finally { CaptureService.fastUntil = 0L }
+    }
+
+    // ---------- 문제로 귀환한 뒤 재개 ----------
+    protected val resumeLimit = ResumeLimit()
+    protected var trouble: Trouble? = null
+        private set
+    protected var keysSeen: Set<Key> = emptySet()
+    protected var keysAtStart: Set<Key> = emptySet()
+        private set
+
+    protected fun noteTrouble(why: String, urgent: Boolean = false) {
+        trouble = Trouble(why, urgent, realNow())
+        DLog.i("  귀환 후 점검 예정 · $why")
+    }
+
+    protected fun clearTrouble() {
+        trouble = null
+    }
+
+    protected fun resetResume() {
+        clearTrouble()
+        resumeLimit.clear()
+    }
+
+    protected fun inTown(r: Reading? = CaptureService.reading) =
+        r != null && !townFight(r) &&
+            (r.zone == Zone.SAFE || r.place?.town == true || r.place == Place.INN)
+
+    protected fun noteStartKeys() {
+        if (trouble == null) keysAtStart = keysSeen
+    }
+
+    protected fun lostKeys(need: Set<Key>) =
+        need.filter { it !in keys || (it in keysAtStart && it !in keysSeen) }
+
+    protected suspend fun resumeStart(need: Set<Key>, locate: suspend () -> Unit) {
+        val t = trouble ?: return
+        val end = now() + 5000
+        while (!inTown() && now() < end) pause(200)
+        if (!inTown()) throw Stop("마을에 도착한 것을 확인하지 못했어요")
+        if (t.urgent && !p.urgentResume) {
+            throw Stop("HP 위험으로 귀환하고 마을에서 멈췄어요. 다시 사냥하려면 설정에서 '비상 귀환 후 사냥 재개'를 켜 주세요", fatal = true)
+        }
+        // 귀환에 걸린 시간으로 제한이 풀리지 않게
+        if (resumeLimit.full(t.at)) {
+            throw Stop("10분 안에 2번 재개했는데 또 문제가 생겨 마을에서 멈췄어요.\n마지막 문제: ${t.why}", fatal = true)
+        }
+        setStatus("재개 전 점검 · 퍼플 버튼")
+        locate()
+        if (lostKeys(need).isNotEmpty()) {
+            pause(1000)
+            locate()
+            val lost = lostKeys(need)
+            if (lost.isNotEmpty()) throw Stop("퍼플 버튼이 안 보여요: ${lost.joinToString(", ") { it.label }}")
+        }
+    }
+
+    protected suspend fun resumeCheck(block: suspend () -> Unit) {
+        if (trouble == null) {
+            block()
+            return
+        }
+        try {
+            block()
+        } catch (e: Stop) {
+            if (e.done || e.fatal || e.msg.startsWith("🔑") || !CaptureService.active || !inTown()) throw e
+            throw Stop("재개 전 점검에서 멈췄어요. ${e.msg}", fatal = true)
+        }
+    }
+
+    protected fun resumeDone() {
+        val t = trouble ?: return
+        resumeLimit.add(realNow())
+        trouble = null
+        DLog.i("  점검 끝 → 사냥 재개 (${t.why})")
+        setStatus("점검 끝 → 사냥 재개")
     }
 
     // ---------- 도우미 ----------
