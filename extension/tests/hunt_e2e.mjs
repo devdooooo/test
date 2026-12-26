@@ -41,7 +41,7 @@ const PROFILE_PREFIX = "dudu-hunt-e2e-";
 const TOKEN = randomUUID();
 
 const STARTED = Date.now();
-const TOTAL_MS = 355000 + 9 * 40000;
+const TOTAL_MS = 355000 + 12 * 40000;
 const DEADLINE = STARTED + TOTAL_MS;
 let case_deadline = Infinity;
 
@@ -74,7 +74,10 @@ const CASES = [
     ["z", "이전 PC방 전용 안내는 무시하고 입장"],
     ["aa", "꺼진 파란물약 한 번 사용"],
     ["aa_on", "켜진 파란물약 추가 사용 없음"],
-    ["bb", "사냥 중 귀환 HP 저장 즉시 적용"]
+    ["bb", "사냥 중 귀환 HP 저장 즉시 적용"],
+    ["cc", "트리아 시장에서 축순 27개 구매 뒤 사냥"],
+    ["dd", "출발 전 F1 탭 버프 두 개를 설정 간격으로 사용"],
+    ["ff", "HP 비상 귀환과 회복 뒤 한 번만 사냥 재개"]
 ];
 
 const connections = new Set();
@@ -678,7 +681,12 @@ function check_inputs(value) {
     }
 
     for (const code of ["F6", "F8", "F10", "F11"]) {
-        assert.ok(keys(value, code).every((item) => item.tab === 2),
+        const inputs = keys(value, code).filter((item) =>
+            !(value.mode === "buff" && code === "F6"
+                && item.tab === 1 && item.stage === "inn")
+        );
+
+        assert.ok(inputs.every((item) => item.tab === 2),
             `${code}을 F2 탭 밖에서 눌렀습니다.`);
     }
 
@@ -2008,6 +2016,245 @@ async function run() {
 
         await stop_if_running();
         check_inputs(await game());
+    });
+
+    await new_case("cc", {
+        buy_scroll: true,
+        scroll_min: 10,
+        scroll_keep: 30,
+        talk_wait_ms: 1000
+    }, async () => {
+        await start("market");
+        await wait_hunting("트리아 시장 축순 구매 뒤 사냥 시작");
+        await stop_if_running();
+
+        const value = await game();
+
+        ordered(value.history.map((item) => item.name), [
+            "inn",
+            "talk_key",
+            "talk_list",
+            "talk_tria",
+            "tria",
+            "market_npc",
+            "market_search",
+            "search_focus",
+            "hangul_mode",
+            "search_letter",
+            "sug_scroll",
+            "filt_bless",
+            "filt_opt",
+            "market_results",
+            "result_double",
+            "market_yes",
+            "market_list",
+            "market_icon",
+            "shop_digit",
+            "market_buy",
+            "market_paid",
+            "buy_notice_gone",
+            "book",
+            "double",
+            "portal_click",
+            "land_click",
+            "step_click",
+            "combat",
+            "ats_on"
+        ]);
+
+        assert.equal(history_count(value, "talk_tria"), 1);
+        assert.equal(history_count(value, "market_npc"), 1);
+        assert.equal(history_count(value, "search_focus"), 1);
+        assert.equal(history_count(value, "hangul_mode"), 1);
+        assert.equal(history_count(value, "market_buy"), 1);
+        assert.equal(value.market_result_clicks, 2);
+        assert.equal(value.market_ime, true);
+        assert.equal(value.market_query, "tnsrksdlehd");
+
+        const letters = downs(value).filter((item) =>
+            item.type === "keydown"
+                && /^Key[A-Z]$/.test(item.code)
+                && !item.alt
+        );
+
+        assert.equal(
+            letters.map((item) => item.code.slice(3).toLowerCase()).join(""),
+            "tnsrksdlehd"
+        );
+
+        assert.ok(letters.every((item) =>
+            item.stage === "market_search"
+        ), "검색창 밖에서 글자 키를 눌렀습니다.");
+
+        const hangul = downs(value).filter((item) =>
+            item.type === "keydown"
+                && (item.code === "Lang1" || item.key === "HangulMode")
+        );
+
+        assert.equal(hangul.length, 1);
+        assert.equal(hangul[0].stage, "market_search");
+
+        const digits = downs(value).filter((item) =>
+            item.type === "keydown"
+                && (/^(Digit|Numpad)[0-9]$/.test(item.code)
+                    || /^[0-9]$/.test(item.key))
+        );
+
+        assert.ok(digits.every((item) =>
+            item.stage === "market_list"
+        ), "구매창 밖에서 숫자 키를 눌렀습니다.");
+
+        assert.deepEqual(value.typed_qty, [2, 27]);
+        assert.equal(value.buy_clicks, 1);
+        assert.deepEqual(value.buy_qty, [27]);
+        assert.equal(value.shop_total, value.price * 27);
+
+        // 처음 3개에 27개를 더하고 출발할 때 1개를 쓴다.
+        assert.equal(value.scroll_remaining, 29);
+        assert.equal(keys(value, "F6").length, 1);
+        assert.equal(keys(value, "Enter").length, 0);
+        assert.equal(keys(value, "NumpadEnter").length, 0);
+        assert.equal(value.leaked_letters, 0);
+        assert.equal(value.leaked_digits, 0);
+
+        check_inputs(value);
+    });
+
+    const buff_gap_ms = 1000;
+
+    await new_case("dd", {
+        buff1: "F5",
+        buff1_tab: "F1",
+        buff2: "F6",
+        buff2_tab: "F1",
+        buff_gap_ms
+    }, async () => {
+        await start("buff");
+        await wait_hunting("버프 두 개 사용 뒤 사냥 시작");
+        await stop_if_running();
+
+        const value = await game();
+        const first = keys(value, "F5");
+        const second = keys(value, "F6").filter((item) => item.tab === 1);
+        const scroll = keys(value, "F6").filter((item) => item.tab === 2);
+
+        assert.equal(first.length, 1);
+        assert.equal(second.length, 1);
+        assert.equal(scroll.length, 1);
+        assert.equal(history_count(value, "buff1"), 1);
+        assert.equal(history_count(value, "buff2"), 1);
+
+        assert.equal(first[0].tab, 1);
+        assert.equal(second[0].tab, 1);
+        assert.equal(first[0].stage, "inn");
+        assert.equal(second[0].stage, "inn");
+        assert.equal(first[0].zone, "SAFE");
+        assert.equal(second[0].zone, "SAFE");
+
+        const gap = second[0].at - first[0].at;
+
+        assert.ok(gap >= buff_gap_ms,
+            `버프 간격 ${gap}ms · 설정 ${buff_gap_ms}ms`);
+        assert.ok(second[0].at < scroll[0].at,
+            "축순 출발 전에 버프가 끝나지 않았습니다.");
+
+        ordered(value.history.map((item) => item.name), [
+            "inn", "buff1", "buff2", "book", "double",
+            "portal", "combat", "ats_on"
+        ]);
+
+        check_inputs(value);
+    });
+
+    // ee는 보류한다. 제공된 코드만으로 GPU 모델 사용 여부와
+    // ud_* 그림에서 몬스터 클릭 좌표를 구하는 규칙을 확인할 수 없다.
+
+    await new_case("ff", {
+        urgent_resume: true,
+        hp_return: 35,
+        turns: 0
+    }, async () => {
+        await start("urgent");
+
+        const before = await wait_hunting("비상 귀환 전 사냥 시작");
+
+        assert.equal(history_count(before, "combat"), 1);
+        assert.equal(keys(before, "F6").length, 1);
+        assert.equal(keys(before, "F10").length, 0);
+
+        const at = await trigger("hp");
+
+        const returned = await wait_game(
+            (item) => keys(item, "F10").some((key) => key.at >= at),
+            "HP 20% 비상 귀환",
+            2000
+        );
+
+        const inn_key = keys(returned, "F10")[0];
+
+        assert.equal(inn_key.stage, "combat");
+        assert.equal(inn_key.zone, "COMBAT");
+        assert.equal(inn_key.tab, 2);
+        assert.ok(inn_key.at >= at);
+
+        const resumed = await wait_game(
+            (item) => item.stage === "combat"
+                && item.ats
+                && history_count(item, "combat") >= 2,
+            "비상 귀환 뒤 회복과 축순 재출발",
+            30000
+        );
+
+        assert.equal(resumed.hp, 100);
+        assert.equal(resumed.mp, 100);
+        assert.ok(resumed.recovered_at >= inn_key.at);
+
+        await stop_if_running();
+
+        const value = await game();
+
+        ordered(value.history.map((item) => item.name), [
+            "inn",
+            "book",
+            "double",
+            "combat",
+            "ats_on",
+            "hp_low",
+            "inn_key",
+            "inn",
+            "recovered",
+            "book",
+            "double",
+            "portal",
+            "portal_click",
+            "dialog",
+            "land_click",
+            "step",
+            "step_click",
+            "combat",
+            "ats_on"
+        ]);
+
+        assert.equal(history_count(value, "hp_low"), 1);
+        assert.equal(history_count(value, "inn_key"), 1);
+        assert.equal(history_count(value, "recovered"), 1);
+        assert.equal(history_count(value, "book"), 2);
+        assert.equal(history_count(value, "double"), 2);
+        assert.equal(history_count(value, "combat"), 2);
+        assert.equal(history_count(value, "ats_on"), 2);
+        assert.equal(keys(value, "F10").length, 1);
+        assert.equal(keys(value, "F12").length, 0);
+
+        const scroll = keys(value, "F6");
+
+        assert.equal(scroll.length, 2);
+        assert.equal(scroll[1].stage, "inn");
+        assert.equal(scroll[1].tab, 2);
+        assert.ok(scroll[1].at >= value.recovered_at,
+            "회복이 끝나기 전에 축순을 사용했습니다.");
+        assert.equal(value.scroll_remaining, before.scroll_remaining - 1);
+
+        check_inputs(value);
     });
 }
 

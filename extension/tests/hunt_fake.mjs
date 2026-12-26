@@ -10,6 +10,9 @@ const GRAY = [
     "talk_town", "bius_title", "bius_buy", "arrow_buy_ok", "row_ret",
     "sell_btn", "sell_ok", "sell_row", "sell_row2",
     "pc_only", "blue_potion",
+    "talk_tria", "shop_search", "ime_ko", "sug_scroll",
+    "filt_bless", "filt_opt", "res_row", "yes_no",
+    "shop_row", "scroll_icon", "buy_btn", "buy_ok",
     "sq_0", "sq_1", "sq_2", "sq_3", "sq_4",
     "sq_5", "sq_6", "sq_7", "sq_8", "sq_9"
 ];
@@ -201,7 +204,19 @@ function install_game(templates, token) {
         sell_btn: [61, 361],
         arrow_buy_ok: [321, 641],
         sell_ok: [321, 641],
-        row_ret: [84, 301]
+        row_ret: [84, 301],
+        talk_tria: [71, 321],
+        shop_search: [41, 61],
+        ime_ko: [253, 1041],
+        sug_scroll: [61, 121],
+        filt_bless: [61, 101],
+        filt_opt: [61, 171],
+        res_row: [61, 271],
+        yes_no: [751, 981],
+        shop_row: [28, 301],
+        scroll_icon: [33, 275],
+        buy_btn: [291, 651],
+        buy_ok: [351, 941]
     };
 
     let state;
@@ -273,8 +288,14 @@ function install_game(templates, token) {
             tele_count: 0,
             tele_remaining: mode === "spell" ? null
                 : mode === "two_tele" ? 2 : 14,
-            scroll_remaining: mode === "pc_empty" ? 0 : 28,
-            shop_mode: ["buy", "buy_wrong", "sell"].includes(mode),
+            scroll_remaining: mode === "pc_empty" ? 0
+                : mode === "market" ? 3 : 28,
+            shop_mode: ["buy", "buy_wrong", "sell", "market"].includes(mode),
+            market_ime: false,
+            market_query: "",
+            market_focused: false,
+            market_result_clicks: 0,
+            leaked_letters: 0,
             home_remaining: ["buy", "buy_wrong"].includes(mode) ? 4 : 7,
             price: 132,
             shop_scrolled: false,
@@ -469,8 +490,98 @@ function install_game(templates, token) {
         }
     }
 
+    function draw_market() {
+        const stage = state.stage;
+
+        if (stage === "tria") {
+            fill(86, 117, 60, 80, "#986f42");
+            return;
+        }
+
+        if (stage === "market_paid") {
+            option("buy_ok");
+            return;
+        }
+
+        if (!stage.startsWith("market_")) {
+            return;
+        }
+
+        fill(0, 0, 550, 710, "#181818");
+
+        if (stage === "market_search") {
+            option("shop_search");
+
+            if (state.market_focused && state.market_ime) {
+                option("ime_ko");
+            }
+
+            if (state.market_query === "tnsrksdlehd") {
+                option("sug_scroll");
+            }
+
+            return;
+        }
+
+        if (stage === "market_filter") {
+            option("filt_bless");
+            return;
+        }
+
+        if (stage === "market_options") {
+            option("filt_opt");
+            return;
+        }
+
+        if (stage === "market_results") {
+            option("res_row");
+            return;
+        }
+
+        if (stage === "market_confirm") {
+            option("yes_no");
+            return;
+        }
+
+        if (stage === "market_list") {
+            option("buy_btn");
+
+            fill(24, 271, 380, 110,
+                state.shop_selected ? "#263d65" : "#282828");
+
+            // 이름과 아이콘이 서로 가리지 않도록 놓는다.
+            // 아이콘 중심과 이름 중심의 세로 차이는 27이다.
+            // 영상 변환 뒤 두 그림의 동시 판독은 확인 필요.
+            option("scroll_icon");
+            option("shop_row");
+
+            // shop_row의 개수칸 중심은 (362, 359)다.
+            // 줄 아이콘 클릭 위치는 (60, 338)이다.
+            fill(42, 332, 36, 24, "#b99d68");
+
+            const price = String(state.price);
+
+            fill(232, 339, 96, 40, "#181818");
+            draw_pixel_text(
+                price,
+                362 - 51.1 - (price.length - 1) * 11.25,
+                351
+            );
+
+            draw_shop_qty(Number(state.shop_digits || "0"), 362, 359);
+
+            fill(80, 600, 170, 40, "#181818");
+            draw_pixel_text(`${state.shop_total}/999999`, 83.75, 615);
+        }
+    }
+
     function draw_shop() {
         const stage = state.stage;
+
+        if (state.mode === "market") {
+            draw_market();
+            return;
+        }
 
         if (stage === "oren") {
             fill(1263, 408, 80, 120, "#986f42");
@@ -656,7 +767,9 @@ function install_game(templates, token) {
             fill(10, 45, 540, 620, "#202020");
             option("talk_inn");
 
-            if (state.shop_mode) {
+            if (state.mode === "market") {
+                option("talk_tria");
+            } else if (state.shop_mode) {
                 option("talk_town");
             }
         }
@@ -847,13 +960,63 @@ function install_game(templates, token) {
             return;
         }
 
+        if (state.mode === "market") {
+            const searching = state.stage === "market_search"
+                && state.market_focused;
+
+            if (event.code === "Lang1" || event.key === "HangulMode") {
+                if (!searching) {
+                    state.unexpected.push(item);
+                    return;
+                }
+
+                state.market_ime = !state.market_ime;
+                mark("hangul_mode");
+                draw();
+                return;
+            }
+
+            // ATS의 Alt+G는 검색 글자에 포함하지 않는다.
+            if (/^Key[A-Z]$/.test(event.code) && !event.altKey) {
+                if (!searching) {
+                    state.leaked_letters++;
+                    state.unexpected.push(item);
+                    return;
+                }
+
+                if (!state.market_ime) {
+                    state.unexpected.push(item);
+                    return;
+                }
+
+                const letter = event.code.slice(3).toLowerCase();
+                state.market_query += letter;
+
+                if (!"tnsrksdlehd".startsWith(state.market_query)) {
+                    state.unexpected.push(item);
+                }
+
+                mark("search_letter");
+                draw();
+                return;
+            }
+
+            if (searching && event.code === "Backspace") {
+                state.market_query = state.market_query.slice(0, -1);
+                mark("search_backspace");
+                draw();
+                return;
+            }
+        }
+
         const digit = /^[0-9]$/.test(event.key)
             ? event.key
             : /^(Digit|Numpad)[0-9]$/.test(event.code)
                 ? event.code.slice(-1) : null;
 
         if (digit !== null || event.code === "Backspace") {
-            if (state.stage !== "buy_list" || !state.shop_selected) {
+            if (!["buy_list", "market_list"].includes(state.stage)
+                || !state.shop_selected) {
                 if (digit !== null) {
                     state.leaked_digits++;
                 }
@@ -877,6 +1040,19 @@ function install_game(templates, token) {
                 mark("shop_digit");
             }
 
+            draw();
+            return;
+        }
+
+        if (state.mode === "buff"
+            && state.slot === 1
+            && ["F5", "F6"].includes(event.code)) {
+            if (state.stage !== "inn") {
+                state.unexpected.push(item);
+                return;
+            }
+
+            mark(event.code === "F5" ? "buff1" : "buff2");
             draw();
             return;
         }
@@ -906,7 +1082,8 @@ function install_game(templates, token) {
             case "F8":
                 if (state.slot !== 2
                     || (!state.pc && !state.rent_mode && !state.shop_mode)
-                    || !["inn", "town", "combat", "outside", "oren"].includes(state.stage)) {
+                    || !["inn", "town", "combat", "outside", "oren", "tria"]
+                        .includes(state.stage)) {
                     state.unexpected.push(item);
                     return;
                 }
@@ -927,7 +1104,8 @@ function install_game(templates, token) {
                 }
 
                 if ((state.stage === "inn"
-                    || (state.shop_mode && state.stage === "oren"))
+                    || (state.shop_mode && state.stage === "oren")
+                    || (state.mode === "market" && state.stage === "tria"))
                     && state.scroll_remaining > 0) {
                     state.scroll_remaining--;
                     change("book", "SAFE");
@@ -1029,6 +1207,14 @@ function install_game(templates, token) {
                     }, 9000);
                 }
 
+                if (state.mode === "market"
+                    && state.stage.startsWith("market_")) {
+                    state.market_focused = false;
+                    state.shop_selected = false;
+                    change("tria", "SAFE");
+                    return;
+                }
+
                 if (["bius", "buy_list", "sell_list"].includes(state.stage)) {
                     state.shop_selected = false;
                     change("oren", "SAFE");
@@ -1111,6 +1297,137 @@ function install_game(templates, token) {
 
         function close_to(px, py) {
             return Math.abs(x - px) <= 5 && Math.abs(y - py) <= 5;
+        }
+
+        if (state.stage === "tria") {
+            if (!close_to(116, 147)) {
+                state.unexpected.push(state.inputs.at(-1));
+                return;
+            }
+
+            state.market_focused = false;
+            state.market_query = "";
+            state.market_result_clicks = 0;
+            state.shop_selected = false;
+            state.shop_digits = "";
+            state.shop_total = 0;
+
+            mark("market_npc");
+            change("market_search", "SAFE");
+            return;
+        }
+
+        if (state.stage === "market_search") {
+            if (inside("shop_search", x, y)) {
+                state.market_focused = true;
+                mark("search_focus");
+                draw();
+                return;
+            }
+
+            if (state.market_focused && state.market_ime
+                && state.market_query === "tnsrksdlehd"
+                && inside("sug_scroll", x, y)) {
+                state.market_focused = false;
+                mark("sug_scroll");
+                change("market_filter", "SAFE");
+                return;
+            }
+
+            state.unexpected.push(state.inputs.at(-1));
+            return;
+        }
+
+        if (state.stage === "market_filter") {
+            if (!inside("filt_bless", x, y)) {
+                state.unexpected.push(state.inputs.at(-1));
+                return;
+            }
+
+            mark("filt_bless");
+            change("market_options", "SAFE");
+            return;
+        }
+
+        if (state.stage === "market_options") {
+            if (!inside("filt_opt", x, y)) {
+                state.unexpected.push(state.inputs.at(-1));
+                return;
+            }
+
+            mark("filt_opt");
+            change("market_results", "SAFE");
+            return;
+        }
+
+        if (state.stage === "market_results") {
+            if (!inside("res_row", x, y)) {
+                state.unexpected.push(state.inputs.at(-1));
+                return;
+            }
+
+            state.market_result_clicks++;
+
+            if (event.detail === 2 && state.market_result_clicks === 2) {
+                mark("result_double");
+                change("market_confirm", "SAFE");
+            }
+
+            return;
+        }
+
+        if (state.stage === "market_confirm") {
+            if (!inside("yes_no", x, y)) {
+                state.unexpected.push(state.inputs.at(-1));
+                return;
+            }
+
+            mark("market_yes");
+            change("market_list", "SAFE");
+            return;
+        }
+
+        if (state.stage === "market_list") {
+            if (close_to(60, 338)) {
+                state.shop_selected = true;
+                state.shop_digits = "";
+                state.shop_total = 0;
+                mark("market_icon");
+                draw();
+                return;
+            }
+
+            if (inside("buy_btn", x, y)) {
+                const qty = Number(state.shop_digits || "0");
+
+                state.buy_clicks++;
+                state.buy_qty.push(qty);
+                state.scroll_remaining += qty;
+                state.shop_selected = false;
+
+                mark("market_buy");
+                change("market_paid", "SAFE");
+
+                const current = state;
+
+                // 구매 완료 안내는 잠시 표시한 뒤 사라진다.
+                setTimeout(() => {
+                    if (state === current && state.stage === "market_paid") {
+                        mark("buy_notice_gone");
+                        change("tria", "SAFE");
+                    }
+                }, 1500);
+
+                return;
+            }
+
+            state.unexpected.push(state.inputs.at(-1));
+            return;
+        }
+
+        if (state.stage === "market_paid") {
+            state.unexpected.push(state.inputs.at(-1));
+            return;
         }
 
         if (state.stage === "oren") {
@@ -1222,7 +1539,14 @@ function install_game(templates, token) {
         }
 
         if (state.stage === "talk_list") {
-            if (state.shop_mode && inside("talk_town", x, y)) {
+            if (state.mode === "market" && inside("talk_tria", x, y)) {
+                mark("talk_tria");
+                change("tria", "SAFE");
+                return;
+            }
+
+            if (state.mode !== "market"
+                && state.shop_mode && inside("talk_town", x, y)) {
                 mark("talk_town");
                 change("oren", "SAFE");
                 return;
