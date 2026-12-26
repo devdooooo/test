@@ -254,6 +254,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
 
     fun start() {
         if (running) return
+        resetResume()
         runCounted = false
         turn = 0
         death.reset(); lostSince = 0L; hpSeen = false
@@ -274,6 +275,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Died) {
+                    clearTrouble()
                     // 사망: 리스타트 → N분 대기 → 처음(0번)부터 다시. 3번 죽으면 멈춤
                     guardOn = false
                     if (!afterDeath(e.msg)) return@launch
@@ -651,6 +653,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             Spot.values().filter { it.isAction }.joinToString(" ") { "${it.short}=${pr0.placeText(it)}" } +
             " · HP귀환${pr0.hpReturn} 화살귀환${pr0.arrowMin} 심연${pr0.huntAbyss} 디버프감지${if (pr0.debuffOn) "켬" else "끔"} 방식${pr0.debuffMode} 소울${pr0.soulOn} 힐${pr0.healOn} 어스${pr0.partyOn}" +
             " 시간귀환${if (pr0.loopOnNow) "${pr0.loopMinNow}분" else "끔"}" +
+            " 비상재개${if (pr0.urgentResume) "켬" else "끔"} 문제재개${if (pr0.troubleResume) "켬" else "끔"} 사망재개${if (pr0.deathResume) "켬" else "끔"}" +
             if (pr0.debugNow) " 디버그모드" else "")
         if (pr0.fieldNotice) {
             p.fieldNotice = false
@@ -661,6 +664,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         DLog.shot("start", force = true)
         turnStartAt = now(); expStart = null
         locateKeys()
+        noteStartKeys()
         first = read()
         restoreEmptyAfterBuy()
         val lost = needKeys().filter { it !in keys }
@@ -704,22 +708,48 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             // 세이프티존을 못 찾음 → 말하는 두루마리로 말하는 섬 여관 → 바로 평소 순서대로 시작 (Doo 12/22)
             Zone.UNKNOWN -> { innThenStart(); fromInn = true; Phase.REST }
         }
+        trouble?.let { t ->
+            if (phase == Phase.HUNT || phase == Phase.ENTER) {
+                resumeHunt = false
+                goTown(urgent = t.urgent)
+                phase = Phase.REST
+            }
+        }
         while (true) {
             phase = when (phase) {
                 Phase.REST -> {
-                    if (turn == 0 && !License.canRun(svc)) throw Stop("🔑 ${License.statusText(svc)}")
-                    // 처음 시작(마을)일 때는 늘 F1 탭 → 말하는 두루마리로 오렌 텔레포터부터 (Doo: 빠지면 안 됨)
-                    if ((turn == 0 || fromInn) && !atOren) {
-                        fromInn = false
-                        setStatus("시작 · F1 → 말하는 두루마리")
-                        openTab(1, 550)
-                        goTown()
+                    resumeCheck {
+                        if (turn == 0 && !License.canRun(svc)) throw Stop("🔑 ${License.statusText(svc)}")
+                        // 처음 시작(마을)일 때는 늘 F1 탭 → 말하는 두루마리로 오렌 텔레포터부터 (Doo: 빠지면 안 됨)
+                        if ((turn == 0 || fromInn) && !atOren) {
+                            fromInn = false
+                            setStatus("시작 · F1 → 말하는 두루마리")
+                            openTab(1, 550)
+                            goTown()
+                        }
+                        resumeStart(needKeys()) { locateKeys() }
+                        refill()
+                        val pr = p
+                        val checking = trouble != null
+                        if (checking && pr.dmgOn && invReady() && dmgNeed == 0) {
+                            val d = weaponAtTown()
+                            if (d >= pr.dmgMin.coerceIn(1, 99)) {
+                                dmgNeed = d
+                                whetBought = false
+                            }
+                        }
+                        val repaired = checking && dmgNeed > 0
+                        restTown()
+                        if (repaired) {
+                            val d = weaponAtTown()
+                            if (d >= pr.dmgMin.coerceIn(1, 99)) throw Stop("무기를 수리하지 못했어요 (손상도 $d)")
+                        }
+                        if (checking) checkResumeStocks()
+                        checkExpRecover("마을")   // 버프창에 경험치 복구 표시가 있으면 사냥 안 가고 멈춤 (Doo 12/23)
+                        licJob?.join(); licJob = null
+                        if (!License.canRun(svc)) throw Stop("🔑 ${License.statusText(svc)}")
+                        resumeDone()
                     }
-                    refill()
-                    restTown()
-                    checkExpRecover("마을")   // 버프창에 경험치 복구 표시가 있으면 사냥 안 가고 멈춤 (Doo 12/23)
-                    licJob?.join(); licJob = null
-                    if (!License.canRun(svc)) throw Stop("🔑 ${License.statusText(svc)}")
                     Phase.GO
                 }
                 Phase.GO, Phase.ENTER -> {
@@ -742,8 +772,13 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                         entryFailed(f.msg)
                     } catch (e: LeftNormal) {
                         mark(Func.ENTER, false, e.message.orEmpty())
-                        if (e.stop) throw e
-                        entryFailed(e.message.orEmpty())
+                        if (e.stop) {
+                            if (!p.troubleResume) throw e
+                            guardOn = false
+                            noteTrouble(e.why)
+                            goTown()
+                            Phase.REST
+                        } else entryFailed(e.message.orEmpty())
                     } finally { guardOn = false }
                 }
                 Phase.HUNT -> {
@@ -752,9 +787,18 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     huntStartAt = now()
                     debugHuntStart()
                     urgentBack = try { hunt(); false } catch (u: Urgent) {
+                        noteTrouble(u.why, urgent = true)
                         backReason = u.why; setStatus("${u.why} → 바로 귀환"); true
+                    } catch (t: Trouble) {
+                        noteTrouble(t.why)
+                        backReason = t.why
+                        setStatus("${t.why} → 귀환")
+                        false
                     } catch (e: LeftNormal) {
-                        if (e.stop) throw e
+                        if (e.stop) {
+                            if (!p.troubleResume) throw e
+                            noteTrouble(e.why)
+                        }
                         backReason = if (e.why.startsWith("마을 안")) "마을 안 컴뱃존" else "사냥터 밖 노멀존"
                         setStatus("$backReason → 귀환")
                         false
@@ -825,19 +869,27 @@ class Hunter(svc: TapService) : HunterBase(svc) {
      */
     private suspend fun refill() {
         val pr = p
-        if (!pr.refillOn) return
+        val checking = trouble != null
+        if (!checking && !pr.refillOn) return
+        val minutes = if (checking) maxOf(pr.refillMin, 10) else pr.refillMin.coerceIn(1, 30)
+        fun failed(): Nothing {
+            val r = CaptureService.reading
+            throw Stop("HP·MP가 회복되지 않았어요 (HP ${r?.hp ?: "?"}% · MP ${r?.mp ?: "?"}%)")
+        }
         val hpGoal = pr.refillHp.coerceIn(0, 100); val mpGoal = pr.refillMp.coerceIn(0, 100)
         if (!waitFor(3000) { it.zone == Zone.SAFE && it.hp > 0 }) {
-            EventLog.add(svc, EventLog.Kind.FAIL, "출발 전 회복 건너뜀 · 세이프티존을 확인하지 못함"); return
+            EventLog.add(svc, EventLog.Kind.FAIL, "출발 전 회복 건너뜀 · 세이프티존을 확인하지 못함")
+            if (checking) failed()
+            return
         }
         val soulOn = pr.uses(Spot.SOUL)
         val healSpot = if (pr.isOn(Spot.HEAL)) Spot.HEAL else Spot.GHEAL
         val healOn = pr.uses(healSpot)   // 소울이 켜져 있으면 힐 옵션이 꺼져 있어도 세트로 씀
         val plan = Refill(soulOn, healOn, hpGoal, mpGoal)
-        val t0 = now(); val end = t0 + pr.refillMin.coerceIn(1, 30) * 60_000L
+        val t0 = now(); val end = t0 + minutes * 60_000L
         val first = read()
         var last: Reading? = null; var fulls = 0; var out = 0; var souls = 0; var heals = 0; var seenAt = t0; var lastAt = 0L
-        var why = "${pr.refillMin.coerceIn(1, 30)}분이 지남"
+        var why = "${minutes}분이 지남"
         while (now() < end) {
             CaptureService.wantAt = realNow()
             val r = CaptureService.reading
@@ -868,6 +920,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         }
         val r = CaptureService.reading
         EventLog.add(svc, EventLog.Kind.INFO, "출발 전 회복을 다 못 채움 ($why) · HP ${r?.hp}% · MP ${r?.mp}% (소울 ${souls}번 · 힐 ${heals}번)")
+        if (checking && (r == null || !inTown(r) || !refillEnough(r.hp, r.mp, hpGoal, mpGoal))) failed()
         if (r != null && r.hp in 1..pr.hpReturn) throw Stop("HP가 ${r.hp}%에서 더 회복되지 않아 출발하지 않고 마을에서 멈췄어요. 힐 키와 MP를 확인해 주세요", fatal = true)
     }
 
@@ -1706,7 +1759,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             val inAts = onField(r)
             if (inAts) outSince = 0
             else if (outSince == 0L) outSince = now()
-            else if (now() - outSince > 5000) throw Stop("사냥터 밖으로 나왔어요 (${r.zone.label}). 이용 시간 종료·사망 여부를 확인해 주세요")
+            else if (now() - outSince > 5000) {
+                if (p.troubleResume) throw Trouble("사냥터 밖으로 나왔어요 (${r.zone.label})")
+                throw Stop("사냥터 밖으로 나왔어요 (${r.zone.label}). 이용 시간 종료·사망 여부를 확인해 주세요")
+            }
 
             // ---- 귀환 조건 (귀환 후 마을 준비부터 다시) ----
             // HP 위험 → 귀환, HP·공격 알림 → 텔레포트는 여기까지 오기 전에 HuntGuard 가 함 (맨 아래 catch)
@@ -1829,7 +1885,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     // 화살이 F1 탭이 아니면 여기서 3초 간격으로 두 번 읽어 비교
                     val shooting = !arrowTab1 && readStock(Stock.ARROW).exact?.let { a -> pause(3000); readStock(Stock.ARROW).exact?.let { b -> a - b in 1..100 } } == true
                     if (shooting) DLog.i("  ATS 꺼져 보이지만 화살이 줄고 있음 → 사냥 계속")
-                    else atsOffToInn("사냥 중 ATS가 꺼짐", "ATS가 꺼졌어요. ATS 시간을 확인해주세요")
+                    else if (p.troubleResume) {
+                        if (!waitFor(1200) { it.ats }) throw Trouble("사냥 중 ATS가 꺼졌어요")
+                    } else atsOffToInn("사냥 중 ATS가 꺼짐", "ATS가 꺼졌어요. ATS 시간을 확인해주세요")
                     // 여기까지 오면 사냥 중인 것 → 처음부터 다시 셈
                     atsOffSince = 0; lastDrop = now(); lastMp = -1
                 }
@@ -1981,6 +2039,17 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val d = readWeaponDamage()
         closeInv()
         return d
+    }
+
+    private suspend fun weaponAtTown(): Int {
+        invOpen = true
+        if (!openInv()) {
+            invOpen = false
+            throw Stop("인벤토리가 안 열려 무기 손상을 확인하지 못했어요")
+        }
+        val d = readWeaponDamage()
+        closeInv()
+        return d ?: 0
     }
 
     /** 마을에서 아직 숫돌을 못 샀으면 오렌 비우스에서 사고 → 수리 */
@@ -2297,6 +2366,29 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         if (find("ARROW_BUY_OK") == null) return Bought.OK
         DLog.i("  구매 목록이 안 닫힘 (아데나 부족?)"); DLog.shot("arrow_noclose"); closeBuyList()
         return Bought.UNSURE
+    }
+
+    private suspend fun checkResumeStocks() {
+        val pr = p
+        if (!pr.townOn) return
+        val sts = listOf(Stock.RED, Stock.TP, Stock.RET, Stock.ARROW, Stock.TELE)
+            .filter { pr.buyOn(it) }
+        if (sts.isEmpty()) return
+
+        suspend fun short(): List<String> {
+            val counts = readStocks(sts, HashMap())
+            return sts.mapNotNull { st ->
+                val r = counts[st]
+                val n = r?.let { buyCount(it, pr.buyLess(st) - 1, pr.stKeep(st)) }
+                if (n == null) DLog.i("  재개 점검 · ${buyName(st)} 개수를 못 읽음")
+                if ((n ?: 0) > 0) buyName(st) else null
+            }
+        }
+
+        if (short().isEmpty()) return
+        pause(1500)
+        val missing = short()
+        if (missing.isNotEmpty()) throw Stop("물품이 모자라요: ${missing.joinToString(", ")}")
     }
 
     /** 기록에 쓰는 물건 이름 */

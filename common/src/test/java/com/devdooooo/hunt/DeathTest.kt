@@ -210,8 +210,26 @@ class DeathTest {
         // 그 사이 HP가 돌아왔으면 누르지 않음
         game(100, true).let { assertTrue(it.restart()); assertTrue(it.taps.isEmpty()) }
     }
+    @Test fun deathResumeDefaultsToTrue() {
+        val p = Prefs(Robolectric.buildService(App.service).create().get())
+        assertTrue(p.deathResume)
+    }
+    @Test fun deathResumeOffStopsAtFirstWithoutRestartOrWait() {
+        val g = game(0, true)
+        val p = Prefs(Robolectric.buildService(App.service).create().get())
+        p.deathResume = false
+        p.deathWaitMin = 1
+        CaptureService.active = true
+        val start = SystemClock.uptimeMillis()
+        assertEquals(false, g.die())
+        assertTrue(g.taps.isEmpty())
+        assertTrue(SystemClock.uptimeMillis() - start < 1000L)
+    }
     @Test fun startsOverThenStopsAtThird() {
-        val g = game(0, true); Prefs(Robolectric.buildService(App.service).create().get()).deathWaitMin = 0
+        val g = game(0, true)
+        val p = Prefs(Robolectric.buildService(App.service).create().get())
+        p.deathResume = true
+        p.deathWaitMin = 0
         CaptureService.active = true
         assertTrue(g.die()); assertEquals(listOf("Restart"), g.taps)
         g.hp = 0; g.open = true; assertTrue(g.die())

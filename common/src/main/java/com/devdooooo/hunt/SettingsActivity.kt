@@ -590,6 +590,12 @@ abstract class SettingsActivity : Activity() {
             .onFailure { Notice.show(this, "그 화면을 열 수 없어요. 설정에서 '알림 접근'을 찾아 주세요", long = true) }
     }
 
+    protected fun resumeRows(c: LinearLayout) {
+        toggle(c, "비상 귀환 후 사냥 재개", p.urgentResume) { p.urgentResume = it }
+        toggle(c, "문제 생기면 귀환 후 재개", p.troubleResume) { p.troubleResume = it }
+        c.addView(sub("마을에서 HP·MP, 물품, 퍼플 버튼을 확인한 뒤 다시 사냥해요.\n10분 안에 2번 재개하고 또 문제가 생기면 멈춰요."))
+    }
+
     /** 위험할 때 텔레포트 (두 앱 공통, Doo 12/24) */
     protected fun dangerCard() {
         val c = fold("위험할 때 텔레포트") {

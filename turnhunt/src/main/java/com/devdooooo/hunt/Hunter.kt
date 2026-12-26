@@ -303,6 +303,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
 
     fun start() {
         if (running) return
+        resetResume()
         turn = 0
         manaSet = false; recovering = false; mediOn = false
         warned.clear(); emptyAfterBuy.clear()
@@ -326,6 +327,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Died) {
+                    clearTrouble()
                     // 사망: 리스타트 → N분 대기 → 처음부터 다시. 3번 죽으면 멈춤 (요정사냥과 같음, Doo 12/23)
                     guardOn = false
                     if (!afterDeath(e.msg)) return@launch
@@ -565,6 +567,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             Spot.values().filter { it.isAction }.joinToString(" ") { "${it.short}=${pr0.key(it).label}" } +
             " · 탭F${pr0.slotTab} MP귀환${pr0.mpReturn} HP귀환${pr0.hpReturn} 베르HP${pr0.berHp} 가득${pr0.mpFull} 장소${if (pr0.pcRoom) HuntPlaces.PC[pr0.pcDungeon].name else HuntPlaces.PORTAL[pr0.portalDungeon]} 텔포${pr0.teleIdleSec}s/${pr0.teleMaxSec}s HP텔포${pr0.teleHpDrop}%" +
             " 시간귀환${if (pr0.loopOnNow) "${pr0.loopMinNow}분" else "끔"}" +
+            " 비상재개${if (pr0.urgentResume) "켬" else "끔"} 문제재개${if (pr0.troubleResume) "켬" else "끔"} 사망재개${if (pr0.deathResume) "켬" else "끔"}" +
             (if (pr0.debugNow) " 디버그모드" else "") +
             " · 파란물약 ${if (pr0.potionOn) "탭F${pr0.potionTab}" else "끔"}" +
             " · 구매: 축순 ${if (pr0.autoBuy) "${pr0.scrollMin}미만→${pr0.buyCount}" else "끔"} 순간이동 ${if (pr0.tpMagic) "마법" else if (pr0.tpOn) "${pr0.tpMin}미만→${pr0.tpKeep}" else "끔"} ${if (pr0.retClan) "혈맹귀환" else "귀환"} ${if (pr0.retOn) "${pr0.retMin}미만→${pr0.retKeep}" else "끔"}")
@@ -573,6 +576,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         DLog.shot("start", force = true)
         turnStartAt = now(); expStart = null
         locateKeys()
+        noteStartKeys()
         first = read()
         DLog.i("  버튼 확인 뒤 판독: ${first.text()}")
         // 시작하면 먼저 ESC로 열린 창 모두 닫기
@@ -607,27 +611,40 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             // 존을 못 찾으면 멈추지 않고 (Doo 12/22): ATS 중이면 이어서 사냥, 아니면 말하는 섬 여관 방에서 시작
             Zone.UNKNOWN -> if (here.ats) Phase.HUNT else { if (!inRoom()) startAtInn(); Phase.REST }
         }
+        trouble?.let { t ->
+            if (phase == Phase.HUNT || phase == Phase.ENTER) {
+                goBack(urgent = t.urgent)
+                startRecover()
+                phase = Phase.REST
+            }
+        }
         while (true) {
             debugRoundStart()
             if (p.debugNow) check.off(Func.SOUL)
             phase = when (phase) {
                 Phase.REST -> {
-                    if (turn == 0 && !License.canRun(svc)) throw Stop("🔑 ${License.statusText(svc)}")
-                    rest()
-                    checkExpRecover("마을")   // 버프창에 경험치 복구 표시가 있으면 사냥 안 가고 멈춤 (Doo 12/23)
-                    // MP 회복 → 순간이동·귀환 주문서(오렌 비우스)·축순(트리아 시장) 확인·구매 → 버프 → 축순
-                    supply()
-                    buffs()
-                    licJob?.join(); licJob = null
-                    if (!License.canRun(svc)) throw Stop("🔑 ${License.statusText(svc)}")
-                    // 개선용 자동 보내기: 켜면 매 턴 녹화해서 보냄 (최대 5판, 다 보내면 저절로 꺼짐)
-                    val pp = p
-                    if (!pp.debugNow && pp.admin && pp.fbOn && pp.fbLeft > 0 && !Recorder.on) {
-                        pp.fbLeft = pp.fbLeft - 1
-                        if (pp.fbLeft == 0) pp.fbOn = false
-                        fbTurn = turn + 1
-                        Recorder.armed = true; Recorder.start(svc)
-                        DLog.i("  🎥 개선용 녹화 시작 (${fbTurn}번째 턴)")
+                    resumeCheck {
+                        if (turn == 0 && !License.canRun(svc)) throw Stop("🔑 ${License.statusText(svc)}")
+                        resumeStart(needKeys()) { locateKeys() }
+                        rest()
+                        if (trouble != null) restHp()
+                        checkExpRecover("마을")   // 버프창에 경험치 복구 표시가 있으면 사냥 안 가고 멈춤 (Doo 12/23)
+                        // MP 회복 → 순간이동·귀환 주문서(오렌 비우스)·축순(트리아 시장) 확인·구매 → 버프 → 축순
+                        supply()
+                        if (trouble != null) checkResumeStocks()
+                        buffs()
+                        licJob?.join(); licJob = null
+                        if (!License.canRun(svc)) throw Stop("🔑 ${License.statusText(svc)}")
+                        // 개선용 자동 보내기: 켜면 매 턴 녹화해서 보냄 (최대 5판, 다 보내면 저절로 꺼짐)
+                        val pp = p
+                        if (!pp.debugNow && pp.admin && pp.fbOn && pp.fbLeft > 0 && !Recorder.on) {
+                            pp.fbLeft = pp.fbLeft - 1
+                            if (pp.fbLeft == 0) pp.fbOn = false
+                            fbTurn = turn + 1
+                            Recorder.armed = true; Recorder.start(svc)
+                            DLog.i("  🎥 개선용 녹화 시작 (${fbTurn}번째 턴)")
+                        }
+                        resumeDone()
                     }
                     Phase.GO
                 }
@@ -643,17 +660,24 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     } catch (e: LeftNormal) {
                         guardOn = false
                         mark(Func.ENTER, false, e.message.orEmpty())
-                        if (e.stop) throw e
-                        normalFails++
-                        DLog.i("  노멀존 3초 → 입장 다시 시도 (연속 ${normalFails}번)")
-                        if (!e.safe) quickReturn("노멀존")
-                        if (normalFails >= 3) {
-                            val msg = if (e.safe || CaptureService.reading?.zone == Zone.SAFE)
-                                "입장이 3번 연속 안 돼서 마을로 귀환하고 멈췄어요"
-                            else "입장이 3번 연속 안 돼서 귀환을 시도하고 멈췄어요. 캐릭터 위치를 확인해 주세요"
-                            throw Stop(msg, fatal = true)
+                        if (e.stop) {
+                            if (!p.troubleResume) throw e
+                            noteTrouble(e.why)
+                            goBack(fromTown = e.safe)
+                            startRecover()
+                            Phase.REST
+                        } else {
+                            normalFails++
+                            DLog.i("  노멀존 3초 → 입장 다시 시도 (연속 ${normalFails}번)")
+                            if (!e.safe) quickReturn("노멀존")
+                            if (normalFails >= 3) {
+                                val msg = if (e.safe || CaptureService.reading?.zone == Zone.SAFE)
+                                    "입장이 3번 연속 안 돼서 마을로 귀환하고 멈췄어요"
+                                else "입장이 3번 연속 안 돼서 귀환을 시도하고 멈췄어요. 캐릭터 위치를 확인해 주세요"
+                                throw Stop(msg, fatal = true)
+                            }
+                            Phase.GO
                         }
-                        Phase.GO
                     } catch (d: Danger) {
                         guardOn = false
                         mark(Func.ENTER, false, "피격 HP ${d.hp}%")
@@ -670,9 +694,18 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     debugHuntStart()
                     backFromTown = false
                     urgentBack = try { hunt(); false } catch (u: Urgent) {
+                        noteTrouble(u.why, urgent = true)
                         setStatus("${u.why} → 바로 귀환"); true
+                    } catch (t: Trouble) {
+                        noteTrouble(t.why)
+                        backFromTown = CaptureService.reading?.zone == Zone.SAFE
+                        setStatus("${t.why} → 귀환")
+                        false
                     } catch (e: LeftNormal) {
-                        if (e.stop) throw e
+                        if (e.stop) {
+                            if (!p.troubleResume) throw e
+                            noteTrouble(e.why)
+                        }
                         backFromTown = e.safe
                         setStatus("사냥터 밖 노멀존 → 귀환")
                         false
@@ -811,6 +844,22 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         }
     }
 
+    private suspend fun restHp() {
+        val pr = p
+        val goal = resumeHpGoal(pr.hpReturn)
+        val minutes = pr.restMaxMin
+        val end = now() + minutes * 60_000L
+        var fulls = 0
+        while (now() < end) {
+            val hp = CaptureService.reading?.hp
+            setStatus("턴 ${turn + 1} · HP 회복 ${hp ?: "?"}% / $goal%")
+            fulls = if (hp != null && hp >= goal) fulls + 1 else 0
+            if (fulls >= 2) return
+            pause(1000)
+        }
+        throw Stop("HP가 ${minutes}분 안에 $goal%까지 회복되지 않았어요")
+    }
+
     // ---------- 여관에서 파란물약 (Doo 12/24). 사냥터에서는 게임 ATS가 스스로 먹음 ----------
     /** 이 시각 전에는 다시 보지 않음 */
     private var potionNext = 0L
@@ -924,6 +973,38 @@ class Hunter(svc: TapService) : HunterBase(svc) {
 
     /** 턴사냥은 정한 탭 하나([Prefs.slotTab])만 씀. [시간 필요] 0.3초: 다른 탭이었으면 칸이 바뀌는 시간 */
     override suspend fun readTab(tab: Int, slots: List<Pair<Int, String>>): List<SlotNum.Range> { openTab(); pause(300); return readSlotRanges(slots) }
+
+    private suspend fun checkResumeStocks() {
+        val pr = p
+        val scrollSlot = pr.key(Spot.TELEPORT).slot.takeIf { pr.autoBuy && !pr.pcRoom }
+        val tpSlot = pr.key(Spot.TELE).slot ?: 11
+        val retSlot = pr.key(Spot.BER).slot ?: pr.key(Spot.RETURN).slot ?: 12
+        val asks = buildList {
+            if (pr.tpOn && !pr.tpMagic) add(tpSlot to "순간이동")
+            if (pr.retOn) add(retSlot to "귀환")
+            if (scrollSlot != null) add(scrollSlot to "축순")
+        }
+        if (asks.isEmpty()) return
+
+        suspend fun short(): List<String> {
+            val counts = readTab(pr.slotTab, asks)
+            return asks.mapIndexedNotNull { i, (_, name) ->
+                val (min, keep) = when (name) {
+                    "순간이동" -> pr.tpMin to pr.tpKeep
+                    "귀환" -> pr.retMin to pr.retKeep
+                    else -> pr.scrollMin to pr.buyCount
+                }
+                val n = counts.getOrNull(i)?.let { buyCount(it, min - 1, keep) }
+                if (n == null) DLog.i("  재개 점검 · $name 개수를 못 읽음")
+                if ((n ?: 0) > 0) name else null
+            }
+        }
+
+        if (short().isEmpty()) return
+        pause(1500)
+        val missing = short()
+        if (missing.isNotEmpty()) throw Stop("물품이 모자라요: ${missing.joinToString(", ")}")
+    }
 
     private suspend fun supply() {
         nearBius = false
@@ -1693,7 +1774,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             val inAts = onField(r)
             if (inAts) outSince = 0
             else if (outSince == 0L) outSince = now()
-            else if (now() - outSince > 5000) throw Stop("사냥터 밖으로 나왔어요 (${r.zone.label}). 이용 시간 종료·사망 여부를 확인해 주세요")
+            else if (now() - outSince > 5000) {
+                if (p.troubleResume) throw Trouble("사냥터 밖으로 나왔어요 (${r.zone.label})")
+                throw Stop("사냥터 밖으로 나왔어요 (${r.zone.label}). 이용 시간 종료·사망 여부를 확인해 주세요")
+            }
 
             // HP 위험 → 귀환, HP·공격 알림 → 텔레포트는 여기까지 오기 전에 HuntGuard 가 함 (맨 아래 catch)
             if (r.mp <= pr.mpReturn) { if (++lowMp >= 3) { setStatus("MP 부족 → 귀환"); return } } else lowMp = 0
