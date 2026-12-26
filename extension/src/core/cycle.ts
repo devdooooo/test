@@ -1638,7 +1638,8 @@ export class TurnCycle {
                 const too_long = max_ms > 0 && Number.isFinite(this.last_tele)
                     && t - this.last_tele >= max_ms;
 
-                if (this._can_tele(r) && (idle || too_long)) {
+                // MP 부족을 확인하는 동안에는 순간이동을 쓰지 않는다.
+                if (low_mp === 0 && this._can_tele(r) && (idle || too_long)) {
                     await this._tele(300);
                 }
 

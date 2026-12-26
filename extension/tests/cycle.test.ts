@@ -783,6 +783,16 @@ test("마법 직후 MP 감소도 귀환 기준은 그대로 적용한다", async
     assert.ok(inn.at - tele.at >= 1000);
 });
 
+test("MP 부족을 확인하는 동안에는 순간이동을 더 쓰지 않는다", async () => {
+    const game = new FakeGame();
+    const result = await game.cycle({ tele_max_sec: 1 }).run();
+    const teles = game.inputs.filter((input) => input.name === "F11");
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(teles.length, 1);
+    assert.equal(game.count("F10"), 1);
+});
+
 test("두 바퀴 모두 MP를 회복한 뒤 센다", async () => {
     const game = new FakeGame();
     const result = await game.cycle({ turns: 2 }).run();
