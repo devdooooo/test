@@ -227,7 +227,8 @@ function install_game(templates, token) {
             recovered_at: 0,
             combat_at: 0,
             tele_count: 0,
-            tele_remaining: mode === "two_tele" ? 2 : 14,
+            tele_remaining: mode === "spell" ? null
+                : mode === "two_tele" ? 2 : 14,
             scroll_remaining: 28,
             history: [],
             inputs: [],
@@ -308,11 +309,11 @@ function install_game(templates, token) {
                 value = state.scroll_remaining;
             }
 
-            if (i === 6 && state.slot === 1) {
+            if (i === 6 && state.slot === 2) {
                 value = state.tele_remaining;
             }
 
-            if (i === 7) {
+            if (i === 7 && state.slot === 1) {
                 value = 7;
             }
 
@@ -572,36 +573,64 @@ function install_game(templates, token) {
                 break;
 
             case "F9":
+                if (state.slot !== 1) {
+                    state.unexpected.push(item);
+                    return;
+                }
+
                 state.equip = state.equip === 1 ? 2 : 1;
                 mark(`equip${state.equip}`);
                 break;
 
             case "F11":
-                if (state.slot !== 1 || state.tele_remaining <= 0) {
+                if (state.slot !== 2
+                    || (state.mode !== "spell" && state.tele_remaining <= 0)) {
                     state.unexpected.push(item);
                     return;
                 }
 
                 if (state.stage === "combat") {
                     state.tele_count++;
-                    state.tele_remaining--;
+
+                    if (state.mode === "spell") {
+                        state.mp = Math.max(0, state.mp - 8);
+                        mark("tele_spell");
+                    } else {
+                        state.tele_remaining--;
+                    }
+
                     mark("tele");
                 }
 
                 break;
 
             case "F10":
+                if (state.slot !== 1) {
+                    state.unexpected.push(item);
+                    return;
+                }
+
                 mark("inn_key");
                 return_inn();
                 return;
 
             case "F12":
+                if (state.slot !== 1) {
+                    state.unexpected.push(item);
+                    return;
+                }
+
                 state.ats = false;
                 mark("home_key");
                 change("town", "SAFE");
                 return;
 
             case "F7":
+                if (state.slot !== 1) {
+                    state.unexpected.push(item);
+                    return;
+                }
+
                 mark("meditation");
                 break;
 

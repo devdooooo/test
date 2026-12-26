@@ -674,7 +674,7 @@ export class TurnCycle {
     private async _slot(action: TurnAction, after = 0): Promise<boolean> {
         const key = this.settings[action];
 
-        if (key === NONE) {
+        if (action === "talk" || key === NONE) {
             return false;
         }
 
@@ -717,7 +717,8 @@ export class TurnCycle {
 
             if (action === "tele") {
                 this.slots.after_tele(
-                    this.eyes.look()?.sequence ?? r.sequence
+                    this.eyes.look()?.sequence ?? r.sequence,
+                    time
                 );
             }
 
@@ -1482,10 +1483,11 @@ export class TurnCycle {
                 } else {
                     unread_mp = null;
 
-                    if (this.last_mp !== null && r.mp < this.last_mp) {
+                    if (this.slots.combat_drop(this.last_mp, r.mp, t)) {
                         this.last_drop = t;
                     }
 
+                    // 마법 사용 직후의 MP도 다음 비교의 기준으로 삼는다.
                     this.last_mp = r.mp;
                     low_mp = r.mp <= this.settings.mp_return ? low_mp + 1 : 0;
                 }

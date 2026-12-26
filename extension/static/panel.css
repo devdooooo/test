@@ -561,6 +561,14 @@ section,
     font-size: 13px;
 }
 
+.hunt-unused {
+    display: block;
+    margin-top: 2px;
+    color: #617683;
+    font-size: 11px;
+    font-weight: 400;
+}
+
 #hunt-keys select:disabled {
     color: #73858c;
     background: #edf2f4;

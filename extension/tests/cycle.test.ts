@@ -438,7 +438,10 @@ test("정상 한 바퀴는 마지막 MP 회복과 지능 세트 복귀까지 마
         if (entry && ["F6", "F7", "F9", "F10", "F11", "F12"].includes(entry.name)) {
             const previous = game.inputs[i - 1];
 
-            assert.equal(previous?.name, "F1");
+            const tab = entry.name === "F6" || entry.name === "F11"
+                ? "F2" : "F1";
+
+            assert.equal(previous?.name, tab);
             assert.ok(entry.at - (previous?.at ?? 0) >= 120);
         }
     }
@@ -533,7 +536,7 @@ test("축순 이동 재시도 전에 남은 개수를 다시 확인한다", asyn
 
     game.on_input = (current, name) => {
         if (name === "F6") {
-            current.inventory[1][1] = 0;
+            current.inventory[2][1] = 0;
         }
     };
 
@@ -547,14 +550,14 @@ test("축순 이동 재시도 전에 남은 개수를 다시 확인한다", asyn
 test("순간이동 주문서가 떨어지면 여관열쇠로 귀환하고 멈춘다", async () => {
     const game = new FakeGame();
     game.drain = false;
-    game.inventory[1][6] = 2;
+    game.inventory[2][6] = 2;
 
     game.on_input = (current, name) => {
         if (name === "F11") {
-            const value = current.inventory[1][6];
+            const value = current.inventory[2][6];
 
             if (typeof value === "number") {
-                current.inventory[1][6] = Math.max(0, value - 1);
+                current.inventory[2][6] = Math.max(0, value - 1);
             }
         }
     };
@@ -632,6 +635,157 @@ test("순간이동 개수 판독이 늦어도 위험 귀환을 막지 않는다"
     assert.ok(inn.at - danger_at <= 1000);
 });
 
+test("순간이동 마법으로 한 바퀴를 완료한다", async () => {
+    const game = new FakeGame();
+
+    game.inventory[2][6] = "none";
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.turns, 1);
+    assert.ok(game.count("F11") >= 1);
+    assert.equal(game.count("F10"), 1);
+    assert.equal(game.count("F8"), 0);
+    assert.ok(game.reports.includes("log 순간이동: 마법(개수 없음)"));
+    assert.equal(game.r.zone, "SAFE");
+});
+
+test("순간이동 주문서 숫자가 사라지면 마법으로 바꾸지 않는다", async () => {
+    const game = new FakeGame();
+
+    game.drain = false;
+    game.inventory[2][6] = 1;
+
+    game.on_input = (current, name) => {
+        if (name === "F11") {
+            current.inventory[2][6] = "none";
+        }
+    };
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /순간이동 주문서를 다 썼어요/);
+    assert.equal(game.count("F11"), 1);
+    assert.equal(game.count("F10"), 1);
+    assert.equal(game.r.zone, "SAFE");
+    assert.equal(game.reports.some((line) =>
+        line.includes("마법(개수 없음)")
+    ), false);
+});
+
+test("다음 턴에 주문서 숫자가 사라져도 마법으로 바꾸지 않는다", async () => {
+    const game = new FakeGame();
+
+    game.inventory[2][6] = 14;
+
+    game.on_input = (current, name) => {
+        if (name === "F10") {
+            current.inventory[2][6] = "none";
+        }
+    };
+
+    const result = await game.cycle({ turns: 2 }).run();
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /순간이동 주문서를 다 썼어요/);
+    assert.equal(result.turns, 1);
+    assert.equal(game.count("F6"), 1);
+    assert.equal(game.count("F10"), 1);
+    assert.equal(game.reports.some((line) =>
+        line.includes("마법(개수 없음)")
+    ), false);
+});
+
+test("순간이동 칸을 3초 동안 못 읽으면 출발하지 않는다", async () => {
+    const game = new FakeGame();
+
+    game.inventory[2][6] = null;
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /F2 탭 F11.*순간이동.*읽지 못했어요/);
+    assert.ok(game.clock.now() >= 3000);
+    assert.equal(game.count("F6"), 0);
+    assert.equal(game.count("F11"), 0);
+    assert.equal(game.reports.some((line) =>
+        line.includes("마법(개수 없음)")
+    ), false);
+});
+
+test("순간이동 칸이 비어 있으면 누르지 않는다", async () => {
+    const game = new FakeGame();
+
+    game.inventory[2][6] = "empty";
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /F2 탭 F11.*비어 있어요/);
+    assert.equal(game.count("F6"), 0);
+    assert.equal(game.count("F11"), 0);
+});
+
+test("축순과 귀환의 숫자 없음은 마법으로 보지 않는다", async () => {
+    for (const action of ["scroll", "home"] as const) {
+        const game = new FakeGame();
+
+        if (action === "scroll") {
+            game.inventory[2][1] = "none";
+        } else {
+            game.inventory[1][7] = "none";
+        }
+
+        const result = await game.cycle().run();
+
+        assert.equal(result.ok, false);
+        assert.match(result.message, /개수를 못 찾았어요/);
+        assert.equal(game.count("F6"), 0);
+        assert.equal(game.count("F12"), 0);
+    }
+});
+
+test("말하는 두루마리가 빈 칸이어도 확인하거나 누르지 않는다", async () => {
+    const game = new FakeGame();
+
+    game.inventory[2][3] = "empty";
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(game.count("F8"), 0);
+    assert.equal(game.reports.some((line) =>
+        line.includes("말하는 두루마리")
+    ), false);
+});
+
+test("마법 직후 MP 감소도 귀환 기준은 그대로 적용한다", async () => {
+    const game = new FakeGame();
+
+    game.inventory[2][6] = "none";
+    game.drain = false;
+
+    game.on_input = (current, name) => {
+        if (name === "F11") {
+            current.r.mp = 3;
+        }
+    };
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(game.count("F10"), 1);
+
+    const tele = game.inputs.find((input) => input.name === "F11");
+    const inn = game.inputs.find((input) => input.name === "F10");
+
+    assert.ok(tele);
+    assert.ok(inn);
+    assert.ok(inn.at - tele.at >= 1000);
+});
+
 test("두 바퀴 모두 MP를 회복한 뒤 센다", async () => {
     const game = new FakeGame();
     const result = await game.cycle({ turns: 2 }).run();
@@ -673,7 +827,7 @@ test("순간이동 탭 대기 중 HP가 위험해지면 순간이동을 취소�
     let dropped = false;
 
     game.on_input = (g, name) => {
-        if (name === "F1" && g.r.zone === "COMBAT" && !dropped) {
+        if (name === "F2" && g.r.zone === "COMBAT" && !dropped) {
             dropped = true;
             g.r.hp = 25;
         }
@@ -809,7 +963,7 @@ test("안전존으로 바뀌면 순간이동 키를 누르지 않는다", async 
     let changed = false;
 
     game.on_input = (g, name) => {
-        if (!changed && name === "F1" && g.r.zone === "COMBAT") {
+        if (!changed && name === "F2" && g.r.zone === "COMBAT") {
             changed = true;
             g.safe(true);
         }
@@ -887,7 +1041,7 @@ test("게임 장면이 두 번 연속 그대로면 멈춘다", async () => {
     game.frozen = true;
     game.drain = false;
 
-    const result = await game.cycle({ tele_idle_sec: 5 }).run();
+    const result = await game.cycle({ tele_idle_sec: 5, tele_tab: "F1" }).run();
 
     assert.equal(result.ok, false);
     assert.match(result.message, /키를 눌렀는데 화면이 바뀌지 않아 멈췄어요/);
@@ -1170,7 +1324,7 @@ test("설정 기본값과 범위를 검사한다", () => {
 test("같은 키를 두 행동에 쓰면 입력 전에 멈춘다", async () => {
     const game = new FakeGame();
 
-    const result = await game.cycle({ tele: "F12" }).run();
+    const result = await game.cycle({ tele: "F12", tele_tab: "F1" }).run();
 
     assert.equal(result.ok, false);
     assert.match(result.message, /같은 키/);
@@ -1451,7 +1605,7 @@ test("게임 화면 정지 뒤 귀환에 성공하면 확인 문구를 남긴다
         }
     };
 
-    const result = await game.cycle().run();
+    const result = await game.cycle({ tele_tab: "F1" }).run();
 
     assert.equal(result.ok, false);
     assert.match(result.message, /화면이 바뀌지 않아/);

@@ -11,6 +11,58 @@ import {
     validate_hunt_settings
 } from "../src/ext/hunt_settings.ts";
 
+test("기본 키 자리는 사용자가 정한 탭과 일치한다", () => {
+    const { settings, error } = read_hunt_settings(undefined);
+
+    assert.equal(error, null);
+
+    assert.deepEqual([
+        [settings.scroll_tab, settings.scroll],
+        [settings.talk_tab, settings.talk],
+        [settings.tele_tab, settings.tele],
+        [settings.medi_tab, settings.medi],
+        [settings.set_tab, settings.set],
+        [settings.inn_tab, settings.inn],
+        [settings.home_tab, settings.home]
+    ], [
+        ["F2", "F6"],
+        ["F2", "F8"],
+        ["F2", "F11"],
+        ["F1", "F7"],
+        ["F1", "F9"],
+        ["F1", "F10"],
+        ["F1", "F12"]
+    ]);
+
+    assert.equal(settings.ats, "Alt+G");
+});
+
+test("말하는 두루마리도 같은 탭의 키 겹침을 검사한다", () => {
+    const result = validate_hunt_settings({
+        ...DEFAULT_TURN_SETTINGS,
+        talk_tab: "F2",
+        talk: "F6"
+    });
+
+    assert.match(result.error ?? "", /말하는 두루마리/);
+    assert.match(result.error ?? "", /같은 키/);
+});
+
+test("저장한 키 자리는 새 기본값보다 우선한다", () => {
+    const result = read_hunt_settings({
+        scroll_tab: "F1",
+        tele_tab: "F3",
+        talk_tab: "F1",
+        talk: "F8"
+    });
+
+    assert.equal(result.error, null);
+    assert.equal(result.settings.scroll_tab, "F1");
+    assert.equal(result.settings.tele_tab, "F3");
+    assert.equal(result.settings.talk_tab, "F1");
+    assert.equal(result.settings.talk, "F8");
+});
+
 test("저장한 설정이 없으면 기본 한 바퀴를 사용한다", () => {
     const result = read_hunt_settings(undefined);
 
@@ -39,7 +91,8 @@ test("기존 설정이 일부만 있어도 나머지 기본값을 유지한다",
 test("중복 키 오류 문구를 그대로 전달한다", () => {
     const result = validate_hunt_settings({
         ...DEFAULT_TURN_SETTINGS,
-        home: DEFAULT_TURN_SETTINGS.scroll
+        home: DEFAULT_TURN_SETTINGS.scroll,
+        home_tab: DEFAULT_TURN_SETTINGS.scroll_tab
     });
 
     assert.equal(
@@ -93,6 +146,7 @@ test("예전 공통 탭은 새 탭 설정이 없을 때 이어 쓴다", () => {
 
     assert.equal(result.error, null);
     assert.equal(result.settings.scroll_tab, "F3");
+    assert.equal(result.settings.talk_tab, "F2");
     assert.equal(result.settings.tele_tab, "F2");
     assert.equal(result.settings.home_tab, "F2");
     assert.equal(result.settings.inn_tab, "F2");
@@ -130,7 +184,7 @@ test("ATS에 슬롯 키를 배정하면 해당 탭의 중복을 검사한다", (
     const result = validate_hunt_settings({
         ...DEFAULT_TURN_SETTINGS,
         ats: "F6",
-        ats_tab: "F1"
+        ats_tab: "F2"
     });
 
     assert.match(result.error ?? "", /같은 키/);

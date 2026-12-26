@@ -2,6 +2,7 @@ import { find_key } from "./keys.ts";
 
 export interface TurnSettings {
     scroll: string;
+    talk: string;
     ats: string;
     tele: string;
     home: string;
@@ -9,6 +10,7 @@ export interface TurnSettings {
     set: string;
     medi: string;
     scroll_tab: TurnTab;
+    talk_tab: TurnTab;
     ats_tab: TurnTab;
     tele_tab: TurnTab;
     home_tab: TurnTab;
@@ -40,15 +42,17 @@ export function is_turn_tab(value: unknown): value is TurnTab {
 
 export const DEFAULT_TURN_SETTINGS: Readonly<TurnSettings> = Object.freeze({
     scroll: "F6",
+    talk: "F8",
     ats: "Alt+G",
     tele: "F11",
     home: "F12",
     inn: "F10",
     set: "F9",
     medi: "F7",
-    scroll_tab: "F1",
+    scroll_tab: "F2",
+    talk_tab: "F2",
     ats_tab: "F1",
-    tele_tab: "F1",
+    tele_tab: "F2",
     home_tab: "F1",
     inn_tab: "F1",
     set_tab: "F1",
@@ -67,7 +71,7 @@ export const DEFAULT_TURN_SETTINGS: Readonly<TurnSettings> = Object.freeze({
 });
 
 export const ACTIONS = [
-    "scroll", "ats", "tele", "home", "inn", "set", "medi"
+    "scroll", "talk", "ats", "tele", "home", "inn", "set", "medi"
 ] as const;
 
 export type TurnAction = typeof ACTIONS[number];
@@ -75,6 +79,7 @@ export type TabSetting = `${TurnAction}_tab`;
 
 export const LABELS: Record<TurnAction, string> = {
     scroll: "축순",
+    talk: "말하는 두루마리",
     ats: "ATS",
     tele: "순간이동",
     home: "귀환",
@@ -138,7 +143,7 @@ export function check_turn_settings(raw: unknown): CheckedTurnSettings {
     const used = new Map<string, TurnAction>();
     let error: string | null = null;
 
-    const legacy = is_turn_tab(source.tab) ? source.tab : "F1";
+    const legacy = is_turn_tab(source.tab) ? source.tab : null;
 
     for (const action of ACTIONS) {
         const value = source[action];
@@ -147,7 +152,9 @@ export function check_turn_settings(raw: unknown): CheckedTurnSettings {
 
         settings[field] = is_turn_tab(tab)
             ? tab
-            : tab === undefined ? legacy : "F1";
+            : tab === undefined && legacy !== null
+                ? legacy
+                : DEFAULT_TURN_SETTINGS[field];
 
         if (typeof value === "string" && allowed_turn_key(action, value)) {
             settings[action] = value;

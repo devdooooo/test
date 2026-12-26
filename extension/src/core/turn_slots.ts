@@ -1,6 +1,7 @@
 import type { Eyes, Look, SlotView } from "./eyes.ts";
 import type { Clock } from "./ports.ts";
 import type { SlotValue } from "./slots.ts";
+import { TeleSupply, TELE_SPELL_LOG } from "./tele_supply.ts";
 
 import {
     ACTIONS,
@@ -91,7 +92,7 @@ export class TurnSlots {
     private watch_started = -Infinity;
     private watch_busy = false;
     private watch_enabled = false;
-    private empty_count = 0;
+    private readonly supply = new TeleSupply();
     private exhausted = false;
 
     constructor(options: TurnSlotsOptions) {
@@ -124,6 +125,13 @@ export class TurnSlots {
         try {
             const view = await this.options.eyes.slots(timeout);
             this.options.check();
+
+            if (uses_tab(this.settings, "tele")) {
+                this.supply.observe_number(
+                    slot_value(view, this.settings, "tele")
+                );
+            }
+
             return view;
         } catch {
             this.options.check();
@@ -205,6 +213,35 @@ export class TurnSlots {
         const position = this.position(action);
         const label = LABELS[action];
 
+        if (action === "tele") {
+            const kind = this.supply.confirm(value);
+
+            if (value === "none" && kind === "spell") {
+                this.options.log(TELE_SPELL_LOG);
+                return;
+            }
+
+            this.options.log(`${position} ${label} · ${slot_text(value)}`);
+
+            if (value === null) {
+                throw new SlotFailure(
+                    `${position}에서 순간이동 칸을 읽지 못했어요. 키 자리를 확인해 주세요`
+                );
+            }
+
+            if (value === "empty") {
+                throw new SlotFailure(
+                    `${position}이 비어 있어요. 순간이동 키 자리를 확인해 주세요`
+                );
+            }
+
+            if (value === 0 || value === "none") {
+                throw new SlotFailure(NO_TELE);
+            }
+
+            return;
+        }
+
         this.options.log(`${position} ${label} · ${slot_text(value)}`);
 
         if (count_required(action)) {
@@ -276,8 +313,13 @@ export class TurnSlots {
                     break;
                 }
 
-                // 주문서 부족은 두 화면에서 확인되면 바로 멈춘다.
+                // 마법의 숫자 없음은 주문서 부족으로 처리하지 않는다.
                 for (const [action, value] of values) {
+                    if (action === "tele" && value === "none"
+                        && this.supply.kind !== "scroll") {
+                        continue;
+                    }
+
                     if ((count_required(action) && slot_exhausted(value))
                         || (!count_required(action) && value === "empty")) {
                         this.validate(action, value);
@@ -301,7 +343,7 @@ export class TurnSlots {
         const groups = new Map<TurnTab, TurnAction[]>();
 
         for (const action of ACTIONS) {
-            if (!uses_tab(this.settings, action)) {
+            if (action === "talk" || !uses_tab(this.settings, action)) {
                 continue;
             }
 
@@ -367,32 +409,45 @@ export class TurnSlots {
             seen.add(tab);
             await this.select(tab, false);
 
-            const view = await this.sample(SLOT_READ_MS);
+            const group = actions.filter((item) =>
+                uses_tab(this.settings, item)
+                && action_tab(this.settings, item) === tab
+            );
 
-            for (const item of actions) {
-                if (!uses_tab(this.settings, item)
-                    || action_tab(this.settings, item) !== tab) {
-                    continue;
-                }
+            // 전투존에서 시작해도 마법은 두 화면으로 구분한다.
+            if (group.includes("tele")) {
+                await this.stable(tab, ["tele"]);
+            }
 
-                const value = view ? slot_value(view, this.settings, item) : null;
+            if (group.includes("home")) {
+                const view = await this.sample(SLOT_READ_MS);
+                const value = view
+                    ? slot_value(view, this.settings, "home") : null;
 
                 this.options.log(
-                    `${this.position(item)} ${LABELS[item]} · ${slot_text(value)}`
+                    `${this.position("home")} 귀환 · ${slot_text(value)}`
                 );
             }
         }
     }
 
-    after_tele(sequence: number): void {
+    after_tele(sequence: number, at: number): void {
         this.generation++;
-        this.watch_enabled = true;
+        this.supply.cast(at);
+        this.watch_enabled = !this.supply.spell;
         this.watch_busy = false;
         this.watch_after = sequence;
         this.watch_sequence = sequence;
         this.watch_started = this.now();
-        this.empty_count = 0;
         this.exhausted = false;
+    }
+
+    combat_drop(
+        previous: number | null,
+        current: number,
+        at: number
+    ): boolean {
+        return this.supply.combat_drop(previous, current, at);
     }
 
     observe(look: Look): void {
@@ -421,19 +476,12 @@ export class TurnSlots {
                 this.remember(this.settings.tele_tab);
             }
 
-            if (slot_exhausted(value)) {
-                this.empty_count++;
-
-                if (this.empty_count >= 2) {
-                    this.exhausted = true;
-                    this.watch_enabled = false;
-                    this.options.log(NO_TELE);
-                }
-
+            if (this.supply.after_cast(value)) {
+                this.exhausted = true;
+                this.watch_enabled = false;
+                this.options.log(NO_TELE);
                 return;
             }
-
-            this.empty_count = 0;
 
             if (typeof value === "number" && value > 0) {
                 this.options.log(
@@ -444,7 +492,7 @@ export class TurnSlots {
             }
         }).catch(() => {
             if (generation === this.generation) {
-                this.empty_count = 0;
+                this.supply.after_cast(null);
             }
         }).finally(() => {
             if (generation === this.generation) {
@@ -461,7 +509,7 @@ export class TurnSlots {
         this.generation++;
         this.watch_enabled = false;
         this.watch_busy = false;
-        this.empty_count = 0;
+        this.supply.reset_turn();
         this.exhausted = false;
         this.confirmed = null;
         this.confirmed_at = -Infinity;

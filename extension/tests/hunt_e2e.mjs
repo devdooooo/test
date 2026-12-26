@@ -48,7 +48,8 @@ const CASES = [
     ["g", "노멀존 3초 뒤 귀환"],
     ["h", "사냥 중 입력 시험과 직접 입력 거절"],
     ["i", "축순 숫자가 없으면 F6 입력 없이 정지"],
-    ["j", "순간이동 두 장 소진 뒤 여관열쇠 귀환"]
+    ["j", "순간이동 두 장 소진 뒤 여관열쇠 귀환"],
+    ["k", "순간이동 마법으로 한 바퀴 완료"]
 ];
 
 const connections = new Set();
@@ -459,7 +460,7 @@ async function prepare() {
 
     await wait_for(async () => panel.evaluate(`Boolean(
         document.getElementById("hunt-start")
-        && document.querySelectorAll("#hunt-keys select").length === 14
+        && document.querySelectorAll("#hunt-keys select").length === 16
     )`), "턴사냥 조작 창 준비");
 
     await wait_state(
@@ -482,7 +483,9 @@ async function prepare() {
                 turns: 1,
                 place: 0,
                 scroll_tab: "F2",
-                tele_tab: "F1",
+                talk_tab: "F2",
+                talk: "F8",
+                tele_tab: "F2",
                 home_tab: "F1",
                 inn_tab: "F1",
                 set_tab: "F1",
@@ -498,7 +501,7 @@ async function prepare() {
     await delay(400);
 
     await wait_for(async () => panel.evaluate(`Boolean(
-        document.querySelectorAll("#hunt-keys select").length === 14
+        document.querySelectorAll("#hunt-keys select").length === 16
         && !document.getElementById("hunt-fields").disabled
     )`), "시험 설정 다시 읽기");
 }
@@ -623,6 +626,19 @@ function check_inputs(value) {
     }
 
     assert.deepEqual(value.unexpected, []);
+
+    assert.equal(keys(value, "F8").length, 0,
+        "말하는 두루마리를 눌렀습니다.");
+
+    for (const code of ["F6", "F11"]) {
+        assert.ok(keys(value, code).every((item) => item.tab === 2),
+            `${code}을 F2 탭 밖에서 눌렀습니다.`);
+    }
+
+    for (const code of ["F7", "F9", "F10", "F12"]) {
+        assert.ok(keys(value, code).every((item) => item.tab === 1),
+            `${code}을 F1 탭 밖에서 눌렀습니다.`);
+    }
 }
 
 async function start(mode = "normal") {
@@ -1088,6 +1104,72 @@ async function run() {
 
         check_inputs(value);
         await no_more_inputs(700);
+    });
+
+    await run_case("k", async () => {
+        const started = Date.now();
+
+        await start("spell");
+
+        const hunting = await wait_game(
+            (value) => value.stage === "combat"
+                && value.ats
+                && value.tele_count >= 1,
+            "순간이동 마법 사용",
+            30000
+        );
+
+        assert.equal(hunting.tele_remaining, null);
+        assert.ok(hunting.mp < 100);
+        assert.ok(hunting.history.some((item) =>
+            item.name === "tele_spell"
+        ));
+
+        const current = await state();
+
+        assert.ok(current.logs.some((entry) =>
+            entry.at >= started
+                && entry.message === "순간이동: 마법(개수 없음)"
+        ));
+
+        assert.equal(current.logs.some((entry) =>
+            entry.at >= started
+                && entry.message.includes("순간이동 주문서를 다 썼어요")
+        ), false);
+
+        const at = await trigger("mp");
+
+        await wait_game(
+            (value) => keys(value, "F10").some((item) => item.at >= at),
+            "마법 사용 뒤 MP 부족 귀환",
+            6000
+        );
+
+        const result = await stopped(18000);
+        const value = await game();
+
+        assert.equal(result.halt?.completed, true);
+        assert.equal(result.ui.completed, "true");
+        assert.equal(result.ui.title, "턴사냥 완료");
+        assert.equal(result.hunt_turns, 1);
+        assert.equal(result.attached, false);
+        assert.equal(value.stage, "inn");
+        assert.equal(value.zone, "SAFE");
+        assert.equal(value.mp, 100);
+        assert.equal(value.tele_remaining, null);
+        assert.equal(keys(value, "F10").length, 1);
+
+        ordered(value.history.map((item) => item.name), [
+            "combat",
+            "ats_on",
+            "tele_spell",
+            "mp_low",
+            "inn_key",
+            "recovered"
+        ]);
+
+        check_inputs(value);
+        await no_more_inputs(500);
     });
 }
 

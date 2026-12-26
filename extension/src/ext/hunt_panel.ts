@@ -19,6 +19,7 @@ import {
 
 const ACTIONS: readonly [TurnAction, string][] = [
     ["scroll", "축순"],
+    ["talk", "말하는 두루마리"],
     ["ats", "ATS"],
     ["tele", "순간이동"],
     ["home", "귀환"],
@@ -77,6 +78,14 @@ export function install_hunt_panel(
         const tab = document.createElement("select");
 
         title.textContent = label;
+
+        if (name === "talk") {
+            const note = document.createElement("small");
+            note.textContent = "아직 쓰지 않음";
+            note.className = "hunt-unused";
+            title.append(note);
+        }
+
         select.id = `hunt-key-${name}`;
         select.setAttribute("aria-label", `${label} 키`);
 
