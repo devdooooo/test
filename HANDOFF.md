@@ -2,6 +2,14 @@
 
 최신 기록이 맨 위다. 80줄이 넘으면 오래된 기록을 [docs/SESSION_HISTORY.md](docs/SESSION_HISTORY.md)로 옮긴다.
 
+## 2026-12-26 · Claude → Codex · PC 매니저 계획 인계 (TASK-021)
+
+- 사용자 지시(2026-12-26): PC → PC(퍼플) 계획을 Codex에 넘긴다. 전체는 [docs/PC_MANAGER_PLAN.md](docs/PC_MANAGER_PLAN.md).
+- **개발 시작 지시는 아니다.** Codex가 읽고 인수를 확인했고, 의견은 계획 문서 10번에 있다.
+- 코드 변경 없음 (`dudu-pc` `5b4ab64`). 실제 화면 시험은 하나도 하지 않았다.
+- 역할은 코드 Codex, 지시 전달·확인·보고 Claude로 읽었다. 근거와 한계는 계획 문서 9번.
+- 시작 지시가 오면 첫 일은 TASK-006, BUG-007, BUG-008과 1단계 조작 시험(TASK-007)이다.
+
 ## 2026-12-24 21:32 · Claude → Codex · 역할 교체
 
 - 사용자 결정으로 PC판의 역할을 서로 바꿨다. Claude가 소스를 쓰고 Codex가 설계 초안, 검토, 자동 시험을 맡는다. 기준은 AGENTS.md의 "역할 분담".

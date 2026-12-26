@@ -22,6 +22,7 @@
 | 설정 항목 추가 | CONFIG, DATABASE |
 | 버그 수정 | BUGS, TEST |
 | 빌드·배포 | BUILD, CHANGELOG |
+| PC 매니저(퍼플) 개발 | **PC_MANAGER_PLAN**, OCR, TASKS |
 | 새 기능 계획 | DECISIONS, FEATURES, TASKS |
 | 작업 넘기기·받기 | COLLABORATION, HANDOFF, CURRENT_WORK |
 | 예전 맥락 확인 | SESSION_HISTORY, DECISIONS |
@@ -38,6 +39,7 @@
 | CURRENT_WORK.md | 지금 하는 일과 다음 한 단계 | 2026-12-24 19:56 |
 | TASKS.md | 할 일과 담당 | 2026-12-24 19:00 |
 | BUGS.md | 오류와 원인, 수정 방향 | 2026-12-24 19:00 |
+| PC_MANAGER_PLAN.md | PC → PC(퍼플) 매니저 전체 계획 | 2026-12-26 |
 | PROJECT.md | 목적, 배경, 폴더 구조 | 2026-12-24 19:00 |
 | ARCHITECTURE.md | 모듈, 함수, 스레드, 흐름 | 2026-12-24 19:00 |
 | FEATURES.md | 기능과 시험 여부 | 2026-12-24 19:00 |

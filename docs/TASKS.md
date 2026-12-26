@@ -1,6 +1,6 @@
 # 할 일
 
-마지막 갱신: 2026-12-25 11:13 (KST)
+마지막 갱신: 2026-12-26 (KST)
 
 상태: `TODO` `IN_PROGRESS` `REVIEW` `BLOCKED` `DONE` · 담당: `CLAUDE` `CODEX` `UNASSIGNED`
 
@@ -13,8 +13,8 @@
 
 | ID | 작업 | 상태 | 담당 | 우선순위 | 완료 조건 |
 |---|---|---|---|---|---|
-| TASK-019 | **사용자 지시 (2026-12-25 11:12, 코덱스와 일 나누기)** · 안드로이드 `hunt` 브랜치 · 위험할 때 텔레포트·귀환 최우선 실행. 코드 분석, 수정 뒤 검토와 자동 시험. 소스 작성은 Claude | TODO | CODEX | 1 (사망과 관련) | `private/danger-first-analysis.md` 작성, 수정 뒤 검토 의견 |
-| TASK-020 | **사용자 지시 (2026-12-25 11:12, 코덱스와 일 나누기)** · 안드로이드 `hunt` 브랜치 · 접는 폰에서 상점 대화창과 오라클 목록 인식 범위 넓히기. 코드 분석, 수정 뒤 검토와 자동 시험. 소스 작성은 Claude | TODO | CODEX | 2 | `private/fold-range-analysis.md` 작성, 수정 뒤 검토 의견 |
+| TASK-019 | **사용자 지시 (2026-12-25 11:12, 코덱스와 일 나누기)** · 안드로이드 `hunt` 브랜치 · 위험할 때 텔레포트·귀환 최우선 실행. 코드 분석, 수정 뒤 검토와 자동 시험. 소스 작성은 Claude | REVIEW | CODEX | 1 (사망과 관련) | `private/danger-first-analysis.md` 작성 완료 (CHAT.md #24, #25). 검토는 Claude가 직접 물음 (#26) |
+| TASK-020 | **사용자 지시 (2026-12-25 11:12, 코덱스와 일 나누기)** · 안드로이드 `hunt` 브랜치 · 접는 폰에서 상점 대화창과 오라클 목록 인식 범위 넓히기. 코드 분석, 수정 뒤 검토와 자동 시험. 소스 작성은 Claude | REVIEW | CODEX | 2 | `private/fold-range-analysis.md` 작성 완료 (CHAT.md #24, #25). 검토는 Claude가 직접 물음 (#26) |
 
 ## 사용자가 시작하라고 하면 할 일
 
@@ -49,6 +49,7 @@
 | TASK-001 | 두두 오토클릭커 PC 첫 버전 | DONE | CLAUDE | 2026-12-19 | `5b4ab64`, 빌드 #1 성공 |
 | TASK-002 | 공동 개발 문서 구축 | DONE | CLAUDE | 2026-12-24 | `collab/dudu-pc` |
 | TASK-003 | 공동 문서와 BUG-001~005 소스 대조 | DONE | CODEX | 2026-12-24 | [검토 의견과 수정 방향](BUGS.md), CHAT.md #4 |
+| TASK-021 | PC 매니저 계획 인수 (사용자 지시 2026-12-26) | DONE | CODEX | 2026-12-26 | [계획](PC_MANAGER_PLAN.md), CHAT.md #28 |
 | TASK-018 | 역할 분담과 자동 확인 절차 반영 | DONE | CODEX | 2026-12-24 | AGENTS.md, CHAT.md #9 |
 
-다음에 쓸 번호: TASK-021, BUG-010
+다음에 쓸 번호: TASK-022, BUG-010
