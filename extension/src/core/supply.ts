@@ -265,6 +265,12 @@ export class Supply {
         }
 
         if (current === null || current <= range.hi) {
+            if (current !== null) {
+                // 결제는 됐는데 개수가 늘지 않았다. 다음 턴에 또 사지 않는다.
+                this.unsure.add(goods);
+                this.io.log(`${LABELS[action]} 구매 뒤 개수가 늘지 않아 다시 사지 않아요`);
+            }
+
             if (action === "scroll" && range.hi === 0
                 && this.empty_after_buy.has(goods)) {
                 await this._failed_scroll();
@@ -280,7 +286,8 @@ export class Supply {
             return;
         }
 
-        const missing = latest[`${action}_keep`] - current;
+        // 사는 도중 목표를 바꿔도 이번 구매는 처음 목표까지만 채운다.
+        const missing = settings[`${action}_keep`] - current;
 
         if (missing < 1 || (result.mode === 2 && missing < 10)) {
             return;

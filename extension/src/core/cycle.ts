@@ -1346,16 +1346,16 @@ export class TurnCycle {
         const previous = (await this.eyes.slots()).tab;
 
         this._status("파란물약");
+        let used = false;
 
         try {
             await this._prepare_slot("potion");
 
-            if (!this.settings.potion_on || !in_room(await this._read())) {
-                return;
+            if (this.settings.potion_on && in_room(await this._read())) {
+                await this._key(this.settings.potion);
+                used = true;
+                await this._pause(300);
             }
-
-            await this._key(this.settings.potion);
-            await this._pause(300);
         } catch (error) {
             if (!(error instanceof SlotFailure)) {
                 throw error;
@@ -1363,7 +1363,6 @@ export class TurnCycle {
 
             this.report(error.message, "log");
             this.potion_next = this._now() + 60000;
-            return;
         }
 
         if (previous !== null
@@ -1374,6 +1373,10 @@ export class TurnCycle {
             if ((await this.eyes.slots()).tab !== previous) {
                 this.report("파란물약 사용 전 탭으로 돌아오지 못했어요", "log");
             }
+        }
+
+        if (!used) {
+            return;
         }
 
         const end = this._now() + 3000;
@@ -2791,6 +2794,12 @@ export class TurnCycle {
         if (route === "move") {
             const elapsed = step_at === null ? -1 : this._now() - step_at;
 
+            // 귀환하면 안전존이 되므로 맞은 자리의 존을 먼저 본다.
+            if (elapsed >= 2500 && elapsed < 10_000
+                && this.eyes.look()?.zone === "NORMAL") {
+                throw new ReturnRequest("time", TIME_OVER);
+            }
+
             await this._returning(async () => {
                 await this._slot("home");
                 const safe = await this._reached_safe(4000);
@@ -2799,11 +2808,6 @@ export class TurnCycle {
                     await this._leave_town();
                 }
             });
-
-            if (elapsed >= 2500 && elapsed < 10_000
-                && (await this._read()).zone === "NORMAL") {
-                throw new ReturnRequest("time", TIME_OVER);
-            }
 
             await this._back(true);
             return "REST";
@@ -2970,7 +2974,7 @@ export class TurnCycle {
                                 break;
 
                             case "GO":
-                                this._apply_route();
+                                // 물건을 산 뒤에는 그때 정한 경로로 출발한다.
                                 await this._go();
                                 this.phase = this.settings.route === "PC"
                                     ? "HUNT" : "ENTER";

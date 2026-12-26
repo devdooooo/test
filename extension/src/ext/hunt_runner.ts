@@ -49,6 +49,11 @@ export class HuntRunner {
 
         const hands: Hands = {
             press: async (name) => {
+                // Enter는 게임 채팅을 연다.
+                if (/Enter|Return/i.test(name)) {
+                    throw new InputBlocked("Enter 입력은 보내지 않아요");
+                }
+
                 // 글자 입력은 포커스를 잃은 뒤 이전 입력을 다시 보내지 않는다.
                 if (TYPE_KEYS.some((key) => key.name === name)) {
                     this.check();

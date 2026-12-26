@@ -22,7 +22,14 @@ export class UndeadModel {
             return null;
         }
 
-        const map = await this.net.run(image);
+        let map: Awaited<ReturnType<UndeadGl["run"]>>;
+
+        try {
+            map = await this.net.run(image);
+        } catch {
+            this.close();
+            return null;
+        }
 
         if (!map) {
             // GPU가 실패하면 모델이 스스로 닫혀 그 뒤에는 그림 비교로 계속한다.
