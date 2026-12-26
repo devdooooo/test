@@ -4,7 +4,7 @@ internal const val SOUL_REST_MS = 500L
 
 /**
  * 사냥 중 위험하면 텔레포트할지 정함 (두 앱 공통, Doo 12/24).
- *  - HP 기준: HP가 [hpPct]% 이하로 두 번 이어서 읽히면 한 번. 그 뒤에는 기준보다 10% 넘게 회복했거나, 누른 때보다 10% 더 떨어졌을 때만 다시
+ *  - HP 기준: HP가 [hpPct]% 이하로 두 번 이어서 읽히면 한 번. 1.5초 뒤에도 기준 이하에서 3%p 이상 감소가 이어지면 다시. 기존 10%p 재발동도 유지
  *  - HP 급감: 최근 1초 최고값보다 [dropPct]%p 이상 감소. 빠른 판독은 이어서 확인
  *  - 공격 알림: 퍼플의 '캐릭터가 공격받고 있습니다' 알림이 오면 한 번 (AttackNoti)
  * 0 = 그 조건은 안 씀. 시각은 부르는 쪽 시계(ms).
@@ -22,6 +22,10 @@ class DangerTele(
     private var dropAt = 0L
     private var previous: HpRead? = null
     private var firedHp = -1
+    private var firedAt: Long? = null
+    private val fall = ArrayDeque<Pair<Long, Int>>()
+    private var fallHits = 0
+    private var fallAt = 0L
     private var dropRestUntil = Long.MIN_VALUE
 
     var since = 0L
@@ -32,6 +36,22 @@ class DangerTele(
         if (until <= dropRestUntil) return
         dropRestUntil = until
         clearDrop()
+        clearFall()
+    }
+
+    private fun clearFall() {
+        fall.clear()
+        fallHits = 0
+        fallAt = 0L
+    }
+
+    private fun fired(hp: Int, at: Long?) {
+        clearDrop()
+        clearFall()
+        if (hpPct > 0 && hp <= hpPct) {
+            firedHp = hp
+            firedAt = at
+        }
     }
 
     private fun clearDrop() {
@@ -42,11 +62,10 @@ class DangerTele(
 
     /** 연속 판독만 끊음. 이미 누른 HP 기준은 유지 */
     fun resetSamples() {
-        hist.clear()
+        clearDrop()
+        clearFall()
         low = 0
         lowAt = 0L
-        dropHits = 0
-        dropAt = 0L
         previous = null
         since = 0L
     }
@@ -55,9 +74,7 @@ class DangerTele(
     fun attackOnly(hp: Int, can: Boolean): String? {
         if (!noti || !can || hp <= 3) return null
         since = 0L
-        hist.clear()
-        dropHits = 0
-        if (hpPct > 0 && hp <= hpPct) firedHp = hp
+        fired(hp, previous?.at)
         return "공격 알림"
     }
 
@@ -78,8 +95,14 @@ class DangerTele(
             gap > 500L && gap <= 5000L && prev.hp - hp > 10
 
         // 화면이 뜸하게 와도 서로 다른 화면 두 장이 모두 낮으면 위험으로 봄. 5초 넘은 값은 이어진 것으로 보지 않음
-        if (minMs > 0 && gap > 500L) dropHits = 0
-        if (minMs > 0 && gap > 5000L) low = 0
+        if (minMs > 0 && gap > 500L) {
+            dropHits = 0
+            fallHits = 0
+        }
+        if (gap > 5000L) {
+            clearFall()
+            if (minMs > 0) low = 0
+        }
         previous = HpRead(t, hp)
 
         // 쉬는 동안의 HP는 급감 기록에 넣지 않음. 종료 뒤 첫 HP가 새 기준
@@ -94,9 +117,30 @@ class DangerTele(
 
         if (firedHp >= 0 && (hp > minOf(hpPct + REARM, 99) || hp <= firedHp - REARM)) {
             firedHp = -1
+            firedAt = null
         }
 
         val below = hpPct > 0 && hp <= hpPct
+        if (firedHp >= 0 && firedAt == null) firedAt = t
+        val elapsed = firedAt?.let { t - it } ?: 0L
+
+        val fallTop = if (firedHp < 0 || !below || resting) {
+            clearFall()
+            hp
+        } else if (elapsed >= 500L) {
+            // 이동 전에 맞은 값은 비교에서 제외
+            val window = if (can) 3000L else 1000L
+            fall.addLast(t to hp)
+            while (fall.isNotEmpty() && t - fall.first().first > window) fall.removeFirst()
+            fall.maxOf { it.second }
+        } else hp
+
+        val falling = fallTop - hp >= FALL
+        if (falling) {
+            if (fallHits == 0) fallAt = t
+            fallHits++
+        } else fallHits = 0
+
         if (below) {
             if (low == 0) lowAt = t
             low++
@@ -119,16 +163,20 @@ class DangerTele(
                 since = if (afterGap) t else lowAt
                 "HP $hp% (기준 $hpPct%)"
             }
+            falling && fallHits >= 2 && t - fallAt >= minMs && elapsed >= AGAIN_MS -> {
+                since = fallAt
+                "HP $hp% (기준 $hpPct%) · 텔레포트 뒤에도 $fallTop% → $hp%"
+            }
             else -> return null
         }
-        hist.clear()
-        dropHits = 0
-        if (below) firedHp = hp
+        fired(hp, t)
         return why
     }
 
     companion object {
         private const val REARM = 10
+        private const val FALL = 3
+        private const val AGAIN_MS = 1500L
 
         /** 사냥을 시작할 때: 설정대로 만들고, 그 전에 온 공격 알림은 잊음 */
         fun start(svc: android.content.Context, p: Prefs): DangerTele {
