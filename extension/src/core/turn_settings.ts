@@ -54,7 +54,7 @@ export const DEFAULT_TURN_SETTINGS: Readonly<TurnSettings> = Object.freeze({
     ats_tab: "F1",
     tele_tab: "F2",
     home_tab: "F1",
-    inn_tab: "F1",
+    inn_tab: "F2",
     set_tab: "F1",
     medi_tab: "F1",
     place: 0,

@@ -605,7 +605,7 @@ function install_game(templates, token) {
                 break;
 
             case "F10":
-                if (state.slot !== 1) {
+                if (state.slot !== 2) {
                     state.unexpected.push(item);
                     return;
                 }

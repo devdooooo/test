@@ -9,6 +9,7 @@ import type { ScreenReader } from "../core/reader.ts";
 import type { SlotView } from "../core/eyes.ts";
 import type { Raster } from "../core/pixels.ts";
 import type { Work } from "../core/match.ts";
+import type { SlotIcons } from "../core/slot_scan.ts";
 import { solid_pixels, video_size_ok } from "../core/video.ts";
 
 import { SCENE_ASSETS } from "./scene_assets.ts";
@@ -18,6 +19,7 @@ import {
     name_pixels,
     run_work
 } from "./scene_work.ts";
+import { SlotIconReader } from "./slot_icon_reader.ts";
 import type { SceneAsk, SceneEvent } from "./protocol.ts";
 
 const LOOK_MS = 100;
@@ -29,6 +31,13 @@ interface Frame {
     image: Raster;
     at: number;
     sequence: number;
+}
+
+interface FrameWaiter {
+    after: number;
+    resolve: (frame: Frame) => void;
+    reject: (error: Error) => void;
+    timer: number;
 }
 
 type Sender = (message: SceneEvent) => void;
@@ -46,7 +55,9 @@ export class SceneWorker {
     private readonly send: Sender;
     private readonly session: number;
     private readonly failed: () => void;
+    private readonly waiters = new Set<FrameWaiter>();
 
+    private icons: SlotIconReader | null = null;
     private memory = new ZoneMemory();
     private frame_value: Frame | null = null;
     private generation = 0;
@@ -89,6 +100,13 @@ export class SceneWorker {
         this.last_capture = -Infinity;
         this.last_name = -Infinity;
         this.reading = false;
+
+        for (const waiter of this.waiters) {
+            window.clearTimeout(waiter.timer);
+            waiter.reject(new Error("화면 읽기가 초기화되었습니다."));
+        }
+
+        this.waiters.clear();
     }
 
     close(): void {
@@ -98,6 +116,8 @@ export class SceneWorker {
 
         this.closed = true;
         this.reset();
+        this.icons?.close();
+        this.icons = null;
         this.canvas.width = 1;
         this.canvas.height = 1;
     }
@@ -106,7 +126,34 @@ export class SceneWorker {
         return !this.closed && generation === this.generation;
     }
 
-    // 새 영상 프레임을 받은 경우에만 호출한다.
+    private next_frame(): Promise<Frame> {
+        const after = this.sequence;
+
+        return new Promise((resolve, reject) => {
+            const waiter: FrameWaiter = {
+                after,
+                resolve,
+                reject,
+                timer: window.setTimeout(() => {
+                    this.waiters.delete(waiter);
+                    reject(new Error("새 화면이 없습니다."));
+                }, FRAME_LIMIT_MS)
+            };
+
+            this.waiters.add(waiter);
+        });
+    }
+
+    private publish_frame(frame: Frame): void {
+        for (const waiter of this.waiters) {
+            if (frame.sequence > waiter.after) {
+                window.clearTimeout(waiter.timer);
+                this.waiters.delete(waiter);
+                waiter.resolve(frame);
+            }
+        }
+    }
+
     frame(video: HTMLVideoElement): void {
         if (this.closed) {
             return;
@@ -134,8 +181,6 @@ export class SceneWorker {
         try {
             this.context.drawImage(video, 0, 0, SCENE_WIDTH, SCENE_HEIGHT);
 
-            // getImageData는 매번 독립된 화소 배열을 만든다.
-            // 앞선 요청이 쓰고 있는 배열은 다음 화면에 덮이지 않는다.
             const data = this.context.getImageData(
                 0, 0, SCENE_WIDTH, SCENE_HEIGHT
             ).data;
@@ -154,6 +199,7 @@ export class SceneWorker {
 
             const frame = { image, at, sequence };
             this.frame_value = frame;
+            this.publish_frame(frame);
             this.reading = true;
 
             void this.read(frame, generation).catch(() => {
@@ -261,6 +307,31 @@ export class SceneWorker {
         const run = <T>(work: Work<T>) => run_work(work, current, pause);
 
         const calculate = async (): Promise<unknown> => {
+            if (message.kind === "slot_icons") {
+                // 요청 뒤에 도착한 프레임만 사용한다.
+                const fresh = await this.next_frame();
+
+                if (!current() || Date.now() - fresh.at > FRAME_LIMIT_MS) {
+                    throw new Error("새 화면이 없습니다.");
+                }
+
+                const view = await run(this.read_slots(fresh.image));
+
+                if (!current()) {
+                    throw new Error("새 화면이 없습니다.");
+                }
+
+                this.icons ??= new SlotIconReader();
+
+                const result: SlotIcons = {
+                    tab: view.tab,
+                    slots: view.slots,
+                    icons: this.icons.read(fresh.image)
+                };
+
+                return result;
+            }
+
             if (!frame || Date.now() - frame.at > FRAME_LIMIT_MS
                 || Date.now() < frame.at - 100) {
                 throw new Error("새 화면이 없습니다.");

@@ -439,6 +439,7 @@ test("정상 한 바퀴는 마지막 MP 회복과 지능 세트 복귀까지 마
             const previous = game.inputs[i - 1];
 
             const tab = entry.name === "F6" || entry.name === "F11"
+                || entry.name === "F10"
                 ? "F2" : "F1";
 
             assert.equal(previous?.name, tab);
@@ -521,7 +522,7 @@ test("귀환 주문서가 0장이면 출발하지 않는다", async () => {
 
 test("여관열쇠는 숫자가 없어도 되지만 빈 칸이면 멈춘다", async () => {
     const game = new FakeGame();
-    game.inventory[1][5] = "empty";
+    game.inventory[2][5] = "empty";
 
     const result = await game.cycle().run();
 
@@ -859,7 +860,7 @@ test("이동 중 피격은 귀환 키 다음에 여관열쇠를 누른다", asyn
     const home = game.names().indexOf("F12");
 
     assert.ok(home >= 0);
-    assert.deepEqual(game.names().slice(home, home + 3), ["F12", "F1", "F10"]);
+    assert.deepEqual(game.names().slice(home, home + 3), ["F12", "F2", "F10"]);
     assert.equal(game.count("F6"), 2);
 });
 

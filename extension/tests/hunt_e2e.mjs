@@ -9,6 +9,7 @@ import {
     rm
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
@@ -49,7 +50,8 @@ const CASES = [
     ["h", "사냥 중 입력 시험과 직접 입력 거절"],
     ["i", "축순 숫자가 없으면 F6 입력 없이 정지"],
     ["j", "순간이동 두 장 소진 뒤 여관열쇠 귀환"],
-    ["k", "순간이동 마법으로 한 바퀴 완료"]
+    ["k", "순간이동 마법으로 한 바퀴 완료"],
+    ["q", "단축키 칸 읽기는 탭만 바꾸고 원래 탭으로 복귀"]
 ];
 
 const connections = new Set();
@@ -487,7 +489,7 @@ async function prepare() {
                 talk: "F8",
                 tele_tab: "F2",
                 home_tab: "F1",
-                inn_tab: "F1",
+                inn_tab: "F2",
                 set_tab: "F1",
                 medi_tab: "F1",
                 ats_tab: "F1"
@@ -630,18 +632,18 @@ function check_inputs(value) {
     assert.equal(keys(value, "F8").length, 0,
         "말하는 두루마리를 눌렀습니다.");
 
-    for (const code of ["F6", "F11"]) {
+    for (const code of ["F6", "F10", "F11"]) {
         assert.ok(keys(value, code).every((item) => item.tab === 2),
             `${code}을 F2 탭 밖에서 눌렀습니다.`);
     }
 
-    for (const code of ["F7", "F9", "F10", "F12"]) {
+    for (const code of ["F7", "F9", "F12"]) {
         assert.ok(keys(value, code).every((item) => item.tab === 1),
             `${code}을 F1 탭 밖에서 눌렀습니다.`);
     }
 }
 
-async function start(mode = "normal") {
+async function start(mode = "normal", hunt = true) {
     const before = await state();
 
     if (before.state === "running") {
@@ -681,6 +683,10 @@ async function start(mode = "normal") {
         "턴사냥 시작 가능",
         5000
     );
+
+    if (!hunt) {
+        return;
+    }
 
     await click("hunt-start");
 
@@ -1104,6 +1110,70 @@ async function run() {
 
         check_inputs(value);
         await no_more_inputs(700);
+    });
+
+    await run_case("q", async () => {
+        await start("normal", false);
+
+        const first = (await game()).tab;
+        await click("slot-scan");
+
+        const read = () => panel.evaluate(`(() => ({
+            status: document.getElementById("slot-scan-status").textContent,
+            icons: document.querySelectorAll("#slot-grid img[src^='data:image/png']").length,
+            inn: document.getElementById("hunt-tab-inn").value
+                + document.getElementById("hunt-key-inn").value,
+            scroll: document.querySelector("[data-action=scroll] .shortcut-count").textContent,
+            error: document.getElementById("shortcut-error").textContent,
+            blocked: document.getElementById("hunt-start").disabled
+        }))()`);
+
+        const shown = await wait_for(async () => {
+            const value = await read();
+            return value.icons === 24 ? value : null;
+        }, "24칸 그림 읽기", 12000);
+
+        const value = await game();
+
+        assert.equal(shown.inn, "F2F10");
+        assert.match(shown.scroll, /^\d+$/);
+        assert.equal(shown.error, "");
+        assert.equal(value.tab, first);
+        assert.ok(value.inputs.every((item) => item.type === "mousedown"
+            || item.type === "mouseup"
+            || ["F1", "F2", "F3"].includes(item.code)));
+
+        if (process.env.SHOT) {
+            const shot = await panel.send("Page.captureScreenshot", {
+                format: "png",
+                captureBeyondViewport: true
+            });
+
+            await writeFile(process.env.SHOT, Buffer.from(shot.data, "base64"));
+        }
+
+        // 그림 칸으로 고르기, 같은 칸이면 시작을 막기
+        await panel.evaluate(`(() => {
+            document.querySelector("[data-action=medi] .shortcut-title").click();
+            document.querySelector("#slot-grid [data-tab=F2][data-key=F10]").click();
+        })()`);
+
+        const same = await wait_for(async () => {
+            const next = await read();
+            return next.error.includes("같은 칸") && next.blocked ? next : null;
+        }, "같은 칸 표시", 3000);
+
+        assert.match(same.error, /여관열쇠/);
+        assert.match(same.error, /메디테이션/);
+
+        await panel.evaluate(`(() => {
+            document.querySelector("#slot-grid [data-tab=F1][data-key=F7]").click();
+        })()`);
+
+        await wait_for(async () => (await read()).error === "",
+            "같은 칸 해제", 3000);
+
+        await no_more_inputs(500);
     });
 
     await run_case("k", async () => {
