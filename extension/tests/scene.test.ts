@@ -1,0 +1,496 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { performance } from "node:perf_hooks";
+import { blur, finish, luminance, match } from "../src/core/match.ts";
+import { pgm, pnm } from "../src/core/pixels.ts";
+import type { Gray, Raster } from "../src/core/pixels.ts";
+import { SceneReader } from "../src/core/scene.ts";
+import type { SceneAssets } from "../src/core/scene.ts";
+
+const NAMES = [
+    "bookmark", "opt_land", "opt_abyss", "opt_step", "portal_title",
+    "lbl_a", "lbl_b", "lbl_a2", "lbl_b2", "menu_restart",
+    "menu_cancel", "time_over", "shadow_hdr", "equip1", "equip2",
+    "zone_safe", "zone_combat_c"
+] as const;
+
+const COLOR = new Set<string>([
+    "shadow_hdr", "equip1", "equip2", "zone_safe", "zone_combat_c"
+]);
+
+const ASSETS = Object.fromEntries(NAMES.map((name) => {
+    const suffix = COLOR.has(name) ? "ppm" : "pgm";
+    const url = new URL(`../static/reader/tpl/${name}.${suffix}`, import.meta.url);
+    return [name, readFileSync(url)];
+})) as SceneAssets;
+
+const ATS = { x: 1120, y: 700 };
+
+function reader(): SceneReader {
+    return new SceneReader(ASSETS, ATS);
+}
+
+function frame(pattern = true): Raster {
+    const width = 1440;
+    const height = 1080;
+    const data = new Uint8Array(width * height * 4);
+    let seed = 123456;
+
+    for (let i = 0; i < data.length; i += 4) {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        const value = pattern ? 18 + (seed >>> 28) : 0;
+
+        data[i] = value;
+        data[i + 1] = value;
+        data[i + 2] = value;
+        data[i + 3] = 255;
+    }
+
+    return { width, height, channels: 4, data };
+}
+
+function put(
+    image: Raster,
+    x: number,
+    y: number,
+    r: number,
+    g: number,
+    b: number
+): void {
+    if (x < 0 || y < 0 || x >= image.width || y >= image.height) {
+        return;
+    }
+
+    const i = (y * image.width + x) * image.channels;
+    image.data[i] = Math.round(r);
+    image.data[i + 1] = Math.round(g);
+    image.data[i + 2] = Math.round(b);
+}
+
+function fill(
+    image: Raster,
+    left: number,
+    top: number,
+    w: number,
+    h: number,
+    r: number,
+    g: number,
+    b: number
+): void {
+    for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+            put(image, left + x, top + y, r, g, b);
+        }
+    }
+}
+
+function paste_gray(
+    image: Raster,
+    tpl: Gray,
+    left: number,
+    top: number,
+    scale = 1,
+    offset = 0
+): void {
+    for (let y = 0; y < tpl.h; y++) {
+        for (let x = 0; x < tpl.w; x++) {
+            const v = Math.max(0, Math.min(255,
+                tpl.v[y * tpl.w + x]! * scale + offset));
+
+            put(image, left + x, top + y, v, v, v);
+        }
+    }
+}
+
+function color_template(name: keyof SceneAssets): Raster {
+    const result = pnm(ASSETS[name]);
+
+    if ("v" in result) {
+        throw new Error("컬러 그림이 필요합니다.");
+    }
+
+    return result;
+}
+
+function paste_color(
+    image: Raster,
+    tpl: Raster,
+    left: number,
+    top: number,
+    scale = 1
+): void {
+    for (let y = 0; y < tpl.height; y++) {
+        for (let x = 0; x < tpl.width; x++) {
+            const i = (y * tpl.width + x) * tpl.channels;
+
+            fill(image, left + x * scale, top + y * scale, scale, scale,
+                tpl.data[i]!, tpl.data[i + 1]!, tpl.data[i + 2]!);
+        }
+    }
+}
+
+function dialog(image: Raster): Gray {
+    return finish(luminance(image, {
+        x: 0, y: 0, width: 600, height: 720
+    }));
+}
+
+test("어두운 무늬에서 홀수 좌표와 여러 봉우리를 찾는다", () => {
+    const image = frame();
+    const tpl = pgm(ASSETS.bookmark);
+
+    paste_gray(image, tpl, 73, 121);
+    paste_gray(image, tpl, 91, 431);
+
+    const peaks = finish(match(dialog(image), tpl, 0.85));
+
+    assert.equal(peaks.length, 2);
+
+    for (const [x, y] of [[73, 121], [91, 431]] as const) {
+        const hit = peaks.find((p) => p.x === x && p.y === y);
+        assert.ok(hit);
+        assert.ok(hit.score >= 0.99999);
+    }
+});
+
+test("밝기와 대비가 달라도 원본 점수가 유지된다", () => {
+    const image = frame();
+    const tpl = pgm(ASSETS.opt_step);
+
+    paste_gray(image, tpl, 101, 205, 0.7, 31);
+
+    const hit = finish(match(dialog(image), tpl, 0.85))[0];
+
+    assert.ok(hit);
+    assert.equal(hit.x, 101);
+    assert.equal(hit.y, 205);
+    assert.ok(hit.score > 0.99);
+});
+
+test("약하게 흐린 글자도 정확한 자리에서 찾는다", () => {
+    const image = frame();
+    const tpl = pgm(ASSETS.opt_land);
+    const soft = finish(blur(tpl));
+    const mixed: Gray = {
+        w: tpl.w,
+        h: tpl.h,
+        v: Float32Array.from(tpl.v,
+            (v, i) => v * 0.65 + soft.v[i]! * 0.35)
+    };
+
+    paste_gray(image, mixed, 57, 331);
+
+    const hit = finish(match(dialog(image), tpl, 0.85))[0];
+
+    assert.ok(hit);
+    assert.equal(hit.x, 57);
+    assert.equal(hit.y, 331);
+    assert.ok(hit.score >= 0.85);
+});
+
+test("땅과 심연을 구분하고 땅은 위쪽 줄부터 돌려준다", () => {
+    const scene = reader();
+    const image = frame();
+    const land = pgm(ASSETS.opt_land);
+    const abyss = pgm(ASSETS.opt_abyss);
+
+    paste_gray(image, land, 61, 321);
+    paste_gray(image, land, 61, 141, 0.8, 12);
+    paste_gray(image, abyss, 61, 501);
+
+    const lands = finish(scene.find(image, "opt_land"));
+    const depths = finish(scene.find(image, "opt_abyss"));
+
+    assert.deepEqual(lands.map((p) => p.top), [141, 321]);
+    assert.deepEqual(depths.map((p) => p.top), [501]);
+    assert.equal(lands[0]!.left, 61);
+    assert.equal(lands[0]!.x, 61 + Math.floor(land.w / 2));
+    assert.equal(lands[0]!.yellow, false);
+});
+
+test("그림이 없는 무늬와 단색에서는 찾지 않는다", () => {
+    const scene = reader();
+
+    for (const image of [frame(), frame(false)]) {
+        assert.deepEqual(finish(scene.find(image, "bookmark")), []);
+        assert.deepEqual(finish(scene.find(image, "opt_land")), []);
+        assert.deepEqual(finish(scene.find(image, "opt_abyss")), []);
+    }
+});
+
+test("영역 마지막 자리도 검사한다", () => {
+    const image = frame();
+    const tpl = pgm(ASSETS.portal_title);
+    const left = 600 - tpl.w;
+    const top = 720 - tpl.h;
+
+    paste_gray(image, tpl, left, top);
+
+    const hit = finish(match(dialog(image), tpl, 0.85))[0];
+
+    assert.ok(hit);
+    assert.equal(hit.x, left);
+    assert.equal(hit.y, top);
+});
+
+test("ATS 아이콘과 남은시간을 따로 읽는다", () => {
+    const scene = reader();
+    const image = frame();
+
+    const off = finish(scene.look(image, 1000, 1));
+
+    assert.equal(off.ats, false);
+    assert.equal(off.ats_time, false);
+
+    fill(image, ATS.x - 12, ATS.y - 12, 24, 24, 220, 40, 35);
+
+    const on = finish(scene.look(image, 1200, 2));
+
+    assert.equal(on.ats, true);
+    assert.equal(on.ats_time, false);
+
+    fill(image, ATS.x - 60, ATS.y + 36, 120, 8, 205, 155, 135);
+
+    const timed = finish(scene.look(image, 1400, 3));
+
+    assert.equal(timed.ats, true);
+    assert.equal(timed.ats_time, true);
+    assert.equal(timed.sequence, 3);
+    assert.equal(timed.at, 1400);
+});
+
+test("안전존과 전투존의 실제 컬러 그림을 읽는다", () => {
+    const scene = reader();
+
+    for (const [name, expected] of [
+        ["zone_safe", "SAFE"],
+        ["zone_combat_c", "COMBAT"]
+    ] as const) {
+        const image = frame();
+        const tpl = color_template(name);
+
+        assert.ok(tpl.width <= 115);
+        assert.ok(tpl.height <= 30);
+
+        const left = 1210 + 2 * Math.floor((115 - tpl.width) / 2);
+        const top = 796 + 2 * Math.floor((30 - tpl.height) / 2);
+
+        paste_color(image, tpl, left, top, 2);
+
+        const look = finish(scene.look(image, 1000, 1));
+
+        assert.equal(look.zone, expected);
+        assert.equal(look.zone_seen, true);
+
+        if (expected === "COMBAT") {
+            const town = finish(scene.look(image, 1200, 2, {
+                place: "OREN",
+                other_place: false,
+                zone: "COMBAT"
+            }));
+
+            assert.equal(town.zone, "SAFE");
+            assert.equal(town.town_combat, true);
+            assert.equal(town.zone_seen, true);
+        }
+    }
+});
+
+test("흰 글자는 노멀존으로 읽고 장소 판독 결과를 보존한다", () => {
+    const scene = reader();
+    const image = frame();
+
+    fill(image, 1280, 817, 120, 14, 240, 240, 240);
+
+    const normal = finish(scene.look(image, 1000, 1));
+
+    assert.equal(normal.zone, "NORMAL");
+    assert.equal(normal.zone_seen, true);
+
+    const saved = finish(scene.look(frame(), 1200, 2, {
+        place: "WALL",
+        other_place: false,
+        zone: "NORMAL"
+    }));
+
+    assert.equal(saved.zone, "NORMAL");
+    assert.equal(saved.zone_seen, false);
+    assert.equal(saved.place, "WALL");
+
+    const unknown = finish(scene.look(frame(), 1400, 3, {
+        place: null,
+        other_place: true
+    }));
+
+    assert.equal(unknown.zone, "UNKNOWN");
+    assert.equal(unknown.other_place, true);
+});
+
+test("검은 화면과 축소본을 읽는다", () => {
+    const scene = reader();
+    const image = frame(false);
+    const look = finish(scene.look(image, 1000, 1));
+    const thumb = finish(scene.thumb(image));
+
+    assert.equal(look.black, 1);
+    assert.equal(look.mp, null);
+    assert.equal(thumb.length, 72 * 42);
+    assert.ok(thumb.every((v) => v === 0));
+
+    fill(image, 0, 0, 1440, 850, 100, 100, 100);
+
+    assert.equal(finish(scene.look(image, 1200, 2)).black, 0);
+    assert.ok(finish(scene.thumb(image)).every((v) => v === 100));
+});
+
+test("장비 아이콘 숫자를 비교한다", () => {
+    const scene = reader();
+
+    for (const [name, expected] of [
+        ["equip1", 1],
+        ["equip2", 2]
+    ] as const) {
+        const image = frame();
+        paste_color(image, color_template(name), 1181, 901);
+        assert.equal(finish(scene.equip(image)), expected);
+    }
+
+    assert.equal(finish(scene.equip(frame(false))), null);
+});
+
+test("대화창에서 노란 줄과 흰 줄을 구분한다", () => {
+    const scene = reader();
+    const image = frame();
+
+    for (let x = 40; x < 220; x += 14) {
+        fill(image, x, 120, 8, 16, 235, 213, 165);
+        fill(image, x, 180, 8, 16, 230, 230, 230);
+    }
+
+    assert.deepEqual(finish(scene.lines(image)), [
+        { y: 127, yellow: true },
+        { y: 187, yellow: false }
+    ]);
+});
+
+function portal_frame(night = false): Raster {
+    const image = frame();
+    const a = pgm(night ? ASSETS.lbl_a2 : ASSETS.lbl_a);
+    const b = pgm(night ? ASSETS.lbl_b2 : ASSETS.lbl_b);
+
+    fill(image, 683, 282, 196, 252, 145, 110, 180);
+    paste_gray(image, a, 700, 220);
+    paste_gray(image, b, 796, 220);
+
+    return image;
+}
+
+test("낮과 밤 이름표를 찾고 가린 가운데를 피한다", () => {
+    for (const night of [false, true]) {
+        const scene = reader();
+        const image = portal_frame(night);
+
+        fill(image, 746, 363, 70, 90, 15, 15, 15);
+
+        const view = finish(scene.portal(image, 1000, false));
+
+        assert.ok(view);
+        assert.equal(view.clear, true);
+        assert.deepEqual(view.label, { x: 700, y: 220 });
+        assert.ok(view.pick);
+        assert.ok(view.pick.free >= 10);
+        assert.ok(view.pick.visible > 0 && view.pick.visible < 1);
+        assert.ok(view.pick.x < 734 || view.pick.x >= 828
+            || view.pick.y < 351 || view.pick.y >= 465);
+    }
+});
+
+test("앞 화면의 움직임과 실패한 자리를 피한다", () => {
+    const scene = reader();
+    const first = portal_frame();
+    const initial = finish(scene.portal(first, 1000, false));
+
+    assert.ok(initial?.pick);
+
+    const avoid = {
+        x: initial.pick.x - initial.label.x,
+        y: initial.pick.y - initial.label.y
+    };
+
+    const next = portal_frame();
+
+    fill(next, 735, 350, 80, 100, 210, 180, 225);
+
+    const view = finish(scene.portal(next, 1200, true, [avoid]));
+
+    assert.ok(view?.pick);
+    assert.ok(Math.hypot(
+        view.pick.x - initial.pick.x,
+        view.pick.y - initial.pick.y
+    ) > 24);
+    assert.ok(view.pick.x < 723 || view.pick.x >= 827
+        || view.pick.y < 338 || view.pick.y >= 462);
+});
+
+test("이름표 한 조각만 있으면 포탈로 읽지 않는다", () => {
+    const image = frame(false);
+
+    paste_gray(image, pgm(ASSETS.lbl_a), 700, 220);
+
+    assert.equal(finish(reader().portal(image, 1000, false)), null);
+});
+
+test("600×720 찾기 시간을 확인한다", (t) => {
+    const image = frame();
+    const templates = [
+        pgm(ASSETS.bookmark),
+        pgm(ASSETS.opt_land),
+        pgm(ASSETS.opt_abyss),
+        pgm(ASSETS.opt_step)
+    ];
+    const tpl = templates.sort((a, b) => b.v.length - a.v.length)[0]!;
+
+    paste_gray(image, tpl, 83, 301);
+
+    const area = dialog(image);
+
+    // 초기 실행 비용을 제외한다.
+    finish(match(area, tpl, 0.85));
+
+    const times: number[] = [];
+
+    for (let i = 0; i < 5; i++) {
+        const start = performance.now();
+        const hits = finish(match(area, tpl, 0.85));
+
+        times.push(performance.now() - start);
+        assert.equal(hits[0]?.x, 83);
+        assert.equal(hits[0]?.y, 301);
+    }
+
+    times.sort((a, b) => a - b);
+
+    const median = times[2]!;
+
+    t.diagnostic(`그림 ${tpl.w}×${tpl.h}, 중앙값 ${median.toFixed(1)}ms`);
+    assert.ok(median < 150, `찾기 중앙값 ${median.toFixed(1)}ms`);
+});
+
+test("제너레이터와 동기 도우미가 같은 결과를 돌려준다", () => {
+    const image = frame();
+    const tpl = pgm(ASSETS.bookmark);
+
+    paste_gray(image, tpl, 51, 143);
+
+    const area = dialog(image);
+    const expected = finish(match(area, tpl, 0.85));
+    const work = match(area, tpl, 0.85);
+    let step = work.next();
+
+    while (!step.done) {
+        step = work.next();
+    }
+
+    assert.deepEqual(step.value, expected);
+});

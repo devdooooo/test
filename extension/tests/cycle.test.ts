@@ -1,0 +1,960 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { TurnCycle } from "../src/core/cycle.ts";
+import type { Hands } from "../src/core/cycle.ts";
+import type {
+    Eyes, Hit, ImageName, Look, MenuLine, PortalView
+} from "../src/core/eyes.ts";
+import type { Clock, Point } from "../src/core/ports.ts";
+import { InputBlocked } from "../src/core/guard.ts";
+import {
+    DEFAULT_TURN_SETTINGS, NONE, check_turn_settings
+} from "../src/core/turn_settings.ts";
+import type { TurnSettings } from "../src/core/turn_settings.ts";
+
+interface InputRecord {
+    at: number;
+    name: string;
+    zone: Look["zone"];
+}
+
+class FakeClock implements Clock {
+    time = 0;
+    tick: (time: number) => void = () => {};
+
+    now(): number {
+        return this.time;
+    }
+
+    async wait(ms: number): Promise<void> {
+        assert.ok(ms > 0 && ms <= 50, `확인 간격 ${ms}ms`);
+
+        this.time += ms;
+
+        if (this.time > 180_000) {
+            throw new Error("가짜 시계 제한 시간을 넘겼어요");
+        }
+
+        this.tick(this.time);
+    }
+}
+
+function hit(x: number, y: number, yellow = true): Hit {
+    return {
+        x,
+        y,
+        left: x - 30,
+        top: y - 10,
+        width: 60,
+        height: 20,
+        score: 1,
+        yellow
+    };
+}
+
+class FakeGame implements Eyes, Hands {
+    readonly clock = new FakeClock();
+    readonly inputs: InputRecord[] = [];
+    readonly reports: string[] = [];
+
+    r: Look = {
+        at: 0,
+        sequence: 1,
+        hp: 100,
+        mp: 100,
+        zone: "SAFE",
+        zone_seen: true,
+        town_combat: false,
+        place: "INN",
+        other_place: false,
+        ats: false,
+        ats_time: false,
+        black: 0.5
+    };
+
+    equipment: 1 | 2 = 1;
+    dialog: "none" | "bookmark" | "portal" | "step" = "none";
+    scroll_available = true;
+    portal_available = true;
+    inn_available = true;
+    home_available = true;
+    ats_available = true;
+    expired = false;
+    death = false;
+    frozen = false;
+    disconnected = false;
+    stale = false;
+    drain = true;
+    recover = true;
+    scene = 10;
+    entered_at: number | null = null;
+    normal_at: number | null = null;
+    first_tele: number | null = null;
+    on_tick: (game: FakeGame) => void = () => {};
+    on_input: (game: FakeGame, name: string) => void = () => {};
+
+    constructor() {
+        this.clock.tick = () => {
+            if (!this.stale && !this.disconnected) {
+                this.advance();
+            }
+
+            if (!this.frozen && this.drain && this.first_tele !== null
+                && this.r.zone === "COMBAT"
+                && this.clock.now() - this.first_tele >= 600) {
+                this.r.mp = 5;
+            }
+
+            this.on_tick(this);
+        };
+    }
+
+    advance(): void {
+        this.r.at = this.clock.now();
+        this.r.sequence++;
+    }
+
+    field(): void {
+        this.r.zone = "COMBAT";
+        this.r.place = null;
+        this.r.black = 0;
+        this.r.ats = true;
+        this.r.ats_time = true;
+        this.entered_at = this.clock.now();
+        this.advance();
+    }
+
+    normal(): void {
+        this.r.zone = "NORMAL";
+        this.r.place = null;
+        this.r.black = 0;
+        this.r.ats = false;
+        this.r.ats_time = false;
+        this.normal_at = this.clock.now();
+        this.advance();
+    }
+
+    safe(room: boolean): void {
+        this.r.zone = "SAFE";
+        this.r.place = room ? "INN" : null;
+        this.r.black = room ? 0.5 : 0.1;
+        this.r.other_place = false;
+        this.r.ats = false;
+        this.r.ats_time = false;
+        this.r.town_combat = false;
+        this.r.hp = 100;
+        this.dialog = "none";
+        this.first_tele = null;
+        this.entered_at = null;
+        this.normal_at = null;
+        this.scene += 40;
+        this.advance();
+    }
+
+    names(): string[] {
+        return this.inputs.map((input) => input.name);
+    }
+
+    count(name: string): number {
+        return this.inputs.filter((input) => input.name === name).length;
+    }
+
+    look(): Look | null {
+        return this.disconnected ? null : { ...this.r };
+    }
+
+    async next(after: number, timeout: number): Promise<Look | null> {
+        const end = this.clock.now() + timeout;
+
+        while (this.clock.now() < end) {
+            const r = this.look();
+
+            if (r && r.sequence > after) {
+                return r;
+            }
+
+            await this.clock.wait(Math.min(50, end - this.clock.now()));
+        }
+
+        return null;
+    }
+
+    async find(name: ImageName): Promise<Hit[]> {
+        if (name === "menu_restart" && this.death) {
+            return [hit(300, 200)];
+        }
+
+        if (name === "menu_cancel" && this.death) {
+            return [hit(300, 280)];
+        }
+
+        if (name === "bookmark" && this.dialog === "bookmark") {
+            return [hit(100, 100)];
+        }
+
+        if (name === "portal_title" && this.dialog === "portal") {
+            return [hit(200, 100)];
+        }
+
+        if (name === "opt_land" && this.dialog === "portal") {
+            return [hit(300, 200), hit(300, 226)];
+        }
+
+        if (name === "opt_abyss" && this.dialog === "portal") {
+            return [hit(300, 226)];
+        }
+
+        if (name === "shadow_hdr" && this.dialog === "portal") {
+            return [467, 493, 519, 545].map((y) => hit(350, y, y !== 467));
+        }
+
+        if (name === "opt_step" && this.dialog === "step") {
+            return [hit(400, 300)];
+        }
+
+        if (name === "time_over" && this.expired && this.entered_at !== null) {
+            return [hit(500, 700)];
+        }
+
+        return [];
+    }
+
+    async portal(_previous: boolean, _avoid: readonly Point[]): Promise<PortalView | null> {
+        if (!this.portal_available || this.r.zone !== "NORMAL") {
+            return null;
+        }
+
+        return {
+            at: this.clock.now(),
+            clear: true,
+            label: { x: 180, y: 100 },
+            pick: { x: 200, y: 150, free: 40, visible: 0.9 }
+        };
+    }
+
+    async equip(): Promise<1 | 2 | null> {
+        return this.equipment;
+    }
+
+    async lines(): Promise<MenuLine[]> {
+        if (this.dialog !== "portal") {
+            return [];
+        }
+
+        return [467, 493, 519, 545].map((y) => ({ y, yellow: y !== 467 }));
+    }
+
+    async thumb(): Promise<Uint8Array> {
+        return new Uint8Array(72 * 42).fill(this.scene % 256);
+    }
+
+    private _record(name: string): void {
+        assert.equal(this.disconnected, false, "화면 끊김 중 입력");
+        assert.ok(this.clock.now() - this.r.at <= 1000, "오래된 화면에서 입력");
+
+        this.inputs.push({
+            at: this.clock.now(),
+            name,
+            zone: this.r.zone
+        });
+
+        this.on_input(this, name);
+    }
+
+    async press(key: string): Promise<void> {
+        this._record(key);
+
+        if (this.frozen) {
+            return;
+        }
+
+        switch (key) {
+            case "Escape":
+                this.dialog = "none";
+                break;
+
+            case "F6":
+                if (this.scroll_available) {
+                    this.dialog = "bookmark";
+                }
+                break;
+
+            case "F9":
+                this.equipment = this.equipment === 1 ? 2 : 1;
+                break;
+
+            case "F7":
+                if (this.recover) {
+                    this.r.mp = 100;
+                }
+                break;
+
+            case "Alt+G":
+                if (this.ats_available) {
+                    this.r.ats = !this.r.ats;
+                    this.r.ats_time = this.r.ats && this.r.zone === "COMBAT";
+                }
+                break;
+
+            case "F11":
+                assert.notEqual(this.r.zone, "SAFE", "안전존 순간이동");
+                this.scene += 20;
+                this.first_tele ??= this.clock.now();
+                break;
+
+            case "F10":
+                if (this.inn_available) {
+                    this.safe(true);
+                }
+                break;
+
+            case "F12":
+                if (this.home_available) {
+                    this.safe(false);
+                }
+                break;
+        }
+
+        this.advance();
+    }
+
+    async click(point: Point, times: 1 | 2 = 1): Promise<void> {
+        const name = `클릭(${point.x},${point.y})×${times}`;
+
+        this._record(name);
+
+        if (this.frozen) {
+            return;
+        }
+
+        if (point.x === 100 && this.dialog === "bookmark") {
+            assert.equal(times, 2);
+            this.dialog = "none";
+            this.normal();
+        } else if (point.x === 200 && this.r.zone === "NORMAL") {
+            this.dialog = "portal";
+        } else if ((point.x === 300 || point.x === 350) && this.dialog === "portal") {
+            this.dialog = "step";
+        } else if (point.x === 400 && this.dialog === "step") {
+            this.dialog = "none";
+            this.r.zone = "COMBAT";
+            this.r.place = null;
+            this.r.ats = false;
+            this.r.ats_time = false;
+            this.entered_at = this.clock.now();
+            this.scene += 30;
+        }
+
+        this.advance();
+    }
+
+    cycle(settings: Partial<TurnSettings> = {}): TurnCycle {
+        return new TurnCycle({
+            eyes: this,
+            hands: this,
+            clock: this.clock,
+            settings,
+            report: (status, kind) => {
+                this.reports.push(`${kind} ${status}`);
+            }
+        });
+    }
+}
+
+test("정상 한 바퀴는 마지막 MP 회복과 지능 세트 복귀까지 마친다", async () => {
+    const game = new FakeGame();
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.turns, 1);
+    assert.equal(game.r.mp, 100);
+    assert.equal(game.equipment, 1);
+
+    assert.deepEqual(game.names(), [
+        "Escape",
+        "Escape",
+        "F1",
+        "F1", "F6",
+        "클릭(100,100)×2",
+        "클릭(200,150)×1",
+        "클릭(300,200)×1",
+        "클릭(400,300)×1",
+        "Alt+G",
+        "F1", "F11",
+        "F1", "F10",
+        "F1", "F9",
+        "F1", "F7",
+        "F1", "F9"
+    ]);
+
+    assert.equal(game.inputs[1]?.at, 400);
+
+    for (let i = 0; i < game.inputs.length; i++) {
+        const entry = game.inputs[i];
+
+        if (entry && ["F6", "F7", "F9", "F10", "F11", "F12"].includes(entry.name)) {
+            const previous = game.inputs[i - 1];
+
+            assert.equal(previous?.name, "F1");
+            assert.equal(entry.at - (previous?.at ?? 0), 120);
+        }
+    }
+});
+
+test("두 바퀴 모두 MP를 회복한 뒤 센다", async () => {
+    const game = new FakeGame();
+    const result = await game.cycle({ turns: 2 }).run();
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.turns, 2);
+    assert.equal(game.count("F6"), 2);
+    assert.equal(game.count("F10"), 2);
+    assert.equal(game.count("F7"), 2);
+    assert.equal(game.r.mp, 100);
+});
+
+test("사냥 중 HP 급락은 다음 500ms 판독 전에 귀환한다", async () => {
+    const game = new FakeGame();
+    game.drain = false;
+    let dropped_at = -1;
+
+    game.on_tick = (g) => {
+        if (g.first_tele !== null && dropped_at < 0) {
+            dropped_at = g.clock.now();
+            g.r.hp = 30;
+        }
+    };
+
+    const result = await game.cycle().run();
+    const inn = game.inputs.find((entry) => entry.name === "F10");
+
+    assert.equal(result.ok, true, result.message);
+    assert.ok(dropped_at >= 0);
+    assert.ok(inn);
+    assert.ok(inn.at - dropped_at >= 240);
+    assert.ok(inn.at - dropped_at <= 320);
+    assert.equal(game.count("F11"), 1);
+});
+
+test("순간이동 탭 대기 중 HP가 위험해지면 순간이동을 취소한다", async () => {
+    const game = new FakeGame();
+    game.drain = false;
+    let dropped = false;
+
+    game.on_input = (g, name) => {
+        if (name === "F1" && g.r.zone === "COMBAT" && !dropped) {
+            dropped = true;
+            g.r.hp = 25;
+        }
+    };
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(game.count("F11"), 0);
+    assert.equal(game.count("F10"), 1);
+});
+
+test("이동 중 피격은 귀환 키 다음에 여관열쇠를 누른다", async () => {
+    const game = new FakeGame();
+    let hit_once = false;
+
+    game.on_tick = (g) => {
+        if (!hit_once && g.normal_at !== null && g.clock.now() - g.normal_at >= 50) {
+            hit_once = true;
+            g.r.hp = 75;
+        }
+    };
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.turns, 1);
+
+    const home = game.names().indexOf("F12");
+
+    assert.ok(home >= 0);
+    assert.deepEqual(game.names().slice(home, home + 3), ["F12", "F1", "F10"]);
+    assert.equal(game.count("F6"), 2);
+});
+
+test("축순 기억 목록이 두 번 안 열리면 멈춘다", async () => {
+    const game = new FakeGame();
+    game.scroll_available = false;
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /축순/);
+    assert.equal(game.count("F6"), 2);
+    assert.equal(game.count("F12"), 0);
+    assert.equal(result.turns, 0);
+});
+
+test("포탈이 세 번 안 열리면 매번 귀환하고 멈춘다", async () => {
+    const game = new FakeGame();
+    game.portal_available = false;
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /3번/);
+    assert.equal(game.count("F6"), 3);
+    assert.equal(game.count("F12"), 3);
+    assert.equal(game.r.zone, "SAFE");
+});
+
+test("새 이용 시간 초과 문구가 뜨면 귀환한다", async () => {
+    const game = new FakeGame();
+    game.expired = true;
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /이용 시간/);
+    assert.equal(game.count("F12"), 1);
+    assert.equal(game.count("F11"), 0);
+    assert.equal(game.r.zone, "SAFE");
+});
+
+test("ATS가 켜지지 않으면 귀환하고 멈춘다", async () => {
+    const game = new FakeGame();
+    game.ats_available = false;
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /ATS/);
+    assert.equal(game.count("F12"), 1);
+    assert.equal(game.count("F11"), 0);
+    assert.equal(game.count("Alt+G"), 5);
+});
+
+test("사냥 중 노멀존에 3초 머물면 귀환한다", async () => {
+    const game = new FakeGame();
+    game.drain = false;
+    let changed_at = -1;
+
+    game.on_tick = (g) => {
+        if (g.first_tele !== null && changed_at < 0) {
+            changed_at = g.clock.now();
+            g.normal();
+        }
+    };
+
+    const result = await game.cycle().run();
+    const home = game.inputs.find((entry) => entry.name === "F12");
+
+    assert.equal(result.ok, true, result.message);
+    assert.ok(home);
+    assert.ok(home.at - changed_at >= 3000);
+    assert.ok(home.at - changed_at <= 3300);
+    assert.equal(game.count("F10"), 1);
+});
+
+test("설벽 밖 노멀존은 귀환 후 종료한다", async () => {
+    const game = new FakeGame();
+    game.drain = false;
+    let changed = false;
+
+    game.on_tick = (g) => {
+        if (g.first_tele !== null && !changed) {
+            changed = true;
+            g.normal();
+            g.r.other_place = true;
+        }
+    };
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /설벽/);
+    assert.equal(game.count("F12"), 1);
+    assert.equal(game.r.zone, "SAFE");
+});
+
+test("안전존으로 바뀌면 순간이동 키를 누르지 않는다", async () => {
+    const game = new FakeGame();
+    let changed = false;
+
+    game.on_input = (g, name) => {
+        if (!changed && name === "F1" && g.r.zone === "COMBAT") {
+            changed = true;
+            g.safe(true);
+        }
+    };
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, false);
+    assert.equal(game.count("F11"), 0);
+    assert.equal(game.r.zone, "SAFE");
+});
+
+test("처음부터 사망이면 입력이 없다", async () => {
+    const game = new FakeGame();
+    game.r.hp = 0;
+    game.death = true;
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /죽었어요/);
+    assert.deepEqual(game.names(), []);
+});
+
+test("사냥 중 사망창이 뜬 뒤에는 입력이 없다", async () => {
+    const game = new FakeGame();
+    let count = -1;
+
+    game.on_tick = (g) => {
+        if (g.first_tele !== null && !g.death) {
+            g.r.hp = 0;
+            g.death = true;
+            count = g.inputs.length;
+        }
+    };
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /죽었어요/);
+    assert.equal(game.inputs.length, count);
+});
+
+test("열쇠가 없으면 귀환 키로 안전존에 간 뒤 멈춘다", async () => {
+    const game = new FakeGame();
+    game.inn_available = false;
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, false);
+    assert.equal(result.message, "여관 열쇠를 확인해 주세요");
+    assert.equal(game.count("F10"), 1);
+    assert.equal(game.count("F12"), 1);
+    assert.equal(game.r.zone, "SAFE");
+    assert.equal(result.turns, 0);
+});
+
+test("안전존에서 열쇠가 없으면 사냥을 시작하지 않는다", async () => {
+    const game = new FakeGame();
+    game.safe(false);
+    game.inn_available = false;
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /여관 열쇠/);
+    assert.equal(game.count("F6"), 0);
+    assert.equal(game.count("F11"), 0);
+});
+
+test("게임 장면이 두 번 연속 그대로면 멈춘다", async () => {
+    const game = new FakeGame();
+
+    game.field();
+    game.frozen = true;
+    game.drain = false;
+
+    const result = await game.cycle({ tele_idle_sec: 5 }).run();
+
+    assert.equal(result.ok, false);
+    assert.equal(result.message, "키를 눌렀는데 화면이 바뀌지 않아 멈췄어요");
+    assert.equal(game.count("F11"), 2);
+    assert.equal(game.count("F12"), 0);
+});
+
+test("stop 뒤에는 귀환을 포함한 입력이 없다", async () => {
+    const game = new FakeGame();
+    const cycle = game.cycle();
+    let count = -1;
+
+    game.on_tick = (g) => {
+        if (g.first_tele !== null && count < 0) {
+            count = g.inputs.length;
+            cycle.stop();
+        }
+    };
+
+    const result = await cycle.run();
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /정지/);
+    assert.ok(count >= 0);
+    assert.equal(game.inputs.length, count);
+    assert.equal(game.count("F12"), 0);
+    assert.equal(game.count("F10"), 0);
+});
+
+test("시작 전에 stop을 부르면 입력이 없다", async () => {
+    const game = new FakeGame();
+    const cycle = game.cycle();
+
+    cycle.stop();
+
+    const result = await cycle.run();
+
+    assert.equal(result.ok, false);
+    assert.equal(game.inputs.length, 0);
+});
+
+test("화면이 끊긴 동안 입력을 쉬고 복구 뒤 이어서 한다", async () => {
+    const game = new FakeGame();
+    let count = -1;
+
+    game.on_tick = (g) => {
+        if (g.clock.now() >= 100 && g.clock.now() < 2100) {
+            if (count < 0) {
+                count = g.inputs.length;
+            }
+
+            g.disconnected = true;
+            assert.equal(g.inputs.length, count);
+        } else if (g.disconnected) {
+            g.disconnected = false;
+            g.advance();
+        }
+    };
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(count, 1);
+    assert.ok(game.inputs.every((entry) => entry.at < 100 || entry.at >= 2100));
+});
+
+test("1초 넘게 새 판독이 없으면 정지 요청까지 입력하지 않는다", async () => {
+    const game = new FakeGame();
+    game.stale = true;
+    const cycle = game.cycle();
+
+    game.on_tick = (g) => {
+        if (g.clock.now() >= 3000) {
+            cycle.stop();
+        }
+    };
+
+    const result = await cycle.run();
+
+    assert.equal(result.ok, false);
+    assert.ok(game.inputs.every((entry) => entry.at <= 1000));
+    assert.equal(game.count("F6"), 0);
+});
+
+test("InputBlocked는 재시도와 귀환 없이 끝낸다", async () => {
+    const game = new FakeGame();
+
+    game.on_input = (_g, name) => {
+        if (name === "F6") {
+            throw new InputBlocked("게임에 포커스가 없습니다.");
+        }
+    };
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, false);
+    assert.equal(result.message, "게임에 포커스가 없습니다.");
+    assert.equal(game.count("F6"), 1);
+    assert.equal(game.count("F12"), 0);
+    assert.equal(game.count("F10"), 0);
+});
+
+test("시작 존이 UNKNOWN이고 ATS가 꺼져 있으면 준비 입력 뒤 멈춘다", async () => {
+    const game = new FakeGame();
+
+    game.r.zone = "UNKNOWN";
+    game.r.zone_seen = false;
+    game.r.place = null;
+    game.r.black = 0;
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, false);
+    assert.deepEqual(game.names(), ["Escape", "Escape", "F1"]);
+});
+
+test("시작할 때 이미 전투존이면 이동과 입장을 건너뛴다", async () => {
+    const game = new FakeGame();
+    game.field();
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(game.count("F6"), 0);
+    assert.equal(game.count("Alt+G"), 0);
+    assert.equal(game.count("F11"), 1);
+});
+
+test("시작할 때 노멀존이면 축순 없이 입장한다", async () => {
+    const game = new FakeGame();
+    game.normal();
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(game.count("F6"), 0);
+    assert.equal(game.count("클릭(200,150)×1"), 1);
+});
+
+test("장소 이름을 못 읽어도 검은 비율로 여관방을 확인한다", async () => {
+    const game = new FakeGame();
+
+    game.r.place = null;
+    game.r.black = 0.32;
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(game.count("F10"), 1);
+    assert.ok(game.names().indexOf("F6") < game.names().indexOf("F10"));
+});
+
+test("HP를 계속 못 읽으면 사망창을 확인하고 귀환한다", async () => {
+    const game = new FakeGame();
+    game.drain = false;
+    let unread_at = -1;
+
+    game.on_tick = (g) => {
+        if (g.first_tele !== null && unread_at < 0) {
+            unread_at = g.clock.now();
+            g.r.hp = null;
+        }
+    };
+
+    const result = await game.cycle().run();
+    const home = game.inputs.find((entry) => entry.name === "F12");
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /HP/);
+    assert.ok(home);
+    assert.ok(home.at - unread_at > 10_000);
+    assert.equal(game.r.zone, "SAFE");
+});
+
+test("마을 안 전투존이면 귀환을 한 번 더 누른다", async () => {
+    const game = new FakeGame();
+    game.ats_available = false;
+    let first_home = false;
+
+    game.on_tick = (g) => {
+        if (!first_home && g.count("F12") === 1 && g.r.zone === "SAFE") {
+            first_home = true;
+            g.r.town_combat = true;
+        }
+    };
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, false);
+    assert.equal(game.count("F12"), 2);
+    assert.equal(game.r.town_combat, false);
+});
+
+test("MP가 끝까지 차지 않으면 완료 턴으로 세지 않는다", async () => {
+    const game = new FakeGame();
+    game.recover = false;
+
+    const result = await game.cycle({ rest_max_min: 1 }).run();
+
+    assert.equal(result.ok, false);
+    assert.equal(result.turns, 0);
+    assert.match(result.message, /MP/);
+});
+
+test("선택 입력을 없음으로 설정할 수 있다", async () => {
+    const game = new FakeGame();
+
+    game.on_tick = (g) => {
+        if (g.r.zone === "COMBAT" && g.r.ats) {
+            g.r.mp = 5;
+        }
+
+        if (g.r.zone === "SAFE" && g.count("F10") > 0) {
+            g.r.mp = 100;
+        }
+    };
+
+    const result = await game.cycle({ tele: NONE, medi: NONE, set: NONE }).run();
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(game.count("F11"), 0);
+    assert.equal(game.count("F7"), 0);
+    assert.equal(game.count("F9"), 0);
+    assert.equal(game.count(NONE), 0);
+});
+
+test("심연은 일반 땅과 다른 줄을 고른다", async () => {
+    const game = new FakeGame();
+
+    const result = await game.cycle({ place: 1 }).run();
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(game.count("클릭(300,226)×1"), 1);
+    assert.equal(game.count("클릭(300,200)×1"), 0);
+});
+
+for (const [place, y] of [[2, 493], [3, 519], [4, 545]] as const) {
+    test(`그림자 신전 ${place}번은 해당 줄만 고른다`, async () => {
+        const game = new FakeGame();
+
+        const result = await game.cycle({ place }).run();
+
+        assert.equal(result.ok, true, result.message);
+        assert.equal(game.count("클릭(879,568)×1"), 1);
+        assert.equal(game.count(`클릭(350,${y})×1`), 1);
+    });
+}
+
+test("설정 기본값과 범위를 검사한다", () => {
+    const checked = check_turn_settings({
+        scroll: "잘못된 키",
+        tele: NONE,
+        set: NONE,
+        medi: NONE,
+        home: NONE,
+        place: 5,
+        hp_return: -1,
+        mp_return: NaN,
+        mp_full: 101,
+        tele_idle_sec: 0,
+        tele_max_sec: 601,
+        turns: 1.5,
+        rest_max_min: 0
+    });
+
+    assert.equal(checked.error, null);
+
+    assert.deepEqual(checked.settings, {
+        ...DEFAULT_TURN_SETTINGS,
+        tele: NONE,
+        set: NONE,
+        medi: NONE
+    });
+
+    assert.deepEqual(check_turn_settings(null).settings, DEFAULT_TURN_SETTINGS);
+    assert.deepEqual(check_turn_settings([]).settings, DEFAULT_TURN_SETTINGS);
+});
+
+test("같은 키를 두 행동에 쓰면 입력 전에 멈춘다", async () => {
+    const game = new FakeGame();
+
+    const result = await game.cycle({ tele: "F12" }).run();
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /같은 키/);
+    assert.match(result.message, /F12/);
+    assert.equal(game.inputs.length, 0);
+});
+
+test("순간이동 위험 조건과 최대 간격은 0으로 끌 수 있다", () => {
+    const checked = check_turn_settings({
+        tele_hp: 0,
+        tele_drop: 0,
+        tele_max_sec: 0
+    });
+
+    assert.equal(checked.error, null);
+    assert.equal(checked.settings.tele_hp, 0);
+    assert.equal(checked.settings.tele_drop, 0);
+    assert.equal(checked.settings.tele_max_sec, 0);
+});

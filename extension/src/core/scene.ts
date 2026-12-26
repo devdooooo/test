@@ -1,0 +1,904 @@
+import { average3, hp_pct, mp_pct } from "./bars.ts";
+import type {
+    Hit, ImageName, Look, MenuLine, PortalView, Zone
+} from "./eyes.ts";
+import {
+    blur, checkpoint, cut_gray, finish, luminance, match, TimeSlice
+} from "./match.ts";
+import type { Peak, Work } from "./match.ts";
+import { pixel, pnm, resize } from "./pixels.ts";
+import type { Gray, Raster } from "./pixels.ts";
+import type { Found, Place } from "./place.ts";
+import type { Point, Rect } from "./ports.ts";
+
+const GRAY_NAMES = [
+    "bookmark", "opt_land", "opt_abyss", "opt_step", "portal_title",
+    "lbl_a", "lbl_b", "lbl_a2", "lbl_b2", "menu_restart",
+    "menu_cancel", "time_over"
+] as const;
+
+const COLOR_NAMES = [
+    "shadow_hdr", "equip1", "equip2", "zone_safe", "zone_combat_c"
+] as const;
+
+type ColorName = typeof COLOR_NAMES[number];
+type TemplateName = typeof GRAY_NAMES[number] | ColorName;
+
+export type SceneAssets = Record<TemplateName, Uint8Array>;
+
+export interface PlaceInput {
+    place: Place | null;
+    other_place: boolean;
+    zone?: Found["zone"] | null;
+}
+
+const DIALOG: Rect = { x: 0, y: 0, width: 580, height: 720 };
+const GAME: Rect = { x: 0, y: 0, width: 1440, height: 850 };
+const LABELS: Rect = { x: 0, y: 0, width: 1440, height: 860 };
+const EQUIP: Rect = { x: 1000, y: 820, width: 440, height: 260 };
+const TIME_OVER: Rect = { x: 240, y: 870, width: 910, height: 208 };
+
+const SPECS: Record<ImageName, readonly [Rect, number]> = {
+    bookmark: [DIALOG, 0.85],
+    opt_land: [DIALOG, 0.85],
+    opt_abyss: [DIALOG, 0.92],
+    opt_step: [DIALOG, 0.85],
+    portal_title: [DIALOG, 0.85],
+    shadow_hdr: [DIALOG, 0.72],
+    menu_restart: [GAME, 0.8],
+    menu_cancel: [GAME, 0.8],
+    time_over: [TIME_OVER, 0.75]
+};
+
+const TOWNS = new Set<Place>([
+    "OREN", "TALK", "TRIA", "KENT", "HEINE", "GIRAN", "SILVER"
+]);
+
+const PW = 196;
+const PH = 252;
+const HALF_W = 98;
+const HALF_H = 126;
+const ANGLE = -22 * Math.PI / 180;
+const COS = Math.cos(ANGLE);
+const SIN = Math.sin(ANGLE);
+
+function full_rect(image: Raster): Rect {
+    return { x: 0, y: 0, width: image.width, height: image.height };
+}
+
+function red_blue(image: Raster): Gray {
+    const v = new Float32Array(image.width * image.height);
+
+    for (let i = 0; i < v.length; i++) {
+        const p = i * image.channels;
+        v[i] = image.data[p]! - image.data[p + 2]!;
+    }
+
+    return { w: image.width, h: image.height, v };
+}
+
+function check_frame(image: Raster): void {
+    if (image.width !== 1440 || image.height !== 1080
+        || image.channels !== 4 || image.data.length < 1440 * 1080 * 4) {
+        throw new RangeError("1440×1080 네 채널 화면이 필요합니다.");
+    }
+}
+
+function bars(image: Raster): [number | null, number | null] {
+    const avg = average3((x, y) => pixel(image, x, y));
+    const hp = hp_pct(315, 627, 878, 878, 1, avg);
+    const mp = mp_pct(750, 1050, 880, 880, 1, avg);
+    let low = 255;
+    let high = 0;
+
+    for (let x = 755; x < 1050; x += 10) {
+        for (const y of [874, 878, 883]) {
+            const c = avg(x, y);
+            const light = ((c >>> 16) + ((c >>> 8) & 255) + (c & 255)) / 3;
+            low = Math.min(low, light);
+            high = Math.max(high, light);
+        }
+    }
+
+    return [
+        hp,
+        mp === null || high - low < 10
+            ? null : mp > 0 ? Math.min(100, mp + 2) : 0
+    ];
+}
+
+function ats_state(image: Raster, center: Point): [boolean, boolean] {
+    let red = 0;
+    let orange = 0;
+    let icon_n = 0;
+    let time_n = 0;
+
+    for (let y = center.y - 35; y <= center.y + 35; y += 2) {
+        for (let x = center.x - 35; x <= center.x + 35; x += 2) {
+            const c = pixel(image, x, y);
+            const r = c >>> 16;
+            const g = (c >>> 8) & 255;
+            const b = c & 255;
+
+            if (r >= 150 && r - Math.max(g, b) >= 70) {
+                red++;
+            }
+
+            icon_n++;
+        }
+    }
+
+    for (let y = center.y + 28; y <= center.y + 52; y += 2) {
+        for (let x = center.x - 110; x <= center.x + 110; x += 2) {
+            const c = pixel(image, x, y);
+            const r = c >>> 16;
+            const g = (c >>> 8) & 255;
+            const b = c & 255;
+
+            if (r >= 150 && r - g >= 35 && r - b >= 40) {
+                orange++;
+            }
+
+            time_n++;
+        }
+    }
+
+    return [
+        red >= Math.max(6, Math.floor(icon_n * 0.03)),
+        orange >= Math.max(8, Math.floor(time_n * 0.03))
+    ];
+}
+
+function black_ratio(image: Raster): number {
+    let count = 0;
+
+    for (let y = 60; y < 640; y += 10) {
+        for (let x = 100; x < 1340; x += 10) {
+            const c = pixel(image, x, y);
+            const gray = ((c >>> 16) * 4899 + ((c >>> 8) & 255) * 9617
+                + (c & 255) * 1868 + 8192) >> 14;
+
+            if (gray <= 12) {
+                count++;
+            }
+        }
+    }
+
+    return count / (124 * 58);
+}
+
+function yellow(image: Raster, rect: Rect): boolean {
+    let difference = 0;
+    let n = 0;
+    const right = Math.min(image.width - 1, rect.x + rect.width);
+    const bottom = Math.min(image.height - 1, rect.y + rect.height);
+
+    for (let y = rect.y; y <= bottom; y += 2) {
+        for (let x = rect.x; x <= right; x += 2) {
+            const c = pixel(image, x, y);
+            const r = c >>> 16;
+            const g = (c >>> 8) & 255;
+            const b = c & 255;
+
+            if (r + g + b >= 393) {
+                difference += r - b;
+                n++;
+            }
+        }
+    }
+
+    return n >= 20 && difference >= n * 18;
+}
+
+function inside_ellipse(x: number, y: number): boolean {
+    const u = (x * COS + y * SIN) / 74;
+    const v = (y * COS - x * SIN) / 114;
+    return u * u + v * v <= 1;
+}
+
+interface PortalPatch {
+    at: number;
+    gray: Uint8Array;
+    purple: Uint8Array;
+    saturated: Uint8Array;
+    median: number;
+    body: boolean;
+    left: number;
+    top: number;
+}
+
+function* portal_patch(
+    image: Raster,
+    label: Point,
+    at: number,
+    clock: TimeSlice
+): Work<PortalPatch | null> {
+    const left = label.x + 81 - HALF_W;
+    const top = label.y + 188 - HALF_H;
+
+    if (left < 0 || top < 0 || left + PW > image.width
+        || top + PH > image.height) {
+        return null;
+    }
+
+    const gray = new Uint8Array(PW * PH);
+    const purple = new Uint8Array(PW * PH);
+    const saturated = new Uint8Array(PW * PH);
+    const hist = new Uint32Array(256);
+    let count = 0;
+    let body_count = 0;
+    let body_purple = 0;
+    let body_sum = 0;
+
+    for (let y = 0; y < PH; y++) {
+        for (let x = 0; x < PW; x++) {
+            const i = y * PW + x;
+            const c = pixel(image, left + x, top + y);
+            const r = c >>> 16;
+            const g = (c >>> 8) & 255;
+            const b = c & 255;
+            const high = Math.max(r, g, b);
+            const low = Math.min(r, g, b);
+            const value = (r * 4899 + g * 9617 + b * 1868 + 8192) >> 14;
+            const dx = x - HALF_W;
+            const dy = y - HALF_H;
+
+            gray[i] = value;
+            purple[i] = Number(b - g >= 12 && r - g >= 3);
+            saturated[i] = Number(high > 0
+                && Math.round((high - low) * 255 / high) > 90);
+
+            if (inside_ellipse(dx, dy)) {
+                hist[value] = hist[value]! + 1;
+                count++;
+            }
+
+            if (dx >= -94 && dx < 94 && dy >= -114 && dy < 114
+                && inside_ellipse(dx + 0.5, dy + 0.5)) {
+                body_count++;
+                body_purple += purple[i]!;
+                body_sum += r + g + b;
+            }
+        }
+
+        if ((y & 15) === 15) {
+            yield* checkpoint(clock);
+        }
+    }
+
+    let median = 0;
+    let acc = 0;
+
+    while (median < 255 && acc + hist[median]! < Math.floor(count / 2)) {
+        acc += hist[median]!;
+        median++;
+    }
+
+    return {
+        at, gray, purple, saturated, median, left, top,
+        body: body_count > 0 && body_purple >= body_count * 0.04
+            && body_sum >= body_count * 3 * 60
+    };
+}
+
+// 수평과 수직으로 나누어 3×3 열기를 한다.
+function* morphology(
+    source: Uint8Array,
+    grow: boolean,
+    clock: TimeSlice
+): Work<Uint8Array> {
+    let input = source;
+
+    for (let pass = 0; pass < 2; pass++) {
+        const out = new Uint8Array(PW * PH);
+        const step = pass === 0 ? 1 : PW;
+        const size = pass === 0 ? PW : PH;
+
+        for (let y = 0; y < PH; y++) {
+            for (let x = 0; x < PW; x++) {
+                const i = y * PW + x;
+                const p = pass === 0 ? x : y;
+                const a = input[p === 0 ? i : i - step]!;
+                const b = input[i]!;
+                const c = input[p + 1 === size ? i : i + step]!;
+
+                out[i] = grow ? a | b | c : a & b & c;
+            }
+
+            if ((y & 31) === 31) {
+                yield* checkpoint(clock);
+            }
+        }
+
+        input = out;
+    }
+
+    return input;
+}
+
+// 줄마다 누적합을 만들어 지름 25인 타원으로 넓힌다.
+function* expand(
+    mask: Uint8Array,
+    clock: TimeSlice
+): Work<Uint8Array> {
+    const stride = PW + 1;
+    const sums = new Uint16Array(stride * PH);
+    const out = new Uint8Array(PW * PH);
+    const radii = Array.from({ length: 25 }, (_, i) =>
+        Math.round(Math.sqrt(144 - (i - 12) ** 2)));
+
+    for (let y = 0; y < PH; y++) {
+        let sum = 0;
+
+        for (let x = 0; x < PW; x++) {
+            sum += mask[y * PW + x]!;
+            sums[y * stride + x + 1] = sum;
+        }
+    }
+
+    for (let y = 0; y < PH; y++) {
+        for (let dy = Math.max(-12, -y); dy <= Math.min(12, PH - 1 - y); dy++) {
+            const row = (y + dy) * stride;
+            const radius = radii[dy + 12]!;
+
+            for (let x = 0; x < PW; x++) {
+                const a = row + Math.max(0, x - radius);
+                const b = row + Math.min(PW, x + radius + 1);
+
+                if (sums[b]! !== sums[a]!) {
+                    out[y * PW + x] = 1;
+                }
+            }
+        }
+
+        if ((y & 7) === 7) {
+            yield* checkpoint(clock);
+        }
+    }
+
+    return out;
+}
+
+// OpenCV의 5×5 L2 거리 가중치를 사용한다.
+const DISTANCE_STEPS: readonly (readonly [number, number])[] = [
+    [-1, 1],
+    [-PW, 1],
+    [-PW - 1, 1.4],
+    [-PW + 1, 1.4],
+    [-2 * PW - 1, 2.1969],
+    [-2 * PW + 1, 2.1969],
+    [-PW - 2, 2.1969],
+    [-PW + 2, 2.1969]
+];
+
+function* choose_point(
+    patch: PortalPatch,
+    before: Uint8Array | null,
+    avoid: readonly Point[],
+    clock: TimeSlice
+): Work<PortalView["pick"]> {
+    const mask = new Uint8Array(PW * PH);
+
+    for (let i = 0; i < mask.length; i++) {
+        const value = patch.gray[i]!;
+        const moved = before !== null && Math.abs(before[i]! - value) > 35;
+        const bad = (value < patch.median - 45 || patch.saturated[i] === 1)
+            && patch.purple[i] === 0;
+
+        mask[i] = Number(moved || bad);
+    }
+
+    yield* checkpoint(clock);
+
+    const eroded = yield* morphology(mask, false, clock);
+    const opened = yield* morphology(eroded, true, clock);
+    const blocked = yield* expand(opened, clock);
+
+    // 피할 좌표는 이름표 왼쪽 위 기준이다.
+    for (const point of avoid) {
+        const cx = Math.round(point.x - 81 + HALF_W);
+        const cy = Math.round(point.y - 188 + HALF_H);
+
+        for (let y = Math.max(0, cy - 24); y <= Math.min(PH - 1, cy + 24); y++) {
+            for (let x = Math.max(0, cx - 24); x <= Math.min(PW - 1, cx + 24); x++) {
+                if ((x - cx) ** 2 + (y - cy) ** 2 <= 24 ** 2) {
+                    blocked[y * PW + x] = 1;
+                }
+            }
+        }
+    }
+
+    const distance = new Float32Array(PW * PH);
+    let visible = 0;
+
+    for (let y = 4; y < PH - 4; y++) {
+        for (let x = 4; x < PW - 4; x++) {
+            const i = y * PW + x;
+
+            if (!blocked[i]) {
+                distance[i] = 10000;
+                visible++;
+            }
+        }
+    }
+
+    if (visible === 0) {
+        return null;
+    }
+
+    for (const direction of [1, -1]) {
+        for (let row = 4; row < PH - 4; row++) {
+            const y = direction === 1 ? row : PH - 1 - row;
+
+            for (let col = 4; col < PW - 4; col++) {
+                const x = direction === 1 ? col : PW - 1 - col;
+                const i = y * PW + x;
+                let d = distance[i]!;
+
+                if (d === 0) {
+                    continue;
+                }
+
+                for (const [offset, cost] of DISTANCE_STEPS) {
+                    d = Math.min(d, distance[i + direction * offset]! + cost);
+                }
+
+                distance[i] = d;
+            }
+
+            if ((row & 7) === 7) {
+                yield* checkpoint(clock);
+            }
+        }
+    }
+
+    let best = 0;
+
+    for (let i = 1; i < distance.length; i++) {
+        if (distance[i]! > distance[best]!) {
+            best = i;
+        }
+    }
+
+    return {
+        x: patch.left + best % PW,
+        y: patch.top + Math.floor(best / PW),
+        free: distance[best]!,
+        visible: visible / (4 * 94 * 122)
+    };
+}
+
+interface Label extends Point {
+    score: number;
+}
+
+export class SceneReader {
+    private readonly templates = new Map<TemplateName, Gray>();
+    private readonly colors = new Map<ColorName, Raster>();
+    private readonly soft = new Map<TemplateName, Gray>();
+    private readonly ats_center: Point;
+    private previous: { at: number; gray: Uint8Array } | null = null;
+
+    constructor(assets: SceneAssets, ats_center: Point) {
+        if (!Number.isInteger(ats_center.x) || !Number.isInteger(ats_center.y)
+            || ats_center.x < 0 || ats_center.x >= 1440
+            || ats_center.y < 0 || ats_center.y >= 1080) {
+            throw new RangeError("ATS 중심 좌표를 확인해 주세요.");
+        }
+
+        this.ats_center = { ...ats_center };
+
+        for (const name of GRAY_NAMES) {
+            const image = pnm(assets[name]);
+
+            if (!("v" in image)) {
+                throw new Error(`${name} 회색 그림이 필요합니다.`);
+            }
+
+            this.templates.set(name, image);
+        }
+
+        for (const name of COLOR_NAMES) {
+            const image = pnm(assets[name]);
+
+            if ("v" in image) {
+                throw new Error(`${name} 컬러 그림이 필요합니다.`);
+            }
+
+            this.colors.set(name, image);
+            this.templates.set(name, name.startsWith("zone_")
+                ? red_blue(image)
+                : finish(luminance(image, full_rect(image))));
+        }
+    }
+
+    private *read_zone(image: Raster, clock: TimeSlice): Work<Zone> {
+        // 오른쪽 30칸은 PC 화면 밖이므로 마지막 화소를 연장한다.
+        const px = resize(image, {
+            x: 1210, y: 796, width: 260, height: 60
+        }, 130, 30);
+        const area: Gray = {
+            w: 130,
+            h: 30,
+            v: Float32Array.from(px, (c) => (c >>> 16) - (c & 255))
+        };
+
+        let white = 0;
+        let pink = 0;
+        let n = 0;
+
+        for (let y = 809; y < 843; y += 2) {
+            for (let x = 1248; x < 1436; x += 2) {
+                const c = pixel(image, x, y);
+                const r = c >>> 16;
+                const g = (c >>> 8) & 255;
+                const b = c & 255;
+
+                if (Math.min(r, g, b) >= 225) {
+                    white++;
+                }
+
+                if (r - g >= 25 && r - b >= 8 && r >= 150 && g <= 215) {
+                    pink++;
+                }
+
+                n++;
+            }
+        }
+
+        const options = { exact: true, limit: 1 };
+        const safe = (yield* match(area, this.templates.get("zone_safe")!,
+            -1, options, clock))[0];
+        const combat = (yield* match(area, this.templates.get("zone_combat_c")!,
+            -1, options, clock))[0];
+        const min = white / n >= 0.035 ? 0.65 : 0.55;
+        const s = safe?.score ?? -1;
+        const c = combat?.score ?? -1;
+
+        if (s >= min && s - c >= 0.12 && (safe?.std ?? 0) >= 5) {
+            return "SAFE";
+        }
+
+        if (c >= min && c - s >= 0.12 && (combat?.std ?? 0) >= 5) {
+            return "COMBAT";
+        }
+
+        return white / n >= 0.035 && pink / n < 0.02 ? "NORMAL" : "UNKNOWN";
+    }
+
+    *look(
+        image: Raster,
+        at: number,
+        sequence: number,
+        location: PlaceInput = { place: null, other_place: false }
+    ): Work<Look> {
+        check_frame(image);
+        const clock = new TimeSlice();
+        const [hp, mp] = bars(image);
+        const [ats, ats_time] = ats_state(image, this.ats_center);
+        const black = black_ratio(image);
+        yield* checkpoint(clock);
+
+        const observed = yield* this.read_zone(image, clock);
+        const zone = observed !== "UNKNOWN"
+            ? observed : location.zone ?? "UNKNOWN";
+        const town_combat = zone === "COMBAT" && location.place !== null
+            && TOWNS.has(location.place);
+
+        return {
+            at, sequence, hp, mp, ats, ats_time, black,
+            zone: town_combat ? "SAFE" : zone,
+            zone_seen: observed !== "UNKNOWN",
+            town_combat,
+            place: location.place,
+            other_place: location.other_place
+        };
+    }
+
+    *find(image: Raster, name: ImageName): Work<Hit[]> {
+        check_frame(image);
+        const clock = new TimeSlice();
+        const [rect, threshold] = SPECS[name];
+        const tpl = this.templates.get(name)!;
+        const area = yield* luminance(image, rect, clock);
+        const peaks = yield* match(area, tpl, threshold, {}, clock);
+        const hits: Hit[] = [];
+
+        for (const p of peaks) {
+            const left = rect.x + p.x;
+            const top = rect.y + p.y;
+
+            // 심연 글자가 겹치는 줄은 땅 선택지에서 뺀다.
+            if (name === "opt_land") {
+                const rival = this.templates.get("opt_abyss")!;
+                const x = Math.max(0, p.x - 12);
+                const y = Math.max(0, p.y - 6);
+                const w = Math.min(area.w - x, rival.w + 24);
+                const h = Math.min(area.h - y, rival.h + 12);
+
+                if (w >= rival.w && h >= rival.h) {
+                    const around = cut_gray(area, x, y, w, h);
+                    const other = (yield* match(around, rival, 0.92,
+                        { exact: true, limit: 1 }, clock))[0];
+
+                    if (other && other.score > p.score) {
+                        continue;
+                    }
+                }
+            }
+
+            hits.push({
+                x: left + Math.floor(tpl.w / 2),
+                y: top + Math.floor(tpl.h / 2),
+                left, top,
+                width: tpl.w,
+                height: tpl.h,
+                score: p.score,
+                yellow: yellow(image, {
+                    x: left, y: top, width: tpl.w, height: tpl.h
+                })
+            });
+
+            yield* checkpoint(clock);
+        }
+
+        if (name === "opt_land") {
+            hits.sort((a, b) => a.top - b.top || b.score - a.score);
+        }
+
+        return hits;
+    }
+
+    private *label_template(
+        name: TemplateName,
+        wide: boolean,
+        clock: TimeSlice
+    ): Work<Gray> {
+        const tpl = this.templates.get(name)!;
+
+        if (!wide) {
+            return tpl;
+        }
+
+        const saved = this.soft.get(name);
+
+        if (saved) {
+            return saved;
+        }
+
+        const result = yield* blur(tpl, clock);
+        this.soft.set(name, result);
+        return result;
+    }
+
+    private *labels(
+        area: Gray,
+        wide: boolean,
+        clock: TimeSlice
+    ): Work<Label[]> {
+        const out: Label[] = [];
+        const pairs = [
+            ["lbl_a", "lbl_b"],
+            ["lbl_a2", "lbl_b2"]
+        ] as const;
+
+        for (const [an, bn] of pairs) {
+            const a = yield* this.label_template(an, wide, clock);
+            const b = yield* this.label_template(bn, wide, clock);
+            const peaks = yield* match(area, a, wide ? 0.42 : 0.5, {
+                limit: wide ? 10 : 6,
+                radius_x: 20,
+                radius_y: 10
+            }, clock);
+
+            for (const p of peaks) {
+                if (p.y < 80 && p.x < 580) {
+                    continue;
+                }
+
+                const x = p.x + 84;
+                const y = p.y - 8;
+
+                if (y < 0 || x + b.w + 24 > area.w
+                    || y + b.h + 16 > area.h) {
+                    continue;
+                }
+
+                const part = cut_gray(area, x, y, b.w + 24, b.h + 16);
+                const second = (yield* match(part, b, -1,
+                    { exact: true, limit: 1 }, clock))[0];
+
+                if (!second) {
+                    continue;
+                }
+
+                const score = (p.score + second.score) / 2;
+
+                if (score >= (wide ? 0.5 : 0.6)) {
+                    out.push({ x: p.x, y: p.y, score });
+                }
+            }
+        }
+
+        return out.sort((a, b) => b.score - a.score);
+    }
+
+    *portal(
+        image: Raster,
+        at: number,
+        previous: boolean,
+        avoid: readonly Point[] = []
+    ): Work<PortalView | null> {
+        check_frame(image);
+        const clock = new TimeSlice();
+        const area = yield* luminance(image, LABELS, clock);
+        const prior = previous ? this.previous : null;
+
+        for (const wide of [false, true]) {
+            const source = wide ? yield* blur(area, clock) : area;
+            const labels = yield* this.labels(source, wide, clock);
+
+            for (const candidate of labels) {
+                const label = { x: candidate.x, y: candidate.y };
+                const patch = yield* portal_patch(image, label, at, clock);
+
+                if (!patch) {
+                    if (!wide) {
+                        this.previous = null;
+                        return { at, label, clear: true, pick: null };
+                    }
+
+                    continue;
+                }
+
+                if (wide && !patch.body) {
+                    continue;
+                }
+
+                const before = prior && at - prior.at >= 150
+                    ? prior.gray : null;
+                const pick = yield* choose_point(patch, before, avoid, clock);
+
+                if (!prior || at - prior.at >= 150 || at < prior.at) {
+                    this.previous = { at, gray: patch.gray };
+                }
+
+                return { at, label, clear: !wide, pick };
+            }
+        }
+
+        this.previous = null;
+        return null;
+    }
+
+    *equip(image: Raster): Work<1 | 2 | null> {
+        check_frame(image);
+        const clock = new TimeSlice();
+        const area = yield* luminance(image, EQUIP, clock);
+        const one = this.templates.get("equip1")!;
+        const two = this.templates.get("equip2")!;
+        let best: Peak | undefined;
+
+        for (const tpl of [one, two]) {
+            const p = (yield* match(area, tpl, 0.65, { limit: 1 }, clock))[0];
+
+            if (p && (!best || p.score > best.score)) {
+                best = p;
+            }
+        }
+
+        if (!best) {
+            return null;
+        }
+
+        const x = Math.max(0, best.x - 4);
+        const y = Math.max(0, best.y - 4);
+        const box = cut_gray(area, x, y,
+            Math.min(area.w - x, Math.max(one.w, two.w) + 8),
+            Math.min(area.h - y, Math.max(one.h, two.h) + 8));
+        const scores: number[] = [];
+
+        for (const tpl of [one, two]) {
+            const digit = cut_gray(tpl,
+                Math.floor(tpl.w * 14 / 64),
+                Math.floor(tpl.h * 24 / 64),
+                Math.floor(tpl.w * 36 / 64),
+                Math.floor(tpl.h * 36 / 64));
+            const p = (yield* match(box, digit, -1,
+                { exact: true, limit: 1 }, clock))[0];
+
+            scores.push(p?.score ?? 0);
+        }
+
+        const a = scores[0]!;
+        const b = scores[1]!;
+
+        if (Math.max(a, b) < 0.7) {
+            return null;
+        }
+
+        return a - b >= 0.1 ? 1 : b - a >= 0.1 ? 2 : null;
+    }
+
+    *lines(image: Raster): Work<MenuLine[]> {
+        check_frame(image);
+        const clock = new TimeSlice();
+        const out: MenuLine[] = [];
+        const width = 412;
+        const bottom = 680;
+        let start = -1;
+        let last = -1;
+
+        // 원본 줄 판독 기준은 확인이 필요하다.
+        for (let y = 0; y < bottom + 4; y++) {
+            let bright = 0;
+
+            if (y < bottom) {
+                for (let x = 0; x < width; x++) {
+                    const c = pixel(image, x, y);
+                    const r = c >>> 16;
+                    const g = (c >>> 8) & 255;
+                    const b = c & 255;
+
+                    if (r >= 145 && g >= 130 && b >= 75
+                        && Math.abs(r - g) <= 65) {
+                        bright++;
+                    }
+                }
+            }
+
+            if (bright >= 7 && bright < width * 0.75) {
+                if (start < 0) {
+                    start = y;
+                }
+
+                last = y;
+            } else if (start >= 0 && y - last >= 4) {
+                const height = last - start + 1;
+
+                if (height >= 6 && height <= 42) {
+                    out.push({
+                        y: Math.floor((start + last) / 2),
+                        yellow: yellow(image, {
+                            x: 0, y: start, width, height
+                        })
+                    });
+                }
+
+                start = -1;
+            }
+
+            if ((y & 15) === 15) {
+                yield* checkpoint(clock);
+            }
+        }
+
+        return out;
+    }
+
+    *thumb(image: Raster): Work<Uint8Array> {
+        check_frame(image);
+        const clock = new TimeSlice();
+        const out = new Uint8Array(72 * 42);
+
+        for (let y = 0; y < 42; y++) {
+            const row = resize(image, {
+                x: 0,
+                y: y * 850 / 42,
+                width: 1440,
+                height: 850 / 42
+            }, 72, 1);
+
+            for (let x = 0; x < 72; x++) {
+                const c = row[x]!;
+                out[y * 72 + x] = ((c >>> 16) * 4899
+                    + ((c >>> 8) & 255) * 9617
+                    + (c & 255) * 1868 + 8192) >> 14;
+            }
+
+            yield* checkpoint(clock);
+        }
+
+        return out;
+    }
+}

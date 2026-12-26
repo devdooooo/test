@@ -1,0 +1,1640 @@
+import type { Clock, Point } from "./ports.ts";
+import type { Eyes, Hit, ImageName, Look, MenuLine } from "./eyes.ts";
+import { InputBlocked } from "./guard.ts";
+import { DangerTele, HuntGuard } from "./danger.ts";
+import { DeathWatch, death_window } from "./death.ts";
+import {
+    NormalStay, StrayNormal, TownFight, TeleGate, town_fight
+} from "./zone_rules.ts";
+import {
+    check_turn_settings, NONE
+} from "./turn_settings.ts";
+import type { TurnAction, TurnSettings } from "./turn_settings.ts";
+
+export interface Hands {
+    press(key_name: string): Promise<void>;
+    click(point: Point, times?: 1 | 2): Promise<void>;
+}
+
+export interface CycleOptions {
+    eyes: Eyes;
+    hands: Hands;
+    clock: Clock;
+    settings: Partial<TurnSettings>;
+    report(status: string, kind: "status" | "log"): void;
+}
+
+export interface CycleResult {
+    ok: boolean;
+    message: string;
+    turns: number;
+}
+
+type Phase = "START" | "REST" | "GO" | "ENTER" | "HUNT" | "BACK";
+type Route = "urgent" | "move" | "normal" | "town" | "portal" | "fatal" | "time";
+
+class Finish extends Error {}
+
+class ReturnRequest extends Error {
+    readonly route: Route;
+
+    constructor(route: Route, message: string) {
+        super(message);
+        this.route = route;
+    }
+}
+
+class TeleRequest extends Error {}
+
+interface Scene {
+    at: number;
+    sequence: number;
+    hp: number | null;
+    mp: number | null;
+    zone: Look["zone"];
+    thumb: Uint8Array;
+}
+
+const FROZEN = "키를 눌렀는데 화면이 바뀌지 않아 멈췄어요";
+const NO_INN = "여관 열쇠를 확인해 주세요";
+const TIME_OVER = "오늘 ATS 이용 시간을 다 썼어요";
+const NO_HP = "HP를 계속 읽지 못했어요";
+
+function in_room(r: Look): boolean {
+    if (r.zone !== "SAFE" || r.town_combat) {
+        return false;
+    }
+
+    if (r.place !== null) {
+        return r.place === "INN";
+    }
+
+    return !r.other_place && r.black >= 0.32 && r.black <= 0.90
+        && r.hp !== null && r.hp > 0;
+}
+
+function on_field(r: Look): boolean {
+    return r.zone !== "SAFE" && !r.town_combat
+        && (r.zone === "COMBAT" || r.zone === "UNKNOWN" || (r.ats && r.ats_time));
+}
+
+function difference(a: Uint8Array, b: Uint8Array): number {
+    if (a.length === 0 || a.length !== b.length) {
+        return Infinity;
+    }
+
+    let total = 0;
+
+    for (let i = 0; i < a.length; i++) {
+        total += Math.abs((a[i] ?? 0) - (b[i] ?? 0));
+    }
+
+    return total / a.length;
+}
+
+function shadow_rows(lines: MenuLine[]): MenuLine[] | null {
+    const rows = lines.filter((line) => line.y <= 610)
+        .sort((a, b) => a.y - b.y);
+
+    function step(a: MenuLine | undefined, b: MenuLine | undefined): boolean {
+        return a !== undefined && b !== undefined && Math.abs(b.y - a.y - 26) <= 5;
+    }
+
+    for (let i = rows.length - 4; i >= 0; i--) {
+        const first = rows[i];
+
+        if (!first || first.yellow || step(rows[i - 1], first)
+            || step(rows[i + 3], rows[i + 4])) {
+            continue;
+        }
+
+        if (step(first, rows[i + 1]) && step(rows[i + 1], rows[i + 2])
+            && step(rows[i + 2], rows[i + 3])) {
+            return rows.slice(i, i + 4);
+        }
+    }
+
+    return null;
+}
+
+export class TurnCycle {
+    private readonly eyes: Eyes;
+    private readonly hands: Hands;
+    private readonly clock: Clock;
+    private readonly settings: TurnSettings;
+    private readonly settings_error: string | null;
+    private readonly report: CycleOptions["report"];
+
+    private readonly normal = new NormalStay();
+    private readonly stray = new StrayNormal();
+    private readonly town = new TownFight();
+    private readonly gate = new TeleGate();
+    private readonly death = new DeathWatch();
+
+    private phase: Phase = "START";
+    private stopped = false;
+    private started = false;
+    private turns = 0;
+    private away_ms = 0;
+    private last_sequence = -1;
+    private death_sequence = -1;
+    private death_menu = false;
+    private unread_since: number | null = null;
+    private blind_home = false;
+
+    private guard: HuntGuard | null = null;
+    private moving_hp: number | null = null;
+    private ready = false;
+    private teleporting = false;
+    private homing = false;
+    private last_tele = -Infinity;
+    private last_drop = 0;
+    private last_mp: number | null = null;
+    private last_town_home = -Infinity;
+    private step_at: number | null = null;
+    private equipment: 1 | 2 | null = null;
+    private failures = 0;
+    private scenes: Scene[] = [];
+    private unchanged = 0;
+
+    constructor(options: CycleOptions) {
+        this.eyes = options.eyes;
+        this.hands = options.hands;
+        this.clock = options.clock;
+        this.report = options.report;
+
+        const checked = check_turn_settings(options.settings);
+        this.settings = checked.settings;
+        this.settings_error = checked.error;
+    }
+
+    stop(): void {
+        this.stopped = true;
+    }
+
+    private _now(): number {
+        return this.clock.now() - this.away_ms;
+    }
+
+    private _check_stop(): void {
+        if (this.stopped) {
+            throw new Finish("정지했어요");
+        }
+    }
+
+    private _status(message: string): void {
+        this.report(`${this.turns + 1}턴 · ${message}`, "status");
+        this._check_stop();
+    }
+
+    private _fresh(r: Look | null): r is Look {
+        return r !== null && this.clock.now() - r.at <= 1000
+            && r.sequence >= this.last_sequence;
+    }
+
+    // 화면이 끊긴 시간은 단계 제한 시간에서 뺀다.
+    private async _screen(): Promise<Look> {
+        this._check_stop();
+        let r = this.eyes.look();
+
+        if (this._fresh(r)) {
+            return r;
+        }
+
+        const start = this.clock.now();
+
+        this.normal.reset();
+        this.stray.reset();
+        this.town.reset();
+        this.guard?.reset_samples();
+        this.scenes = [];
+        this.unchanged = 0;
+        this.death.reset();
+        this.death_sequence = -1;
+        this.unread_since = null;
+
+        this._status("새 화면을 기다리는 중");
+
+        while (!this._fresh(r)) {
+            this._check_stop();
+            await this.clock.wait(50);
+            this._check_stop();
+            r = this.eyes.look();
+        }
+
+        this.away_ms += this.clock.now() - start;
+        return r;
+    }
+
+    private _can_tele(r: Look): boolean {
+        return this.settings.tele !== NONE && r.ats && on_field(r)
+            && r.hp !== null && r.hp > Math.max(3, this.settings.hp_return)
+            && this.gate.allow(r, this._now());
+    }
+
+    private _start_guard(): void {
+        if (this.guard !== null) {
+            return;
+        }
+
+        this.guard = new HuntGuard(
+            this.settings.hp_return,
+            2,
+            new DangerTele(this.settings.tele_hp, this.settings.tele_drop)
+        );
+    }
+
+    private async _watch_death(r: Look): Promise<boolean> {
+        const t = this._now();
+        const unread = r.hp === 0 || r.hp === null;
+
+        if (unread) {
+            this.unread_since ??= t;
+        } else {
+            this.unread_since = null;
+            this.blind_home = false;
+        }
+
+        if (r.sequence !== this.death_sequence
+            && (this.death.due(t, r.hp) || (unread && this.death_sequence < 0))) {
+            this.death_sequence = r.sequence;
+            this.death_menu = await death_window(this.eyes);
+            this._check_stop();
+
+            const act = this.death.feed(
+                t, r.hp, r.mp, this.death_menu,
+                r.zone_seen || (r.ats && r.ats_time)
+            );
+
+            if (act === "DEAD") {
+                throw new Finish("캐릭터가 죽었어요");
+            }
+
+            if (act === "CLOSE") {
+                throw new Finish("리스타트 창이 열려 있어 멈췄어요");
+            }
+
+            if (act === "NO_WINDOW") {
+                if (!this.homing && this.guard !== null && on_field(r)) {
+                    this.blind_home = true;
+                    throw new ReturnRequest("fatal", NO_HP);
+                }
+
+                if (!this.blind_home) {
+                    throw new Finish(NO_HP);
+                }
+            }
+        }
+
+        if (unread && this.unread_since !== null && t - this.unread_since > 20_000) {
+            if (!this.death_menu && !this.homing && this.guard !== null && on_field(r)) {
+                this.blind_home = true;
+                throw new ReturnRequest("fatal", NO_HP);
+            }
+
+            if (!this.blind_home || this.death_menu) {
+                throw new Finish(NO_HP);
+            }
+        }
+
+        return this.death_menu || (unread && !(this.blind_home && this.homing));
+    }
+
+    private async _watch_scenes(r: Look): Promise<void> {
+        if (this.scenes.length === 0) {
+            return;
+        }
+
+        const t = this._now();
+        const thumb = await this.eyes.thumb();
+        this._check_stop();
+
+        if (thumb === null) {
+            this.scenes = [];
+            this.unchanged = 0;
+            return;
+        }
+
+        const pending: Scene[] = [];
+
+        for (const scene of this.scenes) {
+            if (r.sequence === scene.sequence) {
+                pending.push(scene);
+                continue;
+            }
+
+            if (r.hp !== scene.hp || r.mp !== scene.mp || r.zone !== scene.zone
+                || difference(scene.thumb, thumb) > 2) {
+                this.unchanged = 0;
+                continue;
+            }
+
+            if (t - scene.at < 3000) {
+                pending.push(scene);
+                continue;
+            }
+
+            this.unchanged++;
+
+            if (this.unchanged >= 2) {
+                throw new Finish(FROZEN);
+            }
+        }
+
+        this.scenes = pending;
+    }
+
+    private async _watch_zone(r: Look): Promise<void> {
+        if (this.homing) {
+            return;
+        }
+
+        const t = this._now();
+
+        if (this.phase === "GO" || this.phase === "ENTER") {
+            if (r.zone === "NORMAL" && r.hp !== null && r.hp > 0) {
+                this.moving_hp = Math.max(this.moving_hp ?? r.hp, r.hp);
+
+                if (r.hp < this.moving_hp && r.hp <= this.settings.move_hp) {
+                    throw new ReturnRequest("move", `이동 중 피격 HP ${r.hp}%`);
+                }
+            }
+        }
+
+        if (this.guard !== null && this.town.feed(r, t)
+            && t - this.last_town_home >= 30_000) {
+            throw new ReturnRequest("town", "마을 안 전투존");
+        }
+
+        const stray = this.stray.feed(r, t);
+        const stayed = this.normal.feed(r, t);
+
+        if (!stray && !stayed) {
+            return;
+        }
+
+        if ((await this.eyes.find("portal_title")).length > 0
+            || (await this.eyes.find("opt_step")).length > 0) {
+            this.normal.reset();
+            this.stray.reset();
+            return;
+        }
+
+        this._check_stop();
+        const latest = this.eyes.look();
+
+        if (!this._fresh(latest) || latest.zone !== "NORMAL" || !latest.zone_seen) {
+            return;
+        }
+
+        if (this.stray.feed(latest, this._now())) {
+            throw new ReturnRequest("fatal", "오렌 설벽이 아닌 노멀존이에요");
+        }
+
+        if (this.normal.feed(latest, this._now())) {
+            throw new ReturnRequest("normal", "노멀존에 3초 이상 머물렀어요");
+        }
+    }
+
+    // 모든 입력과 기다림이 이 확인을 거친다.
+    private async _read(): Promise<Look> {
+        while (true) {
+            const r = await this._screen();
+            this._check_stop();
+
+            if (r.sequence !== this.last_sequence) {
+                this.last_sequence = r.sequence;
+
+                if (!this.homing && this.guard !== null) {
+                    const urgent = this.guard.check(
+                        r.at,
+                        r,
+                        this.ready && !this.teleporting && this._can_tele(r)
+                            && this._now() - this.last_tele >= 1500
+                    );
+
+                    if (urgent?.home) {
+                        throw new ReturnRequest("urgent", urgent.why);
+                    }
+
+                    if (urgent !== null) {
+                        throw new TeleRequest(urgent.why);
+                    }
+                }
+
+                const blocked = await this._watch_death(r);
+
+                if (!blocked) {
+                    await this._watch_zone(r);
+                    await this._watch_scenes(r);
+                }
+            }
+
+            this._check_stop();
+
+            const latest = this.eyes.look();
+
+            if (!this._fresh(latest) || latest.sequence !== r.sequence) {
+                continue;
+            }
+
+            if (this.death_menu || ((r.hp === 0 || r.hp === null)
+                && !(this.blind_home && this.homing))) {
+                await this.clock.wait(50);
+                continue;
+            }
+
+            return r;
+        }
+    }
+
+    private async _pause(ms: number): Promise<Look> {
+        const end = this._now() + Math.max(0, ms);
+
+        while (true) {
+            const r = await this._read();
+            const left = end - this._now();
+
+            if (left <= 0) {
+                return r;
+            }
+
+            await this.clock.wait(Math.min(50, left));
+        }
+    }
+
+    private async _wait_for(
+        ms: number,
+        condition: (r: Look) => boolean,
+        hold = 400
+    ): Promise<boolean> {
+        const end = this._now() + ms;
+        let since: number | null = null;
+
+        while (true) {
+            const r = await this._read();
+            const t = this._now();
+
+            if (condition(r)) {
+                since ??= t;
+
+                if (t - since >= hold) {
+                    return true;
+                }
+            } else {
+                since = null;
+            }
+
+            if (t >= end) {
+                return false;
+            }
+
+            await this._pause(Math.min(hold < 400 ? 80 : 150, end - t));
+        }
+    }
+
+    private async _hit(name: ImageName, ms = 0): Promise<Hit | null> {
+        const end = this._now() + ms;
+
+        while (true) {
+            await this._read();
+            const hit = (await this.eyes.find(name))[0];
+            this._check_stop();
+
+            if (hit) {
+                return hit;
+            }
+
+            const left = end - this._now();
+
+            if (left <= 0) {
+                return null;
+            }
+
+            await this._pause(Math.min(150, left));
+        }
+    }
+
+    private async _image(name: ImageName, ms: number): Promise<boolean> {
+        const end = this._now() + ms;
+
+        while (true) {
+            if (await this._hit(name)) {
+                return true;
+            }
+
+            const left = end - this._now();
+
+            if (left <= 0) {
+                return false;
+            }
+
+            await this._pause(Math.min(50, left));
+        }
+    }
+
+    private async _key(key: string): Promise<void> {
+        await this._read();
+        this._check_stop();
+        await this.hands.press(key);
+        this._check_stop();
+    }
+
+    private async _click(point: Point, times: 1 | 2 = 1): Promise<void> {
+        await this._read();
+        this._check_stop();
+        await this.hands.click({ x: point.x, y: point.y }, times);
+        this._check_stop();
+    }
+
+    private async _tab(): Promise<void> {
+        await this._key(this.settings.tab);
+        await this._pause(120);
+    }
+
+    private async _slot(action: TurnAction, after = 0): Promise<boolean> {
+        const key = this.settings[action];
+
+        if (key === NONE) {
+            return false;
+        }
+
+        if (action === "ats") {
+            await this._key(key);
+        } else {
+            const scene_change = action === "home" || action === "inn" || action === "tele";
+
+            if (action === "tele" && !this._can_tele(await this._read())) {
+                return false;
+            }
+
+            await this._tab();
+
+            const thumb = scene_change ? await this.eyes.thumb() : null;
+            const r = await this._read();
+            this._check_stop();
+
+            if (action === "tele" && !this._can_tele(r)) {
+                return false;
+            }
+
+            const time = this._now();
+
+            if (action === "home" || action === "inn") {
+                this.gate.home(time);
+            }
+
+            await this.hands.press(key);
+            this._check_stop();
+
+            if (thumb !== null && thumb.length > 0) {
+                this.scenes.push({
+                    at: time,
+                    sequence: r.sequence,
+                    hp: r.hp,
+                    mp: r.mp,
+                    zone: r.zone,
+                    thumb: thumb.slice()
+                });
+            }
+        }
+
+        if (after > 0) {
+            await this._pause(after);
+        }
+
+        return true;
+    }
+
+    private async _read_set(wait_ms = 2000): Promise<1 | 2 | null> {
+        const end = this._now() + wait_ms;
+
+        do {
+            await this._pause(250);
+            const value = await this.eyes.equip();
+            this._check_stop();
+
+            if (value !== null) {
+                return value;
+            }
+        } while (this._now() < end);
+
+        return null;
+    }
+
+    private async _switch_set(want: 1 | 2): Promise<void> {
+        if (this.settings.set === NONE || this.equipment === want) {
+            return;
+        }
+
+        if (this.equipment === null) {
+            this.equipment = await this._read_set();
+
+            if (this.equipment === null || this.equipment === want) {
+                return;
+            }
+        }
+
+        for (let n = 0; n < 2; n++) {
+            await this._slot("set");
+            const value = await this._read_set(3500);
+            this.equipment = value;
+
+            if (value === want || value === null) {
+                return;
+            }
+        }
+
+        this.report("장비 세트 전환을 확인하지 못했어요", "log");
+    }
+
+    private async _start(): Promise<Phase> {
+        this._status("열린 창 닫기");
+
+        for (let i = 0; i < 2; i++) {
+            await this._key("Escape");
+            await this._pause(400);
+        }
+
+        await this._tab();
+        this.equipment = await this._read_set();
+
+        await this._wait_for(3000, (r) => r.zone !== "UNKNOWN");
+        const r = await this._read();
+
+        if (r.zone === "UNKNOWN" && !r.ats) {
+            throw new Finish("시작 위치를 읽지 못했어요");
+        }
+
+        if (r.zone === "SAFE") {
+            if (!in_room(r)) {
+                await this._back(false);
+            }
+
+            return "REST";
+        }
+
+        if (r.zone === "NORMAL") {
+            return "ENTER";
+        }
+
+        return "HUNT";
+    }
+
+    private async _rest(): Promise<void> {
+        this._status("MP 회복");
+        const first = await this._read();
+
+        if (first.zone !== "SAFE") {
+            throw new ReturnRequest("fatal", "안전존을 확인하지 못했어요");
+        }
+
+        if (first.mp !== null && first.mp >= this.settings.mp_full
+            && first.hp !== null && first.hp > 3) {
+            await this._switch_set(1);
+            return;
+        }
+
+        await this._switch_set(2);
+        const medi = await this._slot("medi", 500);
+        const end = this._now() + this.settings.rest_max_min * 60_000;
+        let full = 0;
+        let previous = 0;
+        let rising_at = this._now();
+        let recast = 0;
+
+        while (true) {
+            const r = await this._pause(1000);
+            const t = this._now();
+
+            if (r.zone !== "SAFE") {
+                throw new ReturnRequest("fatal", "회복 중 안전존을 벗어났어요");
+            }
+
+            if (r.hp !== null && r.hp > 3 && r.mp !== null) {
+                this._status(`MP 회복 ${r.mp}% / ${this.settings.mp_full}%`);
+
+                full = r.mp >= this.settings.mp_full ? full + 1 : 0;
+
+                if (full >= 2) {
+                    break;
+                }
+
+                if (r.mp > previous) {
+                    rising_at = t;
+                }
+
+                previous = r.mp;
+
+                if (r.mp >= this.settings.mp_full - 4 && t - rising_at > 12_000) {
+                    break;
+                }
+
+                if (medi && t - rising_at > 90_000) {
+                    recast++;
+
+                    if (recast > 3) {
+                        throw new Finish("MP가 오르지 않아요. 메디테이션을 확인해 주세요");
+                    }
+
+                    await this._slot("medi", 1500);
+                    rising_at = this._now();
+                }
+            } else {
+                full = 0;
+            }
+
+            if (this._now() > end) {
+                throw new Finish(`MP가 ${this.settings.rest_max_min}분 안에 다 차지 않았어요`);
+            }
+        }
+
+        await this._switch_set(1);
+    }
+
+    private async _go(): Promise<void> {
+        this._status("축순 이동");
+        this.moving_hp = null;
+        let missing = 0;
+
+        for (let n = 0; n < 4; n++) {
+            await this._slot("scroll");
+            const bookmark = await this._hit("bookmark", 4500);
+
+            if (bookmark === null) {
+                missing++;
+
+                if (missing >= 2) {
+                    throw new Finish("기억 목록이 2번 열리지 않았어요. 축순을 확인해 주세요");
+                }
+
+                continue;
+            }
+
+            await this._click(bookmark, 2);
+
+            if (await this._wait_for(
+                10_000,
+                (r) => r.zone === "NORMAL" || r.zone === "COMBAT",
+                150
+            )) {
+                if ((await this._read()).zone === "COMBAT") {
+                    await this._pause(400);
+                }
+
+                return;
+            }
+        }
+
+        throw new Finish("축순 이동이 안 돼요. 기억 목록을 확인해 주세요");
+    }
+
+    private async _open_portal(): Promise<boolean> {
+        if (await this._hit("portal_title")) {
+            return true;
+        }
+
+        const start = this._now();
+        const avoid: Point[] = [];
+        let previous = false;
+        let previous_at = -Infinity;
+        let ok_before = false;
+        let misses = 0;
+        let taps = 0;
+
+        while (this._now() - start < 4000 && taps < 3) {
+            if (previous) {
+                await this._pause(150);
+            }
+
+            await this._read();
+            const view = await this.eyes.portal(previous, avoid);
+            this._check_stop();
+
+            if (taps > 0 && await this._hit("portal_title")) {
+                return true;
+            }
+
+            if (view === null) {
+                previous = false;
+                ok_before = false;
+                misses++;
+
+                if (misses >= 3 && this._now() - start > 1500) {
+                    break;
+                }
+
+                await this._pause(50);
+                continue;
+            }
+
+            if (view.at === previous_at) {
+                await this._pause(50);
+                continue;
+            }
+
+            previous_at = view.at;
+            const had_previous = previous;
+            previous = true;
+
+            if (!view.clear && !had_previous) {
+                continue;
+            }
+
+            const pick = view.pick;
+
+            if (!pick || pick.free <= 0 || pick.visible <= 0) {
+                ok_before = false;
+                continue;
+            }
+
+            if (!view.clear && !ok_before
+                && !(pick.free >= 30 && pick.visible >= 0.5)) {
+                ok_before = true;
+                continue;
+            }
+
+            taps++;
+            await this._click(pick);
+
+            if (await this._image("portal_title", 700)) {
+                return true;
+            }
+
+            avoid.push({
+                x: pick.x - view.label.x,
+                y: pick.y - view.label.y
+            });
+
+            previous = false;
+            ok_before = false;
+        }
+
+        return false;
+    }
+
+    private async _pick_land(): Promise<boolean> {
+        const end = this._now() + 5000;
+
+        while (this._now() < end) {
+            await this._read();
+
+            const abyss = await this.eyes.find("opt_abyss");
+            let pick: Hit | undefined;
+
+            if (this.settings.place === 1) {
+                pick = abyss.find((hit) => hit.yellow) ?? abyss[0];
+            } else {
+                const land = await this.eyes.find("opt_land");
+
+                pick = land.find((hit) => hit.yellow
+                    && !abyss.some((other) => Math.abs(other.y - hit.y) < hit.height / 2));
+            }
+
+            if (pick) {
+                await this._click(pick);
+                return true;
+            }
+
+            await this._pause(50);
+        }
+
+        return false;
+    }
+
+    private async _pick_shadow(scroll: boolean): Promise<boolean> {
+        const end = this._now() + 2500;
+        let bars = 0;
+        let bar_at = this._now();
+        let white = 0;
+        let last_y = NaN;
+        let sequence = (await this._read()).sequence;
+
+        const bottom = async (): Promise<void> => {
+            await this._click({ x: 879, y: 568 });
+            bars++;
+            bar_at = this._now();
+        };
+
+        if (scroll) {
+            await bottom();
+        }
+
+        while (this._now() < end) {
+            const r = await this._pause(50);
+
+            if (r.sequence === sequence) {
+                continue;
+            }
+
+            sequence = r.sequence;
+
+            const headers = await this.eyes.find("shadow_hdr");
+            const abyss = await this.eyes.find("opt_abyss");
+            const lines = await this.eyes.lines();
+            const group = shadow_rows(lines);
+            const index = this.settings.place - 1;
+            let target: Point | null = null;
+            let yellow = false;
+            let bottom_y = NaN;
+
+            const ordered = [...headers].sort((a, b) => b.y - a.y);
+
+            for (const last of ordered) {
+                const near = (y: number): Hit | undefined =>
+                    headers.find((hit) => Math.abs(hit.y - y) <= 5);
+
+                if (near(last.y + 26) || near(last.y - 104)) {
+                    continue;
+                }
+
+                const matches = [3, 2, 1, 0].map((n) => near(last.y - n * 26));
+                const count = matches.filter((hit) => hit !== undefined).length;
+                const abyss_here = abyss.some((hit) => Math.abs(hit.y - last.y) <= 5);
+
+                if ((abyss.length > 0 && !abyss_here)
+                    || (count !== 4 && !(count === 3 && abyss_here))) {
+                    continue;
+                }
+
+                bottom_y = last.y;
+                const y = last.y - (3 - index) * 26;
+                const hit = matches[index];
+                const line = lines.find((item) => Math.abs(item.y - y) <= 5);
+
+                if (hit || line) {
+                    target = { x: hit?.x ?? last.x, y: hit?.y ?? y };
+                    yellow = line?.yellow ?? hit?.yellow ?? false;
+                }
+
+                break;
+            }
+
+            if (target === null && group !== null) {
+                const title = group[0];
+                const last = group[3];
+                const row = group[index];
+
+                if (title && last && row) {
+                    const anchor = headers.find((hit) => Math.abs(hit.y - title.y) <= 8)
+                        ?? abyss.find((hit) => Math.abs(hit.y - last.y) <= 8);
+
+                    if (anchor) {
+                        target = { x: anchor.x, y: row.y };
+                        yellow = row.yellow;
+                        bottom_y = last.y;
+                    }
+                }
+            }
+
+            if (!target) {
+                white = 0;
+                last_y = NaN;
+
+                if (bars < 3 && this._now() - bar_at >= 500) {
+                    await bottom();
+                }
+
+                continue;
+            }
+
+            const still = Math.abs(bottom_y - 545) <= 6 || Math.abs(bottom_y - last_y) <= 3;
+            last_y = bottom_y;
+
+            if (!still) {
+                continue;
+            }
+
+            if (yellow) {
+                await this._click(target);
+                return true;
+            }
+
+            white++;
+
+            if (white >= 2) {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
+    private async _confirm_step(): Promise<boolean> {
+        let tapped = this._now();
+        let taps = 1;
+
+        while (true) {
+            await this._pause(40);
+            const hit = await this._hit("opt_step");
+            const elapsed = this._now() - tapped;
+
+            if (!hit) {
+                await this._pause(Math.max(0, 550 - elapsed));
+                this.normal.reset();
+                return true;
+            }
+
+            if (elapsed < 700) {
+                continue;
+            }
+
+            if (taps >= 2) {
+                return false;
+            }
+
+            await this._click(hit);
+            tapped = this._now();
+            this.step_at = tapped;
+            taps++;
+        }
+    }
+
+    private async _entry_ats(base: number[]): Promise<void> {
+        const start = this._now();
+
+        if (!(await this._read()).ats) {
+            await this._slot("ats", 100);
+        }
+
+        const end = this._now() + 5000;
+        let checked_at = -Infinity;
+        let again = false;
+
+        while (this._now() < end) {
+            const r = await this._read();
+            const t = this._now();
+
+            if (t - checked_at > 400) {
+                checked_at = t;
+                const hits = await this.eyes.find("time_over");
+
+                if (hits.length > base.length
+                    || hits.some((hit) => !base.some((y) => Math.abs(y - hit.y) < 8))) {
+                    throw new ReturnRequest("time", TIME_OVER);
+                }
+            }
+
+            if (r.ats && r.ats_time && r.zone !== "SAFE") {
+                await this._tele(150);
+                return;
+            }
+
+            if (!again && t - start > 2150 && !r.ats && r.zone !== "NORMAL") {
+                again = true;
+                await this._slot("ats", 100);
+            }
+
+            await this._pause(100);
+        }
+
+        if ((await this._read()).zone === "NORMAL") {
+            throw new ReturnRequest("time", TIME_OVER);
+        }
+
+        if (await this._wait_for(
+            8000,
+            (r) => r.zone === "COMBAT" || (r.ats && (r.ats_time || r.zone === "UNKNOWN"))
+        )) {
+            return;
+        }
+
+        throw new ReturnRequest("portal", "사냥터 입장을 확인하지 못했어요");
+    }
+
+    private async _enter(): Promise<void> {
+        this._status("사냥터 입장");
+        const r = await this._read();
+
+        if (r.zone === "COMBAT" || (r.zone === "UNKNOWN" && r.ats && r.ats_time)) {
+            return;
+        }
+
+        if (!await this._open_portal()) {
+            throw new ReturnRequest("portal", "포탈 대화창이 열리지 않아요");
+        }
+
+        this.normal.reset();
+        this.stray.reset();
+
+        const shadow = this.settings.place >= 2;
+        const picked = shadow ? await this._pick_shadow(true) : await this._pick_land();
+
+        if (!picked) {
+            throw new ReturnRequest("portal", "사냥터를 고르지 못했어요");
+        }
+
+        if (!await this._image("opt_step", 1000)) {
+            const name = shadow ? "shadow_hdr"
+                : this.settings.place === 1 ? "opt_abyss" : "opt_land";
+
+            if (await this._hit(name)) {
+                const picked_again = shadow
+                    ? await this._pick_shadow(false)
+                    : await this._pick_land();
+
+                if (!picked_again) {
+                    throw new ReturnRequest("portal", "사냥터를 다시 고르지 못했어요");
+                }
+            }
+        }
+
+        const step = await this._hit("opt_step", shadow ? 1500 : 5000);
+
+        if (!step) {
+            throw new ReturnRequest("portal", "발을 내딛는 선택지를 찾지 못했어요");
+        }
+
+        const base = (await this.eyes.find("time_over")).map((hit) => hit.y);
+
+        await this._click(step);
+        this.step_at = this._now();
+
+        if (!await this._confirm_step()) {
+            throw new ReturnRequest("portal", "입장 창이 닫히지 않아요");
+        }
+
+        this._start_guard();
+        await this._entry_ats(base);
+    }
+
+    private async _ensure_ats(): Promise<void> {
+        for (let n = 0; n < 3; n++) {
+            const r = await this._read();
+
+            if (r.ats) {
+                return;
+            }
+
+            if (!on_field(r)) {
+                throw new ReturnRequest("fatal", "사냥터 밖으로 나왔어요");
+            }
+
+            this._status("ATS 켜기");
+            await this._slot("ats");
+
+            if (await this._wait_for(6000, (look) => look.ats)) {
+                return;
+            }
+        }
+
+        throw new ReturnRequest("fatal", "ATS가 켜지지 않아요");
+    }
+
+    private async _tele(after: number): Promise<void> {
+        if (this.teleporting || this.settings.tele === NONE) {
+            return;
+        }
+
+        this.teleporting = true;
+
+        try {
+            if (await this._slot("tele", after)) {
+                this.last_tele = this._now();
+                this.last_drop = this.last_tele;
+                this.last_mp = null;
+            }
+        } finally {
+            this.teleporting = false;
+        }
+    }
+
+    private async _hunt(): Promise<void> {
+        this._status("사냥");
+        this._start_guard();
+        this.ready = false;
+
+        await this._ensure_ats();
+        await this._switch_set(1);
+
+        this.last_drop = this._now();
+        this.last_mp = null;
+
+        if (this._now() - this.last_tele >= 15_000) {
+            await this._tele(300);
+        }
+
+        this.ready = true;
+
+        let low_mp = 0;
+        let last_sequence = -1;
+        let outside: number | null = null;
+        let ats_off: number | null = null;
+        let ats_retry = 0;
+        let unread_mp: number | null = null;
+
+        while (true) {
+            try {
+                const r = await this._pause(500);
+
+                if (r.sequence === last_sequence) {
+                    continue;
+                }
+
+                last_sequence = r.sequence;
+                const t = this._now();
+
+                this._status(`사냥 · MP ${r.mp ?? "?"}% HP ${r.hp ?? "?"}%`);
+
+                if (r.hp === null || r.hp <= 3) {
+                    continue;
+                }
+
+                if (r.mp === null) {
+                    unread_mp ??= t;
+                    low_mp = 0;
+
+                    if (t - unread_mp > 20_000) {
+                        throw new ReturnRequest("fatal", "MP를 계속 읽지 못했어요");
+                    }
+                } else {
+                    unread_mp = null;
+
+                    if (this.last_mp !== null && r.mp < this.last_mp) {
+                        this.last_drop = t;
+                    }
+
+                    this.last_mp = r.mp;
+                    low_mp = r.mp <= this.settings.mp_return ? low_mp + 1 : 0;
+                }
+
+                if (on_field(r)) {
+                    outside = null;
+                } else {
+                    outside ??= t;
+
+                    if (t - outside > 5000) {
+                        throw new ReturnRequest("fatal", "사냥터 밖으로 나왔어요");
+                    }
+                }
+
+                if (low_mp >= 3) {
+                    this._status("MP 부족 → 귀환");
+                    return;
+                }
+
+                const idle_ms = this.settings.tele_idle_sec * 1000;
+                const max_ms = this.settings.tele_max_sec * 1000;
+                const idle = t - this.last_drop >= idle_ms && t - this.last_tele >= idle_ms;
+                const too_long = max_ms > 0 && Number.isFinite(this.last_tele)
+                    && t - this.last_tele >= max_ms;
+
+                if (this._can_tele(r) && (idle || too_long)) {
+                    await this._tele(300);
+                }
+
+                if (!r.ats && on_field(r) && t - this.last_drop > 6000) {
+                    ats_off ??= t;
+
+                    if (t - ats_off > 6000) {
+                        ats_retry++;
+
+                        if (ats_retry > 3) {
+                            throw new ReturnRequest("fatal", "ATS가 자꾸 꺼져요");
+                        }
+
+                        if (!(await this._read()).ats) {
+                            await this._slot("ats", 1500);
+                        }
+
+                        ats_off = null;
+                    }
+                } else {
+                    ats_off = null;
+                    ats_retry = 0;
+                }
+            } catch (error) {
+                if (!(error instanceof TeleRequest)) {
+                    throw error;
+                }
+
+                this.report(error.message, "log");
+                await this._tele(300);
+            }
+        }
+    }
+
+    private _end_guard(): void {
+        this.guard = null;
+        this.ready = false;
+        this.moving_hp = null;
+        this.step_at = null;
+        this.last_tele = -Infinity;
+    }
+
+    private async _reached_safe(ms = 6000, urgent = false): Promise<boolean> {
+        const start = this._now();
+        let since: number | null = null;
+
+        while (this._now() - start < ms) {
+            const r = await this._read();
+            const t = this._now();
+
+            if (r.zone === "SAFE") {
+                since ??= t;
+
+                if (t - since >= (urgent ? 300 : 400)) {
+                    return true;
+                }
+            } else {
+                since = null;
+
+                if (urgent && t - start >= 3000
+                    && (r.zone === "COMBAT" || r.zone === "NORMAL")) {
+                    return false;
+                }
+            }
+
+            await this._pause(urgent ? 80 : 150);
+        }
+
+        return false;
+    }
+
+    private async _leave_town(): Promise<boolean> {
+        const r = await this._read();
+
+        if (!town_fight(r)) {
+            return r.zone === "SAFE";
+        }
+
+        if (this._now() - this.last_town_home < 30_000) {
+            return false;
+        }
+
+        const latest = await this._pause(300);
+
+        if (!town_fight(latest)) {
+            return latest.zone === "SAFE";
+        }
+
+        this.last_town_home = this._now();
+        await this._slot("home");
+
+        return await this._reached_safe() && !town_fight(await this._read());
+    }
+
+    private async _home(urgent: boolean, timeout = 6000, allow_inn = true): Promise<boolean> {
+        const r = await this._read();
+
+        if (r.zone === "SAFE") {
+            return this._leave_town();
+        }
+
+        const actions: TurnAction[] = allow_inn
+            ? ["home", "home", "inn"]
+            : ["home", "home"];
+
+        for (const action of actions) {
+            await this._slot(action);
+
+            if (await this._reached_safe(timeout, urgent)) {
+                return this._leave_town();
+            }
+        }
+
+        return false;
+    }
+
+    private async _returning<T>(work: () => Promise<T>): Promise<T> {
+        this._end_guard();
+        this.homing = true;
+        this.normal.reset();
+        this.stray.reset();
+        this.town.reset();
+
+        try {
+            return await work();
+        } finally {
+            this.homing = false;
+            this.blind_home = false;
+            this.normal.reset();
+            this.stray.reset();
+            this.town.reset();
+        }
+    }
+
+    private async _back(urgent: boolean): Promise<void> {
+        await this._returning(async () => {
+            this._status("여관열쇠 사용");
+            const before = await this._read();
+
+            if (in_room(before)) {
+                return;
+            }
+
+            if (town_fight(before) && !await this._leave_town()) {
+                throw new Finish("마을 안 전투존에서 귀환하지 못했어요");
+            }
+
+            const from_town = (await this._read()).zone === "SAFE";
+            const thumb = from_town ? await this.eyes.thumb() : null;
+
+            await this._slot("inn");
+
+            if (from_town) {
+                const end = this._now() + 5000;
+
+                while (this._now() < end) {
+                    const r = await this._read();
+
+                    if (in_room(r)) {
+                        return;
+                    }
+
+                    if (thumb !== null) {
+                        const current = await this.eyes.thumb();
+
+                        if (current !== null && difference(thumb, current) > 25
+                            && await this._wait_for(5000, (look) => look.zone === "SAFE"
+                                && !look.town_combat)) {
+                            return;
+                        }
+                    }
+
+                    await this._pause(250);
+                }
+            } else if (await this._reached_safe(urgent ? 6000 : 5000, urgent)) {
+                if (await this._leave_town()) {
+                    return;
+                }
+            }
+
+            const safe = await this._home(urgent, 6000, false);
+
+            throw new Finish(safe ? NO_INN : `${NO_INN}. 귀환도 확인하지 못했어요`);
+        });
+    }
+
+    private async _handle_return(request: ReturnRequest): Promise<Phase> {
+        const route = request.route;
+        const original_phase = this.phase;
+        const step_at = this.step_at;
+
+        this.report(request.message, "log");
+        this._check_stop();
+
+        if (route === "urgent") {
+            await this._back(true);
+            return "REST";
+        }
+
+        if (route === "move") {
+            const elapsed = step_at === null ? -1 : this._now() - step_at;
+
+            await this._returning(async () => {
+                await this._slot("home");
+                const safe = await this._reached_safe(4000);
+
+                if (safe) {
+                    await this._leave_town();
+                }
+            });
+
+            if (elapsed >= 2500 && elapsed < 10_000
+                && (await this._read()).zone === "NORMAL") {
+                return this._handle_return(new ReturnRequest("time", TIME_OVER));
+            }
+
+            await this._back(true);
+            return "REST";
+        }
+
+        const safe = await this._returning(async () => {
+            this._status(`${request.message} → 귀환`);
+
+            if (route === "time" && (await this._read()).ats) {
+                await this._slot("ats");
+            }
+
+            if (route === "town") {
+                return this._leave_town();
+            }
+
+            return this._home(route === "normal", route === "time" ? 8000 : 6000);
+        });
+
+        if (!safe) {
+            throw new Finish(`${request.message}. 귀환을 확인하지 못했어요`);
+        }
+
+        if (route === "fatal" || route === "time") {
+            throw new Finish(`${request.message}. 귀환하고 멈췄어요`);
+        }
+
+        if (original_phase === "HUNT" || route === "town") {
+            await this._back(false);
+            return "REST";
+        }
+
+        this.failures++;
+
+        if (this.failures >= 3) {
+            throw new Finish("입장에 3번 실패해서 귀환하고 멈췄어요");
+        }
+
+        return "GO";
+    }
+
+    async run(): Promise<CycleResult> {
+        if (this.started) {
+            return { ok: false, message: "이미 실행한 사이클이에요", turns: this.turns };
+        }
+
+        this.started = true;
+
+        try {
+            this._check_stop();
+
+            if (this.settings_error !== null) {
+                throw new Finish(this.settings_error);
+            }
+
+            let recovering_turn = false;
+
+            while (this.turns < this.settings.turns) {
+                this._check_stop();
+
+                try {
+                    switch (this.phase) {
+                        case "START":
+                            this.phase = await this._start();
+                            break;
+
+                        case "REST":
+                            await this._rest();
+
+                            if (recovering_turn) {
+                                this.turns++;
+                                recovering_turn = false;
+
+                                if (this.turns >= this.settings.turns) {
+                                    break;
+                                }
+                            }
+
+                            this.phase = "GO";
+                            break;
+
+                        case "GO":
+                            await this._go();
+                            this.phase = "ENTER";
+                            break;
+
+                        case "ENTER":
+                            await this._enter();
+                            this.failures = 0;
+                            this.phase = "HUNT";
+                            break;
+
+                        case "HUNT":
+                            await this._hunt();
+                            this._end_guard();
+                            this.phase = "BACK";
+                            break;
+
+                        case "BACK":
+                            await this._back(false);
+                            recovering_turn = true;
+                            this.phase = "REST";
+                            break;
+                    }
+                } catch (error) {
+                    if (!(error instanceof ReturnRequest)) {
+                        throw error;
+                    }
+
+                    const count_turn = this.phase === "HUNT"
+                        || (this.phase === "ENTER" && error.route === "urgent");
+
+                    this.phase = await this._handle_return(error);
+
+                    if (count_turn && this.phase === "REST") {
+                        recovering_turn = true;
+                    }
+                }
+            }
+
+            this._check_stop();
+
+            return {
+                ok: true,
+                message: `목표 ${this.turns}턴 완료`,
+                turns: this.turns
+            };
+        } catch (error) {
+            let message = "사냥을 진행하지 못했어요";
+
+            if (error instanceof InputBlocked || error instanceof Finish) {
+                message = error.message;
+            } else if (error instanceof Error) {
+                message = error.message || message;
+            }
+
+            return { ok: false, message, turns: this.turns };
+        } finally {
+            this._end_guard();
+            this.scenes = [];
+        }
+    }
+}

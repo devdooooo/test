@@ -31,6 +31,14 @@ const function_keys: KeyDefinition[] = Array.from(
 export const KEYS: readonly KeyDefinition[] = Object.freeze([
     ...function_keys,
     Object.freeze({
+        name: "Escape",
+        code: "Escape",
+        key: "Escape",
+        windowsVirtualKeyCode: 27,
+        modifiers: 0,
+        dangerous: false
+    }),
+    Object.freeze({
         name: "Tab",
         code: "Tab",
         key: "Tab",
