@@ -8,12 +8,15 @@ import type {
 } from "../core/ports.ts";
 import type { RunState } from "../core/guard.ts";
 import type { TestResult } from "../core/tabtest.ts";
+import type { ReadingReport } from "../core/reader.ts";
 
 export const PREVIEW_CHANNEL = "dudu-pc-preview-v1";
 
 export interface Layout {
     game: Rect;
     viewport: Size;
+    device_scale?: number;
+    reader_visible?: boolean;
 }
 
 export interface LogEntry {
@@ -33,6 +36,8 @@ export interface PanelState {
     snapshot: GameSnapshot | null;
     result: TestResult | null;
     logs: LogEntry[];
+    reading: ReadingReport | null;
+    reading_history: ReadingReport[];
     session: number;
 }
 
@@ -47,7 +52,7 @@ export type PanelAction =
     | { action: "emulate"; enabled: boolean };
 
 export type ScreenAction =
-    | { action: "start"; stream_id: string; session: number }
+    | { action: "start"; stream_id: string; session: number; layout?: Layout | null }
     | { action: "close"; session: number }
     | { action: "reset" }
     | { action: "layout"; session: number; layout: Layout | null }
@@ -62,7 +67,9 @@ export type ScreenAction =
 
 export type ScreenEvent =
     | { action: "stats"; session: number; stats: FrameStats }
-    | { action: "ended"; session: number; reason: string };
+    | { action: "ended"; session: number; reason: string }
+    | { action: "reading"; session: number; reading: ReadingReport | null }
+    | { action: "reader_log"; session: number; message: string };
 
 export interface ScreenReply {
     ok: boolean;

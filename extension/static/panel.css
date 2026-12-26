@@ -12,7 +12,8 @@
 
 body {
     margin: 0;
-    min-width: 320px;
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 header {
@@ -299,6 +300,115 @@ input[type="number"] {
 #copy {
     min-height: 30px;
     font-size: 12px;
+}
+
+main,
+section,
+.stats > div,
+.coordinates > *,
+.heading > * {
+    min-width: 0;
+}
+
+.reading-scope {
+    margin-bottom: 10px;
+    color: #425c68;
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+#reading-warning {
+    margin-bottom: 10px;
+    color: #9a421b;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+#reading-warning:empty {
+    display: none;
+}
+
+.reading-values {
+    display: grid;
+    gap: 7px;
+}
+
+.reading-values > div {
+    display: grid;
+    grid-template-columns: minmax(0, 78px) minmax(0, 1fr);
+    gap: 6px;
+    align-items: baseline;
+    font-size: 13px;
+}
+
+.reading-values dd {
+    text-align: right;
+}
+
+#read-hp {
+    color: #a52c3a;
+}
+
+#read-mp {
+    color: #235e9c;
+}
+
+.reading-slots {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
+    margin-top: 12px;
+}
+
+.reading-slots > div {
+    min-width: 0;
+    padding: 6px 3px;
+    border-radius: 6px;
+    background: #f0f5f6;
+    text-align: center;
+    font-size: 12px;
+}
+
+.reading-slots dt {
+    margin-bottom: 3px;
+    font-size: 11px;
+}
+
+@media (max-width: 350px) {
+    .reading-slots,
+    .keys {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .stats {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .coordinates {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .coordinates button {
+        grid-column: 1 / -1;
+    }
+
+    .heading {
+        flex-wrap: wrap;
+    }
+
+    .controls,
+    .row {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .field {
+        flex-wrap: wrap;
+    }
+
+    button {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
 }
 
 #logs {

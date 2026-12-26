@@ -30,6 +30,7 @@ import type {
 } from "../core/ports.ts";
 import { run_tab_test } from "../core/tabtest.ts";
 import type { TestResult } from "../core/tabtest.ts";
+import type { ReadingReport } from "../core/reader.ts";
 import {
     empty_stats,
     own_sender
@@ -73,6 +74,8 @@ let operation = 0;
 let open_panel_task: Promise<void> | null = null;
 let offscreen_task: Promise<void> | null = null;
 const logs: LogEntry[] = [];
+let reading: ReadingReport | null = null;
+const reading_history: ReadingReport[] = [];
 
 function log(message: string): void {
     logs.push({ at: Date.now(), message });
@@ -119,6 +122,9 @@ function panel_state(): PanelState {
         snapshot,
         result: last_result,
         logs: [...logs],
+        reading: capturing && reading && Date.now() - reading.at < 1500
+            ? reading : null,
+        reading_history: [...reading_history],
         session
     };
 }
@@ -238,7 +244,9 @@ function inspect_page(ratio?: Point): GameSnapshot {
         document_focused: document.hasFocus(),
         visibility: document.visibilityState,
         disconnected,
-        click_on_video: false
+        click_on_video: false,
+        device_scale: window.devicePixelRatio || 1,
+        reader_visible: false
     };
 
     if (!video
@@ -272,6 +280,35 @@ function inspect_page(ratio?: Point): GameSnapshot {
     };
 
     base.video_focused = document.activeElement === video;
+
+    const reader_scale = Math.min(
+        rect.width / video.videoWidth,
+        rect.height / video.videoHeight
+    );
+    const game_w = video.videoWidth * reader_scale;
+    const game_h = video.videoHeight * reader_scale;
+    const game_x = rect.x + (rect.width - game_w) / 2;
+    const game_y = rect.y + (rect.height - game_h) / 2;
+
+    // 읽는 영역 위에 다른 창이나 페이지 요소가 올라왔는지 확인한다.
+    const checks = [
+        [108, 826], [350, 878], [565, 865], [610, 878],
+        [780, 865], [880, 865], [1010, 879],
+        [1156, 854], [1201, 854], [1246, 854]
+    ];
+
+    for (let i = 0; i < 8; i++) {
+        const x = 1168 + i % 4 * 76;
+        const y = 906 + Math.floor(i / 4) * 74;
+        checks.push([x, y], [x, y + 20]);
+    }
+
+    base.reader_visible = !disconnected
+        && document.visibilityState === "visible"
+        && checks.every(([x, y]) => document.elementFromPoint(
+            game_x + game_w * x! / 1440,
+            game_y + game_h * y! / 1080
+        ) === video);
 
     if (ratio) {
         const scale = Math.min(
@@ -328,7 +365,9 @@ function get_layout(value: GameSnapshot): Layout | null {
 
     return {
         game: contain_rect(value.video, value.source),
-        viewport: value.viewport
+        viewport: value.viewport,
+        device_scale: value.device_scale ?? 1,
+        reader_visible: value.reader_visible ?? true
     };
 }
 
@@ -531,6 +570,7 @@ async function close_screen(): Promise<void> {
     capturing = false;
     target_id = null;
     snapshot = null;
+    reading = null;
     session++;
 
     await screen_message({
@@ -690,9 +730,9 @@ async function start(emulate: boolean): Promise<void> {
         focus_emulation = emulate;
         guard.start();
         reason = value.video_focused ? "" : BLOCK.focus;
-        log("입력을 시작했습니다.");
+        log("입력 시험에 연결했습니다.");
     } catch (error) {
-        await stop("입력 시작을 완료하지 못했습니다.");
+        await stop("입력 연결을 완료하지 못했습니다.");
         throw error;
     }
 }
@@ -910,7 +950,7 @@ function check_health(): void {
         return;
     }
 
-    if (now - last_monitor_at >= 2000) {
+    if (now - last_monitor_at >= 500) {
         last_monitor_at = now;
         void monitor();
     }
@@ -954,11 +994,26 @@ async function activate(
         snapshot = null;
         capture_started_at = Date.now();
         last_monitor_at = 0;
+        reading = null;
+        reading_history.length = 0;
+
+        let initial_layout: Layout | null = null;
+
+        try {
+            initial_layout = get_layout(await game_port.inspect());
+        } catch {
+            // 첫 확인이 늦으면 넉넉한 크기로 연결한다.
+        }
+
+        if (current_session !== session || !capturing) {
+            return;
+        }
 
         await screen_message({
             action: "start",
             stream_id,
-            session: current_session
+            session: current_session,
+            layout: initial_layout
         });
 
         if (current_session !== session || !capturing) {
@@ -966,7 +1021,7 @@ async function activate(
         }
 
         capture_started_at = Date.now();
-        reason = "화면을 받고 있습니다. 시작을 눌러 주세요.";
+        reason = "화면 연결됨. 입력 시험을 하려면 연결을 눌러 주세요.";
         log(reason);
         await monitor();
     } catch {
@@ -1090,6 +1145,22 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
         if (event.action === "stats") {
             stats = event.stats;
             check_health();
+        }
+
+        if (event.action === "reading") {
+            reading = event.reading;
+
+            if (reading) {
+                reading_history.push(reading);
+
+                if (reading_history.length > 30) {
+                    reading_history.shift();
+                }
+            }
+        }
+
+        if (event.action === "reader_log") {
+            log(event.message);
         }
 
         if (event.action === "ended") {

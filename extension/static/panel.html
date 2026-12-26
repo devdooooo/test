@@ -14,7 +14,7 @@
             <span id="status" data-state="stopped">멈춤</span>
         </div>
         <div class="controls">
-            <button id="start" class="primary" type="button" disabled>시작</button>
+            <button id="start" class="primary" type="button" disabled>연결</button>
             <button id="stop" class="stop" type="button">멈춤</button>
         </div>
         <p class="shortcut">전역 멈춤 Ctrl+Shift+0</p>
@@ -23,6 +23,20 @@
     </header>
 
     <main>
+        <section class="reading">
+            <h2>화면 읽기</h2>
+            <p class="reading-scope">이 버전은 화면 읽기까지입니다. 사냥은 아직 하지 않습니다.</p>
+            <p id="reading-warning" role="status"></p>
+            <dl class="reading-values">
+                <div><dt>HP</dt><dd id="read-hp">못 읽음</dd></div>
+                <div><dt>MP</dt><dd id="read-mp">못 읽음</dd></div>
+                <div><dt>지역 이름</dt><dd id="read-place">못 읽음</dd></div>
+                <div><dt>퀵슬롯 탭</dt><dd id="read-tab">못 읽음</dd></div>
+            </dl>
+            <dl id="read-slots" class="reading-slots"></dl>
+            <p id="read-time" class="hint">읽는 시간 · 못 읽음</p>
+        </section>
+
         <section>
             <h2>게임 화면</h2>
             <canvas id="preview" width="320" height="240"

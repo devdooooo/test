@@ -19,6 +19,8 @@ export interface GameSnapshot {
     visibility: string;
     disconnected: boolean;
     click_on_video: boolean;
+    device_scale?: number;
+    reader_visible?: boolean;
 }
 
 export interface FrameStats {

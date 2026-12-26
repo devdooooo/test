@@ -1,4 +1,8 @@
 import { KEYS } from "../core/keys.ts";
+import { place_label } from "../core/place.ts";
+import type { Amount } from "../core/font.ts";
+import type { ReadingReport } from "../core/reader.ts";
+import type { SlotValue } from "../core/slots.ts";
 import { PREVIEW_CHANNEL } from "./protocol.ts";
 import type {
     PanelAction,
@@ -43,12 +47,70 @@ let last_preview_at = 0;
 
 const state_labels = {
     waiting: "대기",
-    running: "동작",
+    running: "연결됨",
     stopped: "멈춤"
 };
 
 function text(id: string, value: string): void {
     element(id).textContent = value;
+}
+
+const slot_labels = Array.from({ length: 8 }, (_, i) => {
+    const row = document.createElement("div");
+    const key = document.createElement("dt");
+    const value = document.createElement("dd");
+    key.textContent = `F${i + 5}`;
+    value.textContent = "못 읽음";
+    row.append(key, value);
+    element("read-slots").append(row);
+    return value;
+});
+
+function amount_text(amount: Amount | null, bar: number | null): string {
+    const number = amount ? `${amount.current}/${amount.maximum}` : "못 읽음";
+    return `${number} · 막대 ${bar === null ? "못 읽음" : `${bar}%`}`;
+}
+
+function slot_text(value: SlotValue): string {
+    return value === "empty" ? "빈 칸"
+        : value === "none" ? "숫자 없음"
+        : value === null ? "못 읽음" : String(value);
+}
+
+function render_reading(value: ReadingReport | null): void {
+    text("reading-warning", value?.warning ?? "");
+    text("read-hp", amount_text(value?.hp ?? null, value?.hp_bar ?? null));
+    text("read-mp", amount_text(value?.mp ?? null, value?.mp_bar ?? null));
+    text("read-place", value?.place ? place_label(value.place) : "못 읽음");
+    text("read-tab", value?.tab ? `F${value.tab}` : "못 읽음");
+
+    for (let i = 0; i < slot_labels.length; i++) {
+        slot_labels[i]!.textContent = slot_text(value?.slots[i] ?? null);
+    }
+
+    text("read-time", value && value.game_height > 0
+        ? `읽는 시간 · 평균 ${value.average_ms.toFixed(1)}ms`
+            + ` · 최대 ${value.maximum_ms.toFixed(1)}ms`
+        : "읽는 시간 · 못 읽음");
+}
+
+function reading_line(value: ReadingReport): string {
+    const slots = value.slots.map((v, i) =>
+        `F${i + 5}=${slot_text(v)}`).join(" ");
+
+    return [
+        new Date(value.at).toISOString(),
+        `HP ${amount_text(value.hp, value.hp_bar)}`,
+        `MP ${amount_text(value.mp, value.mp_bar)}`,
+        value.place ? place_label(value.place) : "못 읽음",
+        value.tab ? `탭 F${value.tab}` : "탭 못 읽음",
+        slots,
+        `${value.width}×${value.height}`,
+        `게임 높이 ${value.game_height}`,
+        `평균 ${value.average_ms}ms`,
+        `최대 ${value.maximum_ms}ms`,
+        value.warning
+    ].filter(Boolean).join(" | ");
 }
 
 function clear_preview(): void {
@@ -113,10 +175,11 @@ function render(state: PanelState): void {
     status.textContent = state.testing
         ? "입력 시험 중"
         : state.capturing && !state.attached && state.state !== "running"
-            ? "화면 수신 중 · 입력 멈춤"
+            ? "화면 연결됨 · 입력 멈춤"
             : state_labels[state.state];
 
-    text("reason", state.reason || "입력할 수 있습니다.");
+    text("reason", state.reason || "연결됨. 직접 입력과 입력 시험을 사용할 수 있습니다.");
+    render_reading(state.reading ?? null);
     text("fps", `${state.stats.fps.toFixed(1)}장`);
     text("gap", `${Math.round(state.stats.longest_gap_ms)}ms`);
     text("frames", String(state.stats.frame_count));
@@ -214,6 +277,7 @@ async function request(action: PanelAction): Promise<void> {
             text("notice", reply.error ?? "요청에 실패했습니다.");
         }
     } catch {
+        render_reading(null);
         text("reason", "확장 연결을 확인하고 게임 탭에서 아이콘을 다시 눌러 주세요.");
     } finally {
         if (interactive) {
@@ -343,7 +407,8 @@ copy_button.addEventListener("click", async () => {
         stats: current.stats,
         snapshot: current.snapshot,
         result: current.result,
-        logs: current.logs
+        logs: current.logs,
+        readings: (current.reading_history ?? []).slice(-30).map(reading_line)
     };
 
     try {
