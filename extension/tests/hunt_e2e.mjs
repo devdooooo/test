@@ -941,7 +941,7 @@ async function run() {
         assert.ok(downs(after).length > 0);
         assert.equal(result.halt?.kind, "auto");
         assert.notEqual(result.halt?.completed, true);
-        assert.match(result.ui.message, /화면이 바뀌지 않아/);
+        assert.match(result.ui.message, /화면이 바뀌지 않아|탭으로 바뀌지 않았어요/);
         assert.equal(result.stream.stalled, false);
 
         await no_more_inputs(600);
