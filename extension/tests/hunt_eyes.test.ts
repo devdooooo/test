@@ -81,6 +81,10 @@ function fixture() {
         find: (_name, timeout) => request([], timeout),
         portal: (_previous, _avoid, timeout) => request(null, timeout),
         equip: (timeout) => request<1 | 2 | null>(2, timeout),
+        slots: (timeout) => request({
+            tab: 1 as const,
+            slots: Array<number>(8).fill(10)
+        }, timeout),
         lines: (timeout) => request([], timeout),
         thumb: (timeout) => request(new Uint8Array(72 * 42), timeout)
     };

@@ -46,7 +46,9 @@ const CASES = [
     ["e", "같은 그림이 계속 오면 변화 없음 정지"],
     ["f", "사냥 도중 긴급 정지"],
     ["g", "노멀존 3초 뒤 귀환"],
-    ["h", "사냥 중 입력 시험과 직접 입력 거절"]
+    ["h", "사냥 중 입력 시험과 직접 입력 거절"],
+    ["i", "축순 숫자가 없으면 F6 입력 없이 정지"],
+    ["j", "순간이동 두 장 소진 뒤 여관열쇠 귀환"]
 ];
 
 const connections = new Set();
@@ -457,7 +459,7 @@ async function prepare() {
 
     await wait_for(async () => panel.evaluate(`Boolean(
         document.getElementById("hunt-start")
-        && document.querySelectorAll("#hunt-keys select").length === 8
+        && document.querySelectorAll("#hunt-keys select").length === 14
     )`), "턴사냥 조작 창 준비");
 
     await wait_state(
@@ -478,7 +480,14 @@ async function prepare() {
                 tele_idle_sec: 1,
                 tele_max_sec: 2,
                 turns: 1,
-                place: 0
+                place: 0,
+                scroll_tab: "F2",
+                tele_tab: "F1",
+                home_tab: "F1",
+                inn_tab: "F1",
+                set_tab: "F1",
+                medi_tab: "F1",
+                ats_tab: "F1"
             }
         });
 
@@ -489,7 +498,7 @@ async function prepare() {
     await delay(400);
 
     await wait_for(async () => panel.evaluate(`Boolean(
-        document.querySelectorAll("#hunt-keys select").length === 8
+        document.querySelectorAll("#hunt-keys select").length === 14
         && !document.getElementById("hunt-fields").disabled
     )`), "시험 설정 다시 읽기");
 }
@@ -701,6 +710,9 @@ async function combat() {
     assert.ok(clicks[1].at - clicks[0].at >= 70);
 
     assert.ok(keys(value, "F6").length >= 1);
+    assert.ok(keys(value, "F6").every((item) => item.tab === 2));
+    assert.ok(keys(value, "F2").length >= 1);
+
     assert.ok(keys(value, "KeyG").some((item) =>
         item.alt && item.zone === "COMBAT"
     ));
@@ -1024,6 +1036,57 @@ async function run() {
         ), false);
 
         await stop_if_running();
+        await no_more_inputs(700);
+    });
+
+    await run_case("i", async () => {
+        await start("no_number");
+
+        const result = await stopped(15000);
+        const value = await game();
+
+        assert.equal(result.halt?.kind, "auto");
+        assert.notEqual(result.halt?.completed, true);
+        assert.match(result.ui.message, /F2 탭 F6.*축순/);
+        assert.equal(keys(value, "F6").length, 0);
+        assert.equal(keys(value, "F11").length, 0);
+        assert.equal(keys(value, "F12").length, 0);
+        assert.equal(value.stage, "inn");
+
+        await no_more_inputs(500);
+    });
+
+    await run_case("j", async () => {
+        await start("two_tele");
+
+        await wait_game(
+            (value) => value.stage === "combat" && value.ats,
+            "두 장으로 전투존 진입",
+            30000
+        );
+
+        const result = await stopped(20000);
+        const value = await game();
+
+        assert.equal(result.halt?.kind, "auto");
+        assert.notEqual(result.halt?.completed, true);
+        assert.match(result.ui.message, /순간이동 주문서를 다 썼어요/);
+        assert.equal(value.tele_remaining, 0);
+        assert.equal(value.tele_count, 2);
+        assert.equal(keys(value, "F11").length, 2);
+        assert.equal(keys(value, "F10").length, 1);
+        assert.equal(value.zone, "SAFE");
+
+        ordered(value.history.map((item) => item.name), [
+            "combat",
+            "ats_on",
+            "tele",
+            "tele",
+            "inn_key",
+            "inn"
+        ]);
+
+        check_inputs(value);
         await no_more_inputs(700);
     });
 }

@@ -1,6 +1,15 @@
 import { KEYS } from "../core/keys.ts";
-import { DEFAULT_TURN_SETTINGS, NONE } from "../core/turn_settings.ts";
-import type { TurnAction, TurnSettings } from "../core/turn_settings.ts";
+import {
+    DEFAULT_TURN_SETTINGS,
+    NONE,
+    TURN_TABS,
+    allowed_turn_key,
+    is_turn_tab
+} from "../core/turn_settings.ts";
+import type {
+    TurnAction,
+    TurnSettings
+} from "../core/turn_settings.ts";
 import type { PanelAction, PanelState } from "./protocol.ts";
 import {
     HUNT_STORAGE,
@@ -15,8 +24,7 @@ const ACTIONS: readonly [TurnAction, string][] = [
     ["home", "귀환"],
     ["inn", "여관열쇠"],
     ["set", "장비 세트"],
-    ["medi", "메디테이션"],
-    ["tab", "퀵슬롯 탭"]
+    ["medi", "메디테이션"]
 ];
 
 function element<T extends HTMLElement>(id: string): T {
@@ -43,6 +51,18 @@ export function install_hunt_panel(
     const notice = element("notice");
     const fields = element<HTMLFieldSetElement>("hunt-fields");
     const selects = new Map<TurnAction, HTMLSelectElement>();
+    const tabs = new Map<TurnAction, HTMLSelectElement>();
+
+    function refresh_tabs(): void {
+        for (const [action, select] of selects) {
+            const tab = tabs.get(action);
+
+            if (tab) {
+                tab.disabled = select.value === NONE
+                    || (action === "ats" && select.value === "Alt+G");
+            }
+        }
+    }
 
     let base: TurnSettings = { ...DEFAULT_TURN_SETTINGS };
     let ready = false;
@@ -54,22 +74,33 @@ export function install_hunt_panel(
         const row = document.createElement("label");
         const title = document.createElement("span");
         const select = document.createElement("select");
+        const tab = document.createElement("select");
 
         title.textContent = label;
         select.id = `hunt-key-${name}`;
+        select.setAttribute("aria-label", `${label} 키`);
+
+        tab.id = `hunt-tab-${name}`;
+        tab.setAttribute("aria-label", `${label} 탭`);
+
+        for (const value of TURN_TABS) {
+            tab.add(new Option(value, value));
+        }
+
+        tabs.set(name, tab);
 
         if (name === "tele" || name === "medi" || name === "set") {
             select.add(new Option(NONE, NONE));
         }
 
         for (const key of KEYS) {
-            if (key.name !== "Escape") {
+            if (allowed_turn_key(name, key.name) && key.name !== NONE) {
                 select.add(new Option(key.name, key.name));
             }
         }
 
         selects.set(name, select);
-        row.append(title, select);
+        row.append(title, tab, select);
         keys.append(row);
     }
 
@@ -82,7 +113,10 @@ export function install_hunt_panel(
 
         for (const [name, select] of selects) {
             select.value = settings[name];
+            tabs.get(name)!.value = settings[`${name}_tab`];
         }
+
+        refresh_tabs();
     }
 
     function read(): TurnSettings {
@@ -96,6 +130,12 @@ export function install_hunt_panel(
 
         for (const [name, select] of selects) {
             settings[name] = select.value;
+
+            const tab = tabs.get(name)!.value;
+
+            if (is_turn_tab(tab)) {
+                settings[`${name}_tab`] = tab;
+            }
         }
 
         return settings;
@@ -132,6 +172,8 @@ export function install_hunt_panel(
         if (!ready || saving) {
             return;
         }
+
+        refresh_tabs();
 
         const current = ++revision;
         const checked = validate_hunt_settings(read());

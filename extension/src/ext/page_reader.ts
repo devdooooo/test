@@ -367,10 +367,15 @@ function install(): void {
 
             if (message.enabled === true && !scene) {
                 try {
+                    if (!reader) {
+                        throw new Error("화면 읽기가 준비되지 않았습니다.");
+                    }
+
                     scene = new SceneWorker(
                         session,
                         send,
-                        () => fallback("reader")
+                        () => fallback("reader"),
+                        reader
                     );
                 } catch {
                     fallback("reader");

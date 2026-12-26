@@ -1,0 +1,469 @@
+import type { Eyes, Look, SlotView } from "./eyes.ts";
+import type { Clock } from "./ports.ts";
+import type { SlotValue } from "./slots.ts";
+
+import {
+    ACTIONS,
+    LABELS,
+    action_tab,
+    uses_tab
+} from "./turn_settings.ts";
+
+import type {
+    TurnAction,
+    TurnSettings,
+    TurnTab
+} from "./turn_settings.ts";
+
+export const NO_TELE = "순간이동 주문서를 다 썼어요";
+
+const CONFIRM_MS = 1000;
+const COUNT_MS = 3000;
+const RECENT_MS = 1000;
+const SLOT_READ_MS = 250;
+
+export class SlotFailure extends Error {}
+
+export interface TurnSlotsOptions {
+    eyes: Eyes;
+    clock: Clock;
+    settings: TurnSettings;
+    read(): Promise<Look>;
+    pause(ms: number): Promise<Look>;
+    key(name: string): Promise<void>;
+    check(): void;
+    log(message: string): void;
+}
+
+function tab_number(tab: TurnTab): 1 | 2 | 3 {
+    return tab === "F1" ? 1 : tab === "F2" ? 2 : 3;
+}
+
+function count_required(action: TurnAction): boolean {
+    return action === "scroll" || action === "tele" || action === "home";
+}
+
+function slot_text(value: SlotValue): string {
+    if (value === null) {
+        return "못 읽음";
+    }
+
+    if (value === "none") {
+        return "숫자 없음";
+    }
+
+    if (value === "empty") {
+        return "빈 칸";
+    }
+
+    return `${value}개`;
+}
+
+export function slot_exhausted(value: SlotValue): boolean {
+    return value === 0 || value === "none" || value === "empty";
+}
+
+export function slot_value(
+    view: SlotView,
+    settings: TurnSettings,
+    action: TurnAction
+): SlotValue {
+    const tab = action_tab(settings, action);
+
+    if (!uses_tab(settings, action) || view.tab !== tab_number(tab)) {
+        return null;
+    }
+
+    const index = Number(settings[action].slice(1)) - 5;
+
+    return view.slots[index] ?? null;
+}
+
+export class TurnSlots {
+    private readonly options: TurnSlotsOptions;
+    private readonly settings: TurnSettings;
+
+    private confirmed: TurnTab | null = null;
+    private confirmed_at = -Infinity;
+    private generation = 0;
+    private watch_after = -1;
+    private watch_sequence = -1;
+    private watch_started = -Infinity;
+    private watch_busy = false;
+    private watch_enabled = false;
+    private empty_count = 0;
+    private exhausted = false;
+
+    constructor(options: TurnSlotsOptions) {
+        this.options = options;
+        this.settings = options.settings;
+    }
+
+    private now(): number {
+        return this.options.clock.now();
+    }
+
+    private remember(tab: TurnTab): void {
+        this.confirmed = tab;
+        this.confirmed_at = this.now();
+    }
+
+    private recent(tab: TurnTab): boolean {
+        const age = this.now() - this.confirmed_at;
+
+        return this.confirmed === tab && age >= 0 && age <= RECENT_MS;
+    }
+
+    private async sample(timeout: number): Promise<SlotView | null> {
+        this.options.check();
+
+        if (timeout <= 0) {
+            return null;
+        }
+
+        try {
+            const view = await this.options.eyes.slots(timeout);
+            this.options.check();
+            return view;
+        } catch {
+            this.options.check();
+            return null;
+        }
+    }
+
+    private async select(tab: TurnTab, urgent: boolean): Promise<void> {
+        if (urgent && this.recent(tab)) {
+            return;
+        }
+
+        for (let attempt = 0; attempt < 2; attempt++) {
+            this.confirmed = null;
+            this.confirmed_at = -Infinity;
+
+            const before = (await this.options.read()).sequence;
+
+            await this.options.key(tab);
+            await this.options.pause(120);
+
+            const end = this.now() + CONFIRM_MS;
+            let wrong = false;
+            let sequence = before;
+
+            do {
+                const look = await this.options.read();
+
+                if (look.sequence > sequence) {
+                    sequence = look.sequence;
+
+                    const view = await this.sample(
+                        urgent ? 60 : Math.min(SLOT_READ_MS, end - this.now())
+                    );
+
+                    if (view && view.tab !== null) {
+                        if (view.tab === tab_number(tab)) {
+                            this.remember(tab);
+                            return;
+                        }
+
+                        wrong = true;
+                        break;
+                    }
+                }
+
+                if (urgent) {
+                    return;
+                }
+
+                const left = end - this.now();
+
+                if (left <= 0) {
+                    break;
+                }
+
+                await this.options.pause(Math.min(50, left));
+            } while (this.now() <= end);
+
+            if (!wrong) {
+                throw new SlotFailure(`${tab} 탭을 확인하지 못했어요`);
+            }
+        }
+
+        throw new SlotFailure(`${tab} 탭으로 바뀌지 않았어요`);
+    }
+
+    async prepare(action: TurnAction, urgent = false): Promise<void> {
+        if (uses_tab(this.settings, action)) {
+            await this.select(action_tab(this.settings, action), urgent);
+        }
+    }
+
+    private position(action: TurnAction): string {
+        return `${action_tab(this.settings, action)} 탭 ${this.settings[action]}`;
+    }
+
+    private validate(action: TurnAction, value: SlotValue): void {
+        const position = this.position(action);
+        const label = LABELS[action];
+
+        this.options.log(`${position} ${label} · ${slot_text(value)}`);
+
+        if (count_required(action)) {
+            if (typeof value !== "number" || value < 1) {
+                throw new SlotFailure(
+                    `${position}에서 ${label} 개수를 못 찾았어요. 키 자리를 확인해 주세요`
+                );
+            }
+
+            return;
+        }
+
+        if (value === "empty") {
+            throw new SlotFailure(
+                `${position}이 비어 있어요. ${label} 키 자리를 확인해 주세요`
+            );
+        }
+    }
+
+    private async stable(
+        tab: TurnTab,
+        actions: readonly TurnAction[]
+    ): Promise<void> {
+        const end = this.now() + COUNT_MS;
+        let sequence = -1;
+        let previous: SlotView | null = null;
+
+        const values = new Map<TurnAction, SlotValue>();
+
+        while (this.now() < end) {
+            const look = await this.options.read();
+            const left = end - this.now();
+
+            if (left <= 0) {
+                break;
+            }
+
+            if (look.sequence === sequence) {
+                await this.options.pause(Math.min(50, left));
+                continue;
+            }
+
+            sequence = look.sequence;
+
+            const view = await this.sample(Math.min(SLOT_READ_MS, left));
+
+            if (!view || view.tab === null) {
+                previous = null;
+                values.clear();
+            } else if (view.tab !== tab_number(tab)) {
+                this.confirmed = null;
+                throw new SlotFailure(`${tab} 탭이 다른 탭으로 바뀌었어요`);
+            } else {
+                this.remember(tab);
+                values.clear();
+
+                for (const action of actions) {
+                    const value = slot_value(view, this.settings, action);
+
+                    if (value !== null && previous !== null
+                        && slot_value(previous, this.settings, action) === value) {
+                        values.set(action, value);
+                    }
+                }
+
+                previous = view;
+
+                if (values.size === actions.length) {
+                    break;
+                }
+
+                // 주문서 부족은 두 화면에서 확인되면 바로 멈춘다.
+                for (const [action, value] of values) {
+                    if ((count_required(action) && slot_exhausted(value))
+                        || (!count_required(action) && value === "empty")) {
+                        this.validate(action, value);
+                    }
+                }
+            }
+
+            const remaining = end - this.now();
+
+            if (remaining > 0) {
+                await this.options.pause(Math.min(50, remaining));
+            }
+        }
+
+        for (const action of actions) {
+            this.validate(action, values.get(action) ?? null);
+        }
+    }
+
+    async departure(): Promise<void> {
+        const groups = new Map<TurnTab, TurnAction[]>();
+
+        for (const action of ACTIONS) {
+            if (!uses_tab(this.settings, action)) {
+                continue;
+            }
+
+            const tab = action_tab(this.settings, action);
+            const group = groups.get(tab) ?? [];
+
+            if (action !== "ats") {
+                group.push(action);
+            }
+
+            groups.set(tab, group);
+        }
+
+        // 마지막에 축순 탭을 열어 바로 이동할 수 있게 한다.
+        const scroll_tab = this.settings.scroll_tab;
+        const tabs = [...groups.keys()].filter((tab) => tab !== scroll_tab);
+
+        tabs.push(scroll_tab);
+
+        for (const tab of tabs) {
+            const look = await this.options.read();
+
+            if (look.zone !== "SAFE" || look.town_combat) {
+                throw new SlotFailure("출발 전에 안전존을 확인하지 못했어요");
+            }
+
+            await this.select(tab, false);
+
+            const actions = groups.get(tab) ?? [];
+
+            if (actions.length > 0) {
+                await this.stable(tab, actions);
+            }
+        }
+    }
+
+    async scroll(): Promise<void> {
+        await this.prepare("scroll");
+        await this.stable(this.settings.scroll_tab, ["scroll"]);
+
+        const look = await this.options.read();
+
+        if (look.zone !== "SAFE" || look.town_combat) {
+            throw new SlotFailure("안전존이 아니어서 축순을 누르지 않았어요");
+        }
+    }
+
+    async field_start(): Promise<void> {
+        const actions: TurnAction[] = ["tele", "home"];
+        const seen = new Set<TurnTab>();
+
+        for (const action of actions) {
+            if (!uses_tab(this.settings, action)) {
+                continue;
+            }
+
+            const tab = action_tab(this.settings, action);
+
+            if (seen.has(tab)) {
+                continue;
+            }
+
+            seen.add(tab);
+            await this.select(tab, false);
+
+            const view = await this.sample(SLOT_READ_MS);
+
+            for (const item of actions) {
+                if (!uses_tab(this.settings, item)
+                    || action_tab(this.settings, item) !== tab) {
+                    continue;
+                }
+
+                const value = view ? slot_value(view, this.settings, item) : null;
+
+                this.options.log(
+                    `${this.position(item)} ${LABELS[item]} · ${slot_text(value)}`
+                );
+            }
+        }
+    }
+
+    after_tele(sequence: number): void {
+        this.generation++;
+        this.watch_enabled = true;
+        this.watch_busy = false;
+        this.watch_after = sequence;
+        this.watch_sequence = sequence;
+        this.watch_started = this.now();
+        this.empty_count = 0;
+        this.exhausted = false;
+    }
+
+    observe(look: Look): void {
+        if (!this.watch_enabled || this.watch_busy
+            || this.exhausted || look.sequence <= this.watch_after
+            || look.sequence <= this.watch_sequence
+            || this.now() - this.watch_started < 120) {
+            return;
+        }
+
+        const generation = this.generation;
+        const sequence = look.sequence;
+
+        this.watch_sequence = sequence;
+        this.watch_busy = true;
+
+        // HP 확인은 이 요청을 기다리지 않는다.
+        void this.options.eyes.slots(SLOT_READ_MS).then((view) => {
+            if (generation !== this.generation || !this.watch_enabled) {
+                return;
+            }
+
+            const value = slot_value(view, this.settings, "tele");
+
+            if (view.tab === tab_number(this.settings.tele_tab)) {
+                this.remember(this.settings.tele_tab);
+            }
+
+            if (slot_exhausted(value)) {
+                this.empty_count++;
+
+                if (this.empty_count >= 2) {
+                    this.exhausted = true;
+                    this.watch_enabled = false;
+                    this.options.log(NO_TELE);
+                }
+
+                return;
+            }
+
+            this.empty_count = 0;
+
+            if (typeof value === "number" && value > 0) {
+                this.options.log(
+                    `${this.position("tele")} 순간이동 · ${value}개`
+                );
+
+                this.watch_enabled = false;
+            }
+        }).catch(() => {
+            if (generation === this.generation) {
+                this.empty_count = 0;
+            }
+        }).finally(() => {
+            if (generation === this.generation) {
+                this.watch_busy = false;
+            }
+        });
+    }
+
+    depleted(): boolean {
+        return this.exhausted;
+    }
+
+    reset(): void {
+        this.generation++;
+        this.watch_enabled = false;
+        this.watch_busy = false;
+        this.empty_count = 0;
+        this.exhausted = false;
+        this.confirmed = null;
+        this.confirmed_at = -Infinity;
+    }
+}

@@ -6,6 +6,8 @@ import type {
     Eyes, Hit, ImageName, Look, MenuLine, PortalView
 } from "../src/core/eyes.ts";
 import type { Clock, Point } from "../src/core/ports.ts";
+import type { SlotView } from "../src/core/eyes.ts";
+import type { SlotValue } from "../src/core/slots.ts";
 import { InputBlocked } from "../src/core/guard.ts";
 import {
     DEFAULT_TURN_SETTINGS, NONE, check_turn_settings
@@ -73,6 +75,31 @@ class FakeGame implements Eyes, Hands {
     };
 
     equipment: 1 | 2 = 1;
+    tab: 1 | 2 | 3 = 1;
+    lock_tab = false;
+    unread_until = -1;
+    slot_reads = 0;
+    readonly inventory: Record<1 | 2 | 3, SlotValue[]> = {
+        1: ["none", 28, "none", "none", "none", "none", 14, 7],
+        2: ["none", 28, "none", "none", "none", "none", 14, 7],
+        3: ["none", 28, "none", "none", "none", "none", 14, 7]
+    };
+
+    async slots(_timeout?: number): Promise<SlotView> {
+        this.slot_reads++;
+
+        if (this.clock.now() < this.unread_until) {
+            return {
+                tab: null,
+                slots: Array<SlotValue>(8).fill(null)
+            };
+        }
+
+        return {
+            tab: this.tab,
+            slots: [...this.inventory[this.tab]]
+        };
+    }
     dialog: "none" | "bookmark" | "portal" | "step" = "none";
     scroll_available = true;
     portal_available = true;
@@ -273,6 +300,15 @@ class FakeGame implements Eyes, Hands {
         }
 
         switch (key) {
+            case "F1":
+            case "F2":
+            case "F3":
+                if (!this.lock_tab) {
+                    this.tab = key === "F1" ? 1 : key === "F2" ? 2 : 3;
+                }
+
+                break;
+
             case "Escape":
                 this.dialog = "none";
                 break;
@@ -374,22 +410,25 @@ test("정상 한 바퀴는 마지막 MP 회복과 지능 세트 복귀까지 마
     assert.equal(game.r.mp, 100);
     assert.equal(game.equipment, 1);
 
-    assert.deepEqual(game.names(), [
+    assert.deepEqual(game.names().filter((name) =>
+        !["F1", "F2", "F3"].includes(name)
+    ), [
         "Escape",
         "Escape",
-        "F1",
-        "F1", "F6",
+        "F6",
         "클릭(100,100)×2",
         "클릭(200,150)×1",
         "클릭(300,200)×1",
         "클릭(400,300)×1",
         "Alt+G",
-        "F1", "F11",
-        "F1", "F10",
-        "F1", "F9",
-        "F1", "F7",
-        "F1", "F9"
+        "F11",
+        "F10",
+        "F9",
+        "F7",
+        "F9"
     ]);
+
+    assert.ok(game.slot_reads >= 2);
 
     assert.equal(game.inputs[1]?.at, 400);
 
@@ -400,9 +439,197 @@ test("정상 한 바퀴는 마지막 MP 회복과 지능 세트 복귀까지 마
             const previous = game.inputs[i - 1];
 
             assert.equal(previous?.name, "F1");
-            assert.equal(entry.at - (previous?.at ?? 0), 120);
+            assert.ok(entry.at - (previous?.at ?? 0) >= 120);
         }
     }
+});
+
+test("축순과 순간이동이 서로 다른 탭에 있어도 한 바퀴를 마친다", async () => {
+    const game = new FakeGame();
+    game.inventory[1][1] = "none";
+
+    const result = await game.cycle({
+        scroll_tab: "F2",
+        tele_tab: "F1",
+        home_tab: "F3",
+        inn_tab: "F2",
+        set_tab: "F1",
+        medi_tab: "F3"
+    }).run();
+
+    assert.equal(result.ok, true, result.message);
+
+    let current = "";
+
+    for (const input of game.inputs) {
+        if (["F1", "F2", "F3"].includes(input.name)) {
+            current = input.name;
+        }
+
+        if (input.name === "F6" || input.name === "F10") {
+            assert.equal(current, "F2");
+        }
+
+        if (input.name === "F11" || input.name === "F9") {
+            assert.equal(current, "F1");
+        }
+
+        if (input.name === "F7") {
+            assert.equal(current, "F3");
+        }
+    }
+});
+
+test("탭이 두 번 바뀌지 않으면 슬롯 키를 누르지 않는다", async () => {
+    const game = new FakeGame();
+    game.lock_tab = true;
+
+    const result = await game.cycle({ scroll_tab: "F2" }).run();
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /F2 탭/);
+    assert.equal(game.count("F2"), 2);
+    assert.equal(game.count("F6"), 0);
+});
+
+test("축순 숫자가 없으면 F6을 한 번도 누르지 않는다", async () => {
+    const game = new FakeGame();
+    game.inventory[2][1] = "none";
+
+    const result = await game.cycle({ scroll_tab: "F2" }).run();
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /F2 탭 F6.*축순/);
+    assert.equal(game.count("F6"), 0);
+    assert.equal(game.count("F11"), 0);
+    assert.equal(game.count("F12"), 0);
+});
+
+test("귀환 주문서가 0장이면 출발하지 않는다", async () => {
+    const game = new FakeGame();
+    game.inventory[1][7] = 0;
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /귀환/);
+    assert.equal(game.count("F6"), 0);
+});
+
+test("여관열쇠는 숫자가 없어도 되지만 빈 칸이면 멈춘다", async () => {
+    const game = new FakeGame();
+    game.inventory[1][5] = "empty";
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /여관열쇠/);
+    assert.equal(game.count("F6"), 0);
+});
+
+test("축순 이동 재시도 전에 남은 개수를 다시 확인한다", async () => {
+    const game = new FakeGame();
+    game.scroll_available = false;
+
+    game.on_input = (current, name) => {
+        if (name === "F6") {
+            current.inventory[1][1] = 0;
+        }
+    };
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /축순/);
+    assert.equal(game.count("F6"), 1);
+});
+
+test("순간이동 주문서가 떨어지면 여관열쇠로 귀환하고 멈춘다", async () => {
+    const game = new FakeGame();
+    game.drain = false;
+    game.inventory[1][6] = 2;
+
+    game.on_input = (current, name) => {
+        if (name === "F11") {
+            const value = current.inventory[1][6];
+
+            if (typeof value === "number") {
+                current.inventory[1][6] = Math.max(0, value - 1);
+            }
+        }
+    };
+
+    const result = await game.cycle({
+        tele_idle_sec: 1,
+        tele_max_sec: 2
+    }).run();
+
+    assert.equal(result.ok, false, result.message);
+    assert.match(result.message, /순간이동 주문서를 다 썼어요/);
+    assert.equal(game.count("F11"), 2);
+    assert.equal(game.count("F10"), 1);
+    assert.equal(game.r.zone, "SAFE");
+});
+
+test("순간이동 개수를 잠깐 못 읽어도 소진으로 판단하지 않는다", async () => {
+    const game = new FakeGame();
+
+    game.on_input = (current, name) => {
+        if (name === "F11") {
+            current.unread_until = current.clock.now() + 1000;
+        }
+    };
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(game.count("F10"), 1);
+});
+
+test("순간이동 개수 판독이 늦어도 위험 귀환을 막지 않는다", async () => {
+    const game = new FakeGame();
+    game.drain = false;
+
+    const original = game.slots.bind(game);
+    let danger_at = -1;
+
+    // 실제 화면 요청처럼 정한 시간까지 답이 없으면 실패한다.
+    game.slots = async (timeout = 3000) => {
+        if (game.first_tele !== null && game.r.zone === "COMBAT") {
+            const end = game.clock.now() + timeout;
+
+            while (game.clock.now() < end) {
+                await game.clock.wait(Math.min(50, end - game.clock.now()));
+            }
+
+            throw new Error("판독 시간이 지났습니다.");
+        }
+
+        return original();
+    };
+
+    game.on_tick = (current) => {
+        if (current.first_tele !== null
+            && current.r.zone === "COMBAT"
+            && current.clock.now() - current.first_tele >= 250) {
+            if (danger_at < 0) {
+                danger_at = current.clock.now();
+            }
+
+            current.r.hp = 20;
+        }
+    };
+
+    const result = await game.cycle().run();
+
+    assert.ok(danger_at >= 0, result.message);
+
+    const inn = game.inputs.find((item) =>
+        item.name === "F10" && item.at >= danger_at
+    );
+
+    assert.ok(inn);
+    assert.ok(inn.at - danger_at <= 1000);
 });
 
 test("두 바퀴 모두 MP를 회복한 뒤 센다", async () => {
@@ -775,7 +1002,7 @@ test("시작 존이 UNKNOWN이고 ATS가 꺼져 있으면 준비 입력 뒤 멈�
     const result = await game.cycle().run();
 
     assert.equal(result.ok, false);
-    assert.deepEqual(game.names(), ["Escape", "Escape", "F1"]);
+    assert.deepEqual(game.names(), ["Escape", "Escape"]);
 });
 
 test("시작할 때 이미 전투존이면 이동과 입장을 건너뛴다", async () => {

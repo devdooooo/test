@@ -4,7 +4,9 @@ import { SceneReader } from "../core/scene.ts";
 import { PlaceReader } from "../core/place.ts";
 import type { Found } from "../core/place.ts";
 import { ZoneMemory } from "../core/zone_memory.ts";
-import { pgm } from "../core/pixels.ts";
+import { game_crop, pgm } from "../core/pixels.ts";
+import type { ScreenReader } from "../core/reader.ts";
+import type { SlotView } from "../core/eyes.ts";
 import type { Raster } from "../core/pixels.ts";
 import type { Work } from "../core/match.ts";
 import { solid_pixels, video_size_ok } from "../core/video.ts";
@@ -38,6 +40,7 @@ function pause(): Promise<void> {
 export class SceneWorker {
     private readonly reader = new SceneReader(SCENE_ASSETS);
     private readonly places = new PlaceReader(pgm(place));
+    private readonly screen: ScreenReader;
     private readonly canvas = document.createElement("canvas");
     private readonly context: CanvasRenderingContext2D;
     private readonly send: Sender;
@@ -53,7 +56,13 @@ export class SceneWorker {
     private reading = false;
     private closed = false;
 
-    constructor(session: number, send: Sender, failed: () => void) {
+    constructor(
+        session: number,
+        send: Sender,
+        failed: () => void,
+        screen: ScreenReader
+    ) {
+        this.screen = screen;
         this.session = session;
         this.send = send;
         this.failed = failed;
@@ -204,6 +213,39 @@ export class SceneWorker {
         });
     }
 
+    private *read_slots(image: Raster): Work<SlotView> {
+        const crop = game_crop(image, {
+            x: 0,
+            y: 0,
+            width: SCENE_WIDTH,
+            height: SCENE_HEIGHT
+        });
+
+        const source = this.screen.source(crop);
+        const value = source.tab();
+
+        const tab = value === 1 || value === 2 || value === 3
+            ? value : null;
+
+        const result: SlotView = {
+            tab,
+            slots: []
+        };
+
+        let start = performance.now();
+
+        for (let i = 0; i < 8; i++) {
+            result.slots.push(tab === null ? null : source.slot(i + 5));
+
+            if (performance.now() - start >= 8) {
+                yield;
+                start = performance.now();
+            }
+        }
+
+        return result;
+    }
+
     ask(message: SceneAsk): void {
         if (this.closed) {
             return;
@@ -237,6 +279,9 @@ export class SceneWorker {
                         message.previous,
                         message.avoid
                     ));
+
+                case "slots":
+                    return run(this.read_slots(image));
 
                 case "equip":
                     return run(this.reader.equip(image));

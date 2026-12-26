@@ -8,7 +8,13 @@ export interface TurnSettings {
     inn: string;
     set: string;
     medi: string;
-    tab: string;
+    scroll_tab: TurnTab;
+    ats_tab: TurnTab;
+    tele_tab: TurnTab;
+    home_tab: TurnTab;
+    inn_tab: TurnTab;
+    set_tab: TurnTab;
+    medi_tab: TurnTab;
     place: number;
     hp_return: number;
     mp_return: number;
@@ -24,6 +30,14 @@ export interface TurnSettings {
 
 export const NONE = "없음";
 
+export type TurnTab = "F1" | "F2" | "F3";
+
+export const TURN_TABS: readonly TurnTab[] = ["F1", "F2", "F3"];
+
+export function is_turn_tab(value: unknown): value is TurnTab {
+    return value === "F1" || value === "F2" || value === "F3";
+}
+
 export const DEFAULT_TURN_SETTINGS: Readonly<TurnSettings> = Object.freeze({
     scroll: "F6",
     ats: "Alt+G",
@@ -32,7 +46,13 @@ export const DEFAULT_TURN_SETTINGS: Readonly<TurnSettings> = Object.freeze({
     inn: "F10",
     set: "F9",
     medi: "F7",
-    tab: "F1",
+    scroll_tab: "F1",
+    ats_tab: "F1",
+    tele_tab: "F1",
+    home_tab: "F1",
+    inn_tab: "F1",
+    set_tab: "F1",
+    medi_tab: "F1",
     place: 0,
     hp_return: 35,
     mp_return: 5,
@@ -46,24 +66,48 @@ export const DEFAULT_TURN_SETTINGS: Readonly<TurnSettings> = Object.freeze({
     turns: 1
 });
 
-const ACTIONS = [
-    "scroll", "ats", "tele", "home", "inn", "set", "medi", "tab"
+export const ACTIONS = [
+    "scroll", "ats", "tele", "home", "inn", "set", "medi"
 ] as const;
 
 export type TurnAction = typeof ACTIONS[number];
+export type TabSetting = `${TurnAction}_tab`;
 
-const LABELS: Record<TurnAction, string> = {
+export const LABELS: Record<TurnAction, string> = {
     scroll: "축순",
     ats: "ATS",
     tele: "순간이동",
     home: "귀환",
     inn: "여관열쇠",
     set: "장비 세트",
-    medi: "메디테이션",
-    tab: "퀵슬롯 탭"
+    medi: "메디테이션"
 };
 
-type NumberSetting = Exclude<keyof TurnSettings, TurnAction>;
+export function action_tab(
+    settings: TurnSettings,
+    action: TurnAction
+): TurnTab {
+    return settings[`${action}_tab`];
+}
+
+export function uses_tab(settings: TurnSettings, action: TurnAction): boolean {
+    return settings[action] !== NONE
+        && !(action === "ats" && settings.ats === "Alt+G");
+}
+
+export function allowed_turn_key(action: TurnAction, key: string): boolean {
+    if (key === NONE) {
+        return action === "tele" || action === "set" || action === "medi";
+    }
+
+    if (key === "Alt+G") {
+        return action === "ats";
+    }
+
+    return /^F(?:[5-9]|1[0-2])$/.test(key) && Boolean(find_key(key));
+}
+
+type NumberSetting = Exclude<keyof TurnSettings, TurnAction | TabSetting>;
 
 const LIMITS: Record<NumberSetting, readonly [number, number]> = {
     place: [0, 4],
@@ -94,27 +138,34 @@ export function check_turn_settings(raw: unknown): CheckedTurnSettings {
     const used = new Map<string, TurnAction>();
     let error: string | null = null;
 
+    const legacy = is_turn_tab(source.tab) ? source.tab : "F1";
+
     for (const action of ACTIONS) {
         const value = source[action];
-        const optional = action === "tele" || action === "medi" || action === "set";
+        const field: TabSetting = `${action}_tab`;
+        const tab = source[field];
 
-        if (optional && value === NONE) {
-            settings[action] = NONE;
-            continue;
-        }
+        settings[field] = is_turn_tab(tab)
+            ? tab
+            : tab === undefined ? legacy : "F1";
 
-        if (typeof value === "string" && value !== "Escape" && find_key(value)) {
+        if (typeof value === "string" && allowed_turn_key(action, value)) {
             settings[action] = value;
         }
 
+        if (!uses_tab(settings, action)) {
+            continue;
+        }
+
         const key = settings[action];
-        const previous = used.get(key);
+        const position = `${settings[field]}/${key}`;
+        const previous = used.get(position);
 
         if (previous !== undefined && error === null) {
             error = `${LABELS[previous]}와 ${LABELS[action]}에 같은 키(${key})를 쓸 수 없어요`;
         }
 
-        used.set(key, action);
+        used.set(position, action);
     }
 
     for (const name of Object.keys(LIMITS) as NumberSetting[]) {

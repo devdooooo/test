@@ -22,7 +22,7 @@ export type SceneAsk =
         previous: boolean;
         avoid: readonly Point[];
     }
-    | { action: "ask"; id: number; kind: "equip" | "lines" | "thumb" };
+    | { action: "ask"; id: number; kind: "equip" | "lines" | "thumb" | "slots" };
 
 export type SceneEvent =
     | { action: "look"; session: number; look: Look }

@@ -74,6 +74,10 @@ export async function load_templates() {
         templates[name] = decode(await readFile(url));
     }
 
+    templates.slotfont = decode(await readFile(
+        new URL("../static/reader/slotfont.pgm", import.meta.url)
+    ));
+
     return templates;
 }
 
@@ -223,6 +227,8 @@ function install_game(templates, token) {
             recovered_at: 0,
             combat_at: 0,
             tele_count: 0,
+            tele_remaining: mode === "two_tele" ? 2 : 14,
+            scroll_remaining: 28,
             history: [],
             inputs: [],
             unexpected: []
@@ -278,6 +284,58 @@ function install_game(templates, token) {
 
         draw();
         return state.trigger_at;
+    }
+
+    function draw_slots() {
+        fill(1140, 835, 130, 35, "#242424");
+
+        const center = [1156, 1201, 1246][state.slot - 1];
+
+        fill(center - 10, 848, 21, 13, "#eeeeee");
+
+        for (let i = 0; i < 8; i++) {
+            const x = 1168 + i % 4 * 76;
+            const y = 906 + Math.floor(i / 4) * 74;
+
+            fill(x - 20, y - 24, 56, 58, "#242424");
+            fill(x - 14, y - 19, 29, 25, "#957744");
+            fill(x - 8, y - 15, 14, 16, "#dbc78c");
+
+            let value = null;
+
+            if (i === 1 && state.slot === 2
+                && state.mode !== "no_number") {
+                value = state.scroll_remaining;
+            }
+
+            if (i === 6 && state.slot === 1) {
+                value = state.tele_remaining;
+            }
+
+            if (i === 7) {
+                value = 7;
+            }
+
+            if (value !== null) {
+                draw_count_digits(i, value);
+            }
+        }
+    }
+
+    function draw_count_digits(slot, value) {
+        // src/core/slots.ts의 LAST_X와 같은 자리에 slotfont.pgm 글자를 놓는다.
+        const last_x = [50, 47.6, 46, 44.3, 50, 47, 46.2, 44.2][slot];
+        const text = String(value);
+        const top = 919 + Math.floor(slot / 4) * 74;
+
+        for (let i = 0; i < text.length; i++) {
+            const digit = Number(text[text.length - 1 - i]);
+            const left = 1139 + slot % 4 * 76 + Math.round(last_x - i * 10.85);
+
+            context.drawImage(
+                pictures.slotfont, digit * 10, 0, 10, 16, left, top, 10, 16
+            );
+        }
     }
 
     function draw_zone() {
@@ -392,6 +450,7 @@ function install_game(templates, token) {
 
         draw_zone();
         draw_bars();
+        draw_slots();
 
         paste(`equip${state.equip}`, 1181, 901);
 
@@ -430,6 +489,7 @@ function install_game(templates, token) {
             at: Date.now(),
             zone: state.zone,
             stage: state.stage,
+            tab: state.slot,
             ...extra
         };
 
@@ -485,12 +545,18 @@ function install_game(templates, token) {
                 break;
 
             case "F6":
+                if (state.slot !== 2 || state.mode === "no_number") {
+                    state.unexpected.push(item);
+                    return;
+                }
+
                 if (state.mode === "missing") {
                     mark("no_scroll");
                     return;
                 }
 
-                if (state.stage === "inn") {
+                if (state.stage === "inn" && state.scroll_remaining > 0) {
+                    state.scroll_remaining--;
                     change("book", "SAFE");
                     return;
                 }
@@ -511,8 +577,14 @@ function install_game(templates, token) {
                 break;
 
             case "F11":
+                if (state.slot !== 1 || state.tele_remaining <= 0) {
+                    state.unexpected.push(item);
+                    return;
+                }
+
                 if (state.stage === "combat") {
                     state.tele_count++;
+                    state.tele_remaining--;
                     mark("tele");
                 }
 

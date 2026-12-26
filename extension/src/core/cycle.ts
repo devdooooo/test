@@ -10,6 +10,7 @@ import {
     check_turn_settings, NONE
 } from "./turn_settings.ts";
 import type { TurnAction, TurnSettings } from "./turn_settings.ts";
+import { NO_TELE, SlotFailure, TurnSlots } from "./turn_slots.ts";
 
 export interface Hands {
     press(key_name: string): Promise<void>;
@@ -31,7 +32,8 @@ export interface CycleResult {
 }
 
 type Phase = "START" | "REST" | "GO" | "ENTER" | "HUNT" | "BACK";
-type Route = "urgent" | "move" | "normal" | "town" | "portal" | "fatal" | "time" | "frozen";
+type Route = "urgent" | "move" | "normal" | "town" | "portal"
+    | "fatal" | "time" | "frozen" | "depleted" | "slot";
 
 class Finish extends Error {}
 
@@ -124,6 +126,8 @@ export class TurnCycle {
     private readonly settings: TurnSettings;
     private readonly settings_error: string | null;
     private readonly report: CycleOptions["report"];
+    private readonly slots: TurnSlots;
+    private danger_tele = false;
 
     private readonly normal = new NormalStay();
     private readonly stray = new StrayNormal();
@@ -170,10 +174,22 @@ export class TurnCycle {
         const checked = check_turn_settings(options.settings);
         this.settings = checked.settings;
         this.settings_error = checked.error;
+
+        this.slots = new TurnSlots({
+            eyes: this.eyes,
+            clock: this.clock,
+            settings: this.settings,
+            read: () => this._read(),
+            pause: (ms) => this._pause(ms),
+            key: (name) => this._key(name),
+            check: () => this._check_stop(),
+            log: (message) => this.report(message, "log")
+        });
     }
 
     stop(): void {
         this.stopped = true;
+        this.slots.reset();
     }
 
     private _now(): number {
@@ -491,6 +507,14 @@ export class TurnCycle {
                 const blocked = await this._watch_death(r);
 
                 if (!blocked) {
+                    if (!this.homing && this.guard !== null) {
+                        this.slots.observe(r);
+
+                        if (this.slots.depleted()) {
+                            throw new ReturnRequest("depleted", NO_TELE);
+                        }
+                    }
+
                     await this._watch_zone(r);
                     await this._watch_scenes(r);
                 }
@@ -612,9 +636,39 @@ export class TurnCycle {
         this._check_stop();
     }
 
-    private async _tab(): Promise<void> {
-        await this._key(this.settings.tab);
-        await this._pause(120);
+    private async _prepare_slot(
+        action: TurnAction,
+        urgent = false
+    ): Promise<void> {
+        try {
+            if (action === "scroll") {
+                await this.slots.scroll();
+            } else {
+                await this.slots.prepare(action, urgent);
+            }
+        } catch (error) {
+            if (!(error instanceof SlotFailure)) {
+                throw error;
+            }
+
+            const look = this.eyes.look();
+
+            if (!this.homing && look && look.zone !== "SAFE") {
+                throw new ReturnRequest("slot", error.message);
+            }
+
+            throw error;
+        }
+    }
+
+    private async _danger_tele(): Promise<void> {
+        this.danger_tele = true;
+
+        try {
+            await this._tele(300);
+        } finally {
+            this.danger_tele = false;
+        }
     }
 
     private async _slot(action: TurnAction, after = 0): Promise<boolean> {
@@ -624,7 +678,7 @@ export class TurnCycle {
             return false;
         }
 
-        if (action === "ats") {
+        if (action === "ats" && key === "Alt+G") {
             await this._key(key);
         } else {
             const scene_change = action === "home" || action === "inn" || action === "tele";
@@ -633,9 +687,12 @@ export class TurnCycle {
                 return false;
             }
 
-            await this._tab();
+            const urgent = (this.homing && this.skip_thumb)
+                || (action === "tele" && this.danger_tele);
 
-            const thumb = scene_change && !this.skip_thumb
+            await this._prepare_slot(action, urgent);
+
+            const thumb = scene_change && !this.skip_thumb && !urgent
                 ? await this.eyes.thumb()
                 : null;
             const r = await this._read();
@@ -651,8 +708,18 @@ export class TurnCycle {
                 this.gate.home(time);
             }
 
+            if (action === "tele" && this.slots.depleted()) {
+                throw new ReturnRequest("depleted", NO_TELE);
+            }
+
             await this.hands.press(key);
             this._check_stop();
+
+            if (action === "tele") {
+                this.slots.after_tele(
+                    this.eyes.look()?.sequence ?? r.sequence
+                );
+            }
 
             if (thumb !== null && thumb.length > 0
                 && !(action === "home" && r.zone === "SAFE")) {
@@ -696,6 +763,7 @@ export class TurnCycle {
         }
 
         if (this.equipment === null) {
+            await this._prepare_slot("set");
             this.equipment = await this._read_set();
 
             if (this.equipment === null || this.equipment === want) {
@@ -754,9 +822,6 @@ export class TurnCycle {
         this._status("열린 창 닫기");
         await this._close_start_windows();
 
-        await this._tab();
-        this.equipment = await this._read_set();
-
         await this._wait_for(3000, (r) => r.zone !== "UNKNOWN");
         const r = await this._read();
 
@@ -769,11 +834,28 @@ export class TurnCycle {
                 await this._back(false);
             }
 
+            if (this.settings.set !== NONE) {
+                await this._prepare_slot("set");
+                this.equipment = await this._read_set();
+            }
+
             return "REST";
         }
 
         if (r.zone === "NORMAL") {
             return "ENTER";
+        }
+
+        this._start_guard();
+
+        try {
+            await this.slots.field_start();
+        } catch (error) {
+            if (error instanceof SlotFailure) {
+                throw new ReturnRequest("slot", error.message);
+            }
+
+            throw error;
         }
 
         return "HUNT";
@@ -859,6 +941,24 @@ export class TurnCycle {
     }
 
     private async _go(): Promise<void> {
+        this._status("출발 전 키 자리와 주문서 확인");
+
+        try {
+            await this.slots.departure();
+        } catch (error) {
+            if (error instanceof SlotFailure) {
+                const look = this.eyes.look();
+
+                if (look && look.zone !== "SAFE") {
+                    throw new ReturnRequest("slot", error.message);
+                }
+
+                throw new Finish(error.message);
+            }
+
+            throw error;
+        }
+
         this._status("축순 이동");
         this.moving_hp = null;
         let missing = 0;
@@ -1441,12 +1541,13 @@ export class TurnCycle {
                 }
 
                 this.report(error.message, "log");
-                await this._tele(300);
+                await this._danger_tele();
             }
         }
     }
 
     private _end_guard(): void {
+        this.slots.reset();
         this.guard = null;
         this.ready = false;
         this.moving_hp = null;
@@ -1518,7 +1619,21 @@ export class TurnCycle {
             : ["home", "home"];
 
         for (const action of actions) {
-            await this._slot(action);
+            const previous = this.skip_thumb;
+
+            try {
+                this.skip_thumb ||= urgent;
+                await this._slot(action);
+            } catch (error) {
+                if (!(error instanceof SlotFailure)) {
+                    throw error;
+                }
+
+                this.report(error.message, "log");
+                continue;
+            } finally {
+                this.skip_thumb = previous;
+            }
 
             if (await this._reached_safe(timeout, urgent)) {
                 return this._leave_town();
@@ -1551,13 +1666,22 @@ export class TurnCycle {
         this.unchanged = 0;
         this.skip_thumb = true;
 
+        let sent = false;
+
         try {
             await this._slot("inn");
+            sent = true;
+        } catch (error) {
+            if (!(error instanceof SlotFailure)) {
+                throw error;
+            }
+
+            this.report(error.message, "log");
         } finally {
             this.skip_thumb = false;
         }
 
-        if (await this._reached_safe(6000, true)) {
+        if (sent && await this._reached_safe(6000, true)) {
             if (await this._leave_town()) {
                 return;
             }
@@ -1637,6 +1761,51 @@ export class TurnCycle {
         if (route === "urgent") {
             await this._back(true);
             return "REST";
+        }
+
+        if (route === "depleted") {
+            await this._back(true);
+            throw new Finish(NO_TELE);
+        }
+
+        if (route === "slot") {
+            const safe = await this._returning(async () => {
+                this.scenes = [];
+                this.unchanged = 0;
+                this.skip_thumb = true;
+
+                try {
+                    const look = await this._read();
+
+                    if (look.zone === "SAFE" && !look.town_combat) {
+                        return true;
+                    }
+
+                    for (const action of ["inn", "home"] as const) {
+                        try {
+                            await this._slot(action);
+
+                            if (await this._reached_safe(6000, true)) {
+                                return true;
+                            }
+                        } catch (error) {
+                            if (!(error instanceof SlotFailure)) {
+                                throw error;
+                            }
+
+                            this.report(error.message, "log");
+                        }
+                    }
+
+                    return false;
+                } finally {
+                    this.skip_thumb = false;
+                }
+            });
+
+            throw new Finish(safe
+                ? `${request.message}. 귀환하고 멈췄어요`
+                : `${request.message}. 귀환을 확인하지 못했어요`);
         }
 
         if (route === "frozen") {
@@ -1744,7 +1913,7 @@ export class TurnCycle {
                     }
 
                     this.report(request.message, "log");
-                    await this._tele(300);
+                    await this._danger_tele();
 
                     return {
                         phase: this.guard !== null ? "HUNT" : original_phase,

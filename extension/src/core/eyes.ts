@@ -1,4 +1,10 @@
 import type { Place } from "./place.ts";
+import type { SlotValue } from "./slots.ts";
+
+export interface SlotView {
+    tab: 1 | 2 | 3 | null;
+    slots: SlotValue[];
+}
 import type { Point } from "./ports.ts";
 
 export type Zone = "SAFE" | "NORMAL" | "COMBAT" | "UNKNOWN";
@@ -62,6 +68,7 @@ export interface Eyes {
         timeout?: number
     ): Promise<PortalView | null>;
     equip(timeout?: number): Promise<1 | 2 | null>;
+    slots(timeout?: number): Promise<SlotView>;
     lines(timeout?: number): Promise<MenuLine[]>;
     thumb(timeout?: number): Promise<Uint8Array | null>;
 }

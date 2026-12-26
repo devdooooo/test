@@ -7,6 +7,8 @@ import type {
     PortalView
 } from "../core/eyes.ts";
 import type { Point } from "../core/ports.ts";
+import type { SlotView } from "../core/eyes.ts";
+import type { SlotValue } from "../core/slots.ts";
 import type { SceneAsk } from "./protocol.ts";
 
 const REQUEST_MS = 3000;
@@ -160,6 +162,31 @@ function list<T>(
 
     for (let i = 0; i < value.length; i++) {
         if (!valid(value[i])) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+export function valid_slot_view(value: unknown): value is SlotView {
+    if (!record(value)
+        || !fields(value, ["tab", "slots"])
+        || !(value.tab === null || integer(value.tab, 1, 3))
+        || !Array.isArray(value.slots)
+        || value.slots.length !== 8) {
+        return false;
+    }
+
+    for (let i = 0; i < 8; i++) {
+        const slot: unknown = value.slots[i];
+
+        if (value.tab === null && slot !== null) {
+            return false;
+        }
+
+        if (slot !== null && slot !== "empty" && slot !== "none"
+            && !integer(slot, 0, 99999)) {
             return false;
         }
     }
@@ -393,6 +420,23 @@ export class RemoteEyes implements Eyes {
                 }
 
                 return value;
+            },
+            timeout
+        );
+    }
+
+    slots(timeout = REQUEST_MS): Promise<SlotView> {
+        return this.ask(
+            (id) => ({ action: "ask", id, kind: "slots" }),
+            (value) => {
+                if (!valid_slot_view(value)) {
+                    throw invalid();
+                }
+
+                return {
+                    tab: value.tab,
+                    slots: Array.from<SlotValue>(value.slots)
+                };
             },
             timeout
         );

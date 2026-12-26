@@ -235,6 +235,46 @@ test("축소본 크기와 화소 범위를 확인한다", async () => {
     eyes.disconnect();
 });
 
+test("탭과 F5부터 F12까지의 값을 순서대로 받는다", async () => {
+    const { eyes, sent } = make_eyes();
+
+    const pending = eyes.slots();
+    const value = {
+        tab: 2,
+        slots: ["none", 28, null, "empty", 1, "none", 14, 7]
+    };
+
+    assert.equal(sent[0]?.kind, "slots");
+
+    answer(eyes, sent[0]!.id, value);
+
+    assert.deepEqual(await pending, value);
+    eyes.disconnect();
+});
+
+test("잘못된 탭과 슬롯 범위를 거절한다", async () => {
+    const { eyes, sent } = make_eyes();
+
+    for (const value of [
+        { tab: 0, slots: Array(8).fill(null) },
+        { tab: 4, slots: Array(8).fill(null) },
+        { tab: null, slots: Array(8).fill(1) },
+        { tab: 1, slots: Array(7).fill(null) },
+        { tab: 1, slots: Array(8).fill(-1) },
+        { tab: 1, slots: Array(8).fill(100000) },
+        { tab: 1, slots: Array(8).fill(1.5) },
+        { tab: 1, slots: Array(8).fill("14") }
+    ]) {
+        const pending = eyes.slots();
+
+        answer(eyes, sent.at(-1)!.id, value);
+
+        await assert.rejects(pending, /올바르지/);
+    }
+
+    eyes.disconnect();
+});
+
 test("페이지에서 보낸 오류를 전달한다", async () => {
     const { eyes, sent } = make_eyes();
     const result = eyes.equip();

@@ -85,6 +85,68 @@ test("잘못된 입력값을 기본값으로 바꿔 사냥을 시작하지 않�
     }
 });
 
+test("예전 공통 탭은 새 탭 설정이 없을 때 이어 쓴다", () => {
+    const result = read_hunt_settings({
+        tab: "F2",
+        scroll_tab: "F3"
+    });
+
+    assert.equal(result.error, null);
+    assert.equal(result.settings.scroll_tab, "F3");
+    assert.equal(result.settings.tele_tab, "F2");
+    assert.equal(result.settings.home_tab, "F2");
+    assert.equal(result.settings.inn_tab, "F2");
+    assert.equal(result.settings.set_tab, "F2");
+    assert.equal(result.settings.medi_tab, "F2");
+    assert.equal(result.settings.ats_tab, "F2");
+    assert.equal(Object.hasOwn(result.settings, "tab"), false);
+});
+
+test("다른 탭에는 같은 키를 지정할 수 있다", () => {
+    const result = validate_hunt_settings({
+        ...DEFAULT_TURN_SETTINGS,
+        scroll: "F6",
+        scroll_tab: "F2",
+        home: "F6",
+        home_tab: "F1"
+    });
+
+    assert.equal(result.error, null);
+});
+
+test("같은 탭의 같은 키는 거절한다", () => {
+    const result = validate_hunt_settings({
+        ...DEFAULT_TURN_SETTINGS,
+        scroll: "F6",
+        scroll_tab: "F2",
+        home: "F6",
+        home_tab: "F2"
+    });
+
+    assert.match(result.error ?? "", /같은 키/);
+});
+
+test("ATS에 슬롯 키를 배정하면 해당 탭의 중복을 검사한다", () => {
+    const result = validate_hunt_settings({
+        ...DEFAULT_TURN_SETTINGS,
+        ats: "F6",
+        ats_tab: "F1"
+    });
+
+    assert.match(result.error ?? "", /같은 키/);
+});
+
+test("F1부터 F3까지는 슬롯 키로 사용할 수 없다", () => {
+    for (const key of ["F1", "F2", "F3", "F4", "Alt+G"]) {
+        const result = validate_hunt_settings({
+            ...DEFAULT_TURN_SETTINGS,
+            scroll: key
+        });
+
+        assert.notEqual(result.error, null);
+    }
+});
+
 test("설정 읽기는 원본을 바꾸지 않는다", () => {
     const raw = Object.freeze({
         ...DEFAULT_TURN_SETTINGS,

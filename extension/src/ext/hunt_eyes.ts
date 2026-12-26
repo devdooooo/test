@@ -7,6 +7,7 @@ import type {
     PortalView
 } from "../core/eyes.ts";
 import type { Clock, Point } from "../core/ports.ts";
+import type { SlotView } from "../core/eyes.ts";
 import { BLOCK, InputBlocked } from "../core/guard.ts";
 
 export const ASK_TOTAL_MS = 5000;
@@ -116,6 +117,13 @@ export class HuntEyes implements Eyes {
         return this.ask((timeout) =>
             this.eyes.portal(previous, avoid, timeout)
         );
+    }
+
+    slots(timeout = 1000): Promise<SlotView> {
+        this.check();
+
+        // 탭 확인의 제한 시간은 사이클이 관리한다.
+        return this.eyes.slots(timeout);
     }
 
     equip(): Promise<1 | 2 | null> {
