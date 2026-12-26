@@ -23,6 +23,7 @@ import kotlin.math.abs
  */
 class Hunter(svc: TapService) : HunterBase(svc) {
     override val safeZeroMs get() = 30_000L
+    override val stopOnBiusFailures = true
     override val dialogTpls = super.dialogTpls + "SHADOW_HDR"
     override fun noteQty(failed: Boolean, msg: String) = DLog.i("  $msg" + if (failed) " → 이 물건만 취소하고 다시" else "")
     override fun noteBuy(msg: String) = DLog.i("  $msg")
@@ -964,8 +965,11 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             if (!openBius("주문서 구매")) { noteFail("주문서 구매 실패 · 비우스 이동 실패 → 이번 구매 건너뜀"); closeWindows() }
             else {
                 nearBius = true
-                buyAllAtBius(items)
-                nearBius = false
+                try {
+                    buyAllAtBius(items)
+                } finally {
+                    nearBius = false
+                }
                 closeWindows()
             }
         }

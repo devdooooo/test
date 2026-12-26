@@ -47,6 +47,16 @@ abstract class HunterBase(protected val svc: TapService) {
     protected fun realNow() = SystemClock.uptimeMillis()
 
     protected val normalStay = NormalStay()
+    protected val buyNormalGuard = BuyNormalGuard(
+        clock = { SystemClock.elapsedRealtime() },
+        resetNormal = {
+            normalStay.reset()
+            strayNormal.reset()
+        }
+    )
+    protected open val stopOnBiusFailures = false
+    private val biusFailures = BiusFailures()
+    private var townReturn: LeftNormal? = null
     protected val check = RoundCheck()
     private var debugActive = false
     private var debugRecording = false
@@ -608,12 +618,16 @@ abstract class HunterBase(protected val svc: TapService) {
                 normalUsedInn = false
                 if (!normalHome(0)) return null
                 townHomeAt = now()
-                return LeftNormal(reachedSafe(), "마을 안 컴뱃존이라 귀환을 한 번 더 눌렀어요")
+                return LeftNormal(reachedSafe(), "마을 안 컴뱃존이라 귀환을 한 번 더 눌렀어요").also {
+                    townReturn = it
+                }
             } finally {
                 townStay.reset()
                 normalBusy = false
             }
         }
+        // 마을 안 전투존은 위에서 계속 확인함
+        if (buyNormalGuard.active()) return null
         if (t < normalRetryAt) return null
         val reading = CaptureService.reading
         var stray = strayNormal.feed(reading, t)
@@ -1506,8 +1520,8 @@ abstract class HunterBase(protected val svc: TapService) {
     /** 개수 칸에서 누를 자리: 칸 가운데('0')에서 오른쪽으로 기준 화면 [off]px (▲ 버튼은 22px 오른쪽, +10은 ▲가 눌림) */
     protected fun qtyTapX(cx: Float, rowH: Float, tplH: Float, off: Float = 4f) = cx + off * (rowH / tplH)
 
-    /** 이번에 시도할 순서: 마지막으로 맞게 들어간 방식부터 */
-    protected fun qtyModeOrder(): List<Int> = (listOf(p.qtyMode) + QTY_MODES.indices).filter { it in QTY_MODES.indices }.distinct()
+    /** 마지막으로 맞게 들어간 방식부터 */
+    protected fun qtyModeOrder(): List<Int> = qtyOrder(p.qtyMode, 10)
 
     /**
      * 개수 칸을 눌러서 퍼플 키보드(입력칸)를 엶. '0' 오른쪽 끝을 누르고, 안 열리면 조금씩 왼쪽을 다시 누름.
@@ -1547,7 +1561,7 @@ abstract class HunterBase(protected val svc: TapService) {
         } else if (!svc.inputText(full)) return false
         // 입력칸에 글자가 보이면 바로 (예전 0.3초 고정, 안 보이면 그만큼 기다림)
         val shown = now() + 300
-        do pause(60) while (now() < shown && svc.editField()?.text?.toString()?.endsWith(text.takeLast(1)) != true)
+        do pause(60) while (now() < shown && svc.editField()?.text?.toString()?.endsWith(full.takeLast(1)) != true)
         if (mode == 4) { if (!svc.submitByButton()) svc.submitText() } else svc.submitText()
         return true
     }
@@ -1593,6 +1607,7 @@ abstract class HunterBase(protected val svc: TapService) {
     /** 살 물건: 채울 개수([keep], null = 정해진 만큼만) · 지금 개수 · 살 개수. [tab]·[slot] = 산 뒤 개수를 다시 읽을 퀵슬롯 자리 (slot null = 확인 안 함) */
     protected class BiusItem(val keep: Int?, val goods: Goods, val have: Int?, val need: Int, val tab: Int = 1, val slot: Int? = null) {
         val modes = QtyTry()
+        var actual = 0
         /** Buy 를 눌렀음 → 다시 사지 않고, 퀵슬롯 개수로 확인함 */
         var pressed = false
     }
@@ -1694,8 +1709,22 @@ abstract class HunterBase(protected val svc: TapService) {
         return false
     }
 
-    /** 다음에 쓸 개수 입력 방식 (qtyModeOrder 순서) — 창을 다시 열어도 이어서 씀. [last] = 앞에서 틀리게 들어간 개수 */
-    protected class QtyTry { var modeIdx = 0; var last: Int? = null }
+    /** 창을 다시 열어도 이미 틀린 방식과 개수를 기억 */
+    protected class QtyTry {
+        val tried = mutableSetOf<Int>()
+        var last: Int? = null
+        var tenfold = false
+        var actual = 0
+        var acceptedMode: Int? = null
+
+        fun reset() {
+            tried.clear()
+            last = null
+            tenfold = false
+            actual = 0
+            acceptedMode = null
+        }
+    }
 
     /** 구매 목록의 개수 칸: 칸 가운데와 줄 크기. 누르면서 목록이 넘어가면 자리가 바뀜 */
     protected class QtyBox(var x: Float, var y: Float, val rowH: Float, val tplH: Float)
@@ -1706,29 +1735,61 @@ abstract class HunterBase(protected val svc: TapService) {
      * [opened] = 입력칸이 열린 뒤 줄 자리 확인 (false = 그만). [trustCell] = Total 로 확인이 안 되면 칸 숫자를 믿음.
      * [partial] = 개인 상점: 파는 사람이 가진 것이 모자라면 그만큼만 (qtyAccepted)
      */
-    protected suspend fun fillQty(label: String, want: Int, box: QtyBox, price: Int?, tries: QtyTry, trustCell: Boolean = false, partial: Boolean = false, opened: suspend () -> Boolean = { true }): QtyRead? {
-        val modes = qtyModeOrder().filter { m -> m != 2 || (want >= 10 && want % 10 == 0) }
-        val mode = modes[tries.modeIdx % modes.size]
+    protected suspend fun fillQty(
+        label: String,
+        want: Int,
+        box: QtyBox,
+        price: Int?,
+        tries: QtyTry,
+        trustCell: Boolean = false,
+        partial: Boolean = false,
+        max: Int = BIUS_MAX,
+        opened: suspend () -> Boolean = { true }
+    ): QtyRead? {
+        val mode = qtyOrder(p.qtyMode, want, max, partial, tries.tenfold, tries.tried)
+            .firstOrNull() ?: return null
+        val target = qtyTarget(want, mode, max, partial) ?: return null
+        tries.actual = 0
+        tries.acceptedMode = null
+        if (target != want) {
+            DLog.i("  $label ${want}개 → 방식 $mode · ${target}개 입력")
+        }
+        buyNormalGuard.begin()
         var sent = false
         if (openQty(box.x, box.y, box.rowH, box.tplH)) {
             if (!opened()) return null
-            sent = typeWith(want.toString(), mode)
+            sent = typeWith(target.toString(), mode)
         }
         // 화면으로 확인되면 키보드를 기다리거나 뒤로 가기를 누르지 않음
-        val quick = sent && quickCount(box.x, box.y, price, want, label)
+        val quick = sent && quickCount(box.x, box.y, price, target, label)
         if (sent && !quick) keyboardGone()
         if (!quick && svc.editField() != null) { svc.hideKeyboard(); pause(400) }
         if (!sent) return null
-        val r = if (quick) QtyRead(want, true) else readCount(box.x, box.y, price, want, label, trustCell)
-        if (r.n == want && p.qtyMode != mode) { p.qtyMode = mode; tries.modeIdx = 0; noteQty(false, "개수 입력 방식 변경: ${QTY_MODES[mode]}") }
-        if (qtyAccepted(want, r.n, tries.last, partial)) return r
-        DLog.shot("qty_wrong", force = true)
-        // 입력 방식 탓(틀린 숫자)일 때만 다음엔 다른 방식 — 못 읽은 건 방식 탓이 아님
-        if (r.n != null) {
-            tries.last = r.n; tries.modeIdx++
-            // 세 번 다 틀렸으면 다음에 살 때는 아직 안 해 본 방식부터
-            if (tries.modeIdx == BUY_TRIES) p.qtyMode = modes[tries.modeIdx % modes.size]
+        val r = if (quick) QtyRead(target, true)
+            else readCount(box.x, box.y, price, target, label, trustCell)
+        if (qtyAccepted(target, r.n, tries.last, partial)) {
+            tries.actual = r.n ?: return null
+            tries.acceptedMode = mode
+            if (r.n == target && p.qtyMode != mode) {
+                p.qtyMode = mode
+                noteQty(false, "개수 입력 방식 변경: ${QTY_MODES[mode]}")
+            }
+            return r
         }
+        // 못 읽은 값은 입력 방식이 틀렸다는 근거가 아님
+        if (r.n != null) {
+            tries.last = r.n
+            tries.tried += mode
+            if (qtyTenfold(mode, target, r.n) && 2 !in tries.tried) {
+                tries.tenfold = true
+                p.qtyMode = 2
+                noteQty(false, "개수가 10배로 들어감 → 0 앞 커서 방식으로 변경")
+            } else if (mode == 2 || tries.tried.size >= BUY_TRIES) {
+                val next = qtyOrder(p.qtyMode, want, max, partial, tries.tenfold, tries.tried)
+                next.firstOrNull()?.let { p.qtyMode = it }
+            }
+        }
+        DLog.shot("qty_wrong", force = true)
         return null
     }
 
@@ -1787,11 +1848,18 @@ abstract class HunterBase(protected val svc: TapService) {
         var tries = QtyTry(); var want = need; var n = 0; var topUp = false
         while (n < BUY_TRIES) {
             n++
-            if (buy(want, tries) == Bought.RETRY) {
-                noteFail("$label 구매 실패 $n/$BUY_TRIES → ${if (n < BUY_TRIES) "다시 시도" else "구매 안 함"}", cropBuyList())
-                if (svc.editField() != null) { svc.hideKeyboard(); pause(500) }
-                closeBuyList(); continue
+            val result = buyNormalGuard.during {
+                val bought = buy(want, tries)
+                if (bought == Bought.RETRY) {
+                    noteFail("$label 구매 실패 $n/$BUY_TRIES → ${if (n < BUY_TRIES) "다시 시도" else "구매 안 함"}", cropBuyList())
+                    if (svc.editField() != null) { svc.hideKeyboard(); pause(500) }
+                    closeBuyList()
+                } else if (bought == Bought.UNSURE || find("BUY_BTN") != null) {
+                    closeBuyList()
+                }
+                bought
             }
+            if (result == Bought.RETRY) continue
             if (read == null) {
                 mark(Func.BUY, null, "$label · 개수 확인 못 함")
                 return true
@@ -1810,6 +1878,10 @@ abstract class HunterBase(protected val svc: TapService) {
                 mark(Func.BUY, false, "$label ${cur}개 / 목표 ${keep}개")
                 return true
             }
+            if (tries.acceptedMode == 2 && keep - cur < 10) {
+                DLog.i("  $label ${cur}개 · 10개 미만 부족 → 추가 구매 안 함")
+                return true
+            }
             DLog.i("  $label ${cur}개 < ${keep}개 → 모자란 ${keep - cur}개만 한 번 더")
             closeBuyList()
             topUp = true; want = keep - cur; tries = QtyTry(); n = BUY_TRIES - 1
@@ -1824,7 +1896,7 @@ abstract class HunterBase(protected val svc: TapService) {
         val k = row.h / 30f
         val box = QtyBox(row.left + 334 * k, row.top + 58 * k, row.h, 30f)
         val price = readPrice(box.x, box.y)
-        val q = fillQty("축순", want, box, price, tries, trustCell = true, partial = true) ?: return Bought.RETRY
+        val q = fillQty("축순", want, box, price, tries, trustCell = true, partial = true, max = 9999) ?: return Bought.RETRY
         setStatus("축순 구매 · ${q.n}개")
         if (!tapTpl("BUY_BTN", 3000, 0)) return Bought.RETRY   // Buy는 다시 누르면 두 번 살 수 있어서 한 번만
         if (!waitTpl("BUY_OK", 6000)) { DLog.i("  '구매에 성공하였습니다'가 안 보임"); DLog.shot("buy_nook"); return Bought.UNSURE }
@@ -1866,7 +1938,9 @@ abstract class HunterBase(protected val svc: TapService) {
             true
         }
         // 줄이 움직였는데 Total 로 확인하지 못했으면 다른 줄에 들어갔을 수도 있음 → 사지 않음
-        return if (ok != null && (ok.byTotal || !moved)) RowRes.OK else RowRes.BAD
+        if (ok == null || (!ok.byTotal && moved)) return RowRes.BAD
+        it.actual = ok.n ?: return RowRes.BAD
+        return RowRes.OK
     }
 
     /**
@@ -1899,6 +1973,9 @@ abstract class HunterBase(protected val svc: TapService) {
         for (it in check) {
             val cur = afterBuy(it.goods.label, got.getValue(it))
             val failed = failedItems.any { item -> item === it }
+            if (failed && cur != null && it.have != null && cur > it.have) {
+                recordBiusSuccess(it.goods.label)
+            }
             if (cur == null) {
                 if (!failed) mark(Func.BUY, null, "${it.goods.label} · 개수 확인 못 함")
                 continue
@@ -1932,30 +2009,82 @@ abstract class HunterBase(protected val svc: TapService) {
     /** 마지막으로 개수를 못 맞췄을 때의 구매 목록 */
     private var buyCrop: List<android.graphics.Bitmap> = emptyList()
 
-    /** 물건 하나 사기. 개수가 확인될 때만 Buy, 틀리면 창을 닫고 처음부터 다시 (최대 3번) */
+    /** 세 번째 실패에서만 멈춤. 구매 목록은 부른 쪽에서 먼저 닫음 */
+    protected fun recordBiusFailure(name: String) {
+        if (!stopOnBiusFailures) return
+        val msg = biusFailures.failed(name) ?: return
+        throw Stop(msg, fatal = true)
+    }
+
+    protected fun recordBiusSuccess(name: String) {
+        if (stopOnBiusFailures) biusFailures.success(name)
+    }
+
+    /** 한 물건의 세 번 시도를 실패 한 번으로 셈 */
     private suspend fun buyAtBius(it: BiusItem): Boolean {
         val name = it.goods.label
+        val ok = try {
+            tryBiusItem(it)
+        } catch (e: LeftNormal) {
+            // 마을 안 전투존 귀환과 이미 누른 Buy는 제외
+            if (!it.pressed && e !== townReturn && !e.stop) {
+                recordBiusFailure(name)
+            }
+            throw e
+        }
+        if (ok) {
+            recordBiusSuccess(name)
+        } else if (!it.pressed) {
+            recordBiusFailure(name)
+        }
+        return ok
+    }
+
+    /** 물건 하나 사기. 개수가 확인될 때만 Buy, 틀리면 창을 닫고 처음부터 다시 (최대 3번) */
+    private suspend fun tryBiusItem(it: BiusItem): Boolean {
+        val name = it.goods.label
         for (n in 1..BUY_TRIES) {
-            if (!openBiusTalk()) continue
+            if (!openBiusTalk()) {
+                if (n == BUY_TRIES) closeWindows()
+                continue
+            }
             setStatus("비우스 구매 · $name ($n/$BUY_TRIES)")
             if (waitHit("BIUS_BUY", 3000) == null) { closeWindows(); continue }
             if (!actUntil("비우스 구매 목록", 4000, act = { tapTpl("BIUS_BUY", 1500, 0) }, ok = { find("ARROW_BUY_OK") != null })) {
                 DLog.i("  비우스 구매 목록 안 열림"); DLog.shot("bius_nolist"); closeWindows(); continue
             }
-            when (enterBiusRow(it)) {
-                RowRes.OK -> {}
-                RowRes.NOROW -> { closeBuyList(); return false }
-                RowRes.BAD -> { DLog.i("  $name 개수가 안 맞음 → 사지 않고 창을 닫고 처음부터 ($n/$BUY_TRIES)"); buyCrop = cropBuyList(); closeBuyList(); continue }
+            try {
+                when (enterBiusRow(it)) {
+                    RowRes.OK -> {}
+                    RowRes.NOROW -> { closeBuyList(); return false }
+                    RowRes.BAD -> {
+                        DLog.i("  $name 개수가 안 맞음 → 사지 않고 창을 닫고 처음부터 ($n/$BUY_TRIES)")
+                        buyCrop = cropBuyList()
+                        closeBuyList()
+                        continue
+                    }
+                }
+                setStatus("비우스 구매 · $name ${it.actual}개")
+                if (!tapTpl("ARROW_BUY_OK", 2000, 0)) {
+                    DLog.i("  구매 버튼이 안 보임 (목록이 닫힘?) → 다시")
+                    closeBuyList()
+                    continue
+                }
+                // Buy 를 눌렀으면 다시 사지 않음
+                it.pressed = true
+                val end = now() + 3000
+                while (now() < end && find("ARROW_BUY_OK") != null) pause(200)
+                if (find("ARROW_BUY_OK") != null) {
+                    DLog.i("  $name Buy를 눌렀는데 구매 목록이 안 닫힘")
+                    DLog.shot("bius_noclose")
+                    closeBuyList()
+                    return false
+                }
+                noteBuy("$name ${it.actual}개 구매" + if (it.keep == null) "" else " (${it.have?.let { h -> "${h}개 → " } ?: ""}목표 ${it.keep}개)")
+                return true
+            } finally {
+                buyNormalGuard.end()
             }
-            setStatus("비우스 구매 · $name ${it.need}개")
-            if (!tapTpl("ARROW_BUY_OK", 2000, 0)) { DLog.i("  구매 버튼이 안 보임 (목록이 닫힘?) → 다시"); closeBuyList(); continue }
-            // Buy 를 눌렀으면 다시 사지 않음 (두 번 사는 것 방지)
-            it.pressed = true
-            val end = now() + 3000
-            while (now() < end && find("ARROW_BUY_OK") != null) pause(200)
-            if (find("ARROW_BUY_OK") != null) { DLog.i("  $name Buy를 눌렀는데 구매 목록이 안 닫힘"); DLog.shot("bius_noclose"); closeBuyList(); return false }
-            noteBuy("$name ${it.need}개 구매" + if (it.keep == null) "" else " (${it.have?.let { h -> "${h}개 → " } ?: ""}${it.keep}개까지)")
-            return true
         }
         return false
     }

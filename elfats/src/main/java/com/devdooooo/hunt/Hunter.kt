@@ -2211,10 +2211,20 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             var unsure = false
             while (left >= per && fails < BUY_TRIES && buys < 10) {
                 val units = (left / per).coerceAtMost(maxUnits)
-                when (buyArrowOnce(rowName, label, units, fails, modes)) {
+                val result = buyNormalGuard.during {
+                    buyArrowOnce(rowName, label, units, fails, modes, maxUnits)
+                }
+                when (result) {
                     Bought.RETRY -> { fails++; continue }
                     Bought.UNSURE -> { unsure = true; break }
-                    Bought.OK -> { fails = 0; modes.last = null; buys++; boughtUnits += units; left -= units * per }
+                    Bought.OK -> {
+                        val actual = modes.actual
+                        fails = 0
+                        buys++
+                        boughtUnits += actual
+                        left -= actual * per
+                        modes.reset()
+                    }
                 }
             }
             if (checked) { arrowKnown = null; break }
@@ -2235,7 +2245,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     }
 
     /** 시반 구매 목록에서 화살 [units]개 한 번 사기. 시반 대화창이 없으면 두루마리로 하이네에 감 */
-    private suspend fun buyArrowOnce(rowName: String, label: String, units: Int, tries: Int, modes: QtyTry): Bought {
+    private suspend fun buyArrowOnce(rowName: String, label: String, units: Int, tries: Int, modes: QtyTry, maxUnits: Int): Bought {
         setStatus("화살 구매 · 하이네 시반 (${tries + 1}/$BUY_TRIES)")
         if (find("ARROW_TITLE") == null) {
             // 이미 하이네면 시반만 다시 누름, 아니면 말하는 두루마리로
@@ -2275,10 +2285,11 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         setStatus("화살 구매 · $label ${units}개 입력")
         val qx = row.left + 262 * k; val qy = row.top + 49 * k
         // 비우스와 같은 방식: Total 로 확인하고, 틀리면 창을 닫고 처음부터 다시
-        if (fillQty(label, units, QtyBox(qx, qy, row.h, 25f), readPrice(qx, qy), modes, trustCell = true) == null) {
+        val q = fillQty(label, units, QtyBox(qx, qy, row.h, 25f), readPrice(qx, qy), modes, trustCell = true, max = maxUnits)
+        if (q == null) {
             noteFail("$label ${units}개 입력이 안 맞음 → 사지 않고 다시 시도 (${tries + 1}/$BUY_TRIES)", cropBuyList()); closeBuyList(); return Bought.RETRY
         }
-        setStatus("화살 구매")
+        setStatus("화살 구매 · $label ${q.n}개")
         // Buy 뒤에는 아래에서 목록이 닫히는지 확인 (예전: 0.5초 + 1.2초 고정)
         if (!tapTpl("ARROW_BUY_OK", 2000, 0)) { closeWindows(); return Bought.RETRY }
         val end = now() + 3000
