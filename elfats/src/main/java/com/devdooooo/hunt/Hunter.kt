@@ -510,14 +510,27 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             else -> r
         }
 
-    /**
-     * 물건 개수 읽기 (모든 물건 같은 방식): 그 물건의 퀵슬롯 탭으로 바꿔서 칸 숫자를 읽고 → F1 탭으로 돌아옴
-     */
-    private suspend fun readStock(st: Stock): SlotNum.Range {
+    /** 물건 개수 읽기: 그 물건의 퀵슬롯 탭으로 바꿔서 칸 숫자를 읽고 → F1 탭으로 돌아옴 */
+    private suspend fun readStock(st: Stock): SlotNum.Range =
+        readStockTab(st) { k, what -> readSlotRange(k, what) }
+
+    /** 사냥 중 화살만 쏘면서 줄어드는 개수를 인정함 */
+    private suspend fun readArrow(): SlotNum.Range =
+        readStockTab(Stock.ARROW) { k, what ->
+            val end = now() + 5000
+            while ((CaptureService.reading?.hp ?: 0) <= 0 && now() < end) pause(250)
+            CaptureService.wantAt = realNow(); pause(300)
+            val seen = ArrayList<String>()
+            val r = settleArrow(4, 500, { ms -> CaptureService.wantAt = realNow(); pause(ms) }) { readSlotOnce(k).also { seen += it.toString() } }
+            DLog.i("  $what 개수 (F$k): $r (읽은 값 ${seen.joinToString(", ")})")
+            r
+        }
+
+    private suspend fun readStockTab(st: Stock, read: suspend (Int, String) -> SlotNum.Range): SlotNum.Range {
         val pr = p
         val tab = pr.stTab(st); val slot = pr.stSlot(st)
         val check = openTabSure(tab)
-        val r = checkedSlot(check, readSlotRange(slot, "${st.label} · F$tab 탭"))
+        val r = checkedSlot(check, read(slot, "${st.label} · F$tab 탭"))
         // 애매하면 탭을 되돌리기 전에 못 읽은 숫자를 남겨 둠
         unreadCrop = if (r.exact == null) listOfNotNull(Vision.cropSlots()) else emptyList()
         tabReset()
@@ -1733,6 +1746,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val soulHeal = SoulHeal((if (useGheal) pr.soulGhealSec else pr.soulHealSec) * 1000L, (pr.soulMinHp - 15).coerceAtLeast(10), if (useGheal) 1 else 2)
         var lastFullDebuff = 0L; Debuff.reset()
         var lastArrowRead = 0L; var lowArrow = 0; var arrows = -1
+        val arrowPace = ArrowPace()
+        var arrowGap = 30_000L
         // 화살이 N초 동안 안 줄면(때릴 게 없음) 텔레포트 — 화살이 F1 탭에 있을 때만 (탭을 안 바꾸고 1초마다 읽음)
         fun idleMs() = pr.arrowIdleSec.coerceIn(0, 120) * 1000L
         fun arrowFast() = pr.stTab(Stock.ARROW) == 1 &&
@@ -1836,16 +1851,21 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             }
             // 화살 개수: 3초마다 읽어서 2번 연속 기준 이하면 보충하러. ATS가 꺼져 보이면 화살이 주는지 보려고 늘 1초마다
             val arrowNow = arrowFast() || (arrowTab1 && !r.ats)
-            if ((pr.arrowMin > 0 || arrowNow) && now() - lastArrowRead >= (if (arrowNow) 1000L else 30_000L)) {
+            if ((pr.arrowMin > 0 || arrowNow) && now() - lastArrowRead >= (if (arrowNow) 1000L else arrowGap)) {
                 lastArrowRead = now()
-                val raw = if (arrowTab1) readSlotOnce(pr.stSlot(Stock.ARROW)) else readStock(Stock.ARROW).let { a -> if (a.empty) SlotNum.ZERO else a.exact?.let { n -> SlotNum("$n") } ?: SlotNum.NONE }
-                val n = arrowTrack.feed(raw, pr.arrowMin, now())
+                val raw = if (arrowTab1) readSlotOnce(pr.stSlot(Stock.ARROW)) else arrowNum(readArrow())
+                val at = now()
+                val n = arrowTrack.feed(raw, pr.arrowMin, at)
+                if (!arrowTab1) {
+                    lastArrowRead = at
+                    arrowGap = if (arrowTrack.doubt) 30_000L else arrowPace.next(n, at, pr.arrowMin)
+                }
                 if (arrowTrack.doubt) {
                     // 갑자기 크게 바뀌었거나 못 읽음 → 귀환하지 않고 3초 뒤 다시 읽음
                     arrowDoubts++
                     if (arrowTab1 && arrowDoubts < 10) openTab(1)   // 다른 탭이 열려 있어서 다른 물건을 읽었을 수 있음
                     DLog.i("  화살 개수가 이상함: $raw (직전 ${if (arrows >= 0) arrows else "?"}) → 다시 읽기 $arrowDoubts")
-                    if (!arrowNow && arrowDoubts < 10) lastArrowRead = now() - 27_000L
+                    if (!arrowNow && arrowDoubts < 10) arrowGap = 3000L
                     if (arrowDoubts == 10) EventLog.add(svc, EventLog.Kind.FAIL, "화살 숫자를 계속 못 읽음 ($raw) · 사냥은 계속", listOfNotNull(Vision.cropSlots()))
                 } else arrowDoubts = 0
                 arrowSeen = n != null
@@ -1855,7 +1875,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     arrows = n
                     if (pr.arrowMin > 0 && n <= pr.arrowMin) {
                         if (++lowArrow >= 2) { backReason = "화살 ${n}개 (기준 ${pr.arrowMin})"; setStatus("화살 부족 → 보충"); return }
-                        lastArrowRead = minOf(lastArrowRead, now() - 27_000L)   // 3초 뒤 한 번 더 확인
+                        if (!arrowTab1) arrowGap = 3000L   // 3초 뒤 한 번 더 확인
                     } else lowArrow = 0
                 }
             }
@@ -1942,7 +1962,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 if (atsOffSince == 0L) atsOffSince = now()
                 else if (now() - atsOffSince > 6000) {
                     // 화살이 F1 탭이 아니면 여기서 3초 간격으로 두 번 읽어 비교
-                    val shooting = !arrowTab1 && readStock(Stock.ARROW).exact?.let { a -> pause(3000); readStock(Stock.ARROW).exact?.let { b -> a - b in 1..100 } } == true
+                    val shooting = !arrowTab1 && readArrow().exact?.let { a -> pause(3000); readArrow().exact?.let { b -> a - b in 1..100 } } == true
                     if (shooting) DLog.i("  ATS 꺼져 보이지만 화살이 줄고 있음 → 사냥 계속")
                     else if (p.troubleResume) {
                         if (!waitFor(1200) { it.ats }) throw Trouble("사냥 중 ATS가 꺼졌어요")
