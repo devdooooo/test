@@ -56,7 +56,6 @@ object App : AppSpec {
             add(profSwitch(Prefs::debuffOn, "디버프 감지"))
             add(profSwitch(Prefs::dmgOn, "무기 손상 확인"))
             add(profSwitch(Prefs::townOn, "마을 정리"))
-            add(profSwitch(Prefs::silverArrow, "은 화살"))
             add(profNum(Prefs::arrowMin, "귀환 화살", 0..99999, "발"))
             add(profNum(Prefs::arrowIdleSec, "화살 멈추면 텔레포트", 0..120, "초"))
             add(profNum(Prefs::huntMaxMin, "최대 사냥 시간", 0..600, "분"))

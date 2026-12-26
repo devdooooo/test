@@ -361,8 +361,6 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
     // ---- 마을 정리 (판매·구매) — 기능만, 좌표는 추후 고도화 ----
     var townOn: Boolean get() = b("townOn", true); set(v) = pb("townOn", v)
     var buyArrowCnt: Int get() = i("buyArrowCnt", 999); set(v) = pi("buyArrowCnt", v)
-    /** 은 화살 (끄면 그냥 화살) */
-    var silverArrow: Boolean get() = b("silverArrow", true); set(v) = pb("silverArrow", v)
     var buyWaferCnt: Int get() = i("buyWaferCnt", 10); set(v) = pi("buyWaferCnt", v)
     var buyRedCnt: Int get() = i("buyRedCnt", 50); set(v) = pi("buyRedCnt", v)
     var redKeep: Int get() = i("redKeep", 100); set(v) = pi("redKeep", v)

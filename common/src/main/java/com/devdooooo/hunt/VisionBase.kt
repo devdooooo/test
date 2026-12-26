@@ -1017,7 +1017,7 @@ abstract class VisionBase {
         for (n in listOf("BIUS_BUY", "SELL_BTN", "ARROW_BUY_BTN")) put(n, Wide(0.85))
         for (n in listOf("ARROW_BUY_OK", "SELL_OK")) put(n, Wide(0.84))
         // 구매 목록 줄: 산 물건은 값·개수로 한 번 더 확인함. 판매 줄(SELL_ROW)은 잘못 팔면 되돌릴 수 없어 넣지 않음
-        for (n in listOf("ROW_TP", "ROW_CRET", "ROW_ARROW", "ROW_SILVER")) put(n, Wide(0.90))
+        for (n in listOf("ROW_TP", "ROW_CRET", "ROW_SILVER")) put(n, Wide(0.90))
         for (n in listOf("ROW_RED", "ROW_RET", "ROW_WHET")) put(n, Wide(0.93))
     }
     private val WIDE_GAP = 0.08

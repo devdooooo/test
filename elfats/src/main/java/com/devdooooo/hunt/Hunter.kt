@@ -2259,7 +2259,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     }
 
     /**
-     * 화살 구매: 말하는 두루마리 › [하이네] 무기 방어구 상인 → 시반 → Buy → (은)화살 줄 개수칸 → 개수 입력 → Buy
+     * 은 화살 구매: 말하는 두루마리 › [하이네] 무기 방어구 상인 → 시반 → Buy → 은 화살 줄 개수칸 → 개수 입력 → Buy
      * 개수 1 = 화살 5발, 한 번에 최대 999개(4,995발) → 모자란 만큼 나눠서 삼 (예: 0발 · 10,000발까지 → 999개 → 999개 → 2개).
      * 다 산 뒤 개수를 다시 읽어 모자란 만큼만 한 번 더. 개수가 틀리면 창을 닫고 처음부터, 3번까지
      */
@@ -2270,10 +2270,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val maxUnits = pr.arrowMaxUnits.coerceIn(1, 9999)
         // 정확히 모르면 가장 많을 때 기준으로 (채울 개수를 넘겨 사지 않게)
         var left = keep - have.hi
-        if (left < per) { DLog.i("  화살 ${have}발 (${keep}발까지) → 안 삼"); return true }
-        val rowName = if (pr.silverArrow) "ROW_SILVER" else "ROW_ARROW"
-        val label = if (pr.silverArrow) "은 화살" else "화살"
-        EventLog.add(svc, EventLog.Kind.INFO, "$label ${have}발 → ${keep}발까지: ${left}발 사러 (개수 1 = ${per}발)")
+        if (left < per) { DLog.i("  은 화살 ${have}발 (${keep}발까지) → 안 삼"); return true }
+        EventLog.add(svc, EventLog.Kind.INFO, "은 화살 ${have}발 → ${keep}발까지: ${left}발 사러 (개수 1 = ${per}발)")
         var fails = 0; var buys = 0; var boughtUnits = 0; var checked = false
         val modes = QtyTry()
         while (true) {
@@ -2281,7 +2279,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             while (left >= per && fails < BUY_TRIES && buys < 10) {
                 val units = (left / per).coerceAtMost(maxUnits)
                 val result = buyNormalGuard.during {
-                    buyArrowOnce(rowName, label, units, fails, modes, maxUnits)
+                    buyArrowOnce(units, fails, modes, maxUnits)
                 }
                 when (result) {
                     Bought.RETRY -> { fails++; continue }
@@ -2305,17 +2303,17 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             if (cur == null) { left = 0; break }
             left = keep - cur
             if (left < per || fails >= BUY_TRIES) break
-            DLog.i("  $label ${cur}발 < ${keep}발 → 모자란 ${left}발만 한 번 더")
+            DLog.i("  은 화살 ${cur}발 < ${keep}발 → 모자란 ${left}발만 한 번 더")
         }
         closeWindows()
-        if (buys > 0) EventLog.add(svc, EventLog.Kind.BUY, "$label ${boughtUnits}개(${boughtUnits * per}발) 구매 · ${buys}번 (${have}발 → ${keep}발까지, 하이네 시반)")
-        if (left >= per) { EventLog.add(svc, EventLog.Kind.FAIL, "$label 구매 덜 됨 · 아직 ${left}발 모자람"); return false }
+        if (buys > 0) EventLog.add(svc, EventLog.Kind.BUY, "은 화살 ${boughtUnits}개(${boughtUnits * per}발) 구매 · ${buys}번 (${have}발 → ${keep}발까지, 하이네 시반)")
+        if (left >= per) { EventLog.add(svc, EventLog.Kind.FAIL, "은 화살 구매 덜 됨 · 아직 ${left}발 모자람"); return false }
         return true
     }
 
-    /** 시반 구매 목록에서 화살 [units]개 한 번 사기. 시반 대화창이 없으면 두루마리로 하이네에 감 */
-    private suspend fun buyArrowOnce(rowName: String, label: String, units: Int, tries: Int, modes: QtyTry, maxUnits: Int): Bought {
-        setStatus("화살 구매 · 하이네 시반 (${tries + 1}/$BUY_TRIES)")
+    /** 시반 구매 목록에서 은 화살 [units]개 한 번 사기. 시반 대화창이 없으면 두루마리로 하이네에 감 */
+    private suspend fun buyArrowOnce(units: Int, tries: Int, modes: QtyTry, maxUnits: Int): Bought {
+        setStatus("은 화살 구매 · 하이네 시반 (${tries + 1}/$BUY_TRIES)")
         if (find("ARROW_TITLE") == null) {
             // 이미 하이네면 시반만 다시 누름, 아니면 말하는 두루마리로
             var opened = false
@@ -2340,25 +2338,25 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             }
             if (!opened) { DLog.i("  시반 대화창 안 열림 — 제목 ${Vision.last["ARROW_TITLE"]} · NPC ${Vision.last["ARROW_NPC"]}"); DLog.shot("arrow_nonpc"); closeWindows(); return Bought.RETRY }
         }
-        setStatus("화살 구매")
+        setStatus("은 화살 구매")
         // Buy → 구매 목록 확인 (안 열리면 Buy 다시, 최대 3번). 예전: 누르고 0.8초 고정 → 목록 기다림
         if (!actUntil("시반 구매 목록", 4000, act = { tapTpl("ARROW_BUY_BTN", 3000, 0) }, ok = { find("ARROW_BUY_OK") != null })) {
             DLog.i("  구매 목록 안 열림"); DLog.shot("arrow_nolist"); closeWindows(); return Bought.RETRY }
         // 줄이 그려질 때까지 (예전 0.3초 고정 후 한 번만 찾음)
         var row: Hit? = null
         val rowEnd = now() + 2000
-        while (row == null) { row = withContext(Dispatchers.Default) { Vision.findAll(svc, rowName) }.firstOrNull(); if (row != null || now() >= rowEnd) break; pause(POLL) }
-        if (row == null) { DLog.i("  구매 목록에 $label 줄 없음 — ${Vision.last[rowName]}"); DLog.shot("arrow_norow"); closeWindows(); return Bought.RETRY }
+        while (row == null) { row = withContext(Dispatchers.Default) { Vision.findAll(svc, "ROW_SILVER") }.firstOrNull(); if (row != null || now() >= rowEnd) break; pause(POLL) }
+        if (row == null) { DLog.i("  구매 목록에 은 화살 줄 없음 — ${Vision.last["ROW_SILVER"]}"); DLog.shot("arrow_norow"); closeWindows(); return Bought.RETRY }
         // 개수칸 = 이름 템플릿 왼쪽 위에서 (262, 49) (기준 화면, 템플릿 높이 25)
         val k = row.h / 25f
-        setStatus("화살 구매 · $label ${units}개 입력")
+        setStatus("은 화살 구매 · ${units}개 입력")
         val qx = row.left + 262 * k; val qy = row.top + 49 * k
         // 비우스와 같은 방식: Total 로 확인하고, 틀리면 창을 닫고 처음부터 다시
-        val q = fillQty(label, units, QtyBox(qx, qy, row.h, 25f), readPrice(qx, qy), modes, trustCell = true, max = maxUnits)
+        val q = fillQty("은 화살", units, QtyBox(qx, qy, row.h, 25f), readPrice(qx, qy), modes, trustCell = true, max = maxUnits)
         if (q == null) {
-            noteFail("$label ${units}개 입력이 안 맞음 → 사지 않고 다시 시도 (${tries + 1}/$BUY_TRIES)", cropBuyList()); closeBuyList(); return Bought.RETRY
+            noteFail("은 화살 ${units}개 입력이 안 맞음 → 사지 않고 다시 시도 (${tries + 1}/$BUY_TRIES)", cropBuyList()); closeBuyList(); return Bought.RETRY
         }
-        setStatus("화살 구매 · $label ${q.n}개")
+        setStatus("은 화살 구매 · ${q.n}개")
         // Buy 뒤에는 아래에서 목록이 닫히는지 확인 (예전: 0.5초 + 1.2초 고정)
         if (!tapTpl("ARROW_BUY_OK", 2000, 0)) { closeWindows(); return Bought.RETRY }
         val end = now() + 3000

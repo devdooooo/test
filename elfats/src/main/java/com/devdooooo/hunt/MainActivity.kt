@@ -164,11 +164,9 @@ class MainActivity : SettingsActivity() {
         num(ec, "최대 대기 (초)", p.partyWaitSec) { p.partyWaitSec = it.coerceIn(5, 300) }
 
         // ---- 요정: 마을 정리 ----
-        val shop = fold("마을 정리") { "${onOff(p.townOn)} · ${if (p.silverArrow) "은 화살" else "화살"}" }
+        val shop = fold("마을 정리") { onOff(p.townOn) }
         shop.addView(sub("귀환하면 판매 → 구매 → 어스 순서로 진행해요.\n판매할 물건은 [위치] › 상점에서 켜고 꺼요.\n\n말하는 두루마리 즐겨찾기에 필요한 곳\n· [오렌] 텔레포터\n· [하이네] 무기 방어구 상인\n· [트리아] 중앙 시장\n· [켄트] 잡화 상인"))
         toggle(shop, "마을 정리", p.townOn) { p.townOn = it }
-        title(shop, "화살 종류")
-        pickOne(shop, listOf("은 화살", "화살"), if (p.silverArrow) 0 else 1) { p.silverArrow = it == 0 }
         num(shop, "와퍼 구매 개수", p.buyWaferCnt) { p.buyWaferCnt = it.coerceIn(1, 9999) }
 
         if (adminShown) shop.addView(sub("개수 입력 방식: " + listOf("백스페이스 + 숫자 + 엔터", "숫자만 + 엔터", "0 앞 커서: 끝 0 빼고 + 엔터", "백스페이스 + 한 글자씩 + 엔터", "백스페이스 + 숫자 + 보내기 버튼").getOrElse(p.qtyMode) { "?" }))
