@@ -75,7 +75,7 @@ export function fully_visible(game: Rect, viewport: Size): boolean {
         return false;
     }
 
-    const epsilon = 0.000001;
+    const epsilon = 1;
 
     return game.x >= -epsilon
         && game.y >= -epsilon

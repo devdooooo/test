@@ -85,17 +85,49 @@ test("상하좌우 잘림을 모두 차단한다", () => {
     assert.equal(fully_visible(game, viewport), true);
 
     for (const change of [
-        { x: -0.1 },
-        { y: -0.1 },
-        { x: 0.1 },
-        { y: 0.1 },
-        { width: 1441 },
-        { height: 1081 },
+        { x: -1.1 },
+        { y: -1.1 },
+        { x: 1.1 },
+        { y: 1.1 },
+        { width: 1441.1 },
+        { height: 1081.1 },
         { width: 0 },
         { height: Number.NaN }
     ]) {
         assert.equal(fully_visible({ ...game, ...change }, viewport), false);
     }
+});
+
+test("125% 배율에서 생기는 1px 이하 오차를 허용한다", () => {
+    const viewport = { width: 1538, height: 1056 };
+
+    assert.equal(fully_visible({
+        x: 0,
+        y: 0,
+        width: 1538.4,
+        height: 1056
+    }, viewport), true);
+
+    assert.equal(fully_visible({
+        x: -1,
+        y: -1,
+        width: 1540,
+        height: 1058
+    }, viewport), true);
+
+    assert.equal(fully_visible({
+        x: 0,
+        y: 0,
+        width: 1539.01,
+        height: 1056
+    }, viewport), false);
+
+    assert.equal(fully_visible({
+        x: -1.01,
+        y: 0,
+        width: 1538,
+        height: 1056
+    }, viewport), false);
 });
 
 test("캡처 프레임의 위아래 여백과 크기 차이를 적용한다", () => {

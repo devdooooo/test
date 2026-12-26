@@ -38,7 +38,7 @@ export interface PixelSample {
 
 export interface ScreenPort {
     stats(): Promise<FrameStats>;
-    sample(): Promise<PixelSample | null>;
+    sample(after_sequence?: number, after_at?: number): Promise<PixelSample | null>;
 }
 
 export interface GamePort {

@@ -198,6 +198,52 @@ test("키를 50ms 누르고 다음 키까지 100ms 이상 띄운다", async () =
     assert.equal(clock.now(), 10150);
 });
 
+test("입력 직전 검사가 끝난 뒤 실제 키 누름 시각을 돌려준다", async () => {
+    const events: string[] = [];
+    const guard = new Guard();
+    const token = guard.start();
+    const clock = make_clock();
+    const input = new SafeInput(guard, make_port(events), clock);
+
+    const sent_at = await input.press(
+        require_key("F2"),
+        token,
+        async () => {
+            await clock.wait(83);
+        }
+    );
+
+    assert.equal(sent_at, 10083);
+    assert.equal(clock.now(), 10133);
+    assert.deepEqual(events, ["누름 F2", "뗌 F2"]);
+});
+
+test("조합키는 마지막 G를 누른 시각을 돌려준다", async () => {
+    const events: string[] = [];
+    const guard = new Guard();
+    const token = guard.start();
+    const clock = make_clock();
+    const input = new SafeInput(guard, make_port(events), clock);
+
+    const sent_at = await input.press(
+        require_key("Alt+G"),
+        token,
+        async () => {
+            await clock.wait(30);
+        }
+    );
+
+    assert.equal(sent_at, 10060);
+    assert.equal(clock.now(), 10110);
+
+    assert.deepEqual(events, [
+        "누름 AltLeft",
+        "누름 KeyG",
+        "뗌 KeyG",
+        "뗌 AltLeft"
+    ]);
+});
+
 test("키가 눌린 동안 멈추면 키를 떼고 다음 입력을 취소한다", async () => {
     const events: string[] = [];
     const guard = new Guard();

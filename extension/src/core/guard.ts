@@ -214,8 +214,9 @@ export class SafeInput {
         key: KeyDefinition,
         token: number,
         validate: () => Promise<void>
-    ): Promise<void> {
+    ): Promise<number> {
         this.guard.assert_current(token);
+        let sent_at = 0;
 
         const remaining = 100 - (this.clock.now() - this.last_down);
 
@@ -235,7 +236,8 @@ export class SafeInput {
                 await this.enqueue(async () => {
                     this.guard.assert_current(token);
                     this.held.set(part.code, part);
-                    this.last_down = this.clock.now();
+                    sent_at = this.clock.now();
+                    this.last_down = sent_at;
                     await this.port.key_down(part);
                 });
 
@@ -247,6 +249,9 @@ export class SafeInput {
         } finally {
             await this.release_all();
         }
+
+        this.guard.assert_current(token);
+        return sent_at;
     }
 
     async click(

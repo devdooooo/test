@@ -52,7 +52,12 @@ export type ScreenAction =
     | { action: "reset" }
     | { action: "layout"; session: number; layout: Layout | null }
     | { action: "testing"; session: number; enabled: boolean }
-    | { action: "sample"; session: number }
+    | {
+        action: "sample";
+        session: number;
+        after_sequence?: number;
+        after_at?: number;
+    }
     | { action: "stats"; session: number };
 
 export type ScreenEvent =

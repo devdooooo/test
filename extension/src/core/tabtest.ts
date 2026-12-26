@@ -37,8 +37,8 @@ export interface TabTestOptions {
     token: number;
     clock: Clock;
     focus(): Promise<void>;
-    press(key: string): Promise<void>;
-    sample(): Promise<PixelSample | null>;
+    press(key: string): Promise<number>;
+    sample(after_sequence?: number, after_at?: number): Promise<PixelSample | null>;
     threshold?: number;
     progress?(step: TestStep): void;
 }
@@ -137,25 +137,39 @@ export async function run_tab_test(
             const before = await fresh_sample(clock.now() - 150);
             check();
 
-            const sent_at = clock.now();
-            next_at = sent_at + TEST_INTERVAL_MS;
-            await options.press(key);
+            const sent_at = await options.press(key);
             check();
+
+            if (!Number.isFinite(sent_at)
+                || sent_at < before.at
+                || sent_at > clock.now()) {
+                throw new InputBlocked("키를 보낸 시각을 확인할 수 없습니다.");
+            }
+
+            next_at = sent_at + TEST_INTERVAL_MS;
 
             let difference = 0;
             let latency: number | null = null;
             let previous_sequence = before.sequence;
 
-            while (clock.now() < next_at) {
+            while (true) {
                 check();
-                const sample = await options.sample();
+
+                const sample = await options.sample(
+                    previous_sequence,
+                    sent_at
+                );
+
                 check();
 
                 if (sample
                     && sample.sequence > previous_sequence
-                    && sample.at > sent_at
-                    && sample.at <= next_at) {
+                    && sample.at >= sent_at) {
                     previous_sequence = sample.sequence;
+
+                    if (sample.at > next_at) {
+                        break;
+                    }
 
                     const value = mean_absolute_difference(
                         before.pixels,
@@ -168,13 +182,19 @@ export async function run_tab_test(
                         latency = Math.round(sample.at - sent_at);
                         break;
                     }
+
+                    if (sample.at < clock.now()) {
+                        continue;
+                    }
                 }
 
                 const remaining = next_at - clock.now();
 
-                if (remaining > 0) {
-                    await clock.wait(Math.min(20, remaining));
+                if (remaining <= 0) {
+                    break;
                 }
+
+                await clock.wait(Math.min(20, remaining));
             }
 
             check();

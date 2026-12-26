@@ -49,8 +49,28 @@ let stream: MediaStream | null = null;
 let reader: ReadableStreamDefaultReader<VideoFrame> | null = null;
 let layout: Layout | null = null;
 let stats = empty_stats();
-let latest_sample: PixelSample | null = null;
+const SAMPLE_HISTORY_LIMIT = 40;
+const sample_history: PixelSample[] = [];
 let testing = false;
+
+function clear_samples(): void {
+    sample_history.length = 0;
+}
+
+function get_sample(
+    after_sequence?: number,
+    after_at?: number
+): PixelSample | null {
+    if (after_sequence === undefined) {
+        return sample_history.at(-1) ?? null;
+    }
+
+    const minimum_at = after_at ?? 0;
+
+    return sample_history.find((sample) =>
+        sample.sequence > after_sequence && sample.at >= minimum_at
+    ) ?? null;
+}
 let started_at = 0;
 let fps_at = 0;
 let fps_count = 0;
@@ -116,7 +136,7 @@ function close_stream(): void {
     stream = null;
     layout = null;
     testing = false;
-    latest_sample = null;
+    clear_samples();
     started_at = 0;
 
     if (old_reader) {
@@ -173,7 +193,7 @@ function process_frame(frame: VideoFrame): void {
     }
 
     if (!layout || !fully_visible(layout.game, layout.viewport)) {
-        latest_sample = null;
+        clear_samples();
         return;
     }
 
@@ -232,11 +252,15 @@ function process_frame(frame: VideoFrame): void {
         );
     }
 
-    latest_sample = {
+    sample_history.push({
         at: now,
         sequence: stats.frame_count,
         pixels
-    };
+    });
+
+    if (sample_history.length > SAMPLE_HISTORY_LIMIT) {
+        sample_history.shift();
+    }
 }
 
 async function read_frames(
@@ -283,7 +307,7 @@ async function start_stream(id: number, stream_id: string): Promise<void> {
     active_session = id;
     ended = false;
     stats = empty_stats();
-    latest_sample = null;
+    clear_samples();
     fps_count = 0;
     preview_at = 0;
     stored_at = 0;
@@ -368,7 +392,7 @@ async function handle(message: ScreenAction): Promise<ScreenReply> {
 
         case "layout":
             if (JSON.stringify(layout) !== JSON.stringify(message.layout)) {
-                latest_sample = null;
+                clear_samples();
             }
 
             layout = message.layout;
@@ -381,11 +405,17 @@ async function handle(message: ScreenAction): Promise<ScreenReply> {
 
         case "testing":
             testing = message.enabled;
-            latest_sample = null;
+            clear_samples();
             return { ok: true };
 
         case "sample":
-            return { ok: true, sample: latest_sample };
+            return {
+                ok: true,
+                sample: get_sample(
+                    message.after_sequence,
+                    message.after_at
+                )
+            };
 
         case "stats":
             return { ok: true, stats: current_stats() };

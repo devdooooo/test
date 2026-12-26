@@ -55,7 +55,8 @@ function fake_game(options: FakeOptions = {}) {
         focus_count++;
     }
 
-    async function press(key: string): Promise<void> {
+    async function press(key: string): Promise<number> {
+        const sent_at = now;
         sent.push(key);
         times.push(now);
 
@@ -67,6 +68,7 @@ function fake_game(options: FakeOptions = {}) {
         }
 
         await clock.wait(50);
+        return sent_at;
     }
 
     async function sample(): Promise<PixelSample> {
@@ -241,6 +243,87 @@ test("화면을 받지 못하면 키를 보내지 않는다", async () => {
     assert.equal(result.cancelled, true);
     assert.equal(result.total, 0);
     assert.match(result.reason, /퀵슬롯/);
+});
+
+test("입력 전 검사 시간은 지연에서 빼고 키를 누른 동안의 첫 변화를 찾는다", async () => {
+    const guard = new Guard();
+    const token = guard.start();
+    let now = 10000;
+    let sequence = 0;
+    let color = 20;
+    const history: PixelSample[] = [];
+    const dispatch_times: number[] = [];
+
+    const clock: Clock = {
+        now: () => now,
+
+        async wait(ms) {
+            now += ms;
+        }
+    };
+
+    function add_sample(at: number, value: number): void {
+        history.push({
+            at,
+            sequence: ++sequence,
+            pixels: [value, value, value]
+        });
+
+        if (history.length > 40) {
+            history.shift();
+        }
+    }
+
+    const result = await run_tab_test({
+        guard,
+        token,
+        clock,
+
+        async focus() {},
+
+        async press() {
+            await clock.wait(85);
+
+            // 입력 전 발생한 변화는 지연 측정에서 제외한다.
+            add_sample(now - 10, 240);
+
+            const sent_at = now;
+            dispatch_times.push(sent_at);
+
+            add_sample(sent_at + 5, color);
+
+            color = color === 20 ? 100 : 20;
+
+            add_sample(sent_at + 17, color);
+            add_sample(sent_at + 35, color);
+
+            await clock.wait(50);
+
+            return sent_at;
+        },
+
+        async sample(after_sequence?: number, after_at?: number) {
+            if (after_sequence === undefined) {
+                add_sample(now, color);
+                return history.at(-1) ?? null;
+            }
+
+            return history.find((sample) =>
+                sample.sequence > after_sequence
+                && sample.at >= (after_at ?? 0)
+            ) ?? null;
+        }
+    });
+
+    assert.equal(result.total, 9);
+    assert.equal(result.success, 9);
+    assert.equal(result.average_ms, 17);
+    assert.equal(result.longest_ms, 17);
+
+    for (const [index, step] of result.steps.entries()) {
+        assert.equal(step.sent_at, dispatch_times[index]);
+        assert.equal(step.latency_ms, 17);
+    }
 });
 
 test("변화 기준의 범위를 검사한다", async () => {

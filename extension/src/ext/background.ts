@@ -362,11 +362,13 @@ const screen_port: ScreenPort = {
         return stats;
     },
 
-    async sample() {
+    async sample(after_sequence?: number, after_at?: number) {
         const id = session;
         const reply = await screen_message({
             action: "sample",
-            session: id
+            session: id,
+            after_sequence,
+            after_at
         });
 
         if (id !== session) {
@@ -568,10 +570,10 @@ async function inspect_for_input(
     return value;
 }
 
-async function press_key(name: string, token: number): Promise<void> {
+async function press_key(name: string, token: number): Promise<number> {
     const key = require_key(name);
 
-    await input.press(key, token, async () => {
+    return input.press(key, token, async () => {
         await inspect_for_input(token, "key");
     });
 }
@@ -732,7 +734,10 @@ async function run_test(token: number, threshold: number): Promise<void> {
             threshold,
             focus: () => move_focus(token),
             press: (name) => press_key(name, token),
-            sample: () => screen_port.sample(),
+            sample: (after_sequence, after_at) => screen_port.sample(
+                after_sequence,
+                after_at
+            ),
             progress: (step) => {
                 if (guard.current(token)) {
                     log(step.changed

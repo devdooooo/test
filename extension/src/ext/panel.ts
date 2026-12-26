@@ -369,7 +369,7 @@ preview_channel.onmessage = (event: MessageEvent) => {
     }
 
     try {
-        if (data.session === current?.session && current.capturing) {
+        if (current !== null && data.session === current.session && current.capturing) {
             preview_context?.drawImage(bitmap, 0, 0, 320, 240);
             last_preview_at = Date.now();
         }
