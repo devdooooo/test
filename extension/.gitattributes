@@ -1,0 +1,6 @@
+# 그림과 모델은 글자로 바꾸지 않는다
+*.pgm binary
+*.ppm binary
+*.bin binary
+*.f16 binary
+*.png binary
