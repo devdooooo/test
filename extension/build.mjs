@@ -1,70 +1,57 @@
 import { build } from "esbuild";
-import { cp, mkdir, writeFile } from "node:fs/promises";
-import { deflateSync } from "node:zlib";
+import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
-const output = join(root, "dist");
+const test_args = process.argv.slice(2).filter((arg) =>
+    arg.startsWith("--test-urls")
+);
 
-function uint32(value) {
-    const bytes = Buffer.alloc(4);
-    bytes.writeUInt32BE(value >>> 0);
-    return bytes;
+if (test_args.length > 1) {
+    throw new Error("시험 서버 주소는 하나만 지정해 주세요.");
 }
 
-function crc32(bytes) {
-    let crc = 0xffffffff;
-    for (const byte of bytes) {
-        crc ^= byte;
-        for (let bit = 0; bit < 8; bit++) {
-            crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
-        }
-    }
-    return (crc ^ 0xffffffff) >>> 0;
-}
+let test_origin = "";
 
-function chunk(name, data) {
-    const type = Buffer.from(name, "ascii");
-    return Buffer.concat([
-        uint32(data.length),
-        type,
-        data,
-        uint32(crc32(Buffer.concat([type, data])))
-    ]);
-}
+if (test_args.length === 1) {
+    const match = /^--test-urls=(http:\/\/127\.0\.0\.1:([1-9]\d{0,4}))$/
+        .exec(test_args[0]);
 
-function make_icon(size) {
-    const header = Buffer.concat([
-        uint32(size),
-        uint32(size),
-        Buffer.from([8, 6, 0, 0, 0])
-    ]);
-    const pixels = Buffer.alloc(size * (1 + size * 4));
-
-    for (let y = 0; y < size; y++) {
-        for (let x = 0; x < size; x++) {
-            const offset = y * (1 + size * 4) + 1 + x * 4;
-            pixels[offset] = 28;
-            pixels[offset + 1] = 132;
-            pixels[offset + 2] = 112;
-            pixels[offset + 3] = 255;
-        }
+    if (!match || Number(match[2]) > 65535) {
+        throw new Error("시험 서버는 http://127.0.0.1:포트만 허용합니다.");
     }
 
-    return Buffer.concat([
-        Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
-        chunk("IHDR", header),
-        chunk("IDAT", deflateSync(pixels)),
-        chunk("IEND", Buffer.alloc(0))
-    ]);
+    test_origin = new URL(match[1]).origin;
 }
+
+const output = join(root, test_origin ? "dist-test" : "dist");
+
+const define = {
+    __DUDU_TEST_ORIGIN__: JSON.stringify(test_origin)
+};
 
 await mkdir(output, { recursive: true });
 await cp(join(root, "static"), output, { recursive: true });
 
+if (test_origin) {
+    const path = join(output, "manifest.json");
+    const manifest = JSON.parse(await readFile(path, "utf8"));
+
+    manifest.host_permissions = [...new Set([
+        ...(manifest.host_permissions ?? []),
+        "http://127.0.0.1/*"
+    ])];
+
+    manifest.name = `${manifest.name} (시험용)`;
+
+    await writeFile(path, JSON.stringify(manifest, null, 4) + "\n");
+}
+
 await build({
     absWorkingDir: root,
+    define,
+    minifySyntax: true,
     entryPoints: {
         background: "src/ext/background.ts",
         offscreen: "src/ext/offscreen.ts",
@@ -98,5 +85,6 @@ await build({
     }
 });
 
-await writeFile(join(output, "icon.png"), make_icon(128));
-console.log("두두 PC 매니저 빌드 완료");
+console.log(test_origin
+    ? "두두 PC 매니저 시험 빌드 완료 · dist-test"
+    : "두두 PC 매니저 빌드 완료 · dist");

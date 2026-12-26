@@ -566,7 +566,7 @@ test("등록 그림은 기본 크기로 자르고 등록 해제하면 원래 그
     )), null);
 });
 
-test("등록 가능한 열 가지 그림만 기본 크기로 받는다", () => {
+test("등록 가능한 열한 가지 그림만 기본 크기로 받는다", () => {
     const scene = new SceneReader(assets);
     const image = frame(30);
     const items: UserTemplates = {};
@@ -580,7 +580,7 @@ test("등록 가능한 열 가지 그림만 기본 크기로 받는다", () => {
         items[name] = item;
     }
 
-    assert.equal(Object.keys(items).length, 10);
+    assert.equal(Object.keys(items).length, 11);
     assert.equal(scene.set_templates(items), true);
 
     const size_of = (name: typeof USER_TEMPLATE_NAMES[number]) =>

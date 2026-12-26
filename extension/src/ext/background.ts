@@ -40,8 +40,27 @@ import {
 } from "./protocol.ts";
 import { valid_video_report } from "./reading_validation.ts";
 import { HuntRunner } from "./hunt_runner.ts";
+import {
+    license,
+    load_license,
+    current_license,
+    check_license,
+    run_error,
+    LicenseRequired,
+    profile_call,
+    problem_client,
+    save_report,
+    version
+} from "./panel_services.ts";
+import {
+    change_settings,
+    restore_profile,
+    undo_profile
+} from "./settings_store.ts";
+import { live_blocked_item, live_items } from "../core/live_items.ts";
 import { validate_hunt_settings } from "./hunt_settings.ts";
 import { SlotScanRunner } from "./slot_scan_runner.ts";
+import { IMAGE_STORAGE, ImageCrop, page_templates } from "./page_images.ts";
 import type { SlotBook } from "../core/slot_scan.ts";
 import type { TurnSettings } from "../core/turn_settings.ts";
 import type {
@@ -53,7 +72,8 @@ import type {
     PanelState,
     ScreenAction,
     ScreenEvent,
-    ScreenReply
+    ScreenReply,
+    StoredImage
 } from "./protocol.ts";
 
 const guard = new Guard();
@@ -85,6 +105,9 @@ let capturing = false;
 let busy = false;
 let testing = false;
 let hunt: HuntRunner | null = null;
+let admin_mode = false;
+let applying_profile = false;
+let checking_hunt = false;
 let slot_scan: SlotScanRunner | null = null;
 let hunt_status = "대기";
 let hunt_turns = 0;
@@ -110,6 +133,7 @@ type ReaderMode = "off" | "pending" | "video" | "tab";
 
 let reader_mode: ReaderMode = "off";
 let page_port: chrome.runtime.Port | null = null;
+let image_crop: ImageCrop | null = null;
 let reader_revision = 0;
 let reader_timeout: ReturnType<typeof setTimeout> | null = null;
 
@@ -282,6 +306,7 @@ chrome.runtime.onConnect.addListener((port) => {
             if (reader_mode === "video") {
                 hunt?.receive(event);
                 slot_scan?.receive(event);
+                image_crop?.receive(event);
             }
 
             return;
@@ -348,11 +373,53 @@ chrome.runtime.onConnect.addListener((port) => {
 
     try {
         port.postMessage({ action: "begin", session: id });
+        void send_images().catch(() => log("등록 그림을 화면 읽기에 넘기지 못했습니다."));
     } catch {
         use_tab_reader(id, revision,
             "원본 영상 읽기를 시작하지 못해 탭 화면으로 전환합니다.");
     }
 });
+
+async function send_images(): Promise<void> {
+    const stored = await chrome.storage.local.get(IMAGE_STORAGE);
+
+    page_port?.postMessage({
+        action: "templates",
+        items: page_templates(stored[IMAGE_STORAGE])
+    });
+}
+
+async function crop_image(name: string, ratio: Point): Promise<StoredImage> {
+    const port = page_port;
+    const id = session;
+
+    if (hunt || checking_hunt || slot_scan || image_crop) {
+        throw new InputBlocked("사냥을 멈춘 뒤 등록해 주세요");
+    }
+
+    if (!capturing || reader_mode !== "video" || !port) {
+        throw new InputBlocked("먼저 [연결]을 눌러 주세요.");
+    }
+
+    const crop: ImageCrop = new ImageCrop({
+        current: () => image_crop === crop && !hunt
+            && page_port === port && session === id,
+        post: (message) => port.postMessage(message)
+    });
+
+    image_crop = crop;
+
+    try {
+        return await crop.run(name, ratio);
+    } catch (error) {
+        throw new InputBlocked(error instanceof Error
+            ? error.message : "그림을 자르지 못했어요.");
+    } finally {
+        if (image_crop === crop) {
+            image_crop = null;
+        }
+    }
+}
 
 function log(message: string): void {
     logs.push({ at: Date.now(), message });
@@ -387,12 +454,20 @@ function is_game_url(url?: string): boolean {
 }
 
 function panel_state(): PanelState {
+    const state = current_license();
+
+    if (!state?.admin) {
+        admin_mode = false;
+    }
+
     return {
         state: guard.state,
+        license: state,
+        admin_mode,
         halt: halt ? { ...halt } : null,
         capturing,
         attached: attached_id !== null,
-        busy: busy || hunt !== null,
+        busy: busy || hunt !== null || checking_hunt || applying_profile,
         testing,
         hunting: hunt !== null,
         hunt_status,
@@ -1530,6 +1605,45 @@ function start_hunt(raw: TurnSettings): void {
         clock,
         settings: checked.settings,
 
+        events: {
+            turn_done: ({ turn, report }) => {
+                if (hunt !== runner || !guard.current(token)) {
+                    return;
+                }
+
+                hunt_turns = turn;
+
+                void license.turn().then((ok) => {
+                    if (!ok) {
+                        log("이번 턴의 인증 서버 확인에 실패했어요.");
+                    }
+                }).catch(() => {
+                    log("턴 사용 기록을 저장하지 못했어요.");
+                });
+
+                if (report) {
+                    void save_report(report).catch(() => {
+                        log("사냥 기록을 저장하지 못했어요.");
+                    });
+                }
+            },
+
+            level: (value) => {
+                if (hunt !== runner || !guard.current(token)
+                    || !Number.isSafeInteger(value) || value < 1 || value > 200) {
+                    return;
+                }
+
+                void change_settings((settings) => {
+                    settings.last_level = value;
+                }, false).catch(() => {
+                    log("레벨을 저장하지 못했어요.");
+                });
+            },
+
+            can_run: () => run_error()
+        },
+
         current: () => hunt === runner
             && guard.current(token)
             && session === current_session
@@ -1608,7 +1722,7 @@ async function read_slot_book(token: number): Promise<SlotBook> {
     const id = session;
     const old_input = input;
 
-    if (testing || hunt || slot_scan) {
+    if (testing || hunt || slot_scan || image_crop) {
         throw new InputBlocked("다른 입력 작업이 진행 중입니다.");
     }
 
@@ -1654,6 +1768,166 @@ async function read_slot_book(token: number): Promise<SlotBook> {
     }
 }
 
+type ExtraReply = Pick<PanelReply, "profile" | "message" | "image">;
+
+async function handle_service(
+    action: PanelAction
+): Promise<ExtraReply | null> {
+    switch (action.action) {
+        case "license": {
+            await load_license();
+
+            if (action.op === "register") {
+                const error = await license.register(action.key ?? "");
+
+                if (error) {
+                    throw new InputBlocked(error);
+                }
+
+                return {
+                    message: `인증됐어요! ${license.state().days_left}일 사용할 수 있어요`
+                };
+            }
+
+            if (action.op === "check") {
+                const ok = await check_license(true);
+
+                if (!ok) {
+                    throw new InputBlocked("인터넷 연결을 확인해 주세요");
+                }
+            }
+
+            return {};
+        }
+
+        case "admin":
+            if (action.op === "off") {
+                admin_mode = false;
+            } else {
+                await check_license(true);
+
+                if (!current_license()?.admin) {
+                    admin_mode = false;
+                    return {};
+                }
+
+                admin_mode = !admin_mode;
+            }
+
+            return {
+                message: admin_mode ? "관리자 모드 켜짐" : "관리자 모드 꺼짐"
+            };
+
+        case "profile":
+            if ((action.op === "profileGet" || action.op === "profileRead")
+                && (hunt || checking_hunt || applying_profile)) {
+                throw new InputBlocked("사냥을 멈춘 뒤 불러와 주세요");
+            }
+
+            return { profile: await profile_call(action) };
+
+        case "profile_apply":
+        case "profile_undo": {
+            if (hunt || checking_hunt || applying_profile || slot_scan || busy) {
+                throw new InputBlocked("사냥을 멈춘 뒤 불러와 주세요");
+            }
+
+            applying_profile = true;
+
+            try {
+                const allowed = () => !hunt && !checking_hunt && !slot_scan;
+
+                if (action.action === "profile_undo") {
+                    await undo_profile(allowed);
+                    return { message: "이전 설정으로 돌아왔어요" };
+                }
+
+                await restore_profile(action.before, action.settings, allowed);
+                return { message: "설정을 불러왔어요" };
+            } finally {
+                applying_profile = false;
+            }
+        }
+
+        case "live": {
+            if (checking_hunt || applying_profile || slot_scan) {
+                throw new InputBlocked("앞선 작업이 끝날 때까지 기다려 주세요.");
+            }
+
+            const checked = validate_hunt_settings(action.settings);
+
+            if (checked.error) {
+                throw new InputBlocked(checked.error);
+            }
+
+            const runner = hunt;
+
+            const saved = await change_settings((now) => {
+                const draft = checked.settings;
+
+                draft.last_level = now.last_level;
+
+                if (live_blocked_item(now, draft)) {
+                    throw new RangeError("선택할 수 없는 사냥터예요");
+                }
+
+                // 사냥 도중에는 퀵 설정에 있는 항목만 바꾼다.
+                for (const item of live_items(draft)) {
+                    item.set(now, item.get(draft));
+                }
+            });
+
+            if (runner && hunt === runner) {
+                runner.update(saved);
+            }
+
+            return { message: "저장했어요" };
+        }
+
+        case "report_problem": {
+            const state = await load_license();
+
+            const result = await problem_client.send(action.note, {
+                version,
+                code: state.code,
+                events: [hunt_status, reason].filter(Boolean),
+                logs: logs.map((entry) =>
+                    `${new Date(entry.at).toISOString()} ${entry.message}`
+                ),
+                stream: stats.fps,
+                reading: reading ? {
+                    hp: reading.hp?.current ?? null,
+                    mp: reading.mp?.current ?? null,
+                    hp_pct: reading.hp_bar,
+                    mp_pct: reading.mp_bar,
+                    place: reading.place,
+                    status: hunt_status
+                } : null
+            });
+
+            if (!result.ok) {
+                throw new InputBlocked(result.msg);
+            }
+
+            return { message: result.msg };
+        }
+
+        case "report_clear":
+            await save_report(null);
+            return { message: "기록을 지웠어요" };
+
+        case "crop_image":
+            return { image: await crop_image(action.name, action.ratio) };
+
+        case "images":
+            await send_images();
+            return {};
+
+        default:
+            return null;
+    }
+}
+
 async function handle_panel(action: PanelAction): Promise<SlotBook | void> {
     if (action.action === "state") {
         return;
@@ -1671,6 +1945,11 @@ async function handle_panel(action: PanelAction): Promise<SlotBook | void> {
         return;
     }
 
+    if (action.action === "disconnect") {
+        await stop("입력 연결을 해제했어요.");
+        return;
+    }
+
     if (hunt) {
         throw new InputBlocked("턴사냥 중에는 다른 입력을 사용할 수 없습니다.");
     }
@@ -1679,12 +1958,50 @@ async function handle_panel(action: PanelAction): Promise<SlotBook | void> {
         throw new InputBlocked("입력 시험이 끝난 뒤 시작해 주세요.");
     }
 
-    if (busy || stopping || launching) {
+    if (busy || stopping || launching || checking_hunt || applying_profile) {
         throw new InputBlocked("앞선 작업이 끝날 때까지 기다려 주세요.");
     }
 
     if (action.action === "hunt") {
-        start_hunt(action.settings);
+        const token = guard.token;
+        const revision = emergency_revision;
+        const connection = session;
+        const op = operation;
+
+        guard.assert_current(token);
+
+        if (image_crop) {
+            throw new InputBlocked("이미지 등록이 끝난 뒤 시작해 주세요.");
+        }
+
+        checking_hunt = true;
+
+        try {
+            try {
+                await check_license();
+            } catch {
+                throw new LicenseRequired("인증 정보를 확인하지 못했어요.");
+            }
+
+            // 서버 응답을 기다리는 동안 정지하거나 다시 연결했으면 취소한다.
+            if (revision !== emergency_revision || op !== operation
+                || connection !== session || stopping || launching) {
+                throw new InputBlocked(BLOCK.cancelled);
+            }
+
+            guard.assert_current(token);
+
+            const error = run_error();
+
+            if (error) {
+                throw new LicenseRequired(error);
+            }
+
+            start_hunt(action.settings);
+        } finally {
+            checking_hunt = false;
+        }
+
         return;
     }
 
@@ -2103,11 +2420,31 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
                 throw new InputBlocked(BLOCK.cancelled);
             }
 
-            const slot_book = await handle_panel(action);
+            let extra: ExtraReply | null;
+
+            try {
+                extra = await handle_service(action);
+            } catch (error) {
+                // 프로필·인증·기록 통신 오류로 실행 중인 사냥을 정지하지 않는다.
+                const reply: PanelReply = {
+                    ok: false,
+                    state: panel_state(),
+                    error: error instanceof Error
+                        ? error.message : "요청을 처리하지 못했어요."
+                };
+
+                respond(reply);
+                return;
+            }
+
+            const slot_book = extra === null
+                ? await handle_panel(action)
+                : undefined;
 
             const reply: PanelReply = {
                 ok: true,
-                state: panel_state()
+                state: panel_state(),
+                ...extra
             };
 
             if (action.action === "read_slots" && slot_book) {
@@ -2145,6 +2482,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
             const reply: PanelReply = {
                 ok: false,
                 error: message_text,
+                license_required: error instanceof LicenseRequired,
                 state: panel_state()
             };
 

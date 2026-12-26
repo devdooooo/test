@@ -27,7 +27,7 @@ export interface UndeadSpot extends Point {
 }
 
 export const USER_TEMPLATE_NAMES = [
-    "bookmark", "opt_land", "opt_step", "talk_inn", "innkeeper",
+    "bookmark", "opt_land", "opt_abyss", "opt_step", "talk_inn", "innkeeper",
     "rent", "enter_room", "talk_tria", "talk_town", "portal"
 ] as const;
 

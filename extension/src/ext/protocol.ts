@@ -16,6 +16,26 @@ import type {
 import { is_image_name, is_user_template_name } from "../core/eyes.ts";
 import type { TurnSettings } from "../core/turn_settings.ts";
 import type { SlotBook } from "../core/slot_scan.ts";
+import type { LicenseState } from "./license.ts";
+import type {
+    ProfileOperation,
+    ProfileRequests,
+    ProfileResponses
+} from "./profile_client.ts";
+
+export interface StoredImage {
+    w: number;
+    h: number;
+    pixels: string;
+}
+
+export type ProfileAction = {
+    [K in ProfileOperation]: {
+        action: "profile";
+        op: K;
+        fields: ProfileRequests[K];
+    }
+}[ProfileOperation];
 
 export type SceneAsk =
     | {
@@ -171,6 +191,8 @@ export interface Halt {
 
 export interface PanelState {
     state: RunState;
+    license: LicenseState | null;
+    admin_mode: boolean;
     halt: Halt | null;
     capturing: boolean;
     attached: boolean;
@@ -195,6 +217,17 @@ export interface PanelState {
 
 export type PanelAction =
     | { action: "state" }
+    | { action: "disconnect" }
+    | { action: "live"; settings: TurnSettings }
+    | { action: "license"; op: "load" | "check" | "register"; key?: string }
+    | { action: "admin"; op: "toggle" | "off" }
+    | ProfileAction
+    | { action: "profile_apply"; settings: TurnSettings; before: TurnSettings }
+    | { action: "profile_undo" }
+    | { action: "report_problem"; note: string }
+    | { action: "report_clear" }
+    | { action: "crop_image"; name: string; ratio: Point }
+    | { action: "images" }
     | { action: "start"; emulate: boolean }
     | { action: "stop" }
     | { action: "focus" }
@@ -238,6 +271,10 @@ export interface PanelReply {
     error?: string;
     state: PanelState;
     slot_book?: SlotBook;
+    profile?: ProfileResponses[ProfileOperation];
+    message?: string;
+    image?: StoredImage;
+    license_required?: boolean;
 }
 
 export function empty_stats(): FrameStats {

@@ -55,7 +55,26 @@ export function is_device_code(value: unknown): value is string {
         && /^DUDU-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/.test(value);
 }
 
+declare const __DUDU_TEST_ORIGIN__: string;
+
 export function is_server_url(value: unknown): value is string {
+    // 일반 빌드와 직접 실행하는 단위 시험에서는 기존 주소 검사만 쓴다.
+    if (typeof __DUDU_TEST_ORIGIN__ !== "undefined"
+        && __DUDU_TEST_ORIGIN__ !== "") {
+        if (typeof value !== "string" || /[\s\\]/.test(value)) {
+            return false;
+        }
+
+        try {
+            const url = new URL(value);
+
+            return url.origin === __DUDU_TEST_ORIGIN__
+                && !url.username && !url.password && !url.hash;
+        } catch {
+            return false;
+        }
+    }
+
     if (typeof value !== "string"
         || !value.startsWith("https://script.google.com/")
         || /[\s\\]/.test(value)) {

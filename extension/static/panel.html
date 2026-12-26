@@ -3,12 +3,20 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>두두 PC 매니저</title>
+    <title>두두 턴사냥</title>
     <link rel="stylesheet" href="panel.css">
     <script type="module" src="panel.js"></script>
 </head>
 <body>
     <header>
+        <div class="brand">
+            <img class="brand-icon" src="icon.png" width="40" height="40" alt="">
+            <div class="brand-text">
+                <h1 id="brand-title">두두 턴사냥</h1>
+                <p>리니지 클래식 ATS 턴사냥 · <span id="version"></span></p>
+            </div>
+            <button id="quick" type="button" disabled>퀵 설정</button>
+        </div>
         <div id="halt" role="alert" aria-atomic="true" hidden>
             <div class="halt-heading">
                 <strong id="halt-title"></strong>
@@ -17,24 +25,37 @@
             <p id="halt-reason"></p>
             <p id="halt-guide"></p>
         </div>
-        <div class="heading">
-            <h1>두두 PC 매니저 <span id="version"></span></h1>
-            <span id="status" data-state="stopped">멈춤</span>
+        <div class="control-strip">
+            <div class="controls">
+                <button id="start" type="button" disabled>연결</button>
+                <button id="hunt-start" type="button" class="primary" disabled>▶ 사냥 시작</button>
+                <button id="stop" class="stop" type="button">긴급 정지</button>
+            </div>
+            <div class="strip-line">
+                <p id="hunt-status" role="status">대기</p>
+                <strong id="vitals">HP — · MP —</strong>
+            </div>
+            <p id="shortcut" class="shortcut" role="status">긴급 정지 단축키 확인 중</p>
         </div>
-        <div class="controls">
-            <button id="start" class="primary" type="button" disabled>연결</button>
-            <button id="stop" class="stop" type="button">긴급 정지</button>
-        </div>
-        <p id="shortcut" class="shortcut" role="status">긴급 정지 단축키 확인 중</p>
-        <label class="check sound-setting">
-            <input id="sound-enabled" type="checkbox" autocomplete="off" checked>
-            <span>멈추면 소리로 알리기</span>
-        </label>
-        <p id="reason" role="status">상태를 확인하고 있습니다.</p>
-        <p id="notice" role="alert"></p>
     </header>
 
     <main>
+        <div class="page" id="home">
+            <button id="license-banner" type="button" hidden></button>
+            <section class="card">
+                <p class="hint">📶 안정적인 인터넷에서 사용해 주세요.<br>
+                    인터넷이 느리면 화면이 흐려져 잘못 누를 수 있어요.<br>
+                    퍼플온 게임 창을 최소화하지 마세요.</p>
+            </section>
+            <section class="card">
+                <h2>상태</h2>
+                <span id="status" data-state="stopped">멈춤</span>
+                <p id="key-status"></p>
+                <p id="reason" role="status">상태를 확인하고 있습니다.</p>
+                <p id="current-version" class="version-box"></p>
+            </section>
+            <div id="home-cards" class="stack"></div>
+            <div id="tool-source">
         <section class="reading">
             <h2>화면 읽기</h2>
             <p class="reading-scope">화면 읽기만으로는 사냥하지 않습니다. 턴사냥 시작을 눌러야 입력합니다.</p>
@@ -50,7 +71,7 @@
             <p id="read-time" class="hint">읽는 시간 · 못 읽음</p>
         </section>
 
-        <section class="hunt">
+        <section class="hunt" id="legacy-hunt" hidden>
             <h2>턴사냥</h2>
 
             <fieldset id="hunt-fields" disabled>
@@ -97,14 +118,11 @@
                 </details>
             </fieldset>
 
-            <p class="hint">주문서는 자동으로 사지 않습니다. 여관열쇠가 안 되면 말하는 섬 여관에서 방을 빌려요(800아데나쯤, 한 번 실행에 2번까지).</p>
-            <p class="warning hunt-warning">주문서와 마법을 실제로 써요</p>
-
-            <button id="hunt-start" type="button" class="primary" disabled>
-                턴사냥 시작
-            </button>
-
-            <p id="hunt-status" role="status">대기</p>
+            <label class="setting-line sound-setting" id="sound-row">
+                <span>정지 시 알림음</span>
+                <input class="switch" id="sound-enabled" type="checkbox"
+                    role="switch" autocomplete="off" checked>
+            </label>
         </section>
 
         <section>
@@ -165,14 +183,31 @@
             <p class="hint">좌표 클릭도 위의 체크가 필요합니다. 캐릭터가 이동할 수 있습니다.</p>
         </section>
 
-        <section>
-            <div class="heading">
-                <h2>최근 기록</h2>
-                <button id="copy" type="button">기록 복사</button>
             </div>
-            <pre id="logs">기록이 없습니다.</pre>
-            <p class="hint">복사한 기록에는 화면 그림이 들어가지 않습니다.</p>
-        </section>
+        </div>
+        <div class="page" id="shortcuts" hidden></div>
+        <div class="page" id="settings" hidden></div>
+        <div class="page" id="reports" hidden>
+            <section id="copy-card" class="card">
+                <button id="copy" type="button">기록 복사</button>
+                <p class="hint">복사한 기록에는 화면 그림이 들어가지 않습니다.</p>
+            </section>
+            <section id="admin-card" class="card" hidden>
+                <h2>전체 기록 (관리자)</h2>
+                <pre id="logs">기록이 없습니다.</pre>
+                <button id="admin-off" type="button">관리자 모드 끄기</button>
+            </section>
+        </div>
+        <div class="page" id="images" hidden></div>
     </main>
+
+    <nav id="tabs" aria-label="화면 선택">
+        <button type="button" data-page="home"><span>🏠</span>홈</button>
+        <button type="button" data-page="shortcuts"><span>🎮</span>단축키</button>
+        <button type="button" data-page="settings"><span>⚙️</span>사냥 설정</button>
+        <button type="button" data-page="reports"><span>📊</span>기록</button>
+        <button type="button" data-page="images"><span>🖼️</span>이미지</button>
+    </nav>
+    <p id="notice" role="alert"></p>
 </body>
 </html>

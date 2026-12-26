@@ -6,7 +6,17 @@ import type { Amount } from "../core/font.ts";
 import type { ReadingReport } from "../core/reader.ts";
 import type { SlotValue } from "../core/slots.ts";
 import { PREVIEW_CHANNEL } from "./protocol.ts";
-import { install_hunt_panel } from "./hunt_panel.ts";
+import { install_settings_view } from "./settings_view.ts";
+import { install_profiles } from "./profile_view.ts";
+import { open_live } from "./live_view.ts";
+import {
+    install_license,
+    open_license,
+    render_license
+} from "./license_view.ts";
+import { install_reports } from "./report_view.ts";
+import { IMAGE_ENTRIES, install_images } from "./images_view.ts";
+import { card, failed, hint, notice } from "./ui.ts";
 import type {
     PanelAction,
     PanelReply,
@@ -64,6 +74,11 @@ const state_labels = {
 };
 
 function text(id: string, value: string): void {
+    if (id === "notice") {
+        notice(value);
+        return;
+    }
+
     element(id).textContent = value;
 }
 
@@ -175,6 +190,7 @@ const sound_ready = (async () => {
         }
 
         sound_enabled.checked = stored.halt_sound_enabled !== false;
+        sound_enabled.dispatchEvent(new Event("sound-loaded"));
     } catch {
         // 저장값을 읽지 못하면 기본값인 켬을 유지한다.
     }
@@ -382,7 +398,78 @@ function clear_preview(): void {
     last_preview_at = 0;
 }
 
-const refresh_hunt = install_hunt_panel(request, refresh_buttons);
+function install_pages(): void {
+    const tabs = document.querySelectorAll<HTMLButtonElement>("#tabs button");
+    const pages = document.querySelectorAll<HTMLElement>("main > .page");
+
+    function select_page(id: string): void {
+        for (const page of pages) {
+            page.hidden = page.id !== id;
+        }
+
+        for (const tab of tabs) {
+            const selected = tab.dataset.page === id;
+
+            tab.setAttribute("aria-selected", String(selected));
+            tab.setAttribute("aria-current", selected ? "page" : "false");
+        }
+
+        try {
+            localStorage.setItem("last-page", id);
+        } catch {
+            // 화면 전환에는 저장 권한이 필요하지 않다.
+        }
+    }
+
+    for (const tab of tabs) {
+        tab.addEventListener("click", () => select_page(tab.dataset.page!));
+    }
+
+    let saved = "home";
+
+    try {
+        saved = localStorage.getItem("last-page") ?? "home";
+    } catch {
+        // 처음에는 홈을 연다.
+    }
+
+    select_page([...pages].some((page) => page.id === saved) ? saved : "home");
+
+    const home = element("home-cards");
+    const guide = card(home, "사용 순서");
+
+    guide.body.append(hint(
+        "1. 퍼플온 리니지 클래식 게임 탭에서 확장 아이콘을 눌러요.\n"
+        + "2. [연결]을 누르고 단축키 탭에서 기능마다 탭과 키를 정해요.\n"
+        + "3. 축순 기억 목록 첫 줄에 사냥터를 저장해요.\n"
+        + "4. 사냥 설정을 확인하고 [▶ 사냥 시작]을 눌러요.\n"
+        + "5. 멈출 때는 [■ 정지] 또는 긴급 정지 단축키를 눌러요.\n\n"
+        + "사냥 순서\nMP 회복 → 축순 이동 → 입장 → ATS 사냥 → 여관 귀환 → 반복"
+    ));
+
+    install_profiles(home, () => current?.hunting === true);
+    install_license(home);
+
+    const tools = card(home, "도구", false,
+        "화면 읽기 · 입력 시험 · 직접 입력 · 게임 화면");
+
+    tools.box.id = "tools";
+    tools.body.append(element("tool-source"));
+
+    install_reports();
+
+    install_images(IMAGE_ENTRIES);
+
+    text("current-version", `현재 버전 v${chrome.runtime.getManifest().version}`);
+
+    element("quick").addEventListener("click", () => {
+        void open_live().catch(failed);
+    });
+}
+
+install_pages();
+
+const refresh_hunt = install_settings_view(request, refresh_buttons);
 
 function refresh_buttons(): void {
     refresh_hunt(current, pending);
@@ -390,10 +477,11 @@ function refresh_buttons(): void {
     const running = current?.state === "running";
     const disabled = !running || current?.busy === true || pending > 0;
 
-    start_button.disabled = !current?.capturing
-        || running
-        || current.busy
-        || pending > 0;
+    start_button.textContent = running ? "해제" : "연결";
+
+    start_button.disabled = running
+        ? current?.hunting === true || current?.busy === true || pending > 0
+        : !current?.capturing || current.busy || pending > 0;
 
     stop_button.disabled = false;
     focus_button.disabled = disabled;
@@ -458,6 +546,7 @@ function render_halt(state: PanelState): void {
 function render(state: PanelState): void {
     const previous = current;
     current = state;
+    render_license(state);
     render_halt(state);
     update_halt_sound(state.halt);
 
@@ -489,6 +578,24 @@ function render(state: PanelState): void {
         ? state.hunt_status
         : state.reason || "연결됨. 직접 입력과 입력 시험을 사용할 수 있습니다.");
     render_reading(state.reading ?? null);
+
+    const reading = state.reading;
+
+    function vital(
+        amount: Amount | null | undefined,
+        bar: number | null | undefined
+    ): string {
+        if (amount && amount.maximum > 0) {
+            return `${Math.round(amount.current * 100 / amount.maximum)}%`;
+        }
+
+        return bar == null ? "—" : `${bar}%`;
+    }
+
+    text("vitals",
+        `HP ${vital(reading?.hp, reading?.hp_bar)} · MP ${vital(reading?.mp, reading?.mp_bar)}`
+    );
+
     text("fps", `${state.stats.fps.toFixed(1)}장`);
     text("gap", `${Math.round(state.stats.longest_gap_ms)}ms`);
     text("frames", String(state.stats.frame_count));
@@ -599,6 +706,11 @@ async function request(action: PanelAction): Promise<void> {
         }
 
         if (!reply.ok && interactive) {
+            if (action.action === "hunt" && reply.license_required) {
+                render_license(reply.state);
+                open_license();
+            }
+
             text("notice", reply.error ?? "요청에 실패했습니다.");
         }
     } catch {
@@ -654,6 +766,11 @@ for (const key of KEYS.filter((item) => item.name !== "Escape")) {
 }
 
 start_button.addEventListener("click", () => {
+    if (current?.state === "running") {
+        void request({ action: "disconnect" });
+        return;
+    }
+
     void request({
         action: "start",
         emulate: emulate.checked

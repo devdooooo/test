@@ -19,7 +19,10 @@ import { fake_html, load_templates } from "./hunt_fake.mjs";
 import { silence, silence_notifications } from "./silent.mjs";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
-const DIST = resolve(ROOT, "dist");
+import { fake_license } from "./fake_license.mjs";
+
+const fake_server = await fake_license();
+const DIST = fake_server.dist;
 const BROWSER = process.env.E2E_BROWSER
     || "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
 
@@ -474,7 +477,7 @@ async function prepare() {
 
     await wait_for(async () => panel.evaluate(`Boolean(
         document.getElementById("hunt-start")
-        && document.querySelectorAll("#hunt-keys select").length === 16
+        && document.querySelectorAll("#hunt-keys select").length === 26
     )`), "턴사냥 조작 창 준비");
 
     await wait_state(
@@ -517,7 +520,7 @@ async function prepare() {
     await delay(400);
 
     await wait_for(async () => panel.evaluate(`Boolean(
-        document.querySelectorAll("#hunt-keys select").length === 16
+        document.querySelectorAll("#hunt-keys select").length === 26
         && !document.getElementById("hunt-fields").disabled
     )`), "시험 설정 다시 읽기");
 }

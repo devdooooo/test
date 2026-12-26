@@ -16,7 +16,10 @@ import { setTimeout as delay } from "node:timers/promises";
 import { silence, silence_notifications } from "./silent.mjs";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
-const DIST = resolve(ROOT, "dist");
+import { fake_license } from "./fake_license.mjs";
+
+const fake_server = await fake_license();
+const DIST = fake_server.dist;
 const BROWSER = process.env.E2E_BROWSER
     || "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
 
