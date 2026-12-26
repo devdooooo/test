@@ -914,6 +914,34 @@ test("이동 중 피격은 귀환 키 다음에 여관열쇠를 누른다", asyn
     assert.equal(game.count("F6"), 2);
 });
 
+test("입장을 누르고 2.5초 뒤에도 노멀존에서 맞으면 이용 시간 끝으로 본다", async () => {
+    const game = new FakeGame();
+    let hit_once = false;
+
+    game.on_tick = (g) => {
+        if (g.entered_at === null || hit_once) {
+            return;
+        }
+
+        // 눌렀지만 사냥터로 들어가지 못했다.
+        g.r.zone = "NORMAL";
+        g.r.ats = false;
+        g.r.ats_time = false;
+
+        if (g.clock.now() - g.entered_at >= 2650) {
+            hit_once = true;
+            g.r.hp = 75;
+        }
+    };
+
+    const result = await game.cycle().run();
+
+    assert.equal(hit_once, true);
+    assert.equal(result.ok, false);
+    assert.match(result.message, /이용 시간/);
+    assert.equal(game.count("F6"), 1);
+});
+
 test("축순 기억 목록이 두 번 안 열리면 멈춘다", async () => {
     const game = new FakeGame();
     game.scroll_available = false;

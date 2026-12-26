@@ -203,3 +203,37 @@ test("재고 증가가 확인된 뒤 부족한 개수만 한 번 더 산다", as
         { goods: "row_tp", want: 70 }
     ]);
 });
+
+test("결제했는데 개수가 그대로면 다음 턴에 다시 사지 않는다", async () => {
+    const f = fixture();
+
+    // 결제 성공으로 답하지만 개수는 늘지 않는다.
+    f.s.empty = true;
+    f.settings.buy_home = false;
+    f.settings.buy_scroll = false;
+
+    await f.supply.run();
+    await f.supply.run();
+
+    assert.equal(f.s.calls.length, 1);
+});
+
+test("사는 도중 목표를 올려도 처음 목표까지만 더 산다", async () => {
+    const f = fixture();
+
+    f.s.partial = true;
+    f.settings.buy_home = false;
+    f.settings.buy_scroll = false;
+    f.settings.tele_keep = 100;
+
+    const push = f.s.calls.push.bind(f.s.calls);
+
+    f.s.calls.push = (...items) => {
+        f.settings.tele_keep = 500;
+        return push(...items);
+    };
+
+    await f.supply.run();
+
+    assert.deepEqual(f.s.calls.map((item) => item.want), [90, 70]);
+});

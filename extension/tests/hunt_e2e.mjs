@@ -41,8 +41,9 @@ const PROFILE_PREFIX = "dudu-hunt-e2e-";
 const TOKEN = randomUUID();
 
 const STARTED = Date.now();
-const TOTAL_MS = 355000;
+const TOTAL_MS = 355000 + 9 * 40000;
 const DEADLINE = STARTED + TOTAL_MS;
+let case_deadline = Infinity;
 
 const CASES = [
     ["a", "여관방에서 출발해 한 바퀴 완료"],
@@ -64,7 +65,16 @@ const CASES = [
     ["p", "이미 빌린 방은 대여 확인 없이 완료"],
     ["t", "마을에서 여관열쇠 빈 칸으로 시작해도 방을 빌려 출발"],
     ["r", "PC방 그림자 신전 2층으로 한 바퀴 완료"],
-    ["s", "PC방 그림자 신전 심연에서 예상 못 한 층 창이면 정지"]
+    ["s", "PC방 그림자 신전 심연에서 예상 못 한 층 창이면 정지"],
+    ["u", "비우스 귀환 주문서 16개 구매"],
+    ["v", "구매 합계 불일치 시 결제 없이 사냥"],
+    ["w", "무게 50% 이상이면 날빠 두 줄만 판매"],
+    ["x", "사망 뒤 재시작과 사냥 재개"],
+    ["y", "새 PC방 전용 안내가 나오면 3초 안에 정지"],
+    ["z", "이전 PC방 전용 안내는 무시하고 입장"],
+    ["aa", "꺼진 파란물약 한 번 사용"],
+    ["aa_on", "켜진 파란물약 추가 사용 없음"],
+    ["bb", "사냥 중 귀환 HP 저장 즉시 적용"]
 ];
 
 const connections = new Set();
@@ -87,12 +97,16 @@ let document_count = 0;
 let navigation_count = 0;
 
 function remaining() {
-    return DEADLINE - Date.now();
+    return Math.min(DEADLINE, case_deadline) - Date.now();
 }
 
 function check() {
     if (problem) {
         throw problem;
+    }
+
+    if (Date.now() >= case_deadline) {
+        throw new Error(`${active_case} 시험 40초 제한 초과`);
     }
 
     if (remaining() <= 0) {
@@ -101,7 +115,7 @@ function check() {
 }
 
 async function wait_for(check_value, description, timeout = 5000, interval = 60) {
-    const end = Math.min(DEADLINE, Date.now() + timeout);
+    const end = Math.min(DEADLINE, case_deadline, Date.now() + timeout);
 
     while (Date.now() < end) {
         check();
@@ -654,7 +668,7 @@ function check_inputs(value) {
 
     assert.deepEqual(value.unexpected, []);
 
-    if (!value.pc && !value.rent_mode) {
+    if (!value.pc && !value.rent_mode && !value.shop_mode) {
         assert.equal(keys(value, "F8").length, 0,
             "말하는 두루마리를 눌렀습니다.");
     }
@@ -720,7 +734,8 @@ async function start(mode = "normal", hunt = true) {
     }
 
     const route = [
-        "pc", "pc_empty", "pc_white", "pc_floor2", "pc_abyss_floor"
+        "pc", "pc_empty", "pc_white", "pc_floor2", "pc_abyss_floor",
+        "pc_only", "pc_old"
     ].includes(mode) ? "PC" : "SCROLL";
 
     const destination = mode === "pc_floor2" ? "3"
@@ -853,7 +868,106 @@ async function stop_if_running() {
     await stopped(5000);
 }
 
+async function read_turn_settings() {
+    return panel.evaluate(`(async () => {
+        const stored = await chrome.storage.local.get("turn_settings");
+        return stored.turn_settings;
+    })()`);
+}
+
+async function write_turn_settings(settings) {
+    await panel.evaluate(`(async () => {
+        await chrome.storage.local.set({
+            turn_settings: ${JSON.stringify(settings)}
+        });
+
+        return true;
+    })()`);
+
+    // 이전 화면의 설정이 사냥 시작 때 다시 저장되지 않게 한다.
+    await panel.send("Page.reload", { ignoreCache: true });
+    await delay(400);
+
+    await wait_for(async () => panel.evaluate(`Boolean(
+        document.readyState === "complete"
+        && document.querySelectorAll("#hunt-keys select").length === 26
+        && !document.getElementById("hunt-fields").disabled
+    )`), "변경한 시험 설정 다시 읽기");
+}
+
+async function with_turn_settings(patch, execute) {
+    const previous = await read_turn_settings();
+
+    assert.ok(previous && typeof previous === "object");
+
+    try {
+        await write_turn_settings({
+            ...previous,
+            ...patch
+        });
+
+        const stored = await read_turn_settings();
+
+        for (const [name, value] of Object.entries(patch)) {
+            assert.equal(stored[name], value, `${name} 설정 저장 실패`);
+        }
+
+        await execute();
+    } finally {
+        // 시험이 실패해도 다음 시험에 설정을 남기지 않는다.
+        const deadline = case_deadline;
+        case_deadline = Infinity;
+
+        try {
+            const current = await state();
+
+            if (current.hunting || current.state === "running") {
+                await stop_if_running();
+            }
+        } finally {
+            try {
+                await write_turn_settings(previous);
+                assert.deepEqual(await read_turn_settings(), previous);
+            } finally {
+                case_deadline = deadline;
+            }
+        }
+    }
+}
+
+function history_count(value, name) {
+    return value.history.filter((item) => item.name === name).length;
+}
+
+async function new_case(id, patch, execute) {
+    await run_case(id, async () => {
+        case_deadline = Date.now() + 40000;
+
+        try {
+            await with_turn_settings(patch, execute);
+            check();
+        } finally {
+            case_deadline = Infinity;
+        }
+    });
+}
+
+async function wait_hunting(description) {
+    return wait_game(
+        (item) => item.stage === "combat" && item.ats,
+        description,
+        38000
+    );
+}
+
+const ONLY = process.env.HUNT_CASES?.split(",");
+
 async function run_case(id, execute) {
+    // 고칠 때는 HUNT_CASES=u,v 처럼 일부만 돌린다.
+    if (ONLY && !ONLY.includes(id)) {
+        return;
+    }
+
     active_case = id;
 
     const title = CASES.find(([key]) => key === id)[1];
@@ -1185,7 +1299,7 @@ async function run() {
     await run_case("q", async () => {
         await start("normal", false);
 
-        const first = (await game()).tab;
+        const first = (await game()).slot;
         await click("slot-scan");
 
         const read = () => panel.evaluate(`(() => ({
@@ -1208,7 +1322,7 @@ async function run() {
         assert.equal(shown.inn, "F2F10");
         assert.match(shown.scroll, /^\d+$/);
         assert.equal(shown.error, "");
-        assert.equal(value.tab, first);
+        assert.equal(value.slot, first);
         assert.ok(value.inputs.every((item) => item.type === "mousedown"
             || item.type === "mouseup"
             || ["F1", "F2", "F3"].includes(item.code)));
@@ -1576,6 +1690,325 @@ async function run() {
         check_inputs(value);
         await no_more_inputs(500);
     });
+
+    for (const [id, mode] of [["u", "buy"], ["v", "buy_wrong"]]) {
+        await new_case(id, {
+            buy_home: true,
+            home_min: 5,
+            home_keep: 20,
+            home_clan: false,
+            talk_wait_ms: 1000
+        }, async () => {
+            const started = Date.now();
+
+            await start(mode);
+            await wait_hunting("비우스 구매 판단 뒤 사냥 시작");
+
+            const current = await state();
+            await stop_if_running();
+
+            const value = await game();
+
+            ordered(value.history.map((item) => item.name), [
+                "inn",
+                "talk_key",
+                "talk_town",
+                "oren",
+                "bius_click",
+                "bius_buy",
+                "buy_list",
+                "buy_scroll",
+                "buy_icon",
+                "shop_digit",
+                "combat",
+                "ats_on"
+            ]);
+
+            assert.equal(value.price, 132);
+            assert.ok(value.typed_qty.includes(16),
+                "목표 개수 16을 입력하지 않았습니다.");
+            assert.equal(keys(value, "Enter").length, 0);
+            assert.equal(keys(value, "NumpadEnter").length, 0);
+            assert.equal(value.leaked_digits, 0);
+
+            const digits = downs(value).filter((item) =>
+                item.type === "keydown"
+                    && (/^(Digit|Numpad)[0-9]$/.test(item.code)
+                        || /^[0-9]$/.test(item.key))
+            );
+
+            assert.ok(digits.length >= 2);
+            assert.ok(digits.every((item) => item.stage === "buy_list"));
+
+            if (mode === "buy") {
+                assert.equal(value.buy_clicks, 1);
+                assert.deepEqual(value.buy_qty, [16]);
+                assert.equal(value.shop_total, 2112);
+                assert.equal(value.home_remaining, 20);
+
+                ordered(value.history.map((item) => item.name), [
+                    "buy_icon", "shop_digit", "buy_ok", "combat"
+                ]);
+            } else {
+                assert.equal(value.buy_clicks, 0);
+                assert.deepEqual(value.buy_qty, []);
+                assert.equal(value.home_remaining, 4);
+
+                const logs = current.logs.filter((item) =>
+                    item.at >= started
+                );
+
+                assert.ok(logs.some((item) =>
+                    item.message.includes("개수 불일치")
+                ));
+
+                assert.ok(logs.some((item) =>
+                    item.message.includes("이번 구매를 건너뛰어요")
+                ));
+            }
+
+            check_inputs(value);
+        });
+    }
+
+    await new_case("w", {
+        sell_nalppa: true,
+        sell_mamul: false,
+        talk_wait_ms: 1000
+    }, async () => {
+        await start("sell");
+        await wait_hunting("판매 시험 사냥 시작");
+        await trigger("mp");
+
+        const value = await wait_game(
+            (item) => item.stage === "inn"
+                && item.sell_clicks > 0,
+            "날빠 판매 뒤 여관 도착",
+            25000
+        );
+
+        ordered(value.history.map((item) => item.name), [
+            "combat",
+            "ats_on",
+            "mp_low",
+            "talk_key",
+            "talk_town",
+            "bius_click",
+            "sell_btn",
+            "sell_list",
+            "sell_scroll",
+            "sell_arrow_0",
+            "sell_arrow_1",
+            "sell_ok",
+            "inn"
+        ]);
+
+        await stop_if_running();
+
+        const after = await game();
+
+        assert.deepEqual(after.sell_arrows, [1, 1]);
+        assert.equal(after.sell_other, 0);
+        assert.equal(after.sell_clicks, 1);
+        assert.equal(after.buy_clicks, 0);
+        assert.equal(history_count(after, "sell_ok"), 1);
+
+        check_inputs(after);
+    });
+
+    await new_case("x", {
+        death_resume: true,
+        death_wait_min: 0,
+        turns: 0
+    }, async () => {
+        await start("resume");
+        await wait_hunting("사망 전 사냥 시작");
+
+        await trigger("death");
+
+        const resumed = await wait_game(
+            (item) => item.stage === "combat"
+                && item.ats
+                && history_count(item, "combat") >= 2,
+            "사망 뒤 사냥 재개",
+            30000
+        );
+
+        ordered(resumed.history.map((item) => item.name), [
+            "combat",
+            "ats_on",
+            "death",
+            "restart",
+            "town",
+            "inn_key",
+            "inn",
+            "recovered",
+            "combat",
+            "ats_on"
+        ]);
+
+        await stop_if_running();
+
+        const value = await game();
+
+        assert.equal(value.restart_clicks, 1);
+        assert.equal(history_count(value, "restart"), 1);
+        assert.equal(history_count(value, "combat"), 2);
+
+        const clicks = downs(value).filter((item) =>
+            item.type === "mousedown" && item.stage === "death"
+        );
+
+        assert.equal(clicks.length, 1);
+        assert.ok(clicks[0].x >= 585 && clicks[0].x < 701);
+        assert.ok(clicks[0].y >= 355 && clicks[0].y < 397);
+
+        check_inputs(value);
+    });
+
+    await new_case("y", {}, async () => {
+        await start("pc_only");
+
+        const notice = await wait_for(async () => {
+            const value = await game();
+            return value.pc_notice_at > 0 ? value : null;
+        }, "PC방 전용 새 안내", 30000);
+
+        const left = 3000 - (Date.now() - notice.pc_notice_at);
+
+        assert.ok(left > 0, "안내 감지 전에 3초가 지났습니다.");
+
+        const result = await stopped(left);
+        const elapsed = Date.now() - notice.pc_notice_at;
+        const value = await game();
+
+        assert.ok(elapsed >= 0 && elapsed <= 3000,
+            `PC방 전용 안내 뒤 정지까지 ${elapsed}ms`);
+        assert.match(result.ui.message, /PC방 전용 콘텐츠/);
+        assert.notEqual(result.halt?.completed, true);
+        assert.equal(history_count(value, "oracle_land"), 1);
+        assert.equal(history_count(value, "combat"), 0);
+        assert.equal(keys(value, "KeyG").length, 0);
+
+        check_inputs(value);
+        await no_more_inputs(300);
+    });
+
+    await new_case("z", {}, async () => {
+        await start("pc_old");
+
+        const value = await wait_hunting("이전 안내를 무시하고 정상 입장");
+
+        assert.equal(value.pc_notice_at, 0);
+        assert.equal(history_count(value, "oracle_land"), 1);
+
+        ordered(value.history.map((item) => item.name), [
+            "oracle_click", "oracle_land", "combat", "ats_on"
+        ]);
+
+        await stop_if_running();
+        check_inputs(await game());
+    });
+
+    for (const [id, mode, expected] of [
+        ["aa", "potion_off", 1],
+        ["aa_on", "potion_on", 0]
+    ]) {
+        await new_case(id, {
+            potion_on: true,
+            potion_tab: "F3",
+            potion: "F5"
+        }, async () => {
+            await start(mode);
+            await wait_hunting("파란물약 확인 뒤 사냥 시작");
+            await stop_if_running();
+
+            const value = await game();
+            const potion = keys(value, "F5");
+
+            assert.equal(potion.length, expected);
+            assert.equal(history_count(value, "potion"), expected);
+            assert.equal(value.potion_active, true);
+
+            assert.ok(potion.every((item) =>
+                item.tab === 3 && item.stage === "inn"
+            ));
+
+            if (expected === 1) {
+                ordered(value.history.map((item) => item.name), [
+                    "inn", "potion", "book", "combat"
+                ]);
+            }
+
+            check_inputs(value);
+        });
+    }
+
+    await new_case("bb", {
+        hp_return: 35,
+        hp_tele_on: false
+    }, async () => {
+        await start("live");
+        await wait_hunting("퀵 설정 시험 사냥 시작");
+
+        await trigger("live_hp");
+
+        await wait_state(
+            (item) => item.hunting
+                && item.reading?.hp_bar >= 67
+                && item.reading.hp_bar <= 73,
+            "귀환 기준 변경 전 HP 70% 판독",
+            3000
+        );
+
+        // 기존 기준에서는 귀환하지 않는지 먼저 확인한다.
+        await delay(500);
+
+        const before = await game();
+
+        assert.equal(before.stage, "combat");
+        assert.equal(before.hp, 70);
+        assert.equal(keys(before, "F10").length, 0);
+
+        const settings = await read_turn_settings();
+
+        assert.equal(settings.hp_return, 35);
+
+        const at = Date.now();
+
+        // background의 live 메시지 인자 이름은 확인 필요.
+        const reply = await command({
+            action: "live",
+            settings: {
+                ...settings,
+                hp_return: 80
+            }
+        });
+
+        assert.equal(reply?.ok, true, reply?.error);
+
+        const value = await wait_game(
+            (item) => keys(item, "F10").some((key) => key.at >= at),
+            "귀환 HP 저장 뒤 여관열쇠",
+            2000
+        );
+
+        const key = keys(value, "F10").find((item) => item.at >= at);
+
+        assert.equal(key.zone, "COMBAT");
+        assert.equal(key.tab, 2);
+        assert.ok(key.at - at >= 0 && key.at - at <= 1500,
+            `퀵 설정 적용에 ${key.at - at}ms 걸렸습니다.`);
+        assert.equal(keys(value, "F10").length, 1);
+        assert.equal(keys(value, "F12").length, 0);
+
+        ordered(value.history.map((item) => item.name), [
+            "combat", "ats_on", "live_hp", "inn_key", "inn"
+        ]);
+
+        await stop_if_running();
+        check_inputs(await game());
+    });
 }
 
 async function print_failure(error) {
@@ -1704,15 +2137,15 @@ async function cleanup() {
 const watchdog = setTimeout(() => {
     process.exitCode = 1;
 
-    void print_failure(new Error("전체 시험 355초 제한 초과"))
+    void print_failure(new Error(`전체 시험 ${TOTAL_MS / 1000}초 제한 초과`))
         .finally(() => cleanup())
         .finally(() => process.exit(1));
 }, TOTAL_MS);
 
 const hard_timeout = setTimeout(() => {
-    console.error("[실패] 전체 360초 제한 초과");
+    console.error(`[실패] 전체 ${TOTAL_MS / 1000 + 5}초 제한 초과`);
     process.exit(1);
-}, 360000);
+}, TOTAL_MS + 5000);
 
 async function interrupted() {
     try {
@@ -1728,7 +2161,7 @@ process.once("SIGTERM", () => void interrupted());
 try {
     await run();
 
-    assert.equal(passed.size, CASES.length);
+    assert.equal(passed.size, ONLY?.length ?? CASES.length);
 
     console.log(
         `턴사냥 전체 ${passed.size}개 통과 · ${Date.now() - STARTED}ms`

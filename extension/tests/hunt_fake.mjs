@@ -6,7 +6,12 @@ const GRAY = [
     "talk_inn", "ora_npc", "ora_title", "ora_land", "ora_abyss",
     "ora_shadow", "ora_shadow_abyss", "ora_floor_ask",
     "ora_floor_row", "ora_fl1", "ora_fl2",
-    "innkeeper", "rent", "already", "qty_ok", "rented", "enter_room"
+    "innkeeper", "rent", "already", "qty_ok", "rented", "enter_room",
+    "talk_town", "bius_title", "bius_buy", "arrow_buy_ok", "row_ret",
+    "sell_btn", "sell_ok", "sell_row", "sell_row2",
+    "pc_only", "blue_potion",
+    "sq_0", "sq_1", "sq_2", "sq_3", "sq_4",
+    "sq_5", "sq_6", "sq_7", "sq_8", "sq_9"
 ];
 
 const COLOR = [
@@ -84,6 +89,10 @@ export async function load_templates() {
         new URL("../static/reader/slotfont.pgm", import.meta.url)
     ));
 
+    templates.pixelfont = decode(await readFile(
+        new URL("../static/reader/pixelfont.pgm", import.meta.url)
+    ));
+
     return templates;
 }
 
@@ -125,7 +134,7 @@ function install_game(templates, token) {
                 const yellow = [
                     "opt_land", "opt_step", "ora_land", "ora_abyss",
                     "ora_shadow", "ora_shadow_abyss",
-                    "ora_floor_row", "ora_fl1", "ora_fl2"
+                    "ora_floor_row", "ora_fl1", "ora_fl2", "pc_only"
                 ].includes(name);
 
                 image.data[q] = value;
@@ -185,7 +194,14 @@ function install_game(templates, token) {
         already: [61, 241],
         qty_ok: [591, 421],
         rented: [61, 251],
-        enter_room: [61, 391]
+        enter_room: [61, 391],
+        talk_town: [71, 241],
+        bius_title: [61, 91],
+        bius_buy: [61, 301],
+        sell_btn: [61, 361],
+        arrow_buy_ok: [321, 641],
+        sell_ok: [321, 641],
+        row_ret: [84, 301]
     };
 
     let state;
@@ -258,9 +274,27 @@ function install_game(templates, token) {
             tele_remaining: mode === "spell" ? null
                 : mode === "two_tele" ? 2 : 14,
             scroll_remaining: mode === "pc_empty" ? 0 : 28,
+            shop_mode: ["buy", "buy_wrong", "sell"].includes(mode),
+            home_remaining: ["buy", "buy_wrong"].includes(mode) ? 4 : 7,
+            price: 132,
+            shop_scrolled: false,
+            shop_selected: false,
+            shop_digits: "",
+            shop_total: 0,
+            buy_clicks: 0,
+            buy_qty: [],
+            typed_qty: [],
+            leaked_digits: 0,
+            sell_arrows: [0, 0],
+            sell_other: 0,
+            sell_clicks: 0,
+            restart_clicks: 0,
+            pc_notice_at: 0,
+            potion_active: mode === "potion_on",
+            potion_mode: ["potion_off", "potion_on"].includes(mode),
             pc: [
                 "pc", "pc_empty", "pc_white",
-                "pc_floor2", "pc_abyss_floor"
+                "pc_floor2", "pc_abyss_floor", "pc_only", "pc_old"
             ].includes(mode),
             floor_clicks: [],
             rent_mode: ["rent", "already", "town_rent"].includes(mode),
@@ -314,6 +348,11 @@ function install_game(templates, token) {
                 state.ats = false;
                 state.stage = "death";
                 mark("death");
+                break;
+
+            case "live_hp":
+                state.hp = 70;
+                mark("live_hp");
                 break;
 
             case "normal":
@@ -370,7 +409,7 @@ function install_game(templates, token) {
             }
 
             if (i === 7 && state.slot === 1) {
-                value = 7;
+                value = state.home_remaining;
             }
 
             if (value !== null) {
@@ -392,6 +431,141 @@ function install_game(templates, token) {
             context.drawImage(
                 pictures.slotfont, digit * 10, 0, 10, 16, left, top, 10, 16
             );
+        }
+    }
+
+    // 숫자 한 칸은 11×16, 글자 간격은 11.25다.
+    // 실제 글꼴 시트 배열과 영상 변환 뒤 판독은 확인 필요.
+    function draw_pixel_text(text, left, top) {
+        const order = "0123456789.%,/";
+        const font = pictures.pixelfont;
+
+        for (let i = 0; i < text.length; i++) {
+            const index = order.indexOf(text[i]);
+
+            if (index < 0) {
+                throw new Error("지원하지 않는 숫자 글자");
+            }
+
+            context.drawImage(
+                font, index * 11, 0, 11, 16,
+                Math.round(left + i * 11.25), top, 11, 16
+            );
+        }
+    }
+
+    // 개수는 확장이 비교하는 숫자 그림을 그대로 붙인다.
+    function draw_shop_qty(value, x, y) {
+        const digits = [...String(value)].map((digit) => pictures[`sq_${digit}`]);
+        const width = digits.reduce((sum, item) => sum + item.width, 0);
+
+        let left = Math.round(x - width / 2);
+
+        fill(x - 32, y - 13, 64, 26, "#181818");
+
+        for (const item of digits) {
+            context.drawImage(item, left, Math.round(y - item.height / 2));
+            left += item.width;
+        }
+    }
+
+    function draw_shop() {
+        const stage = state.stage;
+
+        if (stage === "oren") {
+            fill(1263, 408, 80, 120, "#986f42");
+            return;
+        }
+
+        if (!["bius", "buy_list", "sell_list"].includes(stage)) {
+            return;
+        }
+
+        fill(0, 0, 550, 710, "#181818");
+
+        if (stage === "bius") {
+            option("bius_title");
+            option("bius_buy");
+            option("sell_btn");
+            return;
+        }
+
+        fill(419, 75, 13, 510, "#626262");
+        fill(420, state.shop_scrolled ? 540 : 80, 11, 28, "#c8c8c8");
+
+        if (stage === "buy_list") {
+            option("arrow_buy_ok");
+
+            if (state.shop_scrolled) {
+                // row_ret의 개수칸 중심은 (362, 352)다.
+                fill(35, 293, 360, 79,
+                    state.shop_selected ? "#263d65" : "#282828");
+                fill(42, 310, 36, 42, "#b99d68");
+                option("row_ret");
+
+                // 단가 마지막 글자는 개수칸 중심에서 왼쪽으로 51.1이다.
+                const price = String(state.price);
+
+                fill(232, 332, 96, 40, "#181818");
+                draw_pixel_text(
+                    price,
+                    362 - 51.1 - (price.length - 1) * 11.25,
+                    344
+                );
+
+                draw_shop_qty(Number(state.shop_digits || "0"), 362, 352);
+            }
+
+            fill(80, 600, 170, 40, "#181818");
+            draw_pixel_text(`${state.shop_total}/999999`, 83.75, 615);
+            return;
+        }
+
+        option("sell_ok");
+
+        if (state.shop_scrolled) {
+            for (const [index, top] of [201, 401].entries()) {
+                paste("sell_row", 97, top);
+                draw_shop_qty(state.sell_arrows[index], 362, top + 50);
+                fill(381, top + 47, 7, 7, "#dbb76e");
+            }
+
+            // 마물 판매를 끈 시험에서 이 줄은 누르면 안 된다.
+            paste("sell_row2", 97, 301);
+            draw_shop_qty(0, 362, 351);
+            fill(381, 348, 7, 7, "#dbb76e");
+        }
+
+        // 판매 합계에는 빗금이 없다.
+        context.fillStyle = "#eeeeee";
+        context.font = "16px monospace";
+        context.fillText("Total :", 80, 629);
+        draw_pixel_text(
+            String((state.sell_arrows[0] + state.sell_arrows[1]) * 100),
+            160, 615
+        );
+    }
+
+    // 원본 명암의 순서를 살리면서 밝기의 상한과 하한을 정한다.
+    // 실제 영상에서 90백분위 밝기와 일치율은 확인 필요.
+    function draw_potion() {
+        const active = state.potion_active;
+        const y = active ? 4 : 54;
+
+        fill(0, 0, 800, 95, "#151515");
+
+        context.save();
+        fill(401, y, 36, 36, active ? "#bebebe" : "#080808");
+        context.globalAlpha = active ? 0.22 : 0.32;
+        paste("blue_potion", 401, y);
+        context.restore();
+
+        if (active) {
+            // 가장 어두운 화소도 180보다 밝게 만든다.
+            context.save();
+            context.globalAlpha = 0.35;
+            fill(401, y, 36, 36, "#ffffff");
+            context.restore();
         }
     }
 
@@ -481,6 +655,14 @@ function install_game(templates, token) {
         if (state.stage === "talk_list") {
             fill(10, 45, 540, 620, "#202020");
             option("talk_inn");
+
+            if (state.shop_mode) {
+                option("talk_town");
+            }
+        }
+
+        if (state.shop_mode) {
+            draw_shop();
         }
 
         if (["oracle", "oracle_dialog"].includes(state.stage)) {
@@ -563,6 +745,24 @@ function install_game(templates, token) {
         draw_slots();
 
         paste(`equip${state.equip}`, 1181, 901);
+
+        if (state.mode === "sell") {
+            // 66칸 중 40칸을 채워 무게를 60%로 표시한다.
+            fill(48, 965, 66, 3, "#151515");
+            fill(48, 965, state.sell_clicks ? 20 : 40, 3, "#d8d8d8");
+        }
+
+        if (state.mode === "pc_old") {
+            paste("pc_only", 253, 967);
+        }
+
+        if (state.pc_notice_at > 0) {
+            paste("pc_only", 253, 1021);
+        }
+
+        if (state.potion_mode) {
+            draw_potion();
+        }
 
         if (state.ats) {
             fill(673, 723, 34, 34, "#e4bd46");
@@ -647,6 +847,40 @@ function install_game(templates, token) {
             return;
         }
 
+        const digit = /^[0-9]$/.test(event.key)
+            ? event.key
+            : /^(Digit|Numpad)[0-9]$/.test(event.code)
+                ? event.code.slice(-1) : null;
+
+        if (digit !== null || event.code === "Backspace") {
+            if (state.stage !== "buy_list" || !state.shop_selected) {
+                if (digit !== null) {
+                    state.leaked_digits++;
+                }
+
+                state.unexpected.push(item);
+                return;
+            }
+
+            state.shop_digits = digit === null
+                ? state.shop_digits.slice(0, -1)
+                : state.shop_digits + digit;
+
+            const qty = Number(state.shop_digits || "0");
+
+            // 잘못된 합계는 단가로 나누어떨어지지 않게 만든다.
+            state.shop_total = state.price * qty
+                + (state.mode === "buy_wrong" && qty > 0 ? 1 : 0);
+
+            if (digit !== null) {
+                state.typed_qty.push(qty);
+                mark("shop_digit");
+            }
+
+            draw();
+            return;
+        }
+
         switch (event.code) {
             case "AltLeft":
             case "AltRight":
@@ -658,10 +892,21 @@ function install_game(templates, token) {
                 state.slot = Number(event.code.slice(1));
                 break;
 
+            case "F5":
+                if (!state.potion_mode || state.slot !== 3
+                    || state.stage !== "inn") {
+                    state.unexpected.push(item);
+                    return;
+                }
+
+                mark("potion");
+                state.potion_active = true;
+                break;
+
             case "F8":
                 if (state.slot !== 2
-                    || (!state.pc && !state.rent_mode)
-                    || !["inn", "town", "combat", "outside"].includes(state.stage)) {
+                    || (!state.pc && !state.rent_mode && !state.shop_mode)
+                    || !["inn", "town", "combat", "outside", "oren"].includes(state.stage)) {
                     state.unexpected.push(item);
                     return;
                 }
@@ -681,7 +926,9 @@ function install_game(templates, token) {
                     return;
                 }
 
-                if (state.stage === "inn" && state.scroll_remaining > 0) {
+                if ((state.stage === "inn"
+                    || (state.shop_mode && state.stage === "oren"))
+                    && state.scroll_remaining > 0) {
                     state.scroll_remaining--;
                     change("book", "SAFE");
                     return;
@@ -766,6 +1013,28 @@ function install_game(templates, token) {
                 break;
 
             case "Escape":
+                // 파란물약은 여관에서 MP를 채울 때만 본다. 시작하면 MP를 낮춘다.
+                if (state.potion_mode && !state.potion_low) {
+                    const current = state;
+
+                    state.potion_low = true;
+                    state.mp = 20;
+
+                    setTimeout(() => {
+                        if (state === current && state.stage === "inn") {
+                            state.mp = 100;
+                            mark("recovered");
+                            draw();
+                        }
+                    }, 9000);
+                }
+
+                if (["bius", "buy_list", "sell_list"].includes(state.stage)) {
+                    state.shop_selected = false;
+                    change("oren", "SAFE");
+                    return;
+                }
+
                 if (["keeper_dialog", "already", "rented",
                     "quantity"].includes(state.stage)) {
                     change("outside", "SAFE");
@@ -815,6 +1084,20 @@ function install_game(templates, token) {
 
         video.focus({ preventScroll: true });
 
+        if (state.stage === "death" && state.mode === "resume") {
+            if (!inside("menu_restart", x, y)) {
+                state.unexpected.push(state.inputs.at(-1));
+                return;
+            }
+
+            state.restart_clicks++;
+            state.hp = 50;
+            state.mp = 20;
+            mark("restart");
+            change("town", "SAFE");
+            return;
+        }
+
         if ((state.mode === "frozen" && state.tele_count > 0) || state.stage === "death") {
             return;
         }
@@ -826,7 +1109,125 @@ function install_game(templates, token) {
                 && Math.abs(y - top - dy) <= 5;
         }
 
+        function close_to(px, py) {
+            return Math.abs(x - px) <= 5 && Math.abs(y - py) <= 5;
+        }
+
+        if (state.stage === "oren") {
+            if (!close_to(1303, 468)) {
+                state.unexpected.push(state.inputs.at(-1));
+                return;
+            }
+
+            mark("bius_click");
+            change("bius", "SAFE");
+            return;
+        }
+
+        if (state.stage === "bius") {
+            state.shop_scrolled = false;
+            state.shop_selected = false;
+            state.shop_digits = "";
+            state.shop_total = 0;
+
+            if (state.mode === "sell" && inside("sell_btn", x, y)) {
+                mark("sell_btn");
+                change("sell_list", "SAFE");
+                return;
+            }
+
+            if (state.mode !== "sell" && inside("bius_buy", x, y)) {
+                mark("bius_buy");
+                change("buy_list", "SAFE");
+                return;
+            }
+
+            state.unexpected.push(state.inputs.at(-1));
+            return;
+        }
+
+        if (state.stage === "buy_list") {
+            if (close_to(425, 554)) {
+                state.shop_scrolled = true;
+                mark("buy_scroll");
+                draw();
+                return;
+            }
+
+            if (state.shop_scrolled && close_to(60, 331)) {
+                state.shop_selected = true;
+                state.shop_digits = "";
+                state.shop_total = 0;
+                mark("buy_icon");
+                draw();
+                return;
+            }
+
+            if (inside("arrow_buy_ok", x, y)) {
+                const qty = Number(state.shop_digits || "0");
+
+                state.buy_clicks++;
+                state.buy_qty.push(qty);
+                state.home_remaining += qty;
+                state.shop_selected = false;
+                mark("buy_ok");
+                change("oren", "SAFE");
+                return;
+            }
+
+            state.unexpected.push(state.inputs.at(-1));
+            return;
+        }
+
+        if (state.stage === "sell_list") {
+            if (Math.abs(x - 425) <= 5 && y >= 55 && y <= 559) {
+                if (!state.shop_scrolled && !close_to(425, 554)) {
+                    state.unexpected.push(state.inputs.at(-1));
+                    return;
+                }
+
+                state.shop_scrolled = true;
+                mark("sell_scroll");
+                draw();
+                return;
+            }
+
+            if (state.shop_scrolled) {
+                for (const [index, top] of [201, 401].entries()) {
+                    if (close_to(384, top + 50)) {
+                        state.sell_arrows[index]++;
+                        mark(`sell_arrow_${index}`);
+                        draw();
+                        return;
+                    }
+                }
+
+                if (x >= 35 && x <= 405 && y >= 301 && y <= 380) {
+                    state.sell_other++;
+                    mark("sell_other");
+                    draw();
+                    return;
+                }
+            }
+
+            if (inside("sell_ok", x, y)) {
+                state.sell_clicks++;
+                mark("sell_ok");
+                change("oren", "SAFE");
+                return;
+            }
+
+            state.unexpected.push(state.inputs.at(-1));
+            return;
+        }
+
         if (state.stage === "talk_list") {
+            if (state.shop_mode && inside("talk_town", x, y)) {
+                mark("talk_town");
+                change("oren", "SAFE");
+                return;
+            }
+
             if (!near("talk_inn", 27, 66)) {
                 state.unexpected.push(state.inputs.at(-1));
                 return;
@@ -889,6 +1290,14 @@ function install_game(templates, token) {
             }
 
             mark("oracle_land");
+
+            if (state.mode === "pc_only") {
+                state.pc_notice_at = Date.now();
+                mark("pc_notice");
+                draw();
+                return;
+            }
+
             state.combat_at = Date.now();
             change("combat", "COMBAT");
             return;
