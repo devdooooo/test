@@ -1,6 +1,11 @@
 import { find_key } from "./keys.ts";
+import { PC_NO_TALK, PC_SHADOW } from "./pc_route.ts";
+
+export type TurnRoute = "SCROLL" | "PC";
+export type TurnTab = "F1" | "F2" | "F3";
 
 export interface TurnSettings {
+    route: TurnRoute;
     scroll: string;
     talk: string;
     ats: string;
@@ -32,8 +37,6 @@ export interface TurnSettings {
 
 export const NONE = "없음";
 
-export type TurnTab = "F1" | "F2" | "F3";
-
 export const TURN_TABS: readonly TurnTab[] = ["F1", "F2", "F3"];
 
 export function is_turn_tab(value: unknown): value is TurnTab {
@@ -41,6 +44,7 @@ export function is_turn_tab(value: unknown): value is TurnTab {
 }
 
 export const DEFAULT_TURN_SETTINGS: Readonly<TurnSettings> = Object.freeze({
+    route: "SCROLL",
     scroll: "F6",
     talk: "F8",
     ats: "Alt+G",
@@ -102,7 +106,8 @@ export function uses_tab(settings: TurnSettings, action: TurnAction): boolean {
 
 export function allowed_turn_key(action: TurnAction, key: string): boolean {
     if (key === NONE) {
-        return action === "tele" || action === "set" || action === "medi";
+        return action === "talk" || action === "tele"
+            || action === "set" || action === "medi";
     }
 
     if (key === "Alt+G") {
@@ -112,7 +117,10 @@ export function allowed_turn_key(action: TurnAction, key: string): boolean {
     return /^F(?:[5-9]|1[0-2])$/.test(key) && Boolean(find_key(key));
 }
 
-type NumberSetting = Exclude<keyof TurnSettings, TurnAction | TabSetting>;
+type NumberSetting = Exclude<
+    keyof TurnSettings,
+    TurnAction | TabSetting | "route"
+>;
 
 const LIMITS: Record<NumberSetting, readonly [number, number]> = {
     place: [0, 4],
@@ -143,6 +151,13 @@ export function check_turn_settings(raw: unknown): CheckedTurnSettings {
     const used = new Map<string, TurnAction>();
     let error: string | null = null;
 
+    settings.route = source.route === "PC" ? "PC" : "SCROLL";
+
+    if (source.route !== undefined && source.route !== "PC"
+        && source.route !== "SCROLL") {
+        error = "이동 방법을 확인해 주세요";
+    }
+
     const legacy = is_turn_tab(source.tab) ? source.tab : null;
 
     for (const action of ACTIONS) {
@@ -156,8 +171,14 @@ export function check_turn_settings(raw: unknown): CheckedTurnSettings {
                 ? legacy
                 : DEFAULT_TURN_SETTINGS[field];
 
-        if (typeof value === "string" && allowed_turn_key(action, value)) {
+        if (action === "talk" && value === "안 씀") {
+            settings.talk = NONE;
+        } else if (typeof value === "string" && allowed_turn_key(action, value)) {
             settings[action] = value;
+        }
+
+        if (action === "scroll" && settings.route === "PC") {
+            continue;
         }
 
         if (!uses_tab(settings, action)) {
@@ -188,6 +209,18 @@ export function check_turn_settings(raw: unknown): CheckedTurnSettings {
     if (settings.mp_return >= settings.mp_full) {
         settings.mp_return = DEFAULT_TURN_SETTINGS.mp_return;
         settings.mp_full = DEFAULT_TURN_SETTINGS.mp_full;
+    }
+
+    if (settings.route === "PC") {
+        if (settings.place !== 0 && settings.place !== 1) {
+            error = PC_SHADOW;
+        } else if (settings.talk === NONE) {
+            error = PC_NO_TALK;
+        } else if (source.talk !== undefined
+            && (typeof source.talk !== "string"
+                || !allowed_turn_key("talk", source.talk))) {
+            error = PC_NO_TALK;
+        }
     }
 
     return { settings, error };

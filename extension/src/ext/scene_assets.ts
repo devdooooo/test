@@ -12,6 +12,12 @@ import menu_cancel from "../../static/reader/tpl/menu_cancel.pgm";
 import time_over from "../../static/reader/tpl/time_over.pgm";
 import shadow_abyss from "../../static/reader/tpl/shadow_abyss.pgm";
 
+import talk_inn from "../../static/reader/tpl/talk_inn.pgm";
+import ora_npc from "../../static/reader/tpl/ora_npc.pgm";
+import ora_title from "../../static/reader/tpl/ora_title.pgm";
+import ora_land from "../../static/reader/tpl/ora_land.pgm";
+import ora_abyss from "../../static/reader/tpl/ora_abyss.pgm";
+
 import shadow_hdr from "../../static/reader/tpl/shadow_hdr.ppm";
 import equip1 from "../../static/reader/tpl/equip1.ppm";
 import equip2 from "../../static/reader/tpl/equip2.ppm";
@@ -34,6 +40,11 @@ export const SCENE_ASSETS: SceneAssets = {
     menu_cancel,
     time_over,
     shadow_abyss,
+    talk_inn,
+    ora_npc,
+    ora_title,
+    ora_land,
+    ora_abyss,
     shadow_hdr,
     equip1,
     equip2,

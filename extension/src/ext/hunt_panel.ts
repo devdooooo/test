@@ -54,14 +54,39 @@ export function install_hunt_panel(
     const selects = new Map<TurnAction, HTMLSelectElement>();
     const tabs = new Map<TurnAction, HTMLSelectElement>();
 
-    function refresh_tabs(): void {
-        for (const [action, select] of selects) {
-            const tab = tabs.get(action);
+    const route_row = document.createElement("label");
+    const route_label = document.createElement("span");
+    const route = document.createElement("select");
 
-            if (tab) {
-                tab.disabled = select.value === NONE
-                    || (action === "ats" && select.value === "Alt+G");
-            }
+    route_row.className = "hunt-place";
+    route_row.style.marginBottom = "10px";
+    route_label.textContent = "이동";
+    route.id = "hunt-route";
+    route.add(new Option("일반 · 축순", "SCROLL"));
+    route.add(new Option("PC방 · 오라클", "PC"));
+
+    route_row.append(route_label, route);
+    fields.prepend(route_row);
+
+    const place_labels = Array.from(place.options, (option) => option.text);
+
+    function refresh_route(): void {
+        const pc = route.value === "PC";
+
+        for (let i = 0; i < place.options.length; i++) {
+            const option = place.options[i]!;
+            const unavailable = pc && Number(option.value) >= 2;
+
+            option.disabled = unavailable;
+            option.text = `${place_labels[i] ?? ""}${unavailable ? " (준비 중)" : ""}`;
+        }
+
+        for (const [action, select] of selects) {
+            const tab = tabs.get(action)!;
+
+            select.disabled = pc && action === "scroll";
+            tab.disabled = select.disabled || select.value === NONE
+                || (action === "ats" && select.value === "Alt+G");
         }
     }
 
@@ -70,6 +95,7 @@ export function install_hunt_panel(
     let saving = false;
     let revision = 0;
     let writes: Promise<void> = Promise.resolve();
+    let setting_error: string | null = null;
 
     for (const [name, label] of ACTIONS) {
         const row = document.createElement("label");
@@ -81,7 +107,7 @@ export function install_hunt_panel(
 
         if (name === "talk") {
             const note = document.createElement("small");
-            note.textContent = "아직 쓰지 않음";
+            note.textContent = "PC방에서 사용";
             note.className = "hunt-unused";
             title.append(note);
         }
@@ -98,7 +124,9 @@ export function install_hunt_panel(
 
         tabs.set(name, tab);
 
-        if (name === "tele" || name === "medi" || name === "set") {
+        if (name === "talk") {
+            select.add(new Option("안 씀", NONE));
+        } else if (name === "tele" || name === "medi" || name === "set") {
             select.add(new Option(NONE, NONE));
         }
 
@@ -115,6 +143,7 @@ export function install_hunt_panel(
 
     function fill(settings: TurnSettings): void {
         base = { ...settings };
+        route.value = settings.route;
         place.value = String(settings.place);
         hp.value = String(settings.hp_return);
         mp.value = String(settings.mp_return);
@@ -125,12 +154,13 @@ export function install_hunt_panel(
             tabs.get(name)!.value = settings[`${name}_tab`];
         }
 
-        refresh_tabs();
+        refresh_route();
     }
 
     function read(): TurnSettings {
         const settings: TurnSettings = {
             ...base,
+            route: route.value === "PC" ? "PC" : "SCROLL",
             place: place.value === "" ? NaN : Number(place.value),
             hp_return: hp.valueAsNumber,
             mp_return: mp.valueAsNumber,
@@ -166,6 +196,7 @@ export function install_hunt_panel(
         const checked = read_hunt_settings(stored[HUNT_STORAGE]);
 
         fill(checked.settings);
+        setting_error = checked.error;
 
         if (checked.error !== null) {
             notice.textContent = checked.error;
@@ -182,10 +213,13 @@ export function install_hunt_panel(
             return;
         }
 
-        refresh_tabs();
+        refresh_route();
 
         const current = ++revision;
         const checked = validate_hunt_settings(read());
+
+        setting_error = checked.error;
+        refresh();
 
         if (checked.error !== null) {
             notice.textContent = checked.error;
@@ -210,7 +244,9 @@ export function install_hunt_panel(
         const checked = validate_hunt_settings(read());
 
         if (checked.error !== null) {
+            setting_error = checked.error;
             notice.textContent = checked.error;
+            refresh();
             return;
         }
 
@@ -237,6 +273,7 @@ export function install_hunt_panel(
 
         fields.disabled = !ready || hunting || saving;
         button.disabled = !ready || saving || pending > 0
+            || setting_error !== null
             || state?.state !== "running"
             || !state.attached
             || !state.video_reader
@@ -246,6 +283,8 @@ export function install_hunt_panel(
 
         if (hunting) {
             status.textContent = state.hunt_status;
+        } else if (setting_error !== null) {
+            status.textContent = setting_error;
         } else if (state?.hunt_status && state.hunt_status !== "대기") {
             status.textContent = state.hunt_status;
         } else if (!state?.attached || state.state !== "running") {

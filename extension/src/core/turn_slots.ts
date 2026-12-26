@@ -6,6 +6,7 @@ import { TeleSupply, TELE_SPELL_LOG } from "./tele_supply.ts";
 import {
     ACTIONS,
     LABELS,
+    NONE,
     action_tab,
     uses_tab
 } from "./turn_settings.ts";
@@ -244,6 +245,22 @@ export class TurnSlots {
 
         this.options.log(`${position} ${label} · ${slot_text(value)}`);
 
+        if (action === "talk") {
+            if (value === null) {
+                throw new SlotFailure(
+                    `${position}에서 말하는 두루마리 칸을 읽지 못했어요`
+                );
+            }
+
+            if (value === "empty" || value === 0) {
+                throw new SlotFailure(
+                    `${position}에 말하는 두루마리가 없어요. 키 자리를 확인해 주세요`
+                );
+            }
+
+            return;
+        }
+
         if (count_required(action)) {
             if (typeof value !== "number" || value < 1) {
                 throw new SlotFailure(
@@ -313,7 +330,6 @@ export class TurnSlots {
                     break;
                 }
 
-                // 마법의 숫자 없음은 주문서 부족으로 처리하지 않는다.
                 for (const [action, value] of values) {
                     if (action === "tele" && value === "none"
                         && this.supply.kind !== "scroll") {
@@ -321,7 +337,8 @@ export class TurnSlots {
                     }
 
                     if ((count_required(action) && slot_exhausted(value))
-                        || (!count_required(action) && value === "empty")) {
+                        || (!count_required(action) && value === "empty")
+                        || (action === "talk" && value === 0)) {
                         this.validate(action, value);
                     }
                 }
@@ -341,9 +358,16 @@ export class TurnSlots {
 
     async departure(): Promise<void> {
         const groups = new Map<TurnTab, TurnAction[]>();
+        const pc = this.settings.route === "PC";
+
+        if (pc && this.settings.talk === NONE) {
+            throw new SlotFailure("말하는 두루마리 키를 정해 주세요");
+        }
 
         for (const action of ACTIONS) {
-            if (action === "talk" || !uses_tab(this.settings, action)) {
+            if ((pc && action === "scroll")
+                || (!pc && action === "talk")
+                || !uses_tab(this.settings, action)) {
                 continue;
             }
 
@@ -357,11 +381,10 @@ export class TurnSlots {
             groups.set(tab, group);
         }
 
-        // 마지막에 축순 탭을 열어 바로 이동할 수 있게 한다.
-        const scroll_tab = this.settings.scroll_tab;
-        const tabs = [...groups.keys()].filter((tab) => tab !== scroll_tab);
+        const last = pc ? this.settings.talk_tab : this.settings.scroll_tab;
+        const tabs = [...groups.keys()].filter((tab) => tab !== last);
 
-        tabs.push(scroll_tab);
+        tabs.push(last);
 
         for (const tab of tabs) {
             const look = await this.options.read();
@@ -381,6 +404,10 @@ export class TurnSlots {
     }
 
     async scroll(): Promise<void> {
+        if (this.settings.route === "PC") {
+            throw new SlotFailure("PC방 이동에서는 축순을 쓰지 않아요");
+        }
+
         await this.prepare("scroll");
         await this.stable(this.settings.scroll_tab, ["scroll"]);
 
@@ -389,6 +416,15 @@ export class TurnSlots {
         if (look.zone !== "SAFE" || look.town_combat) {
             throw new SlotFailure("안전존이 아니어서 축순을 누르지 않았어요");
         }
+    }
+
+    async talk(): Promise<void> {
+        if (this.settings.route !== "PC" || this.settings.talk === NONE) {
+            throw new SlotFailure("말하는 두루마리 키를 정해 주세요");
+        }
+
+        await this.prepare("talk");
+        await this.stable(this.settings.talk_tab, ["talk"]);
     }
 
     async field_start(): Promise<void> {
@@ -414,7 +450,6 @@ export class TurnSlots {
                 && action_tab(this.settings, item) === tab
             );
 
-            // 전투존에서 시작해도 마법은 두 화면으로 구분한다.
             if (group.includes("tele")) {
                 await this.stable(tab, ["tele"]);
             }
@@ -459,12 +494,10 @@ export class TurnSlots {
         }
 
         const generation = this.generation;
-        const sequence = look.sequence;
 
-        this.watch_sequence = sequence;
+        this.watch_sequence = look.sequence;
         this.watch_busy = true;
 
-        // HP 확인은 이 요청을 기다리지 않는다.
         void this.options.eyes.slots(SLOT_READ_MS).then((view) => {
             if (generation !== this.generation || !this.watch_enabled) {
                 return;

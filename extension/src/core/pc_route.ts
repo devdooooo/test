@@ -1,0 +1,393 @@
+import type { Hit, ImageName, Look } from "./eyes.ts";
+import type { Point } from "./ports.ts";
+
+export const PC_NORMAL_START =
+    "PC방 이동은 노멀존에서 시작할 수 없어요. 여관에서 시작해 주세요";
+
+export const PC_NORMAL_ARRIVAL =
+    "PC방 이동 후 노멀존에 도착했어요";
+
+export const PC_SHADOW =
+    "PC방 그림자 신전은 준비 중이에요. 버림받은 자들의 땅을 골라 주세요";
+
+export const PC_NO_TALK =
+    "PC방 이동에 사용할 말하는 두루마리 키를 정해 주세요";
+
+export class PcRouteFailure extends Error {}
+
+export class PcNormalArrival extends Error {
+    constructor() {
+        super(PC_NORMAL_ARRIVAL);
+    }
+}
+
+export interface PcRouteOptions {
+    place: number;
+    now(): number;
+    check(): void;
+    read(): Promise<Look>;
+    pause(ms: number): Promise<Look>;
+    find(name: ImageName): Promise<Hit[]>;
+    click(point: Point): Promise<void>;
+    talk(): Promise<void>;
+    close(): Promise<void>;
+    status(message: string): void;
+    log(message: string): void;
+    arrived(): void;
+    entry(base: number[]): Promise<void>;
+}
+
+export class PcRoute {
+    private readonly options: PcRouteOptions;
+    private readonly destination: "ora_land" | "ora_abyss";
+    private readonly label: string;
+
+    constructor(options: PcRouteOptions) {
+        this.options = options;
+
+        if (options.place !== 0 && options.place !== 1) {
+            throw new PcRouteFailure(PC_SHADOW);
+        }
+
+        this.destination = options.place === 1 ? "ora_abyss" : "ora_land";
+
+        this.label = options.place === 1
+            ? "버림받은 자들의 땅:심연"
+            : "버림받은 자들의 땅";
+    }
+
+    private async find(name: ImageName): Promise<Hit[]> {
+        this.options.check();
+        await this.options.read();
+
+        const hits = await this.options.find(name);
+
+        this.options.check();
+        return hits;
+    }
+
+    private async hit(name: ImageName, ms = 0): Promise<Hit | null> {
+        const end = this.options.now() + ms;
+
+        for (;;) {
+            const hit = (await this.find(name))[0];
+
+            if (hit) {
+                return hit;
+            }
+
+            const left = end - this.options.now();
+
+            if (left <= 0) {
+                return null;
+            }
+
+            await this.options.pause(Math.min(150, left));
+        }
+    }
+
+    private async tap(hit: Hit, dx: number, dy: number): Promise<void> {
+        const point = {
+            x: hit.left + dx,
+            y: hit.top + dy
+        };
+
+        if (point.x < 0 || point.x >= 1440
+            || point.y < 0 || point.y >= 1080) {
+            throw new PcRouteFailure("PC방 이동 위치가 화면 밖이에요");
+        }
+
+        this.options.check();
+        await this.options.click(point);
+        this.options.check();
+    }
+
+    private async arrival(from_talk: boolean): Promise<boolean> {
+        const start = this.options.now();
+        const end = start + 10000;
+        let talk_since: number | null = null;
+        let safe_since: number | null = null;
+
+        while (this.options.now() < end) {
+            const r = await this.options.read();
+            const now = this.options.now();
+
+            if (r.place === "TALK") {
+                talk_since ??= now;
+
+                if (now - talk_since >= 400) {
+                    return true;
+                }
+            } else {
+                talk_since = null;
+            }
+
+            if (r.zone === "SAFE" && r.place === null && !r.other_place) {
+                safe_since ??= now;
+
+                if (now - safe_since >= (from_talk ? 400 : 2500)) {
+                    return true;
+                }
+            } else {
+                safe_since = null;
+            }
+
+            // 오라클 앞은 전투존으로 표시될 수 있다.
+            if (now - start >= 400 && await this.hit("ora_npc")) {
+                return true;
+            }
+
+            await this.options.pause(100);
+        }
+
+        return false;
+    }
+
+    private async open_talk(): Promise<Hit | null> {
+        for (let attempt = 0; attempt < 3; attempt++) {
+            this.options.check();
+
+            if (attempt > 0) {
+                await this.options.close();
+            }
+
+            await this.options.talk();
+
+            const inn = await this.hit("talk_inn", 5000);
+
+            if (inn) {
+                return inn;
+            }
+        }
+
+        return null;
+    }
+
+    private async reach_oracle(): Promise<boolean> {
+        if (await this.hit("ora_npc")) {
+            return true;
+        }
+
+        this.options.status("PC방 · 말하는 두루마리 → 말하는 섬 여관");
+
+        const from = await this.options.read();
+        const inn = await this.open_talk();
+
+        if (!inn) {
+            this.options.log("말하는 섬 여관을 못 찾았어요");
+            return false;
+        }
+
+        await this.tap(inn, 27, 66);
+
+        const arrived = await this.arrival(from.place === "TALK");
+
+        if (!arrived) {
+            this.options.log("말하는 섬 도착을 확인하지 못했어요");
+        }
+
+        const oracle = await this.hit("ora_npc", 4000);
+
+        if (!oracle) {
+            this.options.log("말하는 섬 여관 앞에서 오라클을 못 찾았어요");
+            return false;
+        }
+
+        return true;
+    }
+
+    private async open_oracle(): Promise<boolean> {
+        this.options.status("PC방 · 오라클 대화");
+
+        for (let attempt = 0; attempt < 3; attempt++) {
+            const npc = await this.hit("ora_npc", 3000);
+
+            if (!npc) {
+                return false;
+            }
+
+            await this.tap(npc, 103, 62);
+
+            if (await this.hit("ora_title", 2500)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private async choice(): Promise<Hit | null> {
+        const end = this.options.now() + 2500;
+        let white = false;
+
+        while (this.options.now() < end) {
+            const hits = await this.find(this.destination);
+            const yellow = hits.find((hit) => hit.yellow);
+
+            if (yellow) {
+                return yellow;
+            }
+
+            if (hits.length > 0) {
+                white = true;
+            }
+
+            const left = end - this.options.now();
+
+            if (left > 0) {
+                await this.options.pause(Math.min(150, left));
+            }
+        }
+
+        if (white) {
+            throw new PcRouteFailure(
+                `${this.label}을 고를 수 없어요. 레벨이나 이용 시간을 확인해 주세요`
+            );
+        }
+
+        return null;
+    }
+
+    private async moved(after: number): Promise<boolean> {
+        const end = this.options.now() + 10000;
+        let last_sequence = after;
+        let absent = 0;
+        let last_step = -Infinity;
+
+        while (this.options.now() < end) {
+            const r = await this.options.read();
+
+            if (r.sequence <= last_sequence) {
+                await this.options.pause(50);
+                continue;
+            }
+
+            last_sequence = r.sequence;
+
+            if (r.place === "LAND") {
+                if (r.zone === "NORMAL") {
+                    throw new PcNormalArrival();
+                }
+
+                return true;
+            }
+
+            const step = await this.hit("opt_step");
+
+            if (step) {
+                absent = 0;
+
+                if (this.options.now() - last_step >= 700) {
+                    await this.options.click(step);
+                    last_step = this.options.now();
+                }
+
+                await this.options.pause(100);
+                continue;
+            }
+
+            const npc = await this.hit("ora_npc");
+            const title = await this.hit("ora_title");
+            const latest = await this.options.read();
+
+            if (latest.place === "LAND") {
+                if (latest.zone === "NORMAL") {
+                    throw new PcNormalArrival();
+                }
+
+                return true;
+            }
+
+            if (npc || title || latest.zone === "SAFE" || latest.town_combat) {
+                absent = 0;
+            } else {
+                absent++;
+
+                if (absent >= 2) {
+                    if (latest.zone === "NORMAL") {
+                        throw new PcNormalArrival();
+                    }
+
+                    return true;
+                }
+            }
+
+            last_sequence = Math.max(last_sequence, latest.sequence);
+
+            await this.options.pause(100);
+        }
+
+        return false;
+    }
+
+    async run(): Promise<void> {
+        let why = "오라클을 찾지 못했어요";
+
+        for (let attempt = 1; attempt <= 3; attempt++) {
+            this.options.check();
+            this.options.log(`PC방 이동 시도 ${attempt}/3`);
+
+            if (!await this.reach_oracle()) {
+                why = "말하는 섬 여관 앞에서 오라클을 못 찾았어요";
+                await this.options.close();
+                continue;
+            }
+
+            if (!await this.open_oracle()) {
+                why = "오라클 대화창을 못 열었어요";
+                await this.options.close();
+                continue;
+            }
+
+            this.options.status(`PC방 · ${this.label}`);
+
+            const pick = await this.choice();
+
+            if (!pick) {
+                why = `오라클 목록에 ${this.label}이 안 보여요`;
+                await this.options.close();
+                continue;
+            }
+
+            const base = (await this.find("time_over")).map((hit) => hit.y);
+
+            // 목록이 바뀌었으면 이전 좌표를 누르지 않는다.
+            const fresh = (await this.find(this.destination)).find((hit) =>
+                hit.yellow && Math.abs(hit.y - pick.y) < 10
+            );
+
+            if (!fresh) {
+                why = "고른 줄이 바뀌었어요";
+                await this.options.close();
+                continue;
+            }
+
+            const before = await this.options.read();
+
+            await this.options.click(fresh);
+
+            if (!await this.moved(before.sequence)) {
+                why = "오라클 앞에서 이동하지 못했어요";
+                await this.options.close();
+                continue;
+            }
+
+            // ATS를 기다리는 동안에도 위험 귀환을 확인한다.
+            this.options.arrived();
+
+            const landed = await this.options.pause(1200);
+
+            if (landed.zone === "NORMAL") {
+                throw new PcNormalArrival();
+            }
+
+            this.options.check();
+            await this.options.entry(base);
+            return;
+        }
+
+        throw new PcRouteFailure(
+            `PC방 오라클 이동에 3번 실패했어요. ${why}. PC방 혜택을 확인해 주세요`
+        );
+    }
+}
