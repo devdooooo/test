@@ -6,6 +6,7 @@ import type { Amount } from "../core/font.ts";
 import type { ReadingReport } from "../core/reader.ts";
 import type { SlotValue } from "../core/slots.ts";
 import { PREVIEW_CHANNEL } from "./protocol.ts";
+import { install_hunt_panel } from "./hunt_panel.ts";
 import type {
     PanelAction,
     PanelReply,
@@ -381,7 +382,11 @@ function clear_preview(): void {
     last_preview_at = 0;
 }
 
+const refresh_hunt = install_hunt_panel(request, refresh_buttons);
+
 function refresh_buttons(): void {
+    refresh_hunt(current, pending);
+
     const running = current?.state === "running";
     const disabled = !running || current?.busy === true || pending > 0;
 
@@ -415,8 +420,12 @@ function render_halt(state: PanelState): void {
         return;
     }
 
-    const title = halt.kind === "emergency"
-        ? "긴급 정지됨" : "자동으로 멈춤";
+    const title = halt.completed
+        ? "턴사냥 완료"
+        : halt.kind === "emergency"
+            ? "긴급 정지됨" : "자동으로 멈춤";
+
+    box.dataset.completed = String(halt.completed === true);
 
     const guide = state.capturing
         ? "다시 하려면 [연결]을 눌러 주세요."
@@ -468,13 +477,17 @@ function render(state: PanelState): void {
     const status = element("status");
     status.dataset.state = state.state;
 
-    status.textContent = state.testing
-        ? "입력 시험 중"
-        : state.capturing && !state.attached && state.state !== "running"
-            ? "화면 연결됨 · 입력 멈춤"
-            : state_labels[state.state];
+    status.textContent = state.hunting
+        ? "턴사냥 중"
+        : state.testing
+            ? "입력 시험 중"
+            : state.capturing && !state.attached && state.state !== "running"
+                ? "화면 연결됨 · 입력 멈춤"
+                : state_labels[state.state];
 
-    text("reason", state.reason || "연결됨. 직접 입력과 입력 시험을 사용할 수 있습니다.");
+    text("reason", state.hunting
+        ? state.hunt_status
+        : state.reason || "연결됨. 직접 입력과 입력 시험을 사용할 수 있습니다.");
     render_reading(state.reading ?? null);
     text("fps", `${state.stats.fps.toFixed(1)}장`);
     text("gap", `${Math.round(state.stats.longest_gap_ms)}ms`);
@@ -723,7 +736,11 @@ copy_button.addEventListener("click", async () => {
         stream_gap_note: "원본 영상 프레임 수 변화 관찰 기준 추정값",
         snapshot: current.snapshot,
         result: current.result,
-        logs: current.logs,
+        hunting: current.hunting,
+        hunt_status: current.hunt_status,
+        hunt_turns: current.hunt_turns,
+        video_reader: current.video_reader,
+        logs: current.logs.slice(-300),
         readings: (current.reading_history ?? []).slice(-30).map(reading_line)
     };
 

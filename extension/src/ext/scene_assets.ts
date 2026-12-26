@@ -1,0 +1,42 @@
+import bookmark from "../../static/reader/tpl/bookmark.pgm";
+import opt_land from "../../static/reader/tpl/opt_land.pgm";
+import opt_abyss from "../../static/reader/tpl/opt_abyss.pgm";
+import opt_step from "../../static/reader/tpl/opt_step.pgm";
+import portal_title from "../../static/reader/tpl/portal_title.pgm";
+import lbl_a from "../../static/reader/tpl/lbl_a.pgm";
+import lbl_b from "../../static/reader/tpl/lbl_b.pgm";
+import lbl_a2 from "../../static/reader/tpl/lbl_a2.pgm";
+import lbl_b2 from "../../static/reader/tpl/lbl_b2.pgm";
+import menu_restart from "../../static/reader/tpl/menu_restart.pgm";
+import menu_cancel from "../../static/reader/tpl/menu_cancel.pgm";
+import time_over from "../../static/reader/tpl/time_over.pgm";
+import shadow_abyss from "../../static/reader/tpl/shadow_abyss.pgm";
+
+import shadow_hdr from "../../static/reader/tpl/shadow_hdr.ppm";
+import equip1 from "../../static/reader/tpl/equip1.ppm";
+import equip2 from "../../static/reader/tpl/equip2.ppm";
+import zone_safe from "../../static/reader/tpl/zone_safe.ppm";
+import zone_combat_c from "../../static/reader/tpl/zone_combat_c.ppm";
+
+import type { SceneAssets } from "../core/scene.ts";
+
+export const SCENE_ASSETS: SceneAssets = {
+    bookmark,
+    opt_land,
+    opt_abyss,
+    opt_step,
+    portal_title,
+    lbl_a,
+    lbl_b,
+    lbl_a2,
+    lbl_b2,
+    menu_restart,
+    menu_cancel,
+    time_over,
+    shadow_abyss,
+    shadow_hdr,
+    equip1,
+    equip2,
+    zone_safe,
+    zone_combat_c
+};

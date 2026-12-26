@@ -62,8 +62,8 @@ export interface InputPort {
     key_down(key: KeyDefinition): Promise<void>;
     key_up(key: KeyDefinition): Promise<void>;
     mouse_move(point: Point): Promise<void>;
-    mouse_down(point: Point): Promise<void>;
-    mouse_up(point: Point): Promise<void>;
+    mouse_down(point: Point, count?: 1 | 2): Promise<void>;
+    mouse_up(point: Point, count?: 1 | 2): Promise<void>;
 }
 
 export interface Clock {

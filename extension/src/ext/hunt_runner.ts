@@ -1,0 +1,161 @@
+import { TurnCycle } from "../core/cycle.ts";
+import type { CycleResult, Hands } from "../core/cycle.ts";
+import type { Clock, Point } from "../core/ports.ts";
+import type { TurnSettings } from "../core/turn_settings.ts";
+import { BLOCK, InputBlocked } from "../core/guard.ts";
+
+import { RemoteEyes } from "./remote_eyes.ts";
+import { retry_hunt_input } from "./hunt_retry.ts";
+import type { PageCommand } from "./protocol.ts";
+
+export interface HuntOptions {
+    clock: Clock;
+    settings: TurnSettings;
+    current(): boolean;
+    sent(): number;
+    post(message: PageCommand): void;
+    press(name: string): Promise<number>;
+    click(ratio: Point, times: 1 | 2): Promise<void>;
+    focus(): Promise<boolean>;
+    report(message: string, kind: "status" | "log"): void;
+    finish(result: CycleResult): void;
+}
+
+export class HuntRunner {
+    private readonly options: HuntOptions;
+    private readonly eyes: RemoteEyes;
+    private readonly cycle: TurnCycle;
+    private stopped = false;
+    private started = false;
+
+    constructor(options: HuntOptions) {
+        this.options = options;
+
+        this.eyes = new RemoteEyes((message) => {
+            this.check();
+            options.post(message);
+        });
+
+        const retry = (action: () => Promise<void>) => retry_hunt_input({
+            clock: options.clock,
+            current: () => !this.stopped && options.current(),
+            sent: options.sent,
+            focus: options.focus
+        }, action);
+
+        const hands: Hands = {
+            press: async (name) => {
+                await retry(async () => {
+                    this.check();
+                    await options.press(name);
+                });
+            },
+
+            click: async (point, times = 1) => {
+                if (!Number.isFinite(point.x)
+                    || !Number.isFinite(point.y)
+                    || point.x < 0 || point.x >= 1440
+                    || point.y < 0 || point.y >= 1080) {
+                    throw new RangeError("사냥 클릭 위치가 화면 밖입니다.");
+                }
+
+                const ratio = {
+                    x: point.x / 1440,
+                    y: point.y / 1080
+                };
+
+                await retry(async () => {
+                    this.check();
+                    await options.click(ratio, times);
+                });
+            }
+        };
+
+        this.cycle = new TurnCycle({
+            eyes: this.eyes,
+            hands,
+            clock: options.clock,
+            settings: options.settings,
+            report: (message, kind) => {
+                if (!this.stopped && options.current()) {
+                    options.report(message, kind);
+                }
+            }
+        });
+    }
+
+    private check(): void {
+        if (this.stopped || !this.options.current()) {
+            throw new InputBlocked(BLOCK.cancelled);
+        }
+    }
+
+    start(): void {
+        this.check();
+
+        if (this.started) {
+            throw new InputBlocked("이미 턴사냥을 하고 있습니다.");
+        }
+
+        this.started = true;
+        this.options.post({ action: "scene", enabled: true });
+
+        void this.run();
+    }
+
+    private async run(): Promise<void> {
+        try {
+            // 첫 판독 전에는 사냥 입력을 시작하지 않는다.
+            const first = await this.eyes.next(0, 3000);
+
+            this.check();
+
+            if (!first) {
+                this.options.finish({
+                    ok: false,
+                    message: "사냥 화면을 3초 동안 읽지 못했습니다.",
+                    turns: 0
+                });
+                return;
+            }
+
+            const result = await this.cycle.run();
+
+            if (!this.stopped && this.options.current()) {
+                this.options.finish(result);
+            }
+        } catch (error) {
+            if (!this.stopped && this.options.current()) {
+                this.options.finish({
+                    ok: false,
+                    message: error instanceof InputBlocked
+                        ? error.message
+                        : "턴사냥을 진행하지 못했습니다.",
+                    turns: 0
+                });
+            }
+        }
+    }
+
+    receive(message: unknown): void {
+        if (!this.stopped && this.options.current()) {
+            this.eyes.receive(message);
+        }
+    }
+
+    stop(): void {
+        if (this.stopped) {
+            return;
+        }
+
+        this.stopped = true;
+        this.cycle.stop();
+        this.eyes.disconnect();
+
+        try {
+            this.options.post({ action: "scene", enabled: false });
+        } catch {
+            // 페이지 연결이 먼저 끊어진 경우다.
+        }
+    }
+}

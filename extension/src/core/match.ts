@@ -153,6 +153,33 @@ export function* blur(
     return { w, h, v: input };
 }
 
+export function* half_gray(
+    source: Gray,
+    clock = new TimeSlice()
+): Work<Gray> {
+    const w = Math.floor(source.w / 2);
+    const h = Math.floor(source.h / 2);
+    const v = new Float32Array(w * h);
+    const src = source.v;
+    const stride = source.w;
+
+    for (let y = 0; y < h; y++) {
+        let p = y * 2 * stride;
+        let k = y * w;
+
+        for (let x = 0; x < w; x++, p += 2) {
+            v[k++] = (src[p]! + src[p + 1]!
+                + src[p + stride]! + src[p + stride + 1]!) * 0.25;
+        }
+
+        if ((y & 15) === 15) {
+            yield* checkpoint(clock);
+        }
+    }
+
+    return { w, h, v };
+}
+
 interface Pattern {
     offsets: Int32Array;
     weights: Float64Array;
@@ -300,6 +327,163 @@ function exact_score(
         ? 0
         : Math.max(-1, Math.min(1,
             product / Math.sqrt(variance * p.energy)));
+}
+
+interface CandidatePattern {
+    first: Pattern;
+    second: Pattern;
+    full: FullPattern;
+    tpl: Gray;
+    nx: number;
+    ny: number;
+    candidates: Peak[];
+}
+
+// 낮과 밤 자료를 같은 축소 화면에서 검사한다.
+export function* label_candidates(
+    image: Gray,
+    templates: readonly Gray[],
+    wide: boolean,
+    clock = new TimeSlice()
+): Work<Peak[][]> {
+    const patterns: CandidatePattern[] = templates.map((tpl) => ({
+        first: pattern(tpl, image.w, sparse_indices(tpl, 32)),
+        second: pattern(tpl, image.w, sparse_indices(tpl, 96)),
+        full: full_pattern(tpl),
+        tpl,
+        nx: image.w - tpl.w + 1,
+        ny: image.h - tpl.h + 1,
+        candidates: []
+    }));
+
+    const first_min = wide ? 0.13 : 0.14;
+    const second_min = wide ? 0.22 : 0.23;
+    const minimum = wide ? 0.31 : 0.32;
+    const point: Peak = { x: 0, y: 0, score: 0, std: 0 };
+    let checked = 0;
+
+    for (let y = 0; y < image.h; y++) {
+        for (const p of patterns) {
+            if (y >= p.ny || p.full.energy <= 1e-8) {
+                continue;
+            }
+
+            const row = y * image.w;
+
+            for (let x = 0; x < p.nx; x++) {
+                const start = row + x;
+
+                if (p.first.energy > 1e-8
+                    && coarse_score(image.v, start, p.first) < first_min) {
+                    continue;
+                }
+
+                if (p.second.energy > 1e-8
+                    && coarse_score(image.v, start, p.second) < second_min) {
+                    continue;
+                }
+
+                exact_score(image, p.tpl, p.full, x, y, point);
+
+                if (point.score >= minimum) {
+                    p.candidates.push({ ...point });
+                }
+
+                if ((++checked & 127) === 0) {
+                    yield* checkpoint(clock);
+                }
+            }
+
+            yield* checkpoint(clock);
+        }
+    }
+
+    const result: Peak[][] = [];
+
+    for (const p of patterns) {
+        const selected: Peak[] = [];
+
+        p.candidates.sort((a, b) => b.score - a.score);
+
+        for (const candidate of p.candidates) {
+            if (selected.some((q) =>
+                Math.abs(q.x - candidate.x) <= 3
+                && Math.abs(q.y - candidate.y) <= 2)) {
+                continue;
+            }
+
+            selected.push(candidate);
+
+            if (selected.length >= (wide ? 96 : 128)) {
+                break;
+            }
+        }
+
+        result.push(selected);
+        yield* checkpoint(clock);
+    }
+
+    return result;
+}
+
+// 축소 좌표의 홀짝 차이까지 원본에서 다시 확인한다.
+export function* refine_labels(
+    image: Gray,
+    tpl: Gray,
+    candidates: readonly Peak[],
+    threshold: number,
+    limit: number,
+    clock = new TimeSlice()
+): Work<Peak[]> {
+    const full = full_pattern(tpl);
+    const checked = new Set<number>();
+    const found: Peak[] = [];
+    const point: Peak = { x: 0, y: 0, score: 0, std: 0 };
+    const max_x = image.w - tpl.w;
+    const max_y = image.h - tpl.h;
+
+    for (const candidate of candidates) {
+        const cx = candidate.x * 2;
+        const cy = candidate.y * 2;
+
+        for (let y = Math.max(0, cy - 3); y <= Math.min(max_y, cy + 3); y++) {
+            for (let x = Math.max(0, cx - 3); x <= Math.min(max_x, cx + 3); x++) {
+                const index = y * image.w + x;
+
+                if (checked.has(index)) {
+                    continue;
+                }
+
+                checked.add(index);
+                exact_score(image, tpl, full, x, y, point);
+
+                if (point.score >= threshold) {
+                    found.push({ ...point });
+                }
+            }
+        }
+
+        yield* checkpoint(clock);
+    }
+
+    found.sort((a, b) => b.score - a.score || a.y - b.y || a.x - b.x);
+
+    const peaks: Peak[] = [];
+
+    for (const p of found) {
+        if (peaks.some((q) =>
+            Math.abs(q.x - p.x) <= 20 && Math.abs(q.y - p.y) <= 10)) {
+            continue;
+        }
+
+        peaks.push(p);
+
+        if (peaks.length >= limit) {
+            break;
+        }
+    }
+
+    return peaks;
 }
 
 // 원본 점수만 결과에 넣는다. 작은 영역은 모든 자리를 검사한다.

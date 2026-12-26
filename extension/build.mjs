@@ -93,6 +93,7 @@ await build({
     sourcemap: false,
     loader: {
         ".pgm": "binary",
+        ".ppm": "binary",
         ".bin": "binary"
     }
 });

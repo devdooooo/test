@@ -110,6 +110,10 @@ class FakeGame implements Eyes, Hands {
     }
 
     advance(): void {
+        if (this.stale || this.disconnected) {
+            return;
+        }
+
         this.r.at = this.clock.now();
         this.r.sequence++;
     }
@@ -659,9 +663,10 @@ test("게임 장면이 두 번 연속 그대로면 멈춘다", async () => {
     const result = await game.cycle({ tele_idle_sec: 5 }).run();
 
     assert.equal(result.ok, false);
-    assert.equal(result.message, "키를 눌렀는데 화면이 바뀌지 않아 멈췄어요");
+    assert.match(result.message, /키를 눌렀는데 화면이 바뀌지 않아 멈췄어요/);
+    assert.match(result.message, /귀환을 확인하지 못했어요/);
     assert.equal(game.count("F11"), 2);
-    assert.equal(game.count("F12"), 0);
+    assert.equal(game.count("F12"), 1);
 });
 
 test("stop 뒤에는 귀환을 포함한 입력이 없다", async () => {
@@ -944,6 +949,471 @@ test("같은 키를 두 행동에 쓰면 입력 전에 멈춘다", async () => {
     assert.match(result.message, /같은 키/);
     assert.match(result.message, /F12/);
     assert.equal(game.inputs.length, 0);
+});
+
+test("회복 시작 때 안전존 판독이 잠깐 늦어져도 기다린다", async () => {
+    const game = new FakeGame();
+    let started = -1;
+    const cycle = new TurnCycle({
+        eyes: game,
+        hands: game,
+        clock: game.clock,
+        settings: {},
+        report: (status) => {
+            if (started < 0 && status.includes("MP 회복")) {
+                started = game.clock.now();
+                game.r.zone = "UNKNOWN";
+                game.advance();
+            }
+        }
+    });
+
+    game.on_tick = (g) => {
+        if (started >= 0 && g.clock.now() - started >= 1200
+            && g.r.zone === "UNKNOWN") {
+            g.r.zone = "SAFE";
+        }
+    };
+
+    const result = await cycle.run();
+
+    assert.equal(result.ok, true, result.message);
+    assert.ok(started >= 0);
+    assert.equal(game.count("F12"), 0);
+});
+
+test("회복 중 안전존 판독이 잠깐 흔들려도 계속한다", async () => {
+    const game = new FakeGame();
+    game.r.mp = 20;
+    let changed_at = -1;
+
+    game.on_tick = (g) => {
+        if (changed_at < 0 && g.count("F7") === 1) {
+            changed_at = g.clock.now();
+            g.r.zone = "UNKNOWN";
+        }
+
+        if (changed_at >= 0 && g.clock.now() - changed_at >= 1800
+            && g.r.zone === "UNKNOWN") {
+            g.r.zone = "SAFE";
+        }
+    };
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, true, result.message);
+    assert.ok(changed_at >= 0);
+    assert.equal(game.count("F12"), 0);
+});
+
+test("회복 중 안전존 밖 판독이 3초 넘게 이어지면 귀환한다", async () => {
+    const game = new FakeGame();
+    game.r.mp = 20;
+    let changed_at = -1;
+
+    game.on_tick = (g) => {
+        if (changed_at < 0 && g.count("F7") === 1) {
+            changed_at = g.clock.now();
+            g.r.zone = "COMBAT";
+            g.r.place = null;
+        }
+    };
+
+    const result = await game.cycle().run();
+    const home = game.inputs.find((entry) => entry.name === "F12");
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /안전존/);
+    assert.ok(home);
+    assert.ok(home.at - changed_at > 3000);
+    assert.equal(game.r.zone, "SAFE");
+});
+
+test("귀환 중 HP 0이어도 사망창이 없으면 다음 귀환을 시도한다", async () => {
+    const game = new FakeGame();
+    game.inn_available = false;
+
+    game.on_input = (g, name) => {
+        if (name === "F10") {
+            g.r.hp = 0;
+        }
+    };
+
+    const result = await game.cycle().run();
+    const inn = game.inputs.find((entry) => entry.name === "F10");
+    const home = game.inputs.find((entry) => entry.name === "F12");
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /여관 열쇠/);
+    assert.ok(inn);
+    assert.ok(home);
+    assert.ok(home.at - inn.at < 6000);
+    assert.equal(game.r.zone, "SAFE");
+});
+
+test("귀환 중 HP를 못 읽어도 귀환 키를 늦추지 않는다", async () => {
+    const game = new FakeGame();
+    game.inn_available = false;
+
+    game.on_input = (g, name) => {
+        if (name === "F10") {
+            g.r.hp = null;
+        }
+    };
+
+    const result = await game.cycle().run();
+    const inn = game.inputs.find((entry) => entry.name === "F10");
+    const home = game.inputs.find((entry) => entry.name === "F12");
+
+    assert.equal(result.ok, false);
+    assert.ok(inn);
+    assert.ok(home);
+    assert.ok(home.at - inn.at < 6000);
+});
+
+test("귀환 중에도 사망창이 보이면 추가 입력을 막는다", async () => {
+    const game = new FakeGame();
+    game.inn_available = false;
+    let count = -1;
+
+    game.on_input = (g, name) => {
+        if (name === "F10") {
+            g.r.hp = 0;
+            g.death = true;
+            count = g.inputs.length;
+        }
+    };
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /죽었어요/);
+    assert.equal(game.inputs.length, count);
+    assert.equal(game.count("F12"), 0);
+});
+
+test("살아 있을 때 리스타트 창은 Escape로 한 번 닫는다", async () => {
+    const game = new FakeGame();
+    game.drain = false;
+    let opened = false;
+    let closed = false;
+
+    game.on_tick = (g) => {
+        if (!opened && g.first_tele !== null) {
+            opened = true;
+            g.death = true;
+        }
+    };
+
+    game.on_input = (g, name) => {
+        if (opened && name === "Escape") {
+            g.death = false;
+            closed = true;
+            g.drain = true;
+        }
+    };
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(closed, true);
+    assert.equal(game.count("Escape"), 3);
+    assert.equal(game.count("F12"), 0);
+});
+
+test("살아 있는 리스타트 창이 10초 안에 세 번 열리면 귀환한다", async () => {
+    const game = new FakeGame();
+    game.drain = false;
+    let opened = false;
+    let closes = 0;
+    let reopen_at = -1;
+
+    game.on_tick = (g) => {
+        if (!opened && g.first_tele !== null) {
+            opened = true;
+            g.death = true;
+        }
+
+        if (reopen_at >= 0 && g.clock.now() >= reopen_at && closes < 3) {
+            reopen_at = -1;
+            g.death = true;
+        }
+    };
+
+    game.on_input = (g, name) => {
+        if (opened && name === "Escape") {
+            closes++;
+            g.death = false;
+            reopen_at = g.clock.now() + 100;
+        }
+    };
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /리스타트 창/);
+    assert.equal(closes, 3);
+    assert.equal(game.count("F12"), 1);
+    assert.equal(game.r.zone, "SAFE");
+});
+
+test("HP 3%에서는 리스타트 창에 Escape를 누르지 않는다", async () => {
+    const game = new FakeGame();
+    const cycle = game.cycle();
+
+    game.r.hp = 3;
+    game.death = true;
+
+    game.on_tick = (g) => {
+        if (g.clock.now() >= 2000) {
+            cycle.stop();
+        }
+    };
+
+    const result = await cycle.run();
+
+    assert.equal(result.ok, false);
+    assert.deepEqual(game.names(), []);
+});
+
+test("시작 Escape 두 번 뒤 메뉴가 보이면 한 번 더 닫는다", async () => {
+    const game = new FakeGame();
+
+    game.on_input = (g, name) => {
+        if (name === "Escape") {
+            g.death = g.count("Escape") === 2;
+        }
+    };
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, true, result.message);
+    assert.deepEqual(game.names().slice(0, 4), [
+        "Escape", "Escape", "Escape", "F1"
+    ]);
+    assert.equal(game.count("Escape"), 3);
+});
+
+test("시작 메뉴가 두 번 더 눌러도 남으면 멈춘다", async () => {
+    const game = new FakeGame();
+
+    game.on_input = (g, name) => {
+        if (name === "Escape" && g.count("Escape") >= 2) {
+            g.death = true;
+        }
+    };
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /닫히지/);
+    assert.equal(game.count("Escape"), 4);
+    assert.equal(game.count("F1"), 0);
+});
+
+test("게임 화면 정지 뒤 귀환에 성공하면 확인 문구를 남긴다", async () => {
+    const game = new FakeGame();
+
+    game.field();
+    game.frozen = true;
+    game.drain = false;
+
+    game.on_input = (g, name) => {
+        if (name === "F12") {
+            g.frozen = false;
+        }
+    };
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /화면이 바뀌지 않아/);
+    assert.match(result.message, /귀환을 확인했어요/);
+    assert.equal(game.count("F12"), 1);
+    assert.equal(game.r.zone, "SAFE");
+});
+
+test("포탈 여유가 10 미만인 자리는 누르지 않는다", async () => {
+    const game = new FakeGame();
+
+    game.portal = async () => ({
+        at: game.clock.now(),
+        clear: true,
+        label: { x: 180, y: 100 },
+        pick: { x: 200, y: 150, free: 9, visible: 1 }
+    });
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /3번/);
+    assert.equal(game.count("클릭(200,150)×1"), 0);
+});
+
+test("포탈 여유가 정확히 10이면 또렷한 자리를 누른다", async () => {
+    const game = new FakeGame();
+
+    game.portal = async () => ({
+        at: game.clock.now(),
+        clear: true,
+        label: { x: 180, y: 100 },
+        pick: { x: 200, y: 150, free: 10, visible: 0.5 }
+    });
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(game.count("클릭(200,150)×1"), 1);
+});
+
+test("그림자 신전은 땅 심연이 함께 보여도 글자 네 줄로 고른다", async () => {
+    const game = new FakeGame();
+
+    game.lines = async () => [];
+
+    const result = await game.cycle({ place: 3 }).run();
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(game.count("클릭(350,519)×1"), 1);
+    assert.equal(game.count("클릭(300,226)×1"), 0);
+});
+
+test("그림자 신전 글자 하나가 빠지면 신전 심연으로 묶음을 확인한다", async () => {
+    const game = new FakeGame();
+    const original_find = game.find.bind(game);
+
+    game.find = async (name) => {
+        if (name === "shadow_hdr" && game.dialog === "portal") {
+            return [467, 519, 545].map((y) => hit(350, y, y !== 467));
+        }
+
+        if (name === "shadow_abyss" && game.dialog === "portal") {
+            return [hit(350, 545)];
+        }
+
+        return original_find(name);
+    };
+
+    game.lines = async () => [{ y: 493, yellow: true }];
+
+    const result = await game.cycle({ place: 2 }).run();
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(game.count("클릭(350,493)×1"), 1);
+});
+
+test("그림자 신전 글자 세 줄만 있고 신전 심연이 없으면 누르지 않는다", async () => {
+    const game = new FakeGame();
+    const original_find = game.find.bind(game);
+
+    game.find = async (name) => {
+        if (name === "shadow_hdr" && game.dialog === "portal") {
+            return [467, 519, 545].map((y) => hit(350, y, y !== 467));
+        }
+
+        return original_find(name);
+    };
+
+    game.lines = async () => [];
+
+    const result = await game.cycle({ place: 3 }).run();
+
+    assert.equal(result.ok, false);
+    assert.equal(game.count("클릭(350,519)×1"), 0);
+    assert.equal(game.count("F12"), 3);
+});
+
+test("귀환 처리 중 새 귀환 요청이 생겨도 밖에 남지 않는다", async () => {
+    const game = new FakeGame();
+    let hit_once = false;
+    let failed_home = false;
+
+    game.on_tick = (g) => {
+        if (!hit_once && g.normal_at !== null && g.clock.now() - g.normal_at >= 50) {
+            hit_once = true;
+            g.r.hp = 70;
+            g.home_available = false;
+        }
+    };
+
+    game.on_input = (g, name) => {
+        if (name === "F12" && !failed_home) {
+            failed_home = true;
+        }
+
+        if (name === "F10" && failed_home) {
+            g.home_available = true;
+        }
+    };
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(failed_home, true);
+    assert.equal(game.r.zone, "SAFE");
+});
+
+test("위험 귀환은 여관열쇠 앞에서 축소 화면을 읽지 않는다", async () => {
+    const game = new FakeGame();
+    game.drain = false;
+
+    let dropped_at = -1;
+    let reads_before_inn = 0;
+    const original_thumb = game.thumb.bind(game);
+
+    game.thumb = async () => {
+        if (dropped_at >= 0 && game.count("F10") === 0) {
+            reads_before_inn++;
+        }
+
+        return original_thumb();
+    };
+
+    game.on_tick = (g) => {
+        if (g.first_tele !== null && dropped_at < 0
+            && g.clock.now() - g.first_tele >= 3500) {
+            dropped_at = g.clock.now();
+            g.r.hp = 25;
+        }
+    };
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, true, result.message);
+    assert.ok(dropped_at >= 0);
+    assert.equal(reads_before_inn, 0);
+    assert.equal(game.count("F10"), 1);
+});
+
+test("화면 끊김 뒤에도 HP 위험 확인 간격을 다시 센다", async () => {
+    const game = new FakeGame();
+    game.drain = false;
+    let disconnected_at = -1;
+    let resumed_at = -1;
+
+    game.on_tick = (g) => {
+        if (g.first_tele !== null && disconnected_at < 0) {
+            disconnected_at = g.clock.now();
+            g.disconnected = true;
+            return;
+        }
+
+        if (g.disconnected && g.clock.now() - disconnected_at >= 2000) {
+            g.disconnected = false;
+            resumed_at = g.clock.now();
+            g.r.hp = 30;
+            g.advance();
+        }
+    };
+
+    const result = await game.cycle().run();
+    const inn = game.inputs.find((entry) => entry.name === "F10");
+
+    assert.equal(result.ok, true, result.message);
+    assert.ok(inn);
+    assert.ok(resumed_at >= 0);
+    assert.ok(inn.at - resumed_at >= 240);
+    assert.ok(inn.at - resumed_at <= 320);
 });
 
 test("순간이동 위험 조건과 최대 간격은 0으로 끌 수 있다", () => {

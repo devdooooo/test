@@ -3,18 +3,19 @@ import type {
     Hit, ImageName, Look, MenuLine, PortalView, Zone
 } from "./eyes.ts";
 import {
-    blur, checkpoint, cut_gray, finish, luminance, match, TimeSlice
+    blur, checkpoint, cut_gray, finish, half_gray, label_candidates,
+    luminance, match, refine_labels, TimeSlice
 } from "./match.ts";
 import type { Peak, Work } from "./match.ts";
 import { pixel, pnm, resize } from "./pixels.ts";
 import type { Gray, Raster } from "./pixels.ts";
-import type { Found, Place } from "./place.ts";
+import type { Place } from "./place.ts";
 import type { Point, Rect } from "./ports.ts";
 
 const GRAY_NAMES = [
     "bookmark", "opt_land", "opt_abyss", "opt_step", "portal_title",
     "lbl_a", "lbl_b", "lbl_a2", "lbl_b2", "menu_restart",
-    "menu_cancel", "time_over"
+    "menu_cancel", "time_over", "shadow_abyss"
 ] as const;
 
 const COLOR_NAMES = [
@@ -29,7 +30,6 @@ export type SceneAssets = Record<TemplateName, Uint8Array>;
 export interface PlaceInput {
     place: Place | null;
     other_place: boolean;
-    zone?: Found["zone"] | null;
 }
 
 const DIALOG: Rect = { x: 0, y: 0, width: 580, height: 720 };
@@ -45,14 +45,11 @@ const SPECS: Record<ImageName, readonly [Rect, number]> = {
     opt_step: [DIALOG, 0.85],
     portal_title: [DIALOG, 0.85],
     shadow_hdr: [DIALOG, 0.72],
+    shadow_abyss: [DIALOG, 0.75],
     menu_restart: [GAME, 0.8],
     menu_cancel: [GAME, 0.8],
     time_over: [TIME_OVER, 0.75]
 };
-
-const TOWNS = new Set<Place>([
-    "OREN", "TALK", "TRIA", "KENT", "HEINE", "GIRAN", "SILVER"
-]);
 
 const PW = 196;
 const PH = 252;
@@ -476,10 +473,11 @@ export class SceneReader {
     private readonly templates = new Map<TemplateName, Gray>();
     private readonly colors = new Map<ColorName, Raster>();
     private readonly soft = new Map<TemplateName, Gray>();
+    private readonly small_labels = new Map<string, Gray>();
     private readonly ats_center: Point;
     private previous: { at: number; gray: Uint8Array } | null = null;
 
-    constructor(assets: SceneAssets, ats_center: Point) {
+    constructor(assets: SceneAssets, ats_center: Point = { x: 690, y: 740 }) {
         if (!Number.isInteger(ats_center.x) || !Number.isInteger(ats_center.y)
             || ats_center.x < 0 || ats_center.x >= 1440
             || ats_center.y < 0 || ats_center.y >= 1080) {
@@ -579,17 +577,13 @@ export class SceneReader {
         const black = black_ratio(image);
         yield* checkpoint(clock);
 
-        const observed = yield* this.read_zone(image, clock);
-        const zone = observed !== "UNKNOWN"
-            ? observed : location.zone ?? "UNKNOWN";
-        const town_combat = zone === "COMBAT" && location.place !== null
-            && TOWNS.has(location.place);
+        const zone = yield* this.read_zone(image, clock);
 
         return {
             at, sequence, hp, mp, ats, ats_time, black,
-            zone: town_combat ? "SAFE" : zone,
-            zone_seen: observed !== "UNKNOWN",
-            town_combat,
+            zone,
+            zone_seen: zone !== "UNKNOWN",
+            town_combat: false,
             place: location.place,
             other_place: location.other_place
         };
@@ -671,8 +665,27 @@ export class SceneReader {
         return result;
     }
 
+    private *small_label(
+        name: TemplateName,
+        wide: boolean,
+        clock: TimeSlice
+    ): Work<Gray> {
+        const key = `${name}_${wide ? 1 : 0}`;
+        const saved = this.small_labels.get(key);
+
+        if (saved) {
+            return saved;
+        }
+
+        const tpl = yield* this.label_template(name, wide, clock);
+        const small = yield* half_gray(tpl, clock);
+        this.small_labels.set(key, small);
+        return small;
+    }
+
     private *labels(
         area: Gray,
+        small: Gray,
         wide: boolean,
         clock: TimeSlice
     ): Work<Label[]> {
@@ -681,15 +694,29 @@ export class SceneReader {
             ["lbl_a", "lbl_b"],
             ["lbl_a2", "lbl_b2"]
         ] as const;
+        const templates: Gray[] = [];
 
-        for (const [an, bn] of pairs) {
+        for (const [an] of pairs) {
+            templates.push(yield* this.small_label(an, wide, clock));
+        }
+
+        const candidates = yield* label_candidates(
+            small, templates, wide, clock
+        );
+
+        for (let i = 0; i < pairs.length; i++) {
+            const [an, bn] = pairs[i]!;
+            const points = candidates[i]!;
+
+            if (points.length === 0) {
+                continue;
+            }
+
             const a = yield* this.label_template(an, wide, clock);
             const b = yield* this.label_template(bn, wide, clock);
-            const peaks = yield* match(area, a, wide ? 0.42 : 0.5, {
-                limit: wide ? 10 : 6,
-                radius_x: 20,
-                radius_y: 10
-            }, clock);
+            const peaks = yield* refine_labels(
+                area, a, points, wide ? 0.42 : 0.5, wide ? 10 : 6, clock
+            );
 
             for (const p of peaks) {
                 if (p.y < 80 && p.x < 580) {
@@ -736,7 +763,8 @@ export class SceneReader {
 
         for (const wide of [false, true]) {
             const source = wide ? yield* blur(area, clock) : area;
-            const labels = yield* this.labels(source, wide, clock);
+            const small = yield* half_gray(source, clock);
+            const labels = yield* this.labels(source, small, wide, clock);
 
             for (const candidate of labels) {
                 const label = { x: candidate.x, y: candidate.y };
@@ -823,54 +851,90 @@ export class SceneReader {
     *lines(image: Raster): Work<MenuLine[]> {
         check_frame(image);
         const clock = new TimeSlice();
+        const width = 417;
+        const height = 610;
+        const bright = new Uint16Array(height);
+        const yellow_count = new Uint16Array(height);
+        const left = new Int16Array(height).fill(width);
+        const right = new Int16Array(height).fill(-1);
         const out: MenuLine[] = [];
-        const width = 412;
-        const bottom = 680;
-        let start = -1;
-        let last = -1;
+        const data = image.data;
 
-        // 원본 줄 판독 기준은 확인이 필요하다.
-        for (let y = 0; y < bottom + 4; y++) {
-            let bright = 0;
+        for (let y = 0; y < height; y++) {
+            let count = 0;
+            let colored = 0;
+            let lx = width;
+            let rx = -1;
+            const row = y * image.width * 4;
 
-            if (y < bottom) {
-                for (let x = 0; x < width; x++) {
-                    const c = pixel(image, x, y);
-                    const r = c >>> 16;
-                    const g = (c >>> 8) & 255;
-                    const b = c & 255;
+            for (let x = 0; x < width; x += 2) {
+                const i = row + x * 4;
+                const r = data[i]!;
+                const g = data[i + 1]!;
+                const b = data[i + 2]!;
 
-                    if (r >= 145 && g >= 130 && b >= 75
-                        && Math.abs(r - g) <= 65) {
-                        bright++;
+                if (r >= 140 && g >= 130) {
+                    count++;
+                    lx = Math.min(lx, x);
+                    rx = x;
+
+                    if (Math.floor((r + g) / 2) - b >= 30
+                        && Math.abs(r - g) <= 45) {
+                        colored++;
                     }
                 }
             }
 
-            if (bright >= 7 && bright < width * 0.75) {
-                if (start < 0) {
-                    start = y;
-                }
+            bright[y] = count;
+            yellow_count[y] = colored;
+            left[y] = lx;
+            right[y] = rx;
 
-                last = y;
-            } else if (start >= 0 && y - last >= 4) {
-                const height = last - start + 1;
-
-                if (height >= 6 && height <= 42) {
-                    out.push({
-                        y: Math.floor((start + last) / 2),
-                        yellow: yellow(image, {
-                            x: 0, y: start, width, height
-                        })
-                    });
-                }
-
-                start = -1;
-            }
-
-            if ((y & 15) === 15) {
+            if ((y & 31) === 31) {
                 yield* checkpoint(clock);
             }
+        }
+
+        let y = 0;
+
+        while (y < height) {
+            if (bright[y]! < 3) {
+                y++;
+                continue;
+            }
+
+            let end = y;
+            let gap = 0;
+            let total = 0;
+            let colored = 0;
+            let lx = width;
+            let rx = -1;
+
+            while (end < height && gap <= 2) {
+                if (bright[end]! >= 3) {
+                    gap = 0;
+                    total += bright[end]!;
+                    colored += yellow_count[end]!;
+                    lx = Math.min(lx, left[end]!);
+                    rx = Math.max(rx, right[end]!);
+                } else {
+                    gap++;
+                }
+
+                end++;
+            }
+
+            const bottom = end - gap;
+
+            if (bottom - y >= 8 && bottom - y <= 34
+                && rx - lx >= 60 && total >= 20) {
+                out.push({
+                    y: (y + bottom) / 2,
+                    yellow: colored / total >= 0.3
+                });
+            }
+
+            y = end;
         }
 
         return out;

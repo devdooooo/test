@@ -31,7 +31,7 @@ export interface CycleResult {
 }
 
 type Phase = "START" | "REST" | "GO" | "ENTER" | "HUNT" | "BACK";
-type Route = "urgent" | "move" | "normal" | "town" | "portal" | "fatal" | "time";
+type Route = "urgent" | "move" | "normal" | "town" | "portal" | "fatal" | "time" | "frozen";
 
 class Finish extends Error {}
 
@@ -141,6 +141,10 @@ export class TurnCycle {
     private death_menu = false;
     private unread_since: number | null = null;
     private blind_home = false;
+    private starting_escape = false;
+    private close_times: number[] = [];
+    private skip_thumb = false;
+    private rest_outside: number | null = null;
 
     private guard: HuntGuard | null = null;
     private moving_hp: number | null = null;
@@ -244,9 +248,44 @@ export class TurnCycle {
         );
     }
 
+    private async _close_alive_menu(): Promise<void> {
+        this._check_stop();
+
+        const latest = this.eyes.look();
+
+        if (!this._fresh(latest) || latest.hp === null || latest.hp < 4) {
+            return;
+        }
+
+        // _key를 부르면 사망 확인에 다시 들어간다.
+        await this.hands.press("Escape");
+        this._check_stop();
+
+        this.death_menu = false;
+        this.death.reset();
+
+        const t = this._now();
+
+        this.close_times = this.close_times.filter((at) => t - at <= 10_000);
+        this.close_times.push(t);
+
+        if (this.close_times.length >= 3) {
+            this.close_times = [];
+
+            const message = "리스타트 창이 10초 안에 3번 열렸어요";
+
+            if (!this.homing && this.guard !== null) {
+                throw new ReturnRequest("fatal", message);
+            }
+
+            throw new Finish(message);
+        }
+    }
+
     private async _watch_death(r: Look): Promise<boolean> {
         const t = this._now();
         const unread = r.hp === 0 || r.hp === null;
+        const first_unread = unread && this.unread_since === null;
 
         if (unread) {
             this.unread_since ??= t;
@@ -255,8 +294,14 @@ export class TurnCycle {
             this.blind_home = false;
         }
 
+        if (this.starting_escape && r.hp !== null && r.hp >= 4) {
+            this.death_menu = false;
+            this.death.reset();
+            return false;
+        }
+
         if (r.sequence !== this.death_sequence
-            && (this.death.due(t, r.hp) || (unread && this.death_sequence < 0))) {
+            && (first_unread || this.death.due(t, r.hp))) {
             this.death_sequence = r.sequence;
             this.death_menu = await death_window(this.eyes);
             this._check_stop();
@@ -270,19 +315,18 @@ export class TurnCycle {
                 throw new Finish("캐릭터가 죽었어요");
             }
 
-            if (act === "CLOSE") {
-                throw new Finish("리스타트 창이 열려 있어 멈췄어요");
+            if (act === "CLOSE" && r.hp !== null && r.hp >= 4) {
+                await this._close_alive_menu();
+                return true;
             }
 
-            if (act === "NO_WINDOW") {
-                if (!this.homing && this.guard !== null && on_field(r)) {
+            if (act === "NO_WINDOW" && !this.homing) {
+                if (this.guard !== null && on_field(r)) {
                     this.blind_home = true;
                     throw new ReturnRequest("fatal", NO_HP);
                 }
 
-                if (!this.blind_home) {
-                    throw new Finish(NO_HP);
-                }
+                throw new Finish(NO_HP);
             }
         }
 
@@ -292,16 +336,14 @@ export class TurnCycle {
                 throw new ReturnRequest("fatal", NO_HP);
             }
 
-            if (!this.blind_home || this.death_menu) {
-                throw new Finish(NO_HP);
-            }
+            throw new Finish(NO_HP);
         }
 
-        return this.death_menu || (unread && !(this.blind_home && this.homing));
+        return this.death_menu || (unread && !this.homing);
     }
 
     private async _watch_scenes(r: Look): Promise<void> {
-        if (this.scenes.length === 0) {
+        if (this.scenes.length === 0 || this.skip_thumb) {
             return;
         }
 
@@ -337,6 +379,13 @@ export class TurnCycle {
             this.unchanged++;
 
             if (this.unchanged >= 2) {
+                this.scenes = [];
+                this.unchanged = 0;
+
+                if (!this.homing && this.guard !== null && r.zone !== "SAFE") {
+                    throw new ReturnRequest("frozen", FROZEN);
+                }
+
                 throw new Finish(FROZEN);
             }
         }
@@ -350,6 +399,23 @@ export class TurnCycle {
         }
 
         const t = this._now();
+
+        if (this.phase === "REST") {
+            if (r.zone === "SAFE") {
+                this.rest_outside = null;
+            } else {
+                this.rest_outside ??= t;
+
+                if (t - this.rest_outside > 3000) {
+                    throw new ReturnRequest("fatal", "회복 중 안전존을 벗어났어요");
+                }
+            }
+
+            // 회복 중 존 흔들림은 별도로 확인한다.
+            this.normal.reset();
+            this.stray.reset();
+            return;
+        }
 
         if (this.phase === "GO" || this.phase === "ENTER") {
             if (r.zone === "NORMAL" && r.hp !== null && r.hp > 0) {
@@ -407,7 +473,7 @@ export class TurnCycle {
 
                 if (!this.homing && this.guard !== null) {
                     const urgent = this.guard.check(
-                        r.at,
+                        this._now(),
                         r,
                         this.ready && !this.teleporting && this._can_tele(r)
                             && this._now() - this.last_tele >= 1500
@@ -438,8 +504,7 @@ export class TurnCycle {
                 continue;
             }
 
-            if (this.death_menu || ((r.hp === 0 || r.hp === null)
-                && !(this.blind_home && this.homing))) {
+            if (this.death_menu || ((r.hp === 0 || r.hp === null) && !this.homing)) {
                 await this.clock.wait(50);
                 continue;
             }
@@ -570,7 +635,9 @@ export class TurnCycle {
 
             await this._tab();
 
-            const thumb = scene_change ? await this.eyes.thumb() : null;
+            const thumb = scene_change && !this.skip_thumb
+                ? await this.eyes.thumb()
+                : null;
             const r = await this._read();
             this._check_stop();
 
@@ -587,7 +654,8 @@ export class TurnCycle {
             await this.hands.press(key);
             this._check_stop();
 
-            if (thumb !== null && thumb.length > 0) {
+            if (thumb !== null && thumb.length > 0
+                && !(action === "home" && r.zone === "SAFE")) {
                 this.scenes.push({
                     at: time,
                     sequence: r.sequence,
@@ -648,13 +716,43 @@ export class TurnCycle {
         this.report("장비 세트 전환을 확인하지 못했어요", "log");
     }
 
+    private async _close_start_windows(): Promise<void> {
+        this.starting_escape = true;
+
+        try {
+            for (let i = 0; i < 2; i++) {
+                await this._key("Escape");
+                await this._pause(400);
+            }
+
+            for (let i = 0; i < 2; i++) {
+                if (!await this._hit("menu_restart")) {
+                    return;
+                }
+
+                const r = await this._read();
+
+                if (r.hp === null || r.hp < 4) {
+                    throw new Finish("HP를 확인하지 못해 메뉴를 닫지 않았어요");
+                }
+
+                await this._key("Escape");
+                await this._pause(400);
+            }
+
+            if (await this._hit("menu_restart")) {
+                throw new Finish("리스타트 창이 닫히지 않아요");
+            }
+        } finally {
+            this.starting_escape = false;
+            this.death.reset();
+            this.death_sequence = -1;
+        }
+    }
+
     private async _start(): Promise<Phase> {
         this._status("열린 창 닫기");
-
-        for (let i = 0; i < 2; i++) {
-            await this._key("Escape");
-            await this._pause(400);
-        }
+        await this._close_start_windows();
 
         await this._tab();
         this.equipment = await this._read_set();
@@ -683,11 +781,13 @@ export class TurnCycle {
 
     private async _rest(): Promise<void> {
         this._status("MP 회복");
-        const first = await this._read();
+        this.rest_outside = null;
 
-        if (first.zone !== "SAFE") {
+        if (!await this._wait_for(5000, (r) => r.zone === "SAFE")) {
             throw new ReturnRequest("fatal", "안전존을 확인하지 못했어요");
         }
+
+        const first = await this._read();
 
         if (first.mp !== null && first.mp >= this.settings.mp_full
             && first.hp !== null && first.hp > 3) {
@@ -708,7 +808,13 @@ export class TurnCycle {
             const t = this._now();
 
             if (r.zone !== "SAFE") {
-                throw new ReturnRequest("fatal", "회복 중 안전존을 벗어났어요");
+                full = 0;
+
+                if (t > end) {
+                    throw new Finish(`MP가 ${this.settings.rest_max_min}분 안에 다 차지 않았어요`);
+                }
+
+                continue;
             }
 
             if (r.hp !== null && r.hp > 3 && r.mp !== null) {
@@ -843,7 +949,7 @@ export class TurnCycle {
 
             const pick = view.pick;
 
-            if (!pick || pick.free <= 0 || pick.visible <= 0) {
+            if (!pick || pick.free < 10 || pick.visible <= 0) {
                 ok_before = false;
                 continue;
             }
@@ -930,7 +1036,7 @@ export class TurnCycle {
             sequence = r.sequence;
 
             const headers = await this.eyes.find("shadow_hdr");
-            const abyss = await this.eyes.find("opt_abyss");
+            const abyss = await this.eyes.find("shadow_abyss");
             const lines = await this.eyes.lines();
             const group = shadow_rows(lines);
             const index = this.settings.place - 1;
@@ -942,7 +1048,8 @@ export class TurnCycle {
 
             for (const last of ordered) {
                 const near = (y: number): Hit | undefined =>
-                    headers.find((hit) => Math.abs(hit.y - y) <= 5);
+                    headers.filter((hit) => Math.abs(hit.y - y) <= 5)
+                        .sort((a, b) => Math.abs(a.y - y) - Math.abs(b.y - y))[0];
 
                 if (near(last.y + 26) || near(last.y - 104)) {
                     continue;
@@ -957,13 +1064,25 @@ export class TurnCycle {
                     continue;
                 }
 
-                bottom_y = last.y;
-                const y = last.y - (3 - index) * 26;
+                const rows = matches.map((item, i) =>
+                    item?.y ?? last.y - (3 - i) * 26
+                );
+
+                const y = rows[index];
+
+                if (y === undefined) {
+                    continue;
+                }
+
+                bottom_y = rows[3] ?? last.y;
+
                 const hit = matches[index];
+                const anchor = [...headers]
+                    .sort((a, b) => Math.abs(a.y - y) - Math.abs(b.y - y))[0];
                 const line = lines.find((item) => Math.abs(item.y - y) <= 5);
 
-                if (hit || line) {
-                    target = { x: hit?.x ?? last.x, y: hit?.y ?? y };
+                if (anchor && (hit || line)) {
+                    target = { x: anchor.x, y };
                     yellow = line?.yellow ?? hit?.yellow ?? false;
                 }
 
@@ -1167,7 +1286,20 @@ export class TurnCycle {
             }
 
             if (!on_field(r)) {
-                throw new ReturnRequest("fatal", "사냥터 밖으로 나왔어요");
+                const end = this._now() + 5000;
+                let latest = r;
+
+                while (!latest.ats && !on_field(latest) && this._now() < end) {
+                    latest = await this._pause(Math.min(50, end - this._now()));
+                }
+
+                if (latest.ats) {
+                    return;
+                }
+
+                if (!on_field(latest)) {
+                    throw new ReturnRequest("fatal", "사냥터 밖으로 나왔어요");
+                }
             }
 
             this._status("ATS 켜기");
@@ -1414,9 +1546,37 @@ export class TurnCycle {
         }
     }
 
+    private async _urgent_inn(): Promise<void> {
+        this.scenes = [];
+        this.unchanged = 0;
+        this.skip_thumb = true;
+
+        try {
+            await this._slot("inn");
+        } finally {
+            this.skip_thumb = false;
+        }
+
+        if (await this._reached_safe(6000, true)) {
+            if (await this._leave_town()) {
+                return;
+            }
+        }
+
+        const safe = await this._home(true, 6000, false);
+
+        throw new Finish(safe ? NO_INN : `${NO_INN}. 귀환도 확인하지 못했어요`);
+    }
+
     private async _back(urgent: boolean): Promise<void> {
         await this._returning(async () => {
             this._status("여관열쇠 사용");
+
+            if (urgent) {
+                await this._urgent_inn();
+                return;
+            }
+
             const before = await this._read();
 
             if (in_room(before)) {
@@ -1479,6 +1639,32 @@ export class TurnCycle {
             return "REST";
         }
 
+        if (route === "frozen") {
+            const safe = await this._returning(async () => {
+                this.scenes = [];
+                this.unchanged = 0;
+                this.skip_thumb = true;
+
+                try {
+                    const r = await this._read();
+
+                    if (r.zone === "SAFE" && !r.town_combat) {
+                        return true;
+                    }
+
+                    await this._slot("home");
+                    return await this._reached_safe(6000, true)
+                        && !town_fight(await this._read());
+                } finally {
+                    this.skip_thumb = false;
+                }
+            });
+
+            throw new Finish(safe
+                ? `${FROZEN}. 귀환을 확인했어요`
+                : `${FROZEN}. 귀환을 확인하지 못했어요`);
+        }
+
         if (route === "move") {
             const elapsed = step_at === null ? -1 : this._now() - step_at;
 
@@ -1493,7 +1679,7 @@ export class TurnCycle {
 
             if (elapsed >= 2500 && elapsed < 10_000
                 && (await this._read()).zone === "NORMAL") {
-                return this._handle_return(new ReturnRequest("time", TIME_OVER));
+                throw new ReturnRequest("time", TIME_OVER);
             }
 
             await this._back(true);
@@ -1534,6 +1720,59 @@ export class TurnCycle {
         }
 
         return "GO";
+    }
+
+    private async _resolve_request(
+        initial: ReturnRequest | TeleRequest
+    ): Promise<{ phase: Phase; count_turn: boolean }> {
+        let request: ReturnRequest | TeleRequest = initial;
+        let returns = 0;
+        let teles = 0;
+        const original_phase = this.phase;
+        let count_turn = false;
+
+        while (true) {
+            this._check_stop();
+
+            try {
+                if (request instanceof TeleRequest) {
+                    teles++;
+
+                    if (teles > 3) {
+                        request = new ReturnRequest("fatal", "순간이동을 완료하지 못했어요");
+                        continue;
+                    }
+
+                    this.report(request.message, "log");
+                    await this._tele(300);
+
+                    return {
+                        phase: this.guard !== null ? "HUNT" : original_phase,
+                        count_turn: false
+                    };
+                }
+
+                returns++;
+
+                if (returns > 3) {
+                    throw new Finish("귀환 요청이 3번 이어져 멈췄어요. 캐릭터 위치를 확인해 주세요");
+                }
+
+                count_turn ||= original_phase === "HUNT"
+                    || (original_phase === "ENTER" && request.route === "urgent");
+
+                const phase = await this._handle_return(request);
+
+                return { phase, count_turn: count_turn && phase === "REST" };
+            } catch (error) {
+                if (error instanceof ReturnRequest || error instanceof TeleRequest) {
+                    request = error;
+                    continue;
+                }
+
+                throw error;
+            }
+        }
     }
 
     async run(): Promise<CycleResult> {
@@ -1600,16 +1839,14 @@ export class TurnCycle {
                             break;
                     }
                 } catch (error) {
-                    if (!(error instanceof ReturnRequest)) {
+                    if (!(error instanceof ReturnRequest || error instanceof TeleRequest)) {
                         throw error;
                     }
 
-                    const count_turn = this.phase === "HUNT"
-                        || (this.phase === "ENTER" && error.route === "urgent");
+                    const resolved = await this._resolve_request(error);
+                    this.phase = resolved.phase;
 
-                    this.phase = await this._handle_return(error);
-
-                    if (count_turn && this.phase === "REST") {
+                    if (resolved.count_turn) {
                         recovering_turn = true;
                     }
                 }

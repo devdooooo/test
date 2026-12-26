@@ -58,6 +58,128 @@ function make_clock(): Clock {
     };
 }
 
+test("더블클릭은 위치를 네 번 확인하고 80ms 뒤 두 번째로 누른다", async () => {
+    const guard = new Guard();
+    const clock = make_clock();
+    const events: string[] = [];
+    const port = make_port(events);
+    let checks = 0;
+
+    port.mouse_down = async (_point, count) => {
+        events.push(`누름 ${count} ${clock.now()}`);
+    };
+
+    port.mouse_up = async (_point, count) => {
+        events.push(`뗌 ${count}`);
+    };
+
+    const input = new SafeInput(guard, port, clock);
+    const token = guard.start();
+
+    await input.click(token, async () => {
+        checks++;
+        guard.check(facts, clock.now(), "click", token);
+        return { x: 100, y: 200 };
+    }, 2);
+
+    assert.equal(checks, 4);
+    assert.equal(input.sent, 2);
+    assert.deepEqual(events, [
+        "마우스 이동",
+        "누름 1 10000",
+        "뗌 1",
+        "마우스 이동",
+        "누름 2 10080",
+        "뗌 2"
+    ]);
+});
+
+test("더블클릭 도중 정지하면 두 번째로 누르지 않는다", async () => {
+    const guard = new Guard();
+    const events: string[] = [];
+    const clock = make_clock();
+    const wait = clock.wait;
+
+    clock.wait = async (ms) => {
+        await wait(ms);
+
+        if (ms === 80) {
+            guard.stop();
+        }
+    };
+
+    const input = new SafeInput(guard, make_port(events), clock);
+    const token = guard.start();
+
+    await assert.rejects(
+        input.click(token, async () => ({ x: 100, y: 200 }), 2),
+        (error: unknown) => error instanceof InputBlocked
+            && error.message === BLOCK.stopped
+    );
+
+    assert.equal(input.sent, 1);
+    assert.deepEqual(events, [
+        "마우스 이동",
+        "마우스 누름",
+        "마우스 뗌"
+    ]);
+});
+
+test("더블클릭 두 번째 위치가 바뀌면 다시 누르지 않는다", async () => {
+    const guard = new Guard();
+    const events: string[] = [];
+    const input = new SafeInput(guard, make_port(events), make_clock());
+    const token = guard.start();
+    let checks = 0;
+
+    await assert.rejects(
+        input.click(token, async () => {
+            checks++;
+            return { x: checks >= 3 ? 150 : 100, y: 200 };
+        }, 2),
+        InputBlocked
+    );
+
+    assert.equal(input.sent, 1);
+    assert.deepEqual(events, [
+        "마우스 이동",
+        "마우스 누름",
+        "마우스 뗌"
+    ]);
+});
+
+test("더블클릭 두 번째 검사에서 포커스가 빠지면 누르지 않는다", async () => {
+    const guard = new Guard();
+    const events: string[] = [];
+    const clock = make_clock();
+    const input = new SafeInput(guard, make_port(events), clock);
+    const token = guard.start();
+    let checks = 0;
+
+    await assert.rejects(
+        input.click(token, async () => {
+            checks++;
+
+            guard.check({
+                ...facts,
+                video_focused: checks < 4
+            }, clock.now(), "click", token);
+
+            return { x: 100, y: 200 };
+        }, 2),
+        (error: unknown) => error instanceof InputBlocked
+            && error.message === BLOCK.focus
+    );
+
+    assert.equal(input.sent, 1);
+    assert.deepEqual(events, [
+        "마우스 이동",
+        "마우스 누름",
+        "마우스 뗌",
+        "마우스 이동"
+    ]);
+});
+
 test("대기와 멈춤에는 입력할 수 없다", () => {
     const guard = new Guard();
 

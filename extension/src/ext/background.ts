@@ -39,6 +39,9 @@ import {
     READER_PORT
 } from "./protocol.ts";
 import { valid_video_report } from "./reading_validation.ts";
+import { HuntRunner } from "./hunt_runner.ts";
+import { validate_hunt_settings } from "./hunt_settings.ts";
+import type { TurnSettings } from "../core/turn_settings.ts";
 import type {
     Halt,
     Layout,
@@ -79,6 +82,9 @@ let session = Date.now();
 let capturing = false;
 let busy = false;
 let testing = false;
+let hunt: HuntRunner | null = null;
+let hunt_status = "대기";
+let hunt_turns = 0;
 let focus_emulation = false;
 let reason = "퍼플온 게임 탭에서 확장 아이콘을 눌러 주세요.";
 let halt: Halt | null = null;
@@ -124,6 +130,10 @@ function cancel_reader_timeout(): void {
 }
 
 function disconnect_reader(): void {
+    if (hunt) {
+        void stop("원본 영상 읽기 연결이 끊겨 턴사냥을 멈췄습니다.", true);
+    }
+
     const old = page_port;
     page_port = null;
 
@@ -260,6 +270,14 @@ chrome.runtime.onConnect.addListener((port) => {
             return;
         }
 
+        if (event.action === "look" || event.action === "answer") {
+            if (reader_mode === "video") {
+                hunt?.receive(event);
+            }
+
+            return;
+        }
+
         if (event.action === "fallback") {
             if (event.cause === "canvas") {
                 use_tab_reader(id, revision,
@@ -304,6 +322,10 @@ chrome.runtime.onConnect.addListener((port) => {
             page_port = null;
             reading = null;
 
+            if (hunt) {
+                void stop("원본 영상 연결이 끊겨 턴사냥을 멈췄습니다.", true);
+            }
+
             // 새로고침과 정상 종료가 먼저 처리될 시간을 둔다.
             cancel_reader_timeout();
             reader_timeout = setTimeout(() => {
@@ -324,8 +346,8 @@ chrome.runtime.onConnect.addListener((port) => {
 function log(message: string): void {
     logs.push({ at: Date.now(), message });
 
-    if (logs.length > 100) {
-        logs.splice(0, logs.length - 100);
+    if (logs.length > 300) {
+        logs.splice(0, logs.length - 300);
     }
 }
 
@@ -359,8 +381,12 @@ function panel_state(): PanelState {
         halt: halt ? { ...halt } : null,
         capturing,
         attached: attached_id !== null,
-        busy,
+        busy: busy || hunt !== null,
         testing,
+        hunting: hunt !== null,
+        hunt_status,
+        hunt_turns,
+        video_reader: reader_mode === "video" && page_port !== null,
         focus_emulation,
         reason,
         stats: { ...stats },
@@ -386,11 +412,16 @@ function notify(message: string): void {
     });
 }
 
-function show_halt(kind: Halt["kind"], message: string): void {
+function show_halt(
+    kind: Halt["kind"],
+    message: string,
+    completed = false
+): void {
     halt = {
         kind,
         reason: message,
-        at: Date.now()
+        at: Date.now(),
+        completed
     };
 
     const id = panel_id;
@@ -820,7 +851,22 @@ async function cdp(
         throw new InputBlocked("입력 연결이 없습니다.");
     }
 
+    const hunting = hunt !== null;
+
     await chrome.debugger.sendCommand({ tabId: id }, method, params);
+
+    if (hunting) {
+        if (method === "Input.dispatchKeyEvent"
+            && params.type === "rawKeyDown") {
+            log(`키 입력 ${String(params.code)}`);
+        }
+
+        if (method === "Input.dispatchMouseEvent"
+            && params.type === "mousePressed") {
+            log(`클릭 ${String(params.clickCount)}회차`
+                + ` (${String(params.x)}, ${String(params.y)})`);
+        }
+    }
 }
 
 function key_params(key: KeyDefinition, down: boolean): Record<string, unknown> {
@@ -847,22 +893,22 @@ const input_port: InputPort = {
         buttons: 0
     }),
 
-    mouse_down: (point) => cdp("Input.dispatchMouseEvent", {
+    mouse_down: (point, count = 1) => cdp("Input.dispatchMouseEvent", {
         type: "mousePressed",
         x: point.x,
         y: point.y,
         button: "left",
         buttons: 1,
-        clickCount: 1
+        clickCount: count
     }),
 
-    mouse_up: (point) => cdp("Input.dispatchMouseEvent", {
+    mouse_up: (point, count = 1) => cdp("Input.dispatchMouseEvent", {
         type: "mouseReleased",
         x: point.x,
         y: point.y,
         button: "left",
         buttons: 0,
-        clickCount: 1
+        clickCount: count
     })
 };
 
@@ -908,11 +954,20 @@ async function stop(
     message: string,
     alert = false,
     close_capture = false,
-    halt_kind: Halt["kind"] | null = alert ? "auto" : null
+    halt_kind: Halt["kind"] | null = alert ? "auto" : null,
+    completed = false
 ): Promise<void> {
     const was_running = guard.state === "running";
+    const active_hunt = hunt;
 
     guard.stop();
+    hunt = null;
+
+    if (active_hunt) {
+        active_hunt.stop();
+        hunt_status = message;
+    }
+
     operation++;
     pending_cancel?.();
     pending_cancel = null;
@@ -922,7 +977,7 @@ async function stop(
 
     // 입력 중이 아니었으면 새로고침 같은 일로 경고하지 않는다.
     if (halt_kind === "emergency" || (halt_kind === "auto" && was_running)) {
-        show_halt(halt_kind, message);
+        show_halt(halt_kind, message, completed);
     }
 
     if (close_capture) {
@@ -1058,7 +1113,8 @@ async function press_key(name: string, token: number): Promise<number> {
 async function click_ratio(
     ratio: Point,
     token: number,
-    focus: boolean
+    focus: boolean,
+    times: 1 | 2 = 1
 ): Promise<void> {
     if (!valid_ratio(ratio)) {
         throw new RangeError("좌표는 0% 이상 100% 미만이어야 합니다.");
@@ -1077,7 +1133,7 @@ async function click_ratio(
         }
 
         return ratio_to_css(layout.game, ratio);
-    });
+    }, times);
 }
 
 async function move_focus(token: number): Promise<void> {
@@ -1398,6 +1454,139 @@ async function run_test(token: number, threshold: number): Promise<void> {
     }
 }
 
+async function restore_hunt_focus(token: number): Promise<boolean> {
+    guard.assert_current(token);
+
+    const id = target_id;
+
+    if (id === null || id !== attached_id || !capturing) {
+        return false;
+    }
+
+    try {
+        const result = await with_timeout(
+            chrome.scripting.executeScript({
+                target: { tabId: id, frameIds: [0] },
+                world: "ISOLATED",
+                func: focus_video
+            }),
+            clock,
+            DEBUGGER_TIMEOUT_MS,
+            "게임 포커스 확인 시간이 지났습니다."
+        );
+
+        guard.assert_current(token);
+
+        return target_id === id && attached_id === id
+            && result[0]?.result === true;
+    } catch {
+        return false;
+    }
+}
+
+function start_hunt(raw: TurnSettings): void {
+    const token = guard.token;
+
+    guard.assert_current(token);
+
+    if (testing || hunt) {
+        throw new InputBlocked("입력 시험이나 턴사냥이 진행 중입니다.");
+    }
+
+    if (!capturing || target_id === null
+        || attached_id === null || attached_id !== target_id) {
+        throw new InputBlocked("먼저 입력을 연결해 주세요.");
+    }
+
+    const port = page_port;
+
+    if (reader_mode !== "video" || !port) {
+        throw new InputBlocked("원본 영상 읽기에서만 턴사냥을 시작할 수 있습니다.");
+    }
+
+    const checked = validate_hunt_settings(raw);
+
+    if (checked.error !== null) {
+        throw new InputBlocked(checked.error);
+    }
+
+    const current_session = session;
+    const old_input = input;
+    const runner: HuntRunner = new HuntRunner({
+        clock,
+        settings: checked.settings,
+
+        current: () => hunt === runner
+            && guard.current(token)
+            && session === current_session
+            && page_port === port
+            && reader_mode === "video"
+            && input === old_input
+            && attached_id !== null
+            && attached_id === target_id
+            && capturing,
+
+        sent: () => old_input.sent,
+
+        post: (message) => {
+            if (page_port !== port || session !== current_session) {
+                throw new InputBlocked("원본 영상 연결이 끊어졌습니다.");
+            }
+
+            port.postMessage(message);
+        },
+
+        press: (name) => press_key(name, token),
+
+        click: (ratio, times) => click_ratio(ratio, token, false, times),
+
+        focus: () => restore_hunt_focus(token),
+
+        report: (message, kind) => {
+            if (kind === "status") {
+                if (hunt_status === message) {
+                    return;
+                }
+
+                hunt_status = message;
+            }
+
+            log(message);
+        },
+
+        finish: (result) => {
+            if (hunt !== runner || !guard.current(token)) {
+                return;
+            }
+
+            hunt_turns = result.turns;
+
+            const message = result.ok
+                ? `턴사냥 완료 · ${result.turns}바퀴`
+                    + (result.message ? ` · ${result.message}` : "")
+                : result.message || "턴사냥을 멈췄습니다.";
+
+            void stop(message, true, false, "auto", result.ok);
+        }
+    });
+
+    hunt = runner;
+    hunt_turns = 0;
+    hunt_status = "첫 사냥 화면을 기다리고 있습니다.";
+    halt = null;
+    reason = "";
+
+    try {
+        runner.start();
+        log(`턴사냥 시작 · ${checked.settings.turns}바퀴`);
+    } catch {
+        hunt = null;
+        runner.stop();
+        hunt_status = "사냥 화면 읽기를 시작하지 못했습니다.";
+        throw new InputBlocked(hunt_status);
+    }
+}
+
 async function handle_panel(action: PanelAction): Promise<void> {
     if (action.action === "state") {
         return;
@@ -1415,8 +1604,21 @@ async function handle_panel(action: PanelAction): Promise<void> {
         return;
     }
 
+    if (hunt) {
+        throw new InputBlocked("턴사냥 중에는 다른 입력을 사용할 수 없습니다.");
+    }
+
+    if (action.action === "hunt" && testing) {
+        throw new InputBlocked("입력 시험이 끝난 뒤 시작해 주세요.");
+    }
+
     if (busy || stopping || launching) {
         throw new InputBlocked("앞선 작업이 끝날 때까지 기다려 주세요.");
+    }
+
+    if (action.action === "hunt") {
+        start_hunt(action.settings);
+        return;
     }
 
     const op = ++operation;
@@ -1527,7 +1729,7 @@ async function monitor(): Promise<void> {
             return;
         }
 
-        if (guard.state === "running" && !busy && value === snapshot) {
+        if (guard.state === "running" && !busy && !hunt && value === snapshot) {
             reason = guard.reason(
                 get_facts(value),
                 Date.now(),
@@ -1766,7 +1968,10 @@ chrome.tabs.onRemoved.addListener((id) => {
 chrome.windows.onRemoved.addListener((id) => {
     if (id === panel_id) {
         panel_id = null;
-        void stop("조작 창이 닫혀 멈췄습니다.", false, false, "auto");
+
+        if (!hunt && !stopping) {
+            void stop("조작 창이 닫혀 멈췄습니다.", false, false, "auto");
+        }
     }
 });
 

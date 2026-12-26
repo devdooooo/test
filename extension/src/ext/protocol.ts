@@ -10,15 +10,36 @@ import type { RunState } from "../core/guard.ts";
 import type { StreamStatus } from "../core/stream_watch.ts";
 import type { TestResult } from "../core/tabtest.ts";
 import type { ReadingReport } from "../core/reader.ts";
+import type { ImageName, Look } from "../core/eyes.ts";
+import type { TurnSettings } from "../core/turn_settings.ts";
+
+export type SceneAsk =
+    | { action: "ask"; id: number; kind: "find"; name: ImageName }
+    | {
+        action: "ask";
+        id: number;
+        kind: "portal";
+        previous: boolean;
+        avoid: readonly Point[];
+    }
+    | { action: "ask"; id: number; kind: "equip" | "lines" | "thumb" };
+
+export type SceneEvent =
+    | { action: "look"; session: number; look: Look }
+    | { action: "answer"; session: number; id: number; value: unknown }
+    | { action: "answer"; session: number; id: number; error: string };
 
 export const PREVIEW_CHANNEL = "dudu-pc-preview-v1";
 export const READER_PORT = "dudu-pc-reader-v1";
 
 export type PageCommand =
     | { action: "begin"; session: number }
+    | { action: "scene"; enabled: boolean }
+    | SceneAsk
     | { action: "close" };
 
 export type PageEvent =
+    | SceneEvent
     | { action: "reading"; session: number; reading: ReadingReport | null }
     | { action: "fallback"; session: number; cause: "canvas" | "solid" | "reader" };
 
@@ -38,6 +59,7 @@ export interface Halt {
     kind: "emergency" | "auto";
     reason: string;
     at: number;
+    completed?: boolean;
 }
 
 export interface PanelState {
@@ -47,6 +69,10 @@ export interface PanelState {
     attached: boolean;
     busy: boolean;
     testing: boolean;
+    hunting: boolean;
+    hunt_status: string;
+    hunt_turns: number;
+    video_reader: boolean;
     focus_emulation: boolean;
     reason: string;
     stats: FrameStats;
@@ -65,6 +91,7 @@ export type PanelAction =
     | { action: "stop" }
     | { action: "focus" }
     | { action: "test"; threshold: number }
+    | { action: "hunt"; settings: TurnSettings }
     | { action: "key"; name: string; dangerous: boolean }
     | { action: "click"; ratio: Point; dangerous: boolean }
     | { action: "emulate"; enabled: boolean };

@@ -37,7 +37,7 @@
     <main>
         <section class="reading">
             <h2>화면 읽기</h2>
-            <p class="reading-scope">이 버전은 화면 읽기까지입니다. 사냥은 아직 하지 않습니다.</p>
+            <p class="reading-scope">화면 읽기만으로는 사냥하지 않습니다. 턴사냥 시작을 눌러야 입력합니다.</p>
             <p id="reading-warning" role="status"></p>
             <dl class="reading-values">
                 <div><dt>읽는 화면</dt><dd id="read-source">못 읽음</dd></div>
@@ -48,6 +48,54 @@
             </dl>
             <dl id="read-slots" class="reading-slots"></dl>
             <p id="read-time" class="hint">읽는 시간 · 못 읽음</p>
+        </section>
+
+        <section class="hunt">
+            <h2>턴사냥</h2>
+
+            <fieldset id="hunt-fields" disabled>
+                <label class="hunt-place">
+                    <span>사냥터</span>
+                    <select id="hunt-place">
+                        <option value="0">버림받은 자들의 땅</option>
+                        <option value="1">버림받은 자들의 땅:심연</option>
+                        <option value="2">그림자 신전 1층</option>
+                        <option value="3">그림자 신전 2층</option>
+                        <option value="4">그림자 신전 심연</option>
+                    </select>
+                </label>
+
+                <div class="hunt-numbers">
+                    <label>HP 귀환 %
+                        <input id="hunt-hp" type="number"
+                            min="1" max="100" step="1" value="35" required>
+                    </label>
+
+                    <label>MP 귀환 %
+                        <input id="hunt-mp" type="number"
+                            min="0" max="100" step="1" value="5" required>
+                    </label>
+
+                    <label>바퀴 수
+                        <input id="hunt-turns" type="number"
+                            min="1" step="1" value="1" required>
+                    </label>
+                </div>
+
+                <details class="hunt-details">
+                    <summary>키 자리</summary>
+                    <div id="hunt-keys"></div>
+                </details>
+            </fieldset>
+
+            <p class="hint">주문서는 자동으로 사지 않습니다.</p>
+            <p class="warning hunt-warning">주문서와 마법을 실제로 써요</p>
+
+            <button id="hunt-start" type="button" class="primary" disabled>
+                턴사냥 시작
+            </button>
+
+            <p id="hunt-status" role="status">대기</p>
         </section>
 
         <section>

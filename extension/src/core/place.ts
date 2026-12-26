@@ -17,6 +17,10 @@ const PLACES = [
 
 export type Place = typeof PLACES[number][0];
 
+export const TOWNS: ReadonlySet<Place> = new Set<Place>([
+    "OREN", "TALK", "TRIA", "KENT", "HEINE", "GIRAN", "SILVER"
+]);
+
 export function place_label(place: Place): string {
     return PLACES.find((p) => p[0] === place)?.[1] ?? "못 읽음";
 }
@@ -125,6 +129,11 @@ function ncc(img: Float32Array, x: number, y: number, part: Part): number {
 
 export class PlaceReader {
     private readonly templates: Template[];
+    private other = false;
+
+    get other_name(): boolean {
+        return this.other;
+    }
 
     constructor(sheet: Gray) {
         if (sheet.w < 212 || sheet.h !== PLACES.length * TH * 2) {
@@ -157,10 +166,14 @@ export class PlaceReader {
     }
 
     read(px: Uint32Array): Found | null {
+        this.other = false;
+
         if (px.length !== W * H) {
             return null;
         }
 
+        let wall_top = -1;
+        let town_match = false;
         const light = strokes(px);
         const color = Float32Array.from(px, (c) => (c >>> 16) - (c & 255));
         let best: Found | null = null;
@@ -182,6 +195,14 @@ export class PlaceReader {
                         by = y;
                     }
                 }
+            }
+
+            if (t.place === "WALL") {
+                wall_top = top;
+            }
+
+            if (TOWNS.has(t.place) && top >= 0.5) {
+                town_match = true;
             }
 
             if (top < 0.5) {
@@ -210,6 +231,23 @@ export class PlaceReader {
             best = zone ? { place: t.place, zone, score } : null;
         }
 
-        return best_score >= 0.5 && best_score - second >= 0.12 ? best : null;
+        const found = best_score >= 0.5 && best_score - second >= 0.12
+            ? best : null;
+
+        if (wall_top < 0.35 && !town_match
+            && (found === null || found.zone === "NORMAL")) {
+            let count = 0;
+
+            for (let y = 8; y <= 39; y++) {
+                for (let x = 8; x < W; x++) {
+                    if (light[y * W + x]! > 40 && ++count >= 150) {
+                        this.other = true;
+                        return found;
+                    }
+                }
+            }
+        }
+
+        return found;
     }
 }

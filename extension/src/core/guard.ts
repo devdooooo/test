@@ -162,7 +162,12 @@ export class SafeInput {
     private readonly port: InputPort;
     private readonly clock: Clock;
     private readonly held = new Map<string, KeyDefinition>();
-    private mouse: Point | null = null;
+    private mouse: { point: Point; count: 1 | 2 } | null = null;
+    private sent_count = 0;
+
+    get sent(): number {
+        return this.sent_count;
+    }
     private pending: Promise<void> = Promise.resolve();
     private releasing: Promise<void> | null = null;
     private last_down = -Infinity;
@@ -183,8 +188,8 @@ export class SafeInput {
         await this.port.key_up(key);
     }
 
-    private async release_mouse(point: Point): Promise<void> {
-        await this.port.mouse_up(point);
+    private async release_mouse(point: Point, count: 1 | 2): Promise<void> {
+        await this.port.mouse_up(point, count);
     }
 
     release_all(): Promise<void> {
@@ -207,7 +212,7 @@ export class SafeInput {
         const requests = keys.map((key) => this.release_key(key));
 
         if (mouse !== null) {
-            requests.push(this.release_mouse(mouse));
+            requests.push(this.release_mouse(mouse.point, mouse.count));
         }
 
         const task = Promise.allSettled(requests).then((results) => {
@@ -277,6 +282,8 @@ export class SafeInput {
                     sent_at = this.clock.now();
                     this.last_down = sent_at;
                     this.held.set(part.code, part);
+                    // 전송을 시도한 입력은 응답이 없어도 반복하지 않는다.
+                    this.sent_count++;
                     await this.port.key_down(part);
                 });
 
@@ -295,12 +302,41 @@ export class SafeInput {
 
     async click(
         token: number,
-        locate: () => Promise<Point>
+        locate: () => Promise<Point>,
+        times: 1 | 2 = 1
     ): Promise<void> {
+        this.guard.assert_current(token);
+
+        if (times !== 1 && times !== 2) {
+            throw new RangeError("클릭 횟수는 1 또는 2여야 합니다.");
+        }
+
+        const first = await this.click_once(token, locate, 1);
+
+        if (times === 2) {
+            await this.clock.wait(80);
+            this.guard.assert_current(token);
+            await this.click_once(token, locate, 2, first);
+        }
+
+        this.guard.assert_current(token);
+    }
+
+    private async click_once(
+        token: number,
+        locate: () => Promise<Point>,
+        count: 1 | 2,
+        first?: Point
+    ): Promise<Point> {
         this.guard.assert_current(token);
 
         const point = await locate();
         this.guard.assert_current(token);
+
+        if (first && (Math.abs(first.x - point.x) > 0.5
+            || Math.abs(first.y - point.y) > 0.5)) {
+            throw new InputBlocked("게임 위치가 바뀌었습니다. 다시 눌러 주세요.");
+        }
 
         await this.enqueue(async () => {
             this.guard.assert_current(token);
@@ -313,7 +349,9 @@ export class SafeInput {
         this.guard.assert_current(token);
 
         if (Math.abs(checked.x - point.x) > 0.5
-            || Math.abs(checked.y - point.y) > 0.5) {
+            || Math.abs(checked.y - point.y) > 0.5
+            || (first && (Math.abs(first.x - checked.x) > 0.5
+                || Math.abs(first.y - checked.y) > 0.5))) {
             throw new InputBlocked("게임 위치가 바뀌었습니다. 다시 눌러 주세요.");
         }
 
@@ -326,13 +364,17 @@ export class SafeInput {
                     this.guard.assert_current(token);
                 }
 
-                this.mouse = checked;
-                await this.port.mouse_down(checked);
+                this.mouse = { point: checked, count };
+                this.sent_count++;
+                await this.port.mouse_down(checked, count);
             });
 
             this.guard.assert_current(token);
         } finally {
             await this.release_all();
         }
+
+        this.guard.assert_current(token);
+        return checked;
     }
 }

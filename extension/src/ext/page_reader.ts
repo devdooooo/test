@@ -14,6 +14,7 @@ import {
 } from "../core/video.ts";
 import type { Raster } from "../core/pixels.ts";
 import { READER_PORT } from "./protocol.ts";
+import { SceneWorker } from "./scene_worker.ts";
 import type { PageCommand, PageEvent } from "./protocol.ts";
 
 const SOLID_LIMIT_MS = 5000;
@@ -49,6 +50,7 @@ function install(): void {
     let callback: number | null = null;
     let video: HTMLVideoElement | null = null;
     let reader: ScreenReader | null = null;
+    let scene: SceneWorker | null = null;
     let manager = new ReadingManager();
     let size_key = "";
     let last_key = "";
@@ -70,6 +72,7 @@ function install(): void {
         callback = null;
         video = null;
         freshness.reset();
+        scene?.reset();
     }
 
     function close(): void {
@@ -86,6 +89,8 @@ function install(): void {
         }
 
         unwatch();
+        scene?.close();
+        scene = null;
         reader = null;
         canvas.width = 1;
         canvas.height = 1;
@@ -146,6 +151,12 @@ function install(): void {
 
             freshness.frame(performance.now());
             callback = next.requestVideoFrameCallback(frame);
+
+            if (scene && session && next === video
+                && location.origin === "https://purpleon.plaync.com"
+                && /^\/webplay\/linclassic\/?$/.test(location.pathname)) {
+                scene.frame(next);
+            }
         }
 
         callback = next.requestVideoFrameCallback(frame);
@@ -344,6 +355,47 @@ function install(): void {
 
         if (message?.action === "close") {
             close();
+            return;
+        }
+
+        if (message?.action === "scene" && session !== 0) {
+            if (message.enabled === false) {
+                scene?.close();
+                scene = null;
+                return;
+            }
+
+            if (message.enabled === true && !scene) {
+                try {
+                    scene = new SceneWorker(
+                        session,
+                        send,
+                        () => fallback("reader")
+                    );
+                } catch {
+                    fallback("reader");
+                }
+            }
+
+            return;
+        }
+
+        if (message?.action === "ask" && session !== 0) {
+            if (!Number.isSafeInteger(message.id) || message.id <= 0) {
+                return;
+            }
+
+            if (scene) {
+                scene.ask(message);
+            } else {
+                send({
+                    action: "answer",
+                    session,
+                    id: message.id,
+                    error: "사냥 화면 읽기가 꺼져 있습니다."
+                });
+            }
+
             return;
         }
 

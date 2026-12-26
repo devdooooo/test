@@ -1,0 +1,444 @@
+import type {
+    Eyes,
+    Hit,
+    ImageName,
+    Look,
+    MenuLine,
+    PortalView
+} from "../core/eyes.ts";
+import type { Point } from "../core/ports.ts";
+import type { SceneAsk } from "./protocol.ts";
+
+const REQUEST_MS = 3000;
+const WIDTH = 1440;
+const HEIGHT = 1080;
+const THUMB_SIZE = 72 * 42;
+
+const PLACES = new Set([
+    "OREN", "TALK", "TRIA", "KENT", "HEINE", "GIRAN",
+    "SILVER", "WALL", "INN", "LAND", "SHADOW"
+]);
+
+const ZONES = new Set(["SAFE", "NORMAL", "COMBAT", "UNKNOWN"]);
+
+const LOOK_FIELDS = [
+    "at", "sequence", "hp", "mp", "zone", "zone_seen",
+    "town_combat", "place", "other_place", "ats", "ats_time", "black"
+];
+
+type Timer = ReturnType<typeof setTimeout>;
+
+interface Pending {
+    timer: Timer;
+    answer: (value: unknown) => void;
+    fail: (error: Error) => void;
+}
+
+interface Waiting {
+    after: number;
+    timer: Timer;
+    resolve: (look: Look | null) => void;
+    reject: (error: Error) => void;
+}
+
+type Sender = (message: SceneAsk) => void;
+
+function record(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object"
+        && value !== null
+        && !Array.isArray(value);
+}
+
+function fields(value: Record<string, unknown>, names: readonly string[]): boolean {
+    return Object.keys(value).length === names.length
+        && names.every((name) => Object.hasOwn(value, name));
+}
+
+function finite(value: unknown, low: number, high: number): value is number {
+    return typeof value === "number"
+        && Number.isFinite(value)
+        && value >= low
+        && value <= high;
+}
+
+function integer(value: unknown, low: number, high: number): value is number {
+    return finite(value, low, high) && Number.isSafeInteger(value);
+}
+
+function percent(value: unknown): boolean {
+    return value === null || finite(value, 0, 100);
+}
+
+function coordinates(value: Record<string, unknown>): boolean {
+    return finite(value.x, 0, WIDTH) && value.x < WIDTH
+        && finite(value.y, 0, HEIGHT) && value.y < HEIGHT;
+}
+
+function point(value: unknown): value is Point {
+    return record(value)
+        && fields(value, ["x", "y"])
+        && coordinates(value);
+}
+
+export function valid_look(value: unknown, now: number): value is Look {
+    return record(value)
+        && fields(value, LOOK_FIELDS)
+        && integer(value.at, now - 1500, now + 100)
+        && integer(value.sequence, 1, Number.MAX_SAFE_INTEGER)
+        && percent(value.hp)
+        && percent(value.mp)
+        && typeof value.zone === "string"
+        && ZONES.has(value.zone)
+        && typeof value.zone_seen === "boolean"
+        && typeof value.town_combat === "boolean"
+        && (!value.town_combat || value.zone === "SAFE")
+        && (value.place === null
+            || (typeof value.place === "string" && PLACES.has(value.place)))
+        && typeof value.other_place === "boolean"
+        && typeof value.ats === "boolean"
+        && typeof value.ats_time === "boolean"
+        && finite(value.black, 0, 1);
+}
+
+function hit(value: unknown): value is Hit {
+    return record(value)
+        && fields(value, [
+            "x", "y", "left", "top", "width", "height", "score", "yellow"
+        ])
+        && coordinates(value)
+        && integer(value.left, 0, WIDTH - 1)
+        && integer(value.top, 0, HEIGHT - 1)
+        && integer(value.width, 1, WIDTH)
+        && integer(value.height, 1, HEIGHT)
+        && value.left + value.width <= WIDTH
+        && value.top + value.height <= HEIGHT
+        && finite(value.x, value.left, value.left + value.width)
+        && finite(value.y, value.top, value.top + value.height)
+        && finite(value.score, -1.001, 1.001)
+        && typeof value.yellow === "boolean";
+}
+
+function portal_view(value: unknown): value is PortalView | null {
+    if (value === null) {
+        return true;
+    }
+
+    const now = Date.now();
+
+    if (!record(value)
+        || !fields(value, ["at", "label", "clear", "pick"])
+        || !integer(value.at, now - REQUEST_MS - 1500, now + 100)
+        || !point(value.label)
+        || typeof value.clear !== "boolean") {
+        return false;
+    }
+
+    const pick = value.pick;
+
+    return pick === null || (record(pick)
+        && fields(pick, ["x", "y", "free", "visible"])
+        && coordinates(pick)
+        && finite(pick.free, 0, WIDTH * HEIGHT)
+        && finite(pick.visible, 0, WIDTH * HEIGHT));
+}
+
+function menu_line(value: unknown): value is MenuLine {
+    return record(value)
+        && fields(value, ["y", "yellow"])
+        && integer(value.y, 0, HEIGHT - 1)
+        && typeof value.yellow === "boolean";
+}
+
+function list<T>(
+    value: unknown,
+    limit: number,
+    valid: (item: unknown) => item is T
+): value is T[] {
+    if (!Array.isArray(value) || value.length > limit) {
+        return false;
+    }
+
+    for (let i = 0; i < value.length; i++) {
+        if (!valid(value[i])) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+function invalid(): Error {
+    return new Error("화면 판독 응답이 올바르지 않습니다.");
+}
+
+// 사냥을 다시 시작해도 지난 요청 번호를 재사용하지 않는다.
+let request_id = 0;
+
+export class RemoteEyes implements Eyes {
+    private readonly send: Sender;
+    private readonly pending = new Map<number, Pending>();
+    private readonly waiting = new Set<Waiting>();
+    private latest: Look | null = null;
+    private closed = false;
+
+    constructor(send: Sender) {
+        this.send = send;
+    }
+
+    look(): Look | null {
+        if (this.closed || !this.latest) {
+            return null;
+        }
+
+        const age = Date.now() - this.latest.at;
+
+        return age >= -100 && age <= 1500 ? this.latest : null;
+    }
+
+    next(after: number, timeout: number): Promise<Look | null> {
+        if (this.closed) {
+            return Promise.reject(new Error("화면 읽기 연결이 끊어졌습니다."));
+        }
+
+        const latest = this.look();
+
+        if (latest && latest.sequence > after) {
+            return Promise.resolve(latest);
+        }
+
+        if (!Number.isFinite(timeout) || timeout <= 0) {
+            return Promise.resolve(null);
+        }
+
+        return new Promise((resolve, reject) => {
+            const waiter: Waiting = {
+                after,
+                resolve,
+                reject,
+                timer: setTimeout(() => {
+                    this.waiting.delete(waiter);
+                    resolve(null);
+                }, timeout)
+            };
+
+            this.waiting.add(waiter);
+        });
+    }
+
+    receive(message: unknown): void {
+        if (this.closed || !record(message)) {
+            return;
+        }
+
+        if (message.action === "look") {
+            const value = message.look;
+
+            if (!valid_look(value, Date.now())) {
+                return;
+            }
+
+            if (this.latest && (value.sequence <= this.latest.sequence
+                || value.at < this.latest.at)) {
+                return;
+            }
+
+            this.latest = { ...value };
+
+            for (const waiter of this.waiting) {
+                if (value.sequence > waiter.after) {
+                    clearTimeout(waiter.timer);
+                    this.waiting.delete(waiter);
+                    waiter.resolve(this.latest);
+                }
+            }
+
+            return;
+        }
+
+        if (message.action !== "answer"
+            || !integer(message.id, 1, Number.MAX_SAFE_INTEGER)) {
+            return;
+        }
+
+        const pending = this.pending.get(message.id);
+
+        if (!pending) {
+            return;
+        }
+
+        this.pending.delete(message.id);
+        clearTimeout(pending.timer);
+
+        const has_error = Object.hasOwn(message, "error");
+        const has_value = Object.hasOwn(message, "value");
+
+        if (has_error === has_value) {
+            pending.fail(invalid());
+            return;
+        }
+
+        if (has_error) {
+            pending.fail(typeof message.error === "string"
+                && message.error.length > 0
+                && message.error.length <= 200
+                ? new Error(message.error)
+                : invalid());
+            return;
+        }
+
+        pending.answer(message.value);
+    }
+
+    disconnect(): void {
+        if (this.closed) {
+            return;
+        }
+
+        this.closed = true;
+        this.latest = null;
+
+        const error = new Error("화면 읽기 연결이 끊어졌습니다.");
+
+        for (const pending of this.pending.values()) {
+            clearTimeout(pending.timer);
+            pending.fail(error);
+        }
+
+        this.pending.clear();
+
+        for (const waiter of this.waiting) {
+            clearTimeout(waiter.timer);
+            waiter.reject(error);
+        }
+
+        this.waiting.clear();
+    }
+
+    private ask<T>(
+        make: (id: number) => SceneAsk,
+        decode: (value: unknown) => T
+    ): Promise<T> {
+        if (this.closed) {
+            return Promise.reject(new Error("화면 읽기 연결이 끊어졌습니다."));
+        }
+
+        const id = ++request_id;
+
+        return new Promise<T>((resolve, reject) => {
+            const timer = setTimeout(() => {
+                this.pending.delete(id);
+                reject(new Error("화면 판독 응답이 3초를 넘었습니다."));
+            }, REQUEST_MS);
+
+            this.pending.set(id, {
+                timer,
+                fail: reject,
+                answer(value) {
+                    try {
+                        resolve(decode(value));
+                    } catch (error) {
+                        reject(error);
+                    }
+                }
+            });
+
+            try {
+                this.send(make(id));
+            } catch (error) {
+                clearTimeout(timer);
+                this.pending.delete(id);
+                reject(error);
+            }
+        });
+    }
+
+    find(name: ImageName): Promise<Hit[]> {
+        return this.ask(
+            (id) => ({ action: "ask", id, kind: "find", name }),
+            (value) => {
+                if (!list(value, 4096, hit)) {
+                    throw invalid();
+                }
+
+                return value;
+            }
+        );
+    }
+
+    portal(
+        previous: boolean,
+        avoid: readonly Point[]
+    ): Promise<PortalView | null> {
+        return this.ask(
+            (id) => ({
+                action: "ask",
+                id,
+                kind: "portal",
+                previous,
+                avoid: avoid.map(({ x, y }) => ({ x, y }))
+            }),
+            (value) => {
+                if (!portal_view(value)) {
+                    throw invalid();
+                }
+
+                return value;
+            }
+        );
+    }
+
+    equip(): Promise<1 | 2 | null> {
+        return this.ask(
+            (id) => ({ action: "ask", id, kind: "equip" }),
+            (value) => {
+                if (value !== 1 && value !== 2 && value !== null) {
+                    throw invalid();
+                }
+
+                return value;
+            }
+        );
+    }
+
+    lines(): Promise<MenuLine[]> {
+        return this.ask(
+            (id) => ({ action: "ask", id, kind: "lines" }),
+            (value) => {
+                if (!list(value, HEIGHT, menu_line)) {
+                    throw invalid();
+                }
+
+                return value;
+            }
+        );
+    }
+
+    thumb(): Promise<Uint8Array | null> {
+        return this.ask(
+            (id) => ({ action: "ask", id, kind: "thumb" }),
+            (value) => {
+                if (value === null) {
+                    return null;
+                }
+
+                if (!Array.isArray(value) || value.length !== THUMB_SIZE) {
+                    throw invalid();
+                }
+
+                const result = new Uint8Array(THUMB_SIZE);
+
+                for (let i = 0; i < THUMB_SIZE; i++) {
+                    const pixel: unknown = value[i];
+
+                    if (!integer(pixel, 0, 255)) {
+                        throw invalid();
+                    }
+
+                    result[i] = pixel;
+                }
+
+                return result;
+            }
+        );
+    }
+}

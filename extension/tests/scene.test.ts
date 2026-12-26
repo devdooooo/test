@@ -7,12 +7,15 @@ import { pgm, pnm } from "../src/core/pixels.ts";
 import type { Gray, Raster } from "../src/core/pixels.ts";
 import { SceneReader } from "../src/core/scene.ts";
 import type { SceneAssets } from "../src/core/scene.ts";
+import type { Look, Zone } from "../src/core/eyes.ts";
+import { PlaceReader } from "../src/core/place.ts";
+import { ZoneMemory } from "../src/core/zone_memory.ts";
 
 const NAMES = [
     "bookmark", "opt_land", "opt_abyss", "opt_step", "portal_title",
     "lbl_a", "lbl_b", "lbl_a2", "lbl_b2", "menu_restart",
     "menu_cancel", "time_over", "shadow_hdr", "equip1", "equip2",
-    "zone_safe", "zone_combat_c"
+    "zone_safe", "zone_combat_c", "shadow_abyss"
 ] as const;
 
 const COLOR = new Set<string>([
@@ -284,11 +287,19 @@ test("안전존과 전투존의 실제 컬러 그림을 읽는다", () => {
         assert.equal(look.zone_seen, true);
 
         if (expected === "COMBAT") {
-            const town = finish(scene.look(image, 1200, 2, {
+            const raw = finish(scene.look(image, 1200, 2, {
                 place: "OREN",
-                other_place: false,
-                zone: "COMBAT"
+                other_place: false
             }));
+
+            assert.equal(raw.zone, "COMBAT");
+            assert.equal(raw.town_combat, false);
+
+            const town = new ZoneMemory().finish(raw, {
+                place: "OREN",
+                zone: "COMBAT",
+                score: 0.9
+            });
 
             assert.equal(town.zone, "SAFE");
             assert.equal(town.town_combat, true);
@@ -308,15 +319,27 @@ test("흰 글자는 노멀존으로 읽고 장소 판독 결과를 보존한다"
     assert.equal(normal.zone, "NORMAL");
     assert.equal(normal.zone_seen, true);
 
-    const saved = finish(scene.look(frame(), 1200, 2, {
+    const raw = finish(scene.look(frame(), 1200, 2));
+
+    assert.equal(raw.zone, "UNKNOWN");
+    assert.equal(raw.zone_seen, false);
+
+    const memory = new ZoneMemory();
+    const saved = memory.finish(raw, {
         place: "WALL",
-        other_place: false,
-        zone: "NORMAL"
-    }));
+        zone: "NORMAL",
+        score: 0.9
+    });
 
     assert.equal(saved.zone, "NORMAL");
-    assert.equal(saved.zone_seen, false);
+    assert.equal(saved.zone_seen, true);
     assert.equal(saved.place, "WALL");
+
+    const held = memory.finish({ ...raw, at: 1400 }, undefined);
+
+    assert.equal(held.zone, "NORMAL");
+    assert.equal(held.zone_seen, false);
+    assert.equal(held.place, "WALL");
 
     const unknown = finish(scene.look(frame(), 1400, 3, {
         place: null,
@@ -369,9 +392,266 @@ test("대화창에서 노란 줄과 흰 줄을 구분한다", () => {
     }
 
     assert.deepEqual(finish(scene.lines(image)), [
-        { y: 127, yellow: true },
-        { y: 187, yellow: false }
+        { y: 128, yellow: true },
+        { y: 188, yellow: false }
     ]);
+});
+
+function raw_look(at: number, zone: Zone = "UNKNOWN"): Look {
+    return {
+        at,
+        sequence: at,
+        hp: null,
+        mp: null,
+        zone,
+        zone_seen: zone !== "UNKNOWN",
+        town_combat: false,
+        place: null,
+        other_place: false,
+        ats: false,
+        ats_time: false,
+        black: 0
+    };
+}
+
+test("기본 ATS 좌표에서 아이콘과 남은시간을 읽는다", () => {
+    const scene = new SceneReader(ASSETS);
+    const image = frame();
+
+    fill(image, 678, 728, 24, 24, 220, 40, 35);
+    fill(image, 630, 776, 120, 8, 205, 155, 135);
+
+    const look = finish(scene.look(image, 1000, 1));
+
+    assert.equal(look.ats, true);
+    assert.equal(look.ats_time, true);
+});
+
+test("흰 제목과 연한 노란 세 줄만 읽고 금색 테두리를 무시한다", () => {
+    const scene = reader();
+    const image = frame();
+
+    for (let row = 0; row < 4; row++) {
+        const top = 459 + row * 26;
+
+        for (let x = 40; x < 240; x += 14) {
+            if (row === 0) {
+                fill(image, x, top, 8, 16, 220, 220, 220);
+            } else {
+                fill(image, x, top, 8, 16, 190, 190, 155);
+            }
+        }
+    }
+
+    fill(image, 0, 632, 410, 16, 220, 190, 80);
+    fill(image, 420, 300, 110, 16, 220, 190, 80);
+
+    assert.deepEqual(finish(scene.lines(image)), [
+        { y: 467, yellow: false },
+        { y: 493, yellow: true },
+        { y: 519, yellow: true },
+        { y: 545, yellow: true }
+    ]);
+});
+
+test("줄 안의 두 칸 공백과 노란 점 30% 경계를 확인한다", () => {
+    const scene = reader();
+    const image = frame();
+
+    fill(image, 20, 100, 200, 16, 200, 200, 200);
+    fill(image, 20, 100, 60, 16, 190, 190, 160);
+    fill(image, 20, 107, 200, 2, 20, 20, 20);
+
+    fill(image, 20, 150, 200, 16, 200, 200, 200);
+    fill(image, 20, 150, 58, 16, 190, 190, 160);
+
+    fill(image, 20, 200, 58, 16, 190, 190, 155);
+    fill(image, 20, 250, 200, 7, 190, 190, 155);
+    fill(image, 20, 300, 200, 35, 190, 190, 155);
+
+    assert.deepEqual(finish(scene.lines(image)), [
+        { y: 108, yellow: true },
+        { y: 158, yellow: false }
+    ]);
+});
+
+test("그림자 신전 심연의 그림과 가운데 좌표를 찾는다", () => {
+    const scene = reader();
+    const image = frame();
+    const tpl = pgm(ASSETS.shadow_abyss);
+
+    assert.equal(tpl.w, 180);
+    assert.equal(tpl.h, 24);
+
+    paste_gray(image, tpl, 73, 533);
+
+    const hits = finish(scene.find(image, "shadow_abyss"));
+
+    assert.equal(hits.length, 1);
+    assert.equal(hits[0]!.left, 73);
+    assert.equal(hits[0]!.top, 533);
+    assert.equal(hits[0]!.x, 163);
+    assert.equal(hits[0]!.y, 545);
+    assert.ok(hits[0]!.score > 0.9999);
+
+    assert.deepEqual(finish(scene.find(frame(), "shadow_abyss")), []);
+});
+
+test("존 글자가 없거나 노멀일 때 새 이름 색을 따른다", () => {
+    const memory = new ZoneMemory();
+
+    const safe = memory.finish(raw_look(1000), {
+        place: "OREN", zone: "SAFE", score: 0.9
+    });
+
+    assert.equal(safe.zone, "SAFE");
+    assert.equal(safe.zone_seen, true);
+
+    const combat = memory.finish(raw_look(1200, "NORMAL"), {
+        place: "LAND", zone: "COMBAT", score: 0.9
+    });
+
+    assert.equal(combat.zone, "COMBAT");
+    assert.equal(combat.zone_seen, true);
+
+    const direct = memory.finish(raw_look(1400, "SAFE"), {
+        place: "LAND", zone: "COMBAT", score: 0.9
+    });
+
+    assert.equal(direct.zone, "SAFE");
+    assert.equal(direct.town_combat, false);
+});
+
+test("존은 2초 미만만 이어 쓰고 이름은 다음 판독까지 유지한다", () => {
+    const memory = new ZoneMemory();
+
+    memory.finish(raw_look(1000), {
+        place: "WALL", zone: "NORMAL", score: 0.95
+    });
+
+    const held = memory.finish(raw_look(2999), undefined);
+
+    assert.equal(held.zone, "NORMAL");
+    assert.equal(held.zone_seen, false);
+    assert.equal(held.place, "WALL");
+
+    const expired = memory.finish(raw_look(3000), undefined);
+
+    assert.equal(expired.zone, "UNKNOWN");
+    assert.equal(expired.zone_seen, false);
+    assert.equal(expired.place, "WALL");
+
+    const other = memory.finish(raw_look(6000), null, true);
+
+    assert.equal(other.place, null);
+    assert.equal(other.other_place, true);
+
+    const continued = memory.finish(raw_look(9000), undefined);
+
+    assert.equal(continued.other_place, true);
+    assert.equal(continued.zone, "UNKNOWN");
+
+    const cleared = memory.finish(raw_look(11000), null);
+
+    assert.equal(cleared.other_place, false);
+    assert.equal(cleared.place, null);
+});
+
+test("마을 전투존의 이름 색과 2초 경계를 구분한다", () => {
+    const memory = new ZoneMemory();
+
+    const safe_name = memory.finish(raw_look(1000, "COMBAT"), {
+        place: "GIRAN", zone: "SAFE", score: 0.95
+    });
+
+    assert.equal(safe_name.zone, "SAFE");
+    assert.equal(safe_name.town_combat, false);
+
+    const combat = memory.finish(raw_look(1200, "COMBAT"), undefined);
+
+    assert.equal(combat.zone, "SAFE");
+    assert.equal(combat.town_combat, true);
+
+    const held = memory.finish(raw_look(1500), undefined);
+
+    assert.equal(held.zone, "SAFE");
+    assert.equal(held.zone_seen, false);
+    assert.equal(held.town_combat, true);
+
+    const town = memory.finish(raw_look(2999, "COMBAT"), undefined);
+
+    assert.equal(town.zone, "SAFE");
+    assert.equal(town.town_combat, true);
+
+    const expired = memory.finish(raw_look(3000, "COMBAT"), undefined);
+
+    assert.equal(expired.zone, "COMBAT");
+    assert.equal(expired.town_combat, false);
+    assert.equal(expired.place, "GIRAN");
+});
+
+test("새 사냥터 이름은 직전 마을 판정을 바로 끝낸다", () => {
+    const memory = new ZoneMemory();
+
+    memory.finish(raw_look(1000), {
+        place: "KENT", zone: "COMBAT", score: 0.95
+    });
+
+    const result = memory.finish(raw_look(1100, "COMBAT"), {
+        place: "SHADOW", zone: "COMBAT", score: 0.95
+    });
+
+    assert.equal(result.zone, "COMBAT");
+    assert.equal(result.town_combat, false);
+    assert.equal(result.place, "SHADOW");
+});
+
+test("이름을 읽지 않은 화면에서는 이전 이름 색으로 존을 갱신하지 않는다", () => {
+    const memory = new ZoneMemory();
+
+    memory.finish(raw_look(1000), {
+        place: "LAND", zone: "COMBAT", score: 0.9
+    });
+
+    const normal = memory.finish(raw_look(1200, "NORMAL"), undefined);
+
+    assert.equal(normal.zone, "NORMAL");
+    assert.equal(normal.zone_seen, true);
+    assert.equal(normal.place, "LAND");
+
+    const expired = memory.finish(raw_look(3200), undefined);
+
+    assert.equal(expired.zone, "UNKNOWN");
+    assert.equal(expired.zone_seen, false);
+});
+
+test("다른 이름의 밝은 획을 세고 다음 판독에서 초기화한다", () => {
+    const sheet: Gray = {
+        w: 212,
+        h: 11 * 32 * 2,
+        v: new Float32Array(212 * 11 * 32 * 2)
+    };
+    const places = new PlaceReader(sheet);
+    const px = new Uint32Array(228 * 48);
+
+    for (let y = 12; y < 36; y++) {
+        for (let x = 12; x < 200; x += 8) {
+            px[y * 228 + x] = 0xffffff;
+            px[y * 228 + x + 1] = 0xffffff;
+        }
+    }
+
+    assert.equal(places.read(px), null);
+    assert.equal(places.other_name, true);
+
+    assert.equal(places.read(new Uint32Array(228 * 48)), null);
+    assert.equal(places.other_name, false);
+
+    places.read(px);
+    assert.equal(places.other_name, true);
+
+    assert.equal(places.read(new Uint32Array(1)), null);
+    assert.equal(places.other_name, false);
 });
 
 function portal_frame(night = false): Raster {
@@ -439,6 +719,55 @@ test("이름표 한 조각만 있으면 포탈로 읽지 않는다", () => {
     paste_gray(image, pgm(ASSETS.lbl_a), 700, 220);
 
     assert.equal(finish(reader().portal(image, 1000, false)), null);
+});
+
+test("홀수 좌표의 낮과 밤 이름표를 원본에서 복원한다", () => {
+    const scene = reader();
+
+    for (const night of [false, true]) {
+        const a = pgm(night ? ASSETS.lbl_a2 : ASSETS.lbl_a);
+        const b = pgm(night ? ASSETS.lbl_b2 : ASSETS.lbl_b);
+
+        for (const [x, y] of [
+            [701, 221], [700, 221], [701, 220], [700, 220]
+        ] as const) {
+            const image = frame();
+
+            fill(image, x - 17, y + 62, 196, 252, 145, 110, 180);
+            paste_gray(image, a, x, y);
+            paste_gray(image, b, x + 96, y);
+
+            const view = finish(scene.portal(image, 1000, false));
+
+            assert.ok(view);
+            assert.deepEqual(view.label, { x, y });
+            assert.equal(view.clear, true);
+            assert.ok(view.pick);
+        }
+    }
+});
+
+test("이름표가 없는 화면의 포탈 판독 시간을 확인한다", (t) => {
+    const scene = reader();
+    const image = frame();
+    const times: number[] = [];
+
+    assert.equal(finish(scene.portal(image, 1000, false)), null);
+
+    for (let i = 0; i < 5; i++) {
+        const start = performance.now();
+        const view = finish(scene.portal(image, 2000 + i * 200, false));
+
+        times.push(performance.now() - start);
+        assert.equal(view, null);
+    }
+
+    times.sort((a, b) => a - b);
+
+    const median = times[2]!;
+
+    t.diagnostic(`이름표 없는 화면 중앙값 ${median.toFixed(1)}ms`);
+    assert.ok(median < 400, `포탈 판독 중앙값 ${median.toFixed(1)}ms`);
 });
 
 test("600×720 찾기 시간을 확인한다", (t) => {

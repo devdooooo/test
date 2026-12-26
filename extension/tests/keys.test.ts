@@ -10,7 +10,7 @@ import {
 } from "../src/core/keys.ts";
 
 test("F1부터 F12까지 키 코드와 위험 여부", () => {
-    assert.equal(KEYS.length, 14);
+    assert.equal(KEYS.length, 15);
 
     for (let number = 1; number <= 12; number++) {
         const name = `F${number}`;
