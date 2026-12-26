@@ -34,8 +34,15 @@ export interface LogEntry {
     message: string;
 }
 
+export interface Halt {
+    kind: "emergency" | "auto";
+    reason: string;
+    at: number;
+}
+
 export interface PanelState {
     state: RunState;
+    halt: Halt | null;
     capturing: boolean;
     attached: boolean;
     busy: boolean;

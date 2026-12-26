@@ -1,4 +1,6 @@
 import { KEYS } from "../core/keys.ts";
+import { halt_beeps } from "../core/halt_sound.ts";
+import type { SoundState } from "../core/halt_sound.ts";
 import { place_label } from "../core/place.ts";
 import type { Amount } from "../core/font.ts";
 import type { ReadingReport } from "../core/reader.ts";
@@ -28,6 +30,7 @@ const click_button = element<HTMLButtonElement>("click");
 const copy_button = element<HTMLButtonElement>("copy");
 const danger = element<HTMLInputElement>("danger");
 const emulate = element<HTMLInputElement>("emulate");
+const sound_enabled = element<HTMLInputElement>("sound-enabled");
 const threshold = element<HTMLInputElement>("threshold");
 const x_input = element<HTMLInputElement>("x");
 const y_input = element<HTMLInputElement>("y");
@@ -44,6 +47,14 @@ let request_number = 0;
 let rendered_request = 0;
 let last_log = "";
 let last_preview_at = 0;
+
+let audio_context: AudioContext | null = null;
+let sound_state: SoundState = "blocked";
+let sound_count = 0;
+let sound_revision = 0;
+let sound_setting_revision = 0;
+let last_halt_at: number | null | undefined;
+const active_tones = new Set<OscillatorNode>();
 
 const state_labels = {
     waiting: "대기",
@@ -88,6 +99,207 @@ async function refresh_shortcut(): Promise<void> {
 
 window.addEventListener("focus", () => void refresh_shortcut());
 void refresh_shortcut();
+
+function set_sound_state(value: SoundState): void {
+    sound_state = value;
+    element("halt").dataset.sound = value;
+}
+
+function stop_tones(): void {
+    for (const tone of active_tones) {
+        try {
+            tone.stop();
+        } catch {
+            // 재생이 이미 끝난 음이다.
+        }
+    }
+
+    active_tones.clear();
+}
+
+function prepare_audio(): void {
+    if (!sound_enabled.checked) {
+        set_sound_state("off");
+        return;
+    }
+
+    try {
+        if (!audio_context || audio_context.state === "closed") {
+            audio_context = new AudioContext();
+        }
+
+        const context = audio_context;
+        const revision = sound_revision;
+
+        if (context.state === "running") {
+            set_sound_state("ok");
+            return;
+        }
+
+        set_sound_state("blocked");
+
+        void context.resume().then(() => {
+            if (revision === sound_revision
+                && context === audio_context
+                && sound_enabled.checked) {
+                set_sound_state(context.state === "running"
+                    ? "ok" : "blocked");
+            }
+        }).catch(() => {
+            if (revision === sound_revision && sound_enabled.checked) {
+                set_sound_state("blocked");
+            }
+        });
+    } catch {
+        set_sound_state("blocked");
+    }
+}
+
+// 사용자 동작 안에서 직접 AudioContext를 만들거나 재개한다.
+document.addEventListener("click", (event) => {
+    if (event.target instanceof Element
+        && event.target.closest("button")) {
+        prepare_audio();
+    }
+}, true);
+
+const sound_ready = (async () => {
+    const revision = sound_setting_revision;
+
+    try {
+        const stored = await chrome.storage.local.get("halt_sound_enabled");
+
+        if (revision !== sound_setting_revision) {
+            return;
+        }
+
+        sound_enabled.checked = stored.halt_sound_enabled !== false;
+    } catch {
+        // 저장값을 읽지 못하면 기본값인 켬을 유지한다.
+    }
+
+    if (revision === sound_setting_revision) {
+        set_sound_state(!sound_enabled.checked ? "off"
+            : (audio_context as AudioContext | null)?.state === "running" ? "ok" : "blocked");
+    }
+})();
+
+sound_enabled.addEventListener("change", () => {
+    sound_setting_revision++;
+    sound_revision++;
+
+    if (sound_enabled.checked) {
+        prepare_audio();
+    } else {
+        stop_tones();
+        set_sound_state("off");
+    }
+
+    void chrome.storage.local.set({
+        halt_sound_enabled: sound_enabled.checked
+    }).catch(() => {
+        text("notice", "소리 설정을 저장하지 못했습니다.");
+    });
+});
+
+function play_halt_sound(beeps: 1 | 3): void {
+    const context = audio_context;
+
+    if (!sound_enabled.checked) {
+        set_sound_state("off");
+        return;
+    }
+
+    if (!context || context.state !== "running") {
+        set_sound_state("blocked");
+        return;
+    }
+
+    try {
+        stop_tones();
+
+        const start = context.currentTime + 0.02;
+
+        for (let index = 0; index < beeps; index++) {
+            const tone = context.createOscillator();
+            const volume = context.createGain();
+            const at = start + index * 0.32;
+
+            tone.type = "sine";
+            tone.frequency.setValueAtTime(880, at);
+
+            // 시작과 끝에서 음량을 완만하게 바꿔 클릭음을 줄인다.
+            volume.gain.setValueAtTime(0, at);
+            volume.gain.linearRampToValueAtTime(0.2, at + 0.012);
+            volume.gain.setValueAtTime(0.2, at + 0.15);
+            volume.gain.linearRampToValueAtTime(0, at + 0.21);
+
+            tone.connect(volume);
+            volume.connect(context.destination);
+
+            active_tones.add(tone);
+
+            tone.onended = () => {
+                active_tones.delete(tone);
+                tone.disconnect();
+                volume.disconnect();
+            };
+
+            tone.start(at);
+            tone.stop(at + 0.22);
+        }
+
+        // 재생 예약 성공 여부다. 기기의 실제 음량은 확인할 수 없다.
+        set_sound_state("ok");
+    } catch {
+        stop_tones();
+        set_sound_state("blocked");
+    }
+}
+
+function update_halt_sound(halt: PanelState["halt"]): void {
+    const previous = last_halt_at;
+
+    if (previous === undefined) {
+        last_halt_at = halt?.at ?? null;
+        return;
+    }
+
+    if (!halt || (previous !== null && halt.at <= previous)) {
+        return;
+    }
+
+    // 설정 조회나 재생보다 먼저 처리한 시각을 기록한다.
+    last_halt_at = halt.at;
+    const revision = ++sound_revision;
+
+    void sound_ready.then(() => {
+        if (revision !== sound_revision
+            || current?.halt?.at !== halt.at
+            || current.state === "running") {
+            return;
+        }
+
+        const beeps = halt_beeps(previous, halt, sound_enabled.checked);
+
+        if (beeps === 0) {
+            set_sound_state(sound_enabled.checked ? "blocked" : "off");
+            return;
+        }
+
+        // 한 정지에 대한 경고음 묶음의 재생 시도 횟수다.
+        // 자동 정지의 세 음도 한 번으로 센다.
+        sound_count++;
+        element("halt").dataset.soundCount = String(sound_count);
+        element("halt").dataset.soundBeeps = String(beeps);
+
+        play_halt_sound(beeps);
+    });
+}
+
+element("halt").dataset.soundCount = "0";
+element("halt").dataset.soundBeeps = "0";
+set_sound_state("blocked");
 
 const slot_labels = Array.from({ length: 8 }, (_, i) => {
     const row = document.createElement("div");
@@ -194,9 +406,51 @@ function refresh_buttons(): void {
     }
 }
 
+function render_halt(state: PanelState): void {
+    const box = element("halt");
+    const halt = state.halt;
+
+    if (!halt || state.state === "running") {
+        box.hidden = true;
+        return;
+    }
+
+    const title = halt.kind === "emergency"
+        ? "긴급 정지됨" : "자동으로 멈춤";
+
+    const guide = state.capturing
+        ? "다시 하려면 [연결]을 눌러 주세요."
+        : "퍼플온 탭에서 확장 아이콘을 다시 눌러 주세요.";
+
+    const date = new Date(halt.at);
+    const time = [
+        date.getHours(),
+        date.getMinutes(),
+        date.getSeconds()
+    ].map((value) => String(value).padStart(2, "0")).join(":");
+
+    // 같은 정지 상태를 주기적으로 다시 읽을 때 알림을 반복하지 않는다.
+    if (box.hidden
+        || box.dataset.at !== String(halt.at)
+        || box.dataset.kind !== halt.kind
+        || element("halt-reason").textContent !== halt.reason
+        || element("halt-guide").textContent !== guide) {
+        box.dataset.at = String(halt.at);
+        box.dataset.kind = halt.kind;
+        text("halt-title", title);
+        text("halt-reason", halt.reason);
+        text("halt-time", time);
+        element<HTMLTimeElement>("halt-time").dateTime = date.toISOString();
+        text("halt-guide", guide);
+        box.hidden = false;
+    }
+}
+
 function render(state: PanelState): void {
     const previous = current;
     current = state;
+    render_halt(state);
+    update_halt_sound(state.halt);
 
     if (previous?.session !== state.session || !state.capturing) {
         clear_preview();
@@ -458,6 +712,8 @@ copy_button.addEventListener("click", async () => {
         version: chrome.runtime.getManifest().version,
         copied_at: new Date().toISOString(),
         state: current.state,
+        halt: current.halt,
+        sound: sound_state,
         capturing: current.capturing,
         attached: current.attached,
         focus_emulation: current.focus_emulation,
@@ -506,6 +762,13 @@ preview_channel.onmessage = (event: MessageEvent) => {
 window.addEventListener("pagehide", () => {
     preview_channel.close();
     danger.checked = false;
+    sound_revision++;
+    stop_tones();
+
+    if (audio_context) {
+        void audio_context.close().catch(() => undefined);
+        audio_context = null;
+    }
 });
 
 clear_preview();

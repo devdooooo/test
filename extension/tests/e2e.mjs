@@ -710,6 +710,20 @@ async function panel_state() {
                 stream: read("stream"),
                 shortcut: read("shortcut"),
                 stop_label: read("stop"),
+                halt_visible: !document.getElementById("halt").hidden
+                    && document.getElementById("halt").getClientRects().length > 0,
+                halt_title: read("halt-title"),
+                halt_reason: read("halt-reason"),
+                halt_time: read("halt-time"),
+                halt_guide: read("halt-guide"),
+                sound: document.getElementById("halt").dataset.sound,
+                sound_count: Number(
+                    document.getElementById("halt").dataset.soundCount
+                ),
+                sound_beeps: Number(
+                    document.getElementById("halt").dataset.soundBeeps
+                ),
+                sound_enabled: document.getElementById("sound-enabled").checked,
                 start_disabled: document.getElementById("start").disabled,
                 test_disabled: document.getElementById("test").disabled
             }
@@ -892,6 +906,43 @@ async function print_failure_state() {
     }, null, 4));
 }
 
+async function check_halt(kind, reason, capturing = true) {
+    const title = kind === "emergency"
+        ? "긴급 정지됨" : "자동으로 멈춤";
+
+    const guide = capturing
+        ? "다시 하려면 [연결]을 눌러 주세요."
+        : "퍼플온 탭에서 확장 아이콘을 다시 눌러 주세요.";
+
+    const state = await wait_state(
+        (value) => value.state === "stopped"
+            && value.halt?.kind === kind
+            && value.halt.reason === reason
+            && value.ui.halt_visible
+            && value.ui.halt_title === title
+            && value.ui.halt_reason === reason
+            && value.ui.halt_guide === guide,
+        `${title} 표시와 안내 문구`,
+        2500
+    );
+
+    assert.equal(state.capturing, capturing);
+    assert.ok(Number.isSafeInteger(state.halt.at));
+    assert.ok(state.halt.at > 0);
+    assert.match(state.ui.halt_time, /^\d{2}:\d{2}:\d{2}$/);
+
+    const date = new Date(state.halt.at);
+    const expected_time = [
+        date.getHours(),
+        date.getMinutes(),
+        date.getSeconds()
+    ].map((value) => String(value).padStart(2, "0")).join(":");
+
+    assert.equal(state.ui.halt_time, expected_time);
+
+    return state;
+}
+
 async function set_drawing(mode) {
     return page.evaluate(
         `window.set_drawing(${JSON.stringify(mode)})`
@@ -994,6 +1045,10 @@ async function run_tests() {
 
         assert.equal(state.attached, false);
         assert.ok(state.stats.frame_count > 5);
+        assert.equal(state.halt, null);
+        assert.equal(state.ui.halt_visible, false);
+        assert.equal(state.ui.sound_enabled, true);
+        assert.equal(state.ui.sound_count, 0);
 
         console.log(`화면 수신 ${state.stats.fps}fps`);
     });
@@ -1218,9 +1273,35 @@ async function run_tests() {
         );
 
         assert.equal(stopped.capturing, true);
-        assert.equal(stopped.reading, null);
 
         const count_at_stop = (await keydowns()).length;
+        const reading_at = Math.max(
+            stopped.reading?.at ?? 0,
+            stopped.halt?.at ?? 0
+        );
+
+        const button_halt = await check_halt(
+            "emergency",
+            "버튼으로 긴급 정지했습니다."
+        );
+
+        assert.ok(button_halt.logs.some((entry) =>
+            entry.message === "버튼으로 긴급 정지했습니다."
+        ));
+
+        const continued = await wait_state(
+            (state) => state.state === "stopped"
+                && !state.attached
+                && state.capturing
+                && state.reading?.source === "video"
+                && state.reading.at > reading_at
+                && state.ui.source?.includes("원본 영상"),
+            "버튼 정지 뒤에도 원본 화면 읽기 갱신",
+            3500
+        );
+
+        assert.equal(continued.session, stopped.session);
+        assert.equal(continued.halt.at, stopped.halt.at);
 
         assert.ok(count_at_stop >= before + 2);
         assert.ok(count_at_stop < before + 9);
@@ -1293,6 +1374,21 @@ async function run_tests() {
         assert.ok(stopped.stream.longest_gap_ms >= 3000);
         assert_key_pairs(await events());
 
+        await check_halt(
+            "auto",
+            "게임 화면이 3초 이상 멈춰 입력을 정지했습니다."
+        );
+
+        const sound = await wait_state(
+            (state) => state.ui.sound_count === initial.ui.sound_count + 1
+                && state.ui.sound_beeps === 3,
+            "자동 정지 경고음 한 묶음과 세 음 확인",
+            2000
+        );
+
+        assert.ok(["ok", "blocked"].includes(sound.ui.sound));
+        assert.equal(sound.halt.at, stopped.halt.at);
+
         await check_detached();
 
         await delay(1100);
@@ -1303,6 +1399,9 @@ async function run_tests() {
         assert.equal(after.state, "stopped");
         assert.equal(after.session, initial.session);
         assert.match(after.ui.stream, /화면 멈춤/);
+        assert.equal(after.ui.sound_count, initial.ui.sound_count + 1);
+        assert.equal(after.ui.sound_beeps, 3);
+        assert.equal(after.halt.at, stopped.halt.at);
         assert.equal(after.logs.filter((entry) =>
             entry.at >= started
             && entry.message === "게임 화면이 3초 이상 멈춰 입력을 정지했습니다."
@@ -1329,8 +1428,18 @@ async function run_tests() {
         assert.equal(recovered.state, "stopped");
         assert.equal(recovered.attached, false);
         assert.equal((await keydowns()).length, before);
+        assert.equal(recovered.halt?.kind, "auto");
+        assert.equal(recovered.ui.halt_visible, true);
 
         await start_input();
+
+        await wait_state(
+            (state) => state.state === "running"
+                && state.halt === null
+                && !state.ui.halt_visible,
+            "다시 연결하면 정지 띠 숨김",
+            2500
+        );
 
         await wait_for(
             async () => !(await key_disabled("F1")),
@@ -1550,12 +1659,14 @@ async function run_tests() {
             return;
         }
 
-        await wait_state(
+        const sound_before = await wait_state(
             (state) => state.state === "running"
                 && !state.busy
                 && !state.ui.test_disabled,
             "단축키 시험 준비"
         );
+
+        assert.equal(sound_before.ui.sound_enabled, true);
 
         const before = (await keydowns()).length;
 
@@ -1578,7 +1689,7 @@ async function run_tests() {
                 && !state.attached
                 && !state.testing
                 && !state.busy
-                && state.reason === "긴급 정지했습니다. 다시 하려면 연결을 눌러 주세요.",
+                && state.reason === "단축키로 긴급 정지했습니다.",
             "단축키 긴급 정지",
             3000
         );
@@ -1586,6 +1697,36 @@ async function run_tests() {
         assert.equal(stopped.capturing, true);
 
         const count = (await keydowns()).length;
+
+        const shortcut_halt = await check_halt(
+            "emergency",
+            "단축키로 긴급 정지했습니다."
+        );
+
+        assert.ok(shortcut_halt.logs.some((entry) =>
+            entry.message === "단축키로 긴급 정지했습니다."
+        ));
+
+        const shortcut_sound = await wait_state(
+            (state) => state.ui.sound_count === sound_before.ui.sound_count + 1
+                && state.ui.sound_beeps === 1
+                && ["ok", "blocked"].includes(state.ui.sound),
+            "단축키 긴급 정지 경고음 한 번과 소리 상태 확인",
+            2000
+        );
+
+        assert.equal(shortcut_sound.halt.at, shortcut_halt.halt.at);
+        console.log(`단축키 경고음 상태 ${shortcut_sound.ui.sound}`);
+
+        await wait_state(
+            (state) => state.state === "stopped"
+                && !state.attached
+                && state.capturing
+                && state.reading?.source === "video"
+                && state.reading.at > shortcut_halt.halt.at,
+            "단축키 정지 뒤에도 원본 화면 읽기 갱신",
+            3500
+        );
 
         assert.ok(count >= before + 2);
         assert.ok(count < before + 9);
@@ -1606,7 +1747,7 @@ async function run_tests() {
                 && !state.attached
                 && state.capturing
                 && state.logs.filter((entry) =>
-                    entry.message === "긴급 정지했습니다. 다시 하려면 연결을 눌러 주세요."
+                    entry.message === "단축키로 긴급 정지했습니다."
                 ).length >= 2,
             "긴급 정지 반복 호출",
             2500
@@ -1639,10 +1780,18 @@ async function run_tests() {
             Math.max(1, 4000 - (Date.now() - started))
         );
 
-        assert.ok(Date.now() - started <= 4000);
+        const elapsed = Date.now() - started;
+
+        assert.ok(elapsed <= 4000);
         assert.equal(state.testing, false);
 
-        console.log(`끊김 감지 ${Date.now() - started}ms`);
+        await check_halt(
+            "auto",
+            "스트리밍 연결이 끊어졌습니다.",
+            false
+        );
+
+        console.log(`끊김 감지 ${elapsed}ms`);
     });
 
     await run_case("g", async () => {

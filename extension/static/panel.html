@@ -9,6 +9,14 @@
 </head>
 <body>
     <header>
+        <div id="halt" role="alert" aria-atomic="true" hidden>
+            <div class="halt-heading">
+                <strong id="halt-title"></strong>
+                <time id="halt-time"></time>
+            </div>
+            <p id="halt-reason"></p>
+            <p id="halt-guide"></p>
+        </div>
         <div class="heading">
             <h1>두두 PC 매니저 <span id="version"></span></h1>
             <span id="status" data-state="stopped">멈춤</span>
@@ -18,6 +26,10 @@
             <button id="stop" class="stop" type="button">긴급 정지</button>
         </div>
         <p id="shortcut" class="shortcut" role="status">긴급 정지 단축키 확인 중</p>
+        <label class="check sound-setting">
+            <input id="sound-enabled" type="checkbox" autocomplete="off" checked>
+            <span>멈추면 소리로 알리기</span>
+        </label>
         <p id="reason" role="status">상태를 확인하고 있습니다.</p>
         <p id="notice" role="alert"></p>
     </header>

@@ -40,6 +40,7 @@ import {
 } from "./protocol.ts";
 import { valid_video_report } from "./reading_validation.ts";
 import type {
+    Halt,
     Layout,
     LogEntry,
     PanelAction,
@@ -53,7 +54,8 @@ import type {
 const guard = new Guard();
 const stream_watch = new StreamWatch();
 const DEBUGGER_TIMEOUT_MS = 700;
-const EMERGENCY_MESSAGE = "긴급 정지했습니다. 다시 하려면 연결을 눌러 주세요.";
+const EMERGENCY_MESSAGE = "단축키로 긴급 정지했습니다.";
+const BUTTON_STOP_MESSAGE = "버튼으로 긴급 정지했습니다.";
 const PAGE_TIMEOUT_MESSAGE = "게임 페이지가 3초 이상 응답하지 않아 멈췄습니다.";
 
 let inspect_sequence = 0;
@@ -79,6 +81,7 @@ let busy = false;
 let testing = false;
 let focus_emulation = false;
 let reason = "퍼플온 게임 탭에서 확장 아이콘을 눌러 주세요.";
+let halt: Halt | null = null;
 let stats = empty_stats();
 let snapshot: GameSnapshot | null = null;
 let last_result: TestResult | null = null;
@@ -353,6 +356,7 @@ function is_game_url(url?: string): boolean {
 function panel_state(): PanelState {
     return {
         state: guard.state,
+        halt: halt ? { ...halt } : null,
         capturing,
         attached: attached_id !== null,
         busy,
@@ -377,7 +381,26 @@ function notify(message: string): void {
         iconUrl: "icon.png",
         title: "두두 PC 매니저",
         message
-    }).catch(() => undefined);
+    }).catch(() => {
+        log("윈도우 알림을 보내지 못했습니다.");
+    });
+}
+
+function show_halt(kind: Halt["kind"], message: string): void {
+    halt = {
+        kind,
+        reason: message,
+        at: Date.now()
+    };
+
+    const id = panel_id;
+
+    if (id !== null) {
+        // 포커스를 옮기지 않고 작업 표시줄에만 주의를 요청한다.
+        void chrome.windows.update(id, {
+            drawAttention: true
+        }).catch(() => undefined);
+    }
 }
 
 async function offscreen_exists(): Promise<boolean> {
@@ -884,18 +907,27 @@ async function detach_debugger(id: number): Promise<boolean> {
 async function stop(
     message: string,
     alert = false,
-    close_capture = false
+    close_capture = false,
+    halt_kind: Halt["kind"] | null = alert ? "auto" : null
 ): Promise<void> {
+    const was_running = guard.state === "running";
+
     guard.stop();
     operation++;
     pending_cancel?.();
     pending_cancel = null;
-    stop_reader();
     reason = message;
     busy = false;
     testing = false;
 
+    // 입력 중이 아니었으면 새로고침 같은 일로 경고하지 않는다.
+    if (halt_kind === "emergency" || (halt_kind === "auto" && was_running)) {
+        show_halt(halt_kind, message);
+    }
+
     if (close_capture) {
+        // 앞선 정지가 진행 중이어도 화면을 닫을 때는 읽기를 종료한다.
+        stop_reader();
         capturing = false;
     }
 
@@ -1270,6 +1302,7 @@ async function start(emulate: boolean): Promise<void> {
 
         focus_emulation = emulate;
         guard.start();
+        halt = null;
         reason = focused && checked.video_focused ? "" : BLOCK.focus;
         log("입력 시험에 연결했습니다.");
 
@@ -1371,7 +1404,14 @@ async function handle_panel(action: PanelAction): Promise<void> {
     }
 
     if (action.action === "stop") {
-        await stop("사용자가 멈췄습니다.");
+        const already_stopping = stopping !== null;
+
+        await stop(BUTTON_STOP_MESSAGE, false, false, "emergency");
+
+        if (already_stopping) {
+            log(BUTTON_STOP_MESSAGE);
+        }
+
         return;
     }
 
@@ -1692,7 +1732,7 @@ chrome.commands.onCommand.addListener((command) => {
         const already_stopping = stopping !== null;
 
         // 복구 완료나 앞선 정지 작업을 기다리지 않는다.
-        void stop(EMERGENCY_MESSAGE);
+        void stop(EMERGENCY_MESSAGE, false, false, "emergency");
 
         if (already_stopping) {
             log(EMERGENCY_MESSAGE);
@@ -1726,7 +1766,7 @@ chrome.tabs.onRemoved.addListener((id) => {
 chrome.windows.onRemoved.addListener((id) => {
     if (id === panel_id) {
         panel_id = null;
-        void stop("조작 창이 닫혀 멈췄습니다.");
+        void stop("조작 창이 닫혀 멈췄습니다.", false, false, "auto");
     }
 });
 

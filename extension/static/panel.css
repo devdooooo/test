@@ -149,6 +149,56 @@ input:focus-visible {
     border-color: #b9323d;
 }
 
+#halt {
+    margin-bottom: 12px;
+    padding: 14px;
+    color: #ffffff;
+    background: #b01827;
+    border: 2px solid #8e101d;
+    border-radius: 9px;
+    overflow-wrap: anywhere;
+}
+
+#halt[hidden] {
+    display: none;
+}
+
+.halt-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+#halt-title {
+    font-size: 23px;
+    font-weight: 800;
+    line-height: 1.3;
+}
+
+#halt-time {
+    color: #ffffff;
+    font-size: 15px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+#halt-reason {
+    margin: 8px 0 0;
+    color: #ffffff;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.5;
+}
+
+#halt-guide {
+    margin: 6px 0 0;
+    color: #ffffff;
+    font-size: 14px;
+    line-height: 1.5;
+}
+
 .shortcut {
     margin-top: 6px;
     color: #607683;
@@ -160,6 +210,11 @@ input:focus-visible {
 #stream[data-warning="true"] {
     color: #a5222e;
     font-weight: 600;
+}
+
+.sound-setting {
+    margin-top: 7px;
+    font-size: 13px;
 }
 
 .shortcut[data-warning="true"] {
