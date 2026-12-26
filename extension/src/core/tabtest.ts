@@ -10,6 +10,15 @@ export const TEST_KEYS = [
 export const TEST_INTERVAL_MS = 700;
 export const DEFAULT_THRESHOLD = 8;
 
+export function test_keys(current_tab: number | null): readonly string[] {
+    if (current_tab !== 1 && current_tab !== 2 && current_tab !== 3) {
+        return TEST_KEYS;
+    }
+
+    return Array.from({ length: TEST_KEYS.length }, (_, i) =>
+        `F${(current_tab + i) % 3 + 1}`);
+}
+
 export interface TestStep {
     key: string;
     sent_at: number;
@@ -40,6 +49,7 @@ export interface TabTestOptions {
     press(key: string): Promise<number>;
     sample(after_sequence?: number, after_at?: number): Promise<PixelSample | null>;
     threshold?: number;
+    current_tab?(): number | null;
     progress?(step: TestStep): void;
 }
 
@@ -131,7 +141,9 @@ export async function run_tab_test(
 
         let next_at = clock.now();
 
-        for (const key of TEST_KEYS) {
+        const keys = test_keys(options.current_tab?.() ?? null);
+
+        for (const key of keys) {
             await wait_until(next_at);
 
             const before = await fresh_sample(clock.now() - 150);

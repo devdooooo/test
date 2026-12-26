@@ -11,6 +11,15 @@ import type { TestResult } from "../core/tabtest.ts";
 import type { ReadingReport } from "../core/reader.ts";
 
 export const PREVIEW_CHANNEL = "dudu-pc-preview-v1";
+export const READER_PORT = "dudu-pc-reader-v1";
+
+export type PageCommand =
+    | { action: "begin"; session: number }
+    | { action: "close" };
+
+export type PageEvent =
+    | { action: "reading"; session: number; reading: ReadingReport | null }
+    | { action: "fallback"; session: number; cause: "canvas" | "solid" | "reader" };
 
 export interface Layout {
     game: Rect;
@@ -57,6 +66,7 @@ export type ScreenAction =
     | { action: "reset" }
     | { action: "layout"; session: number; layout: Layout | null }
     | { action: "testing"; session: number; enabled: boolean }
+    | { action: "tab_reader"; session: number; enabled: boolean }
     | {
         action: "sample";
         session: number;

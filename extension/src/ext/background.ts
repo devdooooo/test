@@ -33,8 +33,10 @@ import type { TestResult } from "../core/tabtest.ts";
 import type { ReadingReport } from "../core/reader.ts";
 import {
     empty_stats,
-    own_sender
+    own_sender,
+    READER_PORT
 } from "./protocol.ts";
+import { valid_video_report } from "./reading_validation.ts";
 import type {
     Layout,
     LogEntry,
@@ -76,6 +78,230 @@ let offscreen_task: Promise<void> | null = null;
 const logs: LogEntry[] = [];
 let reading: ReadingReport | null = null;
 const reading_history: ReadingReport[] = [];
+
+type ReaderMode = "off" | "pending" | "video" | "tab";
+
+let reader_mode: ReaderMode = "off";
+let page_port: chrome.runtime.Port | null = null;
+let reader_revision = 0;
+let reader_timeout: ReturnType<typeof setTimeout> | null = null;
+
+function save_reading(value: ReadingReport | null): void {
+    reading = value;
+
+    if (value) {
+        reading_history.push(value);
+
+        if (reading_history.length > 30) {
+            reading_history.shift();
+        }
+    }
+}
+
+function cancel_reader_timeout(): void {
+    if (reader_timeout !== null) {
+        clearTimeout(reader_timeout);
+        reader_timeout = null;
+    }
+}
+
+function disconnect_reader(): void {
+    const old = page_port;
+    page_port = null;
+
+    if (old) {
+        try {
+            old.postMessage({ action: "close" });
+        } catch {
+            // 페이지가 이미 닫혔다.
+        }
+
+        try {
+            old.disconnect();
+        } catch {
+            // 연결이 이미 끊어졌다.
+        }
+    }
+}
+
+function stop_reader(): void {
+    reader_revision++;
+    reader_mode = "off";
+    cancel_reader_timeout();
+    disconnect_reader();
+    reading = null;
+
+    if (capturing) {
+        void screen_message({
+            action: "tab_reader",
+            session,
+            enabled: false
+        }).catch(() => undefined);
+    }
+}
+
+function use_tab_reader(id: number, revision: number, message: string): void {
+    if (id !== session || revision !== reader_revision || !capturing
+        || reader_mode === "off" || reader_mode === "tab") {
+        return;
+    }
+
+    reader_mode = "tab";
+    cancel_reader_timeout();
+    disconnect_reader();
+    reading = null;
+    log(message);
+
+    void screen_message({
+        action: "tab_reader",
+        session: id,
+        enabled: true
+    }).catch(() => {
+        if (session === id && revision === reader_revision
+            && reader_mode === "tab") {
+            reading = null;
+            log("탭 화면 읽기를 켜지 못했습니다.");
+        }
+    });
+}
+
+async function start_reader(): Promise<void> {
+    const id = session;
+    const tab_id = target_id;
+
+    if (!capturing || tab_id === null || reader_mode !== "off") {
+        return;
+    }
+
+    const revision = ++reader_revision;
+    reader_mode = "pending";
+    reading = null;
+
+    try {
+        await screen_message({
+            action: "tab_reader",
+            session: id,
+            enabled: false
+        });
+
+        if (id !== session || revision !== reader_revision || !capturing) {
+            return;
+        }
+
+        reader_timeout = setTimeout(() => {
+            use_tab_reader(id, revision,
+                "원본 영상 읽기 응답이 없어 탭 화면으로 전환합니다.");
+        }, 4000);
+
+        await chrome.scripting.executeScript({
+            target: { tabId: tab_id, frameIds: [0] },
+            world: "ISOLATED",
+            files: ["page_reader.js"]
+        });
+    } catch {
+        use_tab_reader(id, revision,
+            "원본 영상 읽기를 연결하지 못해 탭 화면으로 전환합니다.");
+    }
+}
+
+chrome.runtime.onConnect.addListener((port) => {
+    const sender = port.sender;
+
+    if (port.name !== READER_PORT) {
+        return;
+    }
+
+    if (!capturing || target_id === null
+        || reader_mode !== "pending" || page_port !== null
+        || sender?.id !== chrome.runtime.id
+        || sender.tab?.id !== target_id
+        || sender.frameId !== 0
+        || !is_game_url(sender.url)) {
+        port.disconnect();
+        return;
+    }
+
+    const id = session;
+    const revision = reader_revision;
+    page_port = port;
+
+    function current(): boolean {
+        return capturing && session === id && reader_revision === revision
+            && page_port === port && sender?.tab?.id === target_id
+            && (reader_mode === "pending" || reader_mode === "video");
+    }
+
+    port.onMessage.addListener((message: unknown) => {
+        if (!current() || typeof message !== "object" || message === null) {
+            return;
+        }
+
+        const event = message as Record<string, unknown>;
+
+        if (event.session !== id) {
+            return;
+        }
+
+        if (event.action === "fallback") {
+            if (event.cause === "canvas") {
+                use_tab_reader(id, revision,
+                    "원본 영상 화소 접근이 차단되어 탭 화면으로 전환합니다.");
+            } else if (event.cause === "solid") {
+                use_tab_reader(id, revision,
+                    "원본 영상이 단색으로 들어와 탭 화면으로 전환합니다.");
+            } else if (event.cause === "reader") {
+                use_tab_reader(id, revision,
+                    "원본 영상 읽기 오류로 탭 화면으로 전환합니다.");
+            }
+
+            return;
+        }
+
+        if (event.action !== "reading") {
+            return;
+        }
+
+        if (event.reading === null) {
+            cancel_reader_timeout();
+            reader_mode = "video";
+            save_reading(null);
+            return;
+        }
+
+        if (!valid_video_report(event.reading, Date.now())) {
+            return;
+        }
+
+        if (reading?.source === "video" && event.reading.at < reading.at) {
+            return;
+        }
+
+        cancel_reader_timeout();
+        reader_mode = "video";
+        save_reading(event.reading);
+    });
+
+    port.onDisconnect.addListener(() => {
+        if (current()) {
+            page_port = null;
+            reading = null;
+
+            // 새로고침과 정상 종료가 먼저 처리될 시간을 둔다.
+            cancel_reader_timeout();
+            reader_timeout = setTimeout(() => {
+                use_tab_reader(id, revision,
+                    "원본 영상 연결이 끊겨 탭 화면으로 전환합니다.");
+            }, 500);
+        }
+    });
+
+    try {
+        port.postMessage({ action: "begin", session: id });
+    } catch {
+        use_tab_reader(id, revision,
+            "원본 영상 읽기를 시작하지 못해 탭 화면으로 전환합니다.");
+    }
+});
 
 function log(message: string): void {
     logs.push({ at: Date.now(), message });
@@ -482,6 +708,7 @@ async function stop(
     close_capture = false
 ): Promise<void> {
     guard.stop();
+    stop_reader();
     operation++;
     reason = message;
     busy = false;
@@ -566,6 +793,7 @@ async function stop(
 }
 
 async function close_screen(): Promise<void> {
+    stop_reader();
     const old_session = session;
     capturing = false;
     target_id = null;
@@ -650,6 +878,27 @@ async function move_focus(token: number): Promise<void> {
     await inspect_for_input(token, "key");
 }
 
+function focus_video(): boolean {
+    if (location.origin !== "https://purpleon.plaync.com"
+        || !/^\/webplay\/linclassic\/?$/.test(location.pathname)) {
+        return false;
+    }
+
+    const videos = document.querySelectorAll("video");
+    const video = videos.length === 1 ? videos[0] : undefined;
+
+    if (!video || video.readyState < 2 || !video.isConnected
+        || video.videoWidth <= 0 || video.videoHeight <= 0) {
+        return false;
+    }
+
+    if (document.activeElement !== video) {
+        video.focus({ preventScroll: true });
+    }
+
+    return document.activeElement === video;
+}
+
 async function start(emulate: boolean): Promise<void> {
     if (stopping) {
         await stopping;
@@ -727,10 +976,35 @@ async function start(emulate: boolean): Promise<void> {
             throw new InputBlocked(BLOCK.cancelled);
         }
 
+        let focused = value.video_focused;
+
+        if (!focused) {
+            try {
+                const results = await chrome.scripting.executeScript({
+                    target: { tabId: id, frameIds: [0] },
+                    world: "ISOLATED",
+                    func: focus_video
+                });
+
+                focused = results[0]?.result === true;
+            } catch {
+                focused = false;
+            }
+        }
+
+        if (op !== operation || current_session !== session
+            || !capturing || attached_id !== id) {
+            throw new InputBlocked(BLOCK.cancelled);
+        }
+
         focus_emulation = emulate;
         guard.start();
-        reason = value.video_focused ? "" : BLOCK.focus;
+        reason = focused ? "" : BLOCK.focus;
         log("입력 시험에 연결했습니다.");
+
+        if (reader_mode === "off") {
+            void start_reader();
+        }
     } catch (error) {
         await stop("입력 연결을 완료하지 못했습니다.");
         throw error;
@@ -772,6 +1046,8 @@ async function run_test(token: number, threshold: number): Promise<void> {
             token,
             clock,
             threshold,
+            current_tab: () => reading && Date.now() - reading.at < 1500
+                ? reading.tab : null,
             focus: () => move_focus(token),
             press: (name) => press_key(name, token),
             sample: (after_sequence, after_at) => screen_port.sample(
@@ -975,6 +1251,10 @@ async function activate(
         }
 
         if (capturing && tab.id === target_id) {
+            if (reader_mode === "off") {
+                await start_reader();
+            }
+
             return;
         }
 
@@ -1023,7 +1303,11 @@ async function activate(
         capture_started_at = Date.now();
         reason = "화면 연결됨. 입력 시험을 하려면 연결을 눌러 주세요.";
         log(reason);
-        await monitor();
+        await start_reader();
+
+        if (current_session === session && capturing) {
+            await monitor();
+        }
     } catch {
         await ready;
         await stop("화면을 받지 못했습니다. 게임 탭에서 다시 눌러 주세요.", true, true);
@@ -1147,16 +1431,9 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
             check_health();
         }
 
-        if (event.action === "reading") {
-            reading = event.reading;
-
-            if (reading) {
-                reading_history.push(reading);
-
-                if (reading_history.length > 30) {
-                    reading_history.shift();
-                }
-            }
+        if (event.action === "reading" && reader_mode === "tab"
+            && (event.reading === null || event.reading.source === "tab")) {
+            save_reading(event.reading);
         }
 
         if (event.action === "reader_log") {

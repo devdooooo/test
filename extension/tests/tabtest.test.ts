@@ -8,10 +8,12 @@ import type {
 import {
     mean_absolute_difference,
     run_tab_test,
+    test_keys,
     TEST_KEYS
 } from "../src/core/tabtest.ts";
 
 interface FakeOptions {
+    current_tab?: number;
     missed?: number[];
     stop_after?: number;
     change?: number;
@@ -91,6 +93,7 @@ function fake_game(options: FakeOptions = {}) {
             press,
             sample,
             threshold,
+            current_tab: () => options.current_tab ?? null,
             progress(step) {
                 if (options.stop_after === sent.length && step.changed) {
                     guard.stop();
@@ -146,6 +149,44 @@ test("F2부터 시작해 9번 모두 성공한다", async () => {
         assert.equal(step.difference, 30);
         assert.equal(step.latency_ms, 110);
     }
+});
+
+test("현재 탭의 다음 탭부터 9번 시험한다", async () => {
+    for (const [tab, cycle] of [
+        [1, ["F2", "F3", "F1"]],
+        [2, ["F3", "F1", "F2"]],
+        [3, ["F1", "F2", "F3"]]
+    ] as const) {
+        const game = fake_game({ current_tab: tab });
+        const result = await game.run();
+
+        assert.deepEqual(game.sent, [...cycle, ...cycle, ...cycle]);
+        assert.notEqual(game.sent[0], `F${tab}`);
+        assert.equal(result.total, 9);
+        assert.equal(result.success, 9);
+        assert.equal(result.missed, 0);
+        assert.equal(result.threshold, 8);
+
+        for (let i = 1; i < game.times.length; i++) {
+            assert.equal(game.times[i]! - game.times[i - 1]!, 700);
+        }
+    }
+
+    assert.deepEqual(test_keys(null), TEST_KEYS);
+    assert.deepEqual(test_keys(0), TEST_KEYS);
+    assert.deepEqual(test_keys(4), TEST_KEYS);
+});
+
+test("시작 탭을 바꿔도 화면 변화가 없으면 실패한다", async () => {
+    const game = fake_game({ current_tab: 2, missed: [1, 9] });
+    const result = await game.run();
+
+    assert.equal(game.sent[0], "F3");
+    assert.equal(result.total, 9);
+    assert.equal(result.success, 7);
+    assert.equal(result.missed, 2);
+    assert.equal(result.steps[0]?.changed, false);
+    assert.equal(result.steps[8]?.changed, false);
 });
 
 test("일부 화면 변화가 없으면 누락으로 센다", async () => {

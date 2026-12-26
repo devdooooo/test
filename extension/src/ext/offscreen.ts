@@ -57,6 +57,7 @@ let stats = empty_stats();
 const SAMPLE_HISTORY_LIMIT = 40;
 const sample_history: PixelSample[] = [];
 let testing = false;
+let tab_reader_enabled = false;
 
 const read_canvas = new OffscreenCanvas(1, 1);
 const read_context = read_canvas.getContext("2d", {
@@ -117,7 +118,7 @@ function reset_reading(send = true): void {
     frame_key = "";
     settling_frames = 1;
 
-    if (send && active_session) {
+    if (send && active_session && tab_reader_enabled) {
         send_event({
             action: "reading",
             session: active_session,
@@ -127,12 +128,13 @@ function reset_reading(send = true): void {
 }
 
 function can_read(): boolean {
-    return layout !== null && layout.reader_visible !== false
+    return tab_reader_enabled
+        && layout !== null && layout.reader_visible !== false
         && fully_visible(layout.game, layout.viewport);
 }
 
 function publish_reading(now: number, force = false): void {
-    if (!active_session) {
+    if (!active_session || !tab_reader_enabled) {
         return;
     }
 
@@ -158,6 +160,7 @@ function publish_reading(now: number, force = false): void {
         ? durations.reduce((a, b) => a + b, 0) / durations.length : 0;
     const reading: ReadingReport = {
         ...values,
+        source: "tab",
         at: now,
         width: stats.width,
         height: stats.height,
@@ -388,6 +391,7 @@ function close_stream(): void {
     const old_stream = stream;
 
     active_session = 0;
+    tab_reader_enabled = false;
     reset_reading(false);
     screen_reader = null;
     load_failed = false;
@@ -588,7 +592,7 @@ async function start_stream(
         layout?.viewport, layout?.game, layout?.device_scale ?? 1
     );
     requested_size = `${size.width}/${size.height}`;
-    void load_reader(id);
+    tab_reader_enabled = false;
 
     const constraints = {
         audio: false,
@@ -683,6 +687,23 @@ async function handle(message: ScreenAction): Promise<ScreenReply> {
 
             if (!layout || !fully_visible(layout.game, layout.viewport)) {
                 preview_channel.postMessage({ clear: true });
+            }
+
+            return { ok: true };
+
+        case "tab_reader":
+            if (tab_reader_enabled !== message.enabled) {
+                tab_reader_enabled = message.enabled;
+                reset_reading(false);
+
+                if (tab_reader_enabled) {
+                    if (!screen_reader) {
+                        load_failed = false;
+                        void load_reader(active_session);
+                    }
+
+                    publish_reading(Date.now(), true);
+                }
             }
 
             return { ok: true };

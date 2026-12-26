@@ -1,0 +1,371 @@
+import pixel from "../../static/reader/pixelfont.pgm";
+import place from "../../static/reader/place.pgm";
+import slot from "../../static/reader/slotfont.pgm";
+import net from "../../static/reader/slotnet.bin";
+
+import { ReadingManager, ScreenReader } from "../core/reader.ts";
+import type { ReadingReport } from "../core/reader.ts";
+import {
+    band_crop,
+    band_top,
+    solid_pixels,
+    video_size_ok,
+    VideoFreshness
+} from "../core/video.ts";
+import type { Raster } from "../core/pixels.ts";
+import { READER_PORT } from "./protocol.ts";
+import type { PageCommand, PageEvent } from "./protocol.ts";
+
+const SOLID_LIMIT_MS = 5000;
+
+interface ReaderWorld {
+    dudu_page_reader_close?: () => void;
+}
+
+function install(): void {
+    if (window !== window.top
+        || location.origin !== "https://purpleon.plaync.com"
+        || !/^\/webplay\/linclassic\/?$/.test(location.pathname)) {
+        return;
+    }
+
+    // 격리된 세계에서만 중복 실행을 막는다.
+    const world = globalThis as typeof globalThis & ReaderWorld;
+
+    if (world.dudu_page_reader_close) {
+        return;
+    }
+
+    const port = chrome.runtime.connect({ name: READER_PORT });
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d", {
+        alpha: false,
+        willReadFrequently: true
+    });
+
+    let session = 0;
+    let closed = false;
+    let timer: number | null = null;
+    let callback: number | null = null;
+    let video: HTMLVideoElement | null = null;
+    let reader: ScreenReader | null = null;
+    let manager = new ReadingManager();
+    let size_key = "";
+    let last_key = "";
+    let last_sent = -Infinity;
+    let has_reading = false;
+    let picture_seen = false;
+    let solid_since: number | null = null;
+    let last_time = -Infinity;
+    const freshness = new VideoFreshness();
+    const durations: number[] = [];
+
+    const handshake = window.setTimeout(close, 3000);
+
+    function unwatch(): void {
+        if (video && callback !== null) {
+            video.cancelVideoFrameCallback(callback);
+        }
+
+        callback = null;
+        video = null;
+        freshness.reset();
+    }
+
+    function close(): void {
+        if (closed) {
+            return;
+        }
+
+        closed = true;
+        window.clearTimeout(handshake);
+
+        if (timer !== null) {
+            window.clearInterval(timer);
+            timer = null;
+        }
+
+        unwatch();
+        reader = null;
+        canvas.width = 1;
+        canvas.height = 1;
+        window.removeEventListener("pagehide", close);
+
+        if (world.dudu_page_reader_close === close) {
+            delete world.dudu_page_reader_close;
+        }
+
+        try {
+            port.disconnect();
+        } catch {
+            // 확장이 이미 다시 로드된 경우다.
+        }
+    }
+
+    function send(message: PageEvent): void {
+        if (closed) {
+            return;
+        }
+
+        try {
+            port.postMessage(message);
+        } catch {
+            close();
+        }
+    }
+
+    function fallback(cause: "canvas" | "solid" | "reader"): void {
+        send({ action: "fallback", session, cause });
+        close();
+    }
+
+    function clear(now: number): void {
+        if (has_reading) {
+            manager = new ReadingManager();
+            durations.length = 0;
+            has_reading = false;
+            last_key = "";
+            last_sent = -Infinity;
+        }
+
+        if (now - last_sent >= 500) {
+            last_sent = now;
+            send({ action: "reading", session, reading: null });
+        }
+    }
+
+    function watch(next: HTMLVideoElement): void {
+        unwatch();
+        video = next;
+        size_key = "";
+
+        function frame(): void {
+            if (closed || video !== next) {
+                return;
+            }
+
+            freshness.frame(performance.now());
+            callback = next.requestVideoFrameCallback(frame);
+        }
+
+        callback = next.requestVideoFrameCallback(frame);
+    }
+
+    function publish(
+        now: number,
+        width: number,
+        height: number
+    ): void {
+        const values = manager.result(now);
+        const key = JSON.stringify(values);
+
+        if (key === last_key && now - last_sent < 500) {
+            return;
+        }
+
+        last_key = key;
+        last_sent = now;
+        const average = durations.length === 0 ? 0
+            : durations.reduce((a, b) => a + b, 0) / durations.length;
+
+        const reading: ReadingReport = {
+            ...values,
+            source: "video",
+            at: Date.now(),
+            width,
+            height,
+            game_height: height,
+            average_ms: Math.round(average * 10) / 10,
+            maximum_ms: Math.round(Math.max(0, ...durations) * 10) / 10,
+            warning: ""
+        };
+
+        send({ action: "reading", session, reading });
+    }
+
+    function tick(): void {
+        if (closed || !session) {
+            return;
+        }
+
+        try {
+            if (!chrome.runtime.id) {
+                close();
+                return;
+            }
+        } catch {
+            close();
+            return;
+        }
+
+        const now = performance.now();
+
+        if (now < last_time) {
+            close();
+            return;
+        }
+
+        last_time = now;
+
+        const videos = document.querySelectorAll("video");
+        const current = videos.length === 1 ? videos[0] : undefined;
+        const disconnected = (document.body?.innerText ?? "")
+            .replace(/\s+/g, "")
+            .includes("스트리밍연결이끊어졌습니다");
+
+        if (!current || disconnected
+            || current.readyState < 2
+            || current.ended
+            || !video_size_ok(current.videoWidth, current.videoHeight)
+            || location.origin !== "https://purpleon.plaync.com"
+            || !/^\/webplay\/linclassic\/?$/.test(location.pathname)) {
+            unwatch();
+            clear(now);
+            return;
+        }
+
+        if (current !== video) {
+            clear(now);
+            watch(current);
+            return;
+        }
+
+        const width = current.videoWidth;
+        const height = current.videoHeight;
+        const key = `${width}/${height}`;
+
+        if (size_key !== key) {
+            clear(now);
+            manager = new ReadingManager();
+            size_key = key;
+            durations.length = 0;
+        }
+
+        if (!freshness.fresh(now)) {
+            clear(now);
+            return;
+        }
+
+        if (!manager.due(now) || !freshness.take(now)) {
+            if (has_reading) {
+                publish(now, width, height);
+            }
+
+            return;
+        }
+
+        if (!context || !reader) {
+            fallback("reader");
+            return;
+        }
+
+        const start = performance.now();
+        const top = band_top(height);
+        const band_height = height - top;
+
+        if (canvas.width !== width || canvas.height !== band_height) {
+            canvas.width = width;
+            canvas.height = band_height;
+        }
+
+        let image: Raster;
+
+        try {
+            context.drawImage(
+                current,
+                0, top, width, band_height,
+                0, 0, width, band_height
+            );
+
+            const data = context.getImageData(0, 0, width, band_height).data;
+            image = { width, height: band_height, channels: 4, data };
+        } catch (error) {
+            if (error instanceof DOMException && error.name === "InvalidStateError") {
+                clear(now);
+                return;
+            }
+
+            fallback("canvas");
+            return;
+        }
+
+        if (solid_pixels(image)) {
+            // 이동이나 로딩으로 잠깐 까매진 화면은 값만 비운다.
+            // 처음부터 계속 단색이면 읽을 수 없는 영상으로 본다.
+            solid_since ??= now;
+            clear(now);
+
+            if (!picture_seen && now - solid_since >= SOLID_LIMIT_MS) {
+                fallback("solid");
+            }
+
+            return;
+        }
+
+        picture_seen = true;
+        solid_since = null;
+
+        try {
+            const source = reader.source(band_crop(image, height));
+            manager.read(now, source);
+        } catch {
+            fallback("reader");
+            return;
+        }
+
+        durations.push(performance.now() - start);
+
+        if (durations.length > 30) {
+            durations.shift();
+        }
+
+        has_reading = true;
+        publish(now, width, height);
+    }
+
+    function safe_tick(): void {
+        try {
+            tick();
+        } catch {
+            fallback("reader");
+        }
+    }
+
+    world.dudu_page_reader_close = close;
+    window.addEventListener("pagehide", close, { once: true });
+    port.onDisconnect.addListener(close);
+
+    port.onMessage.addListener((message: PageCommand) => {
+        if (closed) {
+            return;
+        }
+
+        if (message?.action === "close") {
+            close();
+            return;
+        }
+
+        if (message?.action !== "begin"
+            || !Number.isSafeInteger(message.session)
+            || message.session <= 0
+            || session !== 0) {
+            close();
+            return;
+        }
+
+        window.clearTimeout(handshake);
+        session = message.session;
+
+        try {
+            reader = new ScreenReader({ pixel, place, slot, net });
+        } catch {
+            fallback("reader");
+            return;
+        }
+
+        timer = window.setInterval(safe_tick, 200);
+        safe_tick();
+    });
+}
+
+install();

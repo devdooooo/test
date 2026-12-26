@@ -19,6 +19,7 @@ export interface Reading {
 }
 
 export interface ReadingReport extends Reading {
+    source: "video" | "tab";
     at: number;
     width: number;
     height: number;
@@ -95,7 +96,12 @@ export class ScreenReader {
                     }
                 }
 
-                return [hp, high - low >= 10 ? mp : null];
+                if (mp === null || high - low < 10) {
+                    return [hp, null];
+                }
+
+                // 숫자가 있는 화면과 비교하면 막대 끝이 늘 2%쯤 낮게 잡힌다.
+                return [hp, mp > 0 ? Math.min(100, mp + 2) : 0];
             },
             amount: (kind, bar) => this.pixel.read(crop, kind, bar),
             name_pixels: () => crop(-4, 802, 228, 48),

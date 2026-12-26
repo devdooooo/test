@@ -53,6 +53,12 @@ h1 {
     font-weight: 750;
 }
 
+#version {
+    color: #60747c;
+    font-size: 13px;
+    font-weight: 500;
+}
+
 h2 {
     font-size: 15px;
     margin-bottom: 12px;

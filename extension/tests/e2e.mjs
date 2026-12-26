@@ -44,7 +44,9 @@ const cases = [
     ["e", "시험 도중 멈춤과 입력 해제"],
     ["f", "끊김 안내 뒤 4초 이내 멈춤"],
     ["g", "아이콘을 다시 눌러 화면 수신"],
-    ["h", "새로고침 뒤 멈춤"]
+    ["h", "새로고침 뒤 멈춤"],
+    ["i", "원본 영상에서 1440×1080 읽기"],
+    ["j", "새로고침 뒤 원본 읽기 종료"]
 ];
 
 let profile = "";
@@ -436,6 +438,7 @@ async function prepare_browser() {
     await access(BROWSER);
     await access(join(DIST, "manifest.json"));
     await access(join(DIST, "background.js"));
+    await access(join(DIST, "page_reader.js"));
 
     profile_parent = await realpath(tmpdir());
     profile = await mkdtemp(join(profile_parent, PROFILE_PREFIX));
@@ -664,6 +667,9 @@ async function panel_state() {
                 reason: read("reason"),
                 notice: read("notice"),
                 result: read("result"),
+                source: read("read-source"),
+                version: read("version"),
+                warning: read("reading-warning"),
                 start_disabled: document.getElementById("start").disabled,
                 test_disabled: document.getElementById("test").disabled
             }
@@ -864,8 +870,53 @@ async function run_tests() {
         console.log(`화면 수신 ${state.stats.fps}fps`);
     });
 
+    await run_case("i", async () => {
+        const state = await wait_state(
+            (value) => value.reading?.source === "video"
+                && value.reading.width === 1440
+                && value.reading.height === 1080
+                && value.reading.game_height === 1080
+                && value.ui.source?.includes("원본 영상"),
+            "원본 영상 읽기 보고서",
+            5000
+        );
+
+        assert.equal(state.reading.warning, "");
+        assert.equal(state.ui.warning, "");
+        assert.match(state.ui.version, /^v\d+\.\d+\.\d+$/);
+        assert.equal(state.attached, false);
+        assert.equal(state.reading.slots.length, 8);
+        assert.ok(Number.isFinite(state.reading.average_ms));
+        assert.ok(Number.isFinite(state.reading.maximum_ms));
+        assert.ok(state.reading_history.every((v) => v.source === "video"));
+
+        const first_at = state.reading.at;
+
+        await wait_state(
+            (value) => value.reading?.source === "video"
+                && value.reading.at > first_at,
+            "원본 영상 읽기 갱신",
+            2500
+        );
+
+        assert.equal((await keydowns()).length, 0);
+        assert.equal((await events()).filter((v) =>
+            v.type === "mousedown").length, 0);
+    });
+
     await run_case("b", async () => {
+        const before_connect = (await events()).length;
         await start_input();
+
+        assert.equal(await page.evaluate(
+            `document.activeElement === document.querySelector("video")`
+        ), true);
+
+        const connect_events = (await events()).slice(before_connect);
+
+        assert.equal(connect_events.some((event) =>
+            ["mousedown", "mouseup", "keydown", "keyup"].includes(event.type)
+        ), false);
 
         await page.evaluate(`(() => {
             document.querySelector("video").blur();
@@ -1039,6 +1090,7 @@ async function run_tests() {
         );
 
         assert.equal(stopped.capturing, true);
+        assert.equal(stopped.reading, null);
 
         const count_at_stop = (await keydowns()).length;
 
@@ -1182,6 +1234,12 @@ async function run_tests() {
     await run_case("h", async () => {
         await start_input();
 
+        await wait_state(
+            (value) => value.reading?.source === "video",
+            "새로고침 직전 원본 영상 읽기",
+            4000
+        );
+
         const before_id = await document_id();
         const before_documents = fake_document_count;
 
@@ -1205,6 +1263,29 @@ async function run_tests() {
 
         assert.equal(fake_document_count, before_documents + 1);
         assert.equal(await page.evaluate("window.test_token"), page_token);
+        assert.equal((await keydowns()).length, 0);
+    });
+
+    await run_case("j", async () => {
+        const stopped = await wait_state(
+            (state) => !state.capturing
+                && state.reading === null
+                && state.ui.source === "못 읽음",
+            "새로고침 뒤 원본 영상 값 지우기",
+            3000
+        );
+
+        const last_at = stopped.reading_history.at(-1)?.at ?? 0;
+
+        await delay(1200);
+
+        const after = await panel_state();
+
+        assert.equal(after.capturing, false);
+        assert.equal(after.reading, null);
+        assert.equal(after.session, stopped.session);
+        assert.equal(after.reading_history.at(-1)?.at ?? 0, last_at);
+        assert.equal(after.ui.source, "못 읽음");
         assert.equal((await keydowns()).length, 0);
     });
 }

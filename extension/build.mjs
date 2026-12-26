@@ -80,5 +80,22 @@ await build({
     sourcemap: false
 });
 
+await build({
+    absWorkingDir: root,
+    entryPoints: ["src/ext/page_reader.ts"],
+    outfile: join(output, "page_reader.js"),
+    bundle: true,
+    format: "iife",
+    platform: "browser",
+    target: "chrome118",
+    charset: "utf8",
+    legalComments: "none",
+    sourcemap: false,
+    loader: {
+        ".pgm": "binary",
+        ".bin": "binary"
+    }
+});
+
 await writeFile(join(output, "icon.png"), make_icon(128));
 console.log("두두 PC 매니저 빌드 완료");

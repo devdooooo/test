@@ -55,6 +55,8 @@ function text(id: string, value: string): void {
     element(id).textContent = value;
 }
 
+text("version", `v${chrome.runtime.getManifest().version}`);
+
 const slot_labels = Array.from({ length: 8 }, (_, i) => {
     const row = document.createElement("div");
     const key = document.createElement("dt");
@@ -77,8 +79,15 @@ function slot_text(value: SlotValue): string {
         : value === null ? "못 읽음" : String(value);
 }
 
+function source_label(value: ReadingReport): string {
+    return value.source === "video" ? "원본 영상" : "탭 화면";
+}
+
 function render_reading(value: ReadingReport | null): void {
-    text("reading-warning", value?.warning ?? "");
+    text("reading-warning", value?.source === "tab" ? value.warning : "");
+    text("read-source", value
+        ? `${source_label(value)} · ${value.width}×${value.height}`
+        : "못 읽음");
     text("read-hp", amount_text(value?.hp ?? null, value?.hp_bar ?? null));
     text("read-mp", amount_text(value?.mp ?? null, value?.mp_bar ?? null));
     text("read-place", value?.place ? place_label(value.place) : "못 읽음");
@@ -100,6 +109,7 @@ function reading_line(value: ReadingReport): string {
 
     return [
         new Date(value.at).toISOString(),
+        source_label(value),
         `HP ${amount_text(value.hp, value.hp_bar)}`,
         `MP ${amount_text(value.mp, value.mp_bar)}`,
         value.place ? place_label(value.place) : "못 읽음",
