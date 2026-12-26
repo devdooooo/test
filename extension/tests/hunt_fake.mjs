@@ -567,11 +567,15 @@ function install_game(templates, token) {
         if (state.ats) {
             fill(673, 723, 34, 34, "#e4bd46");
             fill(678, 728, 24, 24, "#dc2823");
-            fill(630, 776, 120, 8, "#cd9b87");
 
-            context.font = "14px monospace";
-            context.fillStyle = "#dc9b72";
-            context.fillText("00:59:59", 653, 799);
+            // 노멀존에서는 ATS 남은 시간이 보이지 않는다.
+            if (state.zone !== "NORMAL") {
+                fill(630, 776, 120, 8, "#cd9b87");
+
+                context.font = "14px monospace";
+                context.fillStyle = "#dc9b72";
+                context.fillText("00:59:59", 653, 799);
+            }
         }
 
         if (state.stage === "death") {

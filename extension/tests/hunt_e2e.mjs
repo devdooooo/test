@@ -509,7 +509,15 @@ async function prepare() {
                 inn_tab: "F2",
                 set_tab: "F1",
                 medi_tab: "F1",
-                ats_tab: "F1"
+                ats_tab: "F1",
+                // 아래 기본 시험은 구매와 재개 없이 본다.
+                buy_tele: false,
+                buy_home: false,
+                buy_scroll: false,
+                sell_nalppa: false,
+                urgent_resume: false,
+                trouble_resume: false,
+                death_resume: false
             }
         });
 

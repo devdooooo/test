@@ -376,6 +376,11 @@ async function read_license() {
 }
 
 async function check_license(mode, predicate) {
+    // 창을 열 때 시작한 확인이 끝나기 전에는 단추가 새 확인을 시작하지 않는다.
+    await wait_for(() => panel.evaluate(`
+        !document.getElementById("license-status").textContent.includes("확인 중")
+    `), "앞선 인증 확인 끝");
+
     server.set_mode(mode);
 
     const count = server.calls.length;
