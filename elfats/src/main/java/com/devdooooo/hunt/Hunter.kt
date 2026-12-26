@@ -6,6 +6,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -300,57 +302,107 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         if (Recorder.armed && !Recorder.on) Recorder.start(svc)
         EventLog.add(svc, EventLog.Kind.START, "${App.hunt} 시작")
         job = scope.launch {
-            var connected = false
-            while (true) {
-                val msg: String
-                try {
-                    if (!connected) { connectScreen(); connected = true }
-                    run()
-                    return@launch
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Died) {
-                    clearTrouble()
-                    // 사망: 리스타트 → N분 대기 → 처음(0번)부터 다시. 3번 죽으면 멈춤
-                    guardOn = false
-                    if (!afterDeath(e.msg)) return@launch
-                    errSince = 0L; lostSince = 0L
-                    EventLog.add(svc, EventLog.Kind.START, "사망 대기 끝 → 처음부터 다시")
-                    continue
-                } catch (e: LeftNormal) {
-                    guardOn = false
-                    if (e.stop) {
-                        svc.onHuntEnded(e.message.orEmpty(), false)
-                        return@launch
-                    }
-                    if (e.safe) {
-                        errSince = 0L
-                        DLog.i("  노멀존에서 안전존으로 귀환 → 처음부터 다시")
-                        continue
-                    }
-                    msg = e.message.orEmpty()
-                } catch (e: Stop) {
-                    // 목표 달성·인증·화면 녹화 꺼짐은 다시 시도하지 않고 바로 멈춤
-                    if (e.done || e.fatal || e.msg.startsWith("🔑") || !CaptureService.active) { svc.onHuntEnded(e.msg, e.done); return@launch }
-                    msg = e.msg
-                } catch (e: Throwable) {
-                    msg = "오류: ${e.javaClass.simpleName} ${e.message ?: ""}"
-                }
-                // 오류 → 30초 동안은 지금 화면에서 다시 시도, 그래도 계속 오류면 말하는 섬 여관으로 피신 후 종료
-                guardOn = false
-                if (errSince == 0L) { errSince = now(); EventLog.add(svc, EventLog.Kind.FAIL, msg) }
-                val sec = (now() - errSince) / 1000
-                DLog.i("⚠ 오류 (${sec}초째): $msg"); DLog.shot("error"); LiveLog.fail(svc, msg)
-                if (now() - errSince >= ERR_LIMIT_MS) {
-                    safeExit(msg)
-                    return@launch
-                }
-                setStatus("⚠ $msg → 다시 시도 (${sec}초/30초)")
-                if (guardedDelay(3000)) return@launch
-            }
+            val prefs = p
+            runWithStopTimer({ prefs.stopAt }, hunt = ::runSession, finish = ::finishScheduledStop)
         }.also { running ->
             running.invokeOnCompletion { debugRoundInterrupted() }
         }
+    }
+
+    private suspend fun runSession() {
+        var connected = false
+        while (true) {
+            val msg: String
+            try {
+                if (!connected) { connectScreen(); connected = true }
+                run()
+                return
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Died) {
+                clearTrouble()
+                // 사망: 리스타트 → N분 대기 → 처음(0번)부터 다시. 3번 죽으면 멈춤
+                guardOn = false
+                if (!afterDeath(e.msg)) return
+                errSince = 0L; lostSince = 0L
+                EventLog.add(svc, EventLog.Kind.START, "사망 대기 끝 → 처음부터 다시")
+                continue
+            } catch (e: LeftNormal) {
+                guardOn = false
+                if (e.stop) {
+                    svc.onHuntEnded(e.message.orEmpty(), false)
+                    return
+                }
+                if (e.safe) {
+                    errSince = 0L
+                    DLog.i("  노멀존에서 안전존으로 귀환 → 처음부터 다시")
+                    continue
+                }
+                msg = e.message.orEmpty()
+            } catch (e: Stop) {
+                // 목표 달성·인증·화면 녹화 꺼짐은 다시 시도하지 않고 바로 멈춤
+                if (e.done || e.fatal || e.msg.startsWith("🔑") || !CaptureService.active) { svc.onHuntEnded(e.msg, e.done); return }
+                msg = e.msg
+            } catch (e: Throwable) {
+                msg = "오류: ${e.javaClass.simpleName} ${e.message ?: ""}"
+            }
+            // 오류 → 30초 동안은 지금 화면에서 다시 시도, 그래도 계속 오류면 말하는 섬 여관으로 피신 후 종료
+            guardOn = false
+            if (errSince == 0L) { errSince = now(); EventLog.add(svc, EventLog.Kind.FAIL, msg) }
+            val sec = (now() - errSince) / 1000
+            DLog.i("⚠ 오류 (${sec}초째): $msg"); DLog.shot("error"); LiveLog.fail(svc, msg)
+            if (now() - errSince >= ERR_LIMIT_MS) {
+                safeExit(msg)
+                return
+            }
+            setStatus("⚠ $msg → 다시 시도 (${sec}초/30초)")
+            if (guardedDelay(3000)) return
+        }
+    }
+
+    private suspend fun finishScheduledStop(at: Long) {
+        guardOn = false
+        huntGuard = null
+        svc.live.clear()
+        val tab = p.stTab(Stock.RET)
+        val slot = p.stSlot(Stock.RET)
+        val ok = returnForStop(::realNow, { delay(it) }, { attempt ->
+            setStatus("예약 종료 · 귀환 확인 ($attempt/$RETURN_TRIES)")
+            DLog.i("예약 종료 · 귀환 $attempt/$RETURN_TRIES · F$tab 탭 F$slot")
+            scheduledReturn(tab, slot)
+        }, { sent ->
+            CaptureService.active && CaptureService.reading?.confirmedTownAfter(sent) == true
+        })
+        if (p.stopAt == at) p.scheduleStop(false)
+        val msg = if (ok) "예약 종료 · 귀환 후 마을 도착 확인"
+            else "예약 귀환 실패 · 5회 시도 후에도 마을을 확인하지 못했어요. 캐릭터 위치와 귀환 주문서를 확인하세요."
+        svc.onHuntEnded(msg, ok)
+    }
+
+    /** 기존 사냥 대기 함수는 부활·피신을 다시 시작할 수 있어 종료 중에는 사용하지 않는다. */
+    private suspend fun scheduledReturn(tab: Int, slot: Int): Boolean {
+        fun ready() = svc.canTapNow() && CaptureService.active && CaptureService.idleMs() < 2000
+        if (!ready()) return false
+        val marker = Spot.TABS[tab - 1]
+        val pos = p.key(marker) == Key.POS
+        if (keys[fKey(slot)] == null || (!pos && keys[fKey(tab)] == null)) {
+            val found = withContext(Dispatchers.Default) { Vision.locateKeys(svc) }
+            keys = keys + found
+        }
+        val home = keys[fKey(slot)] ?: return false
+        if (!ready()) return false
+        if (pos) svc.tapSpot(marker) else {
+            val button = keys[fKey(tab)] ?: return false
+            svc.tap(button.x, button.y)
+        }
+        CaptureService.wantAt = realNow()
+        delay(500)
+        if (!ready() || withContext(Dispatchers.Default) { Vision.slotTab(svc) } != tab) return false
+        currentCoroutineContext().ensureActive()
+        if (!ready()) return false
+        svc.tap(home.x, home.y)
+        CaptureService.wantAt = realNow()
+        return true
     }
 
     /** 일반 모드 입장 연속 실패 횟수 */

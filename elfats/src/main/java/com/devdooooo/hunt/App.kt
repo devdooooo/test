@@ -107,6 +107,18 @@ object App : AppSpec {
     override fun liveItems(p: Prefs): List<LiveItem> = buildList {
         addAll(commonLiveItems())
         huntTimeItems()
+        val stopIndex = size
+        add(liveToggle("예약 종료",
+            get = { it.stopAt > 0L }, set = { q, on -> q.scheduleStop(on) }
+        ).copy(group = LiveGroup.HUNT))
+        add(liveNum("종료까지", 10, MAX_STOP_MINUTES, step = 10, unit = "분",
+            get = { it.stopMinutes }, set = { q, minutes -> q.changeStopMinutes(minutes) }
+        ).copy(group = LiveGroup.HUNT, visible = { it[stopIndex] == 1 }, hint = { draft ->
+            val minutes = draft[stopIndex + 1]
+            val at = if (p.stopAt > 0L && minutes == p.stopMinutes) p.stopAt
+                else System.currentTimeMillis() + minutes * 60_000L
+            stopTimeLabel(at) + " · 귀환 " + p.stPlace(Stock.RET)
+        }))
 
         add(liveToggle("힐",
             get = { it.healOn }, set = { q, v -> q.healOn = v }

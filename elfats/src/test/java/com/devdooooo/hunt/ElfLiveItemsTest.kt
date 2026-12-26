@@ -55,7 +55,8 @@ class ElfLiveItemsTest {
 
         assertTrue(on >= 0)
         assertEquals(on + 1, minutes)
-        assertEquals(2, items.count { it.group == LiveGroup.HUNT })
+        assertEquals(listOf("시간마다 귀환", "사냥 시간", "예약 종료", "종료까지"),
+            items.filter { it.group == LiveGroup.HUNT }.map { it.name })
         assertEquals(LiveGroup.HUNT, items[on].group)
         assertEquals(LiveGroup.HUNT, items[minutes].group)
 

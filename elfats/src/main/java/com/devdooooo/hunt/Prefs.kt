@@ -387,6 +387,20 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
     var arrowMaxUnits: Int get() = i("arrowMaxUnits", 999); set(v) = pi("arrowMaxUnits", v)
     /** 사냥 N분이 지나면 말하는 섬 여관으로 가서 멈추고 'ATS 시간 확인' 알림 (0 = 끔) */
     var huntMaxMin: Int get() = i("huntMaxMin", 0); set(v) = pi("huntMaxMin", v)
+
+    // 시작·재시작 및 프로필 전환으로 예약 시각을 다시 계산하지 않는다.
+    internal val stopAt get() = sp.getLong("scheduledStopAt", 0L)
+    internal val stopMinutes get() = i("scheduledMinutes", 60).takeIf(::validStopMinutes) ?: 60
+    internal fun changeStopMinutes(minutes: Int, now: Long = System.currentTimeMillis()) {
+        if (!validStopMinutes(minutes) || minutes == stopMinutes) return
+        val edit = sp.edit().putInt("scheduledMinutes", minutes)
+        if (stopAt > 0L) edit.putLong("scheduledStopAt", now + minutes * 60_000L)
+        edit.apply()
+    }
+    internal fun scheduleStop(on: Boolean, now: Long = System.currentTimeMillis()) {
+        if (on == (stopAt > 0L)) return
+        sp.edit().putLong("scheduledStopAt", if (on) now + stopMinutes * 60_000L else 0L).apply()
+    }
     /** 출발 전 켄트에서 어스 요정 파티 → 어스 받고 강퇴되면 출발 */
     var partyOn: Boolean get() = b("partyOn", true); set(v) = pb("partyOn", v)
     /** 파티 들어온 뒤 어스·강퇴를 기다리는 최대 초 */

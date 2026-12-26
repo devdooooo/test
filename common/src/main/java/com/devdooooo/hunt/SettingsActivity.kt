@@ -538,7 +538,7 @@ abstract class SettingsActivity : Activity() {
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(1)).apply { topMargin = px(2); bottomMargin = px(2) })
     }
 
-    protected fun num(parent: LinearLayout, label: String, value: Int, save: (Int) -> Unit) {
+    protected fun num(parent: LinearLayout, label: String, value: Int, validate: ((Int) -> String?)? = null, save: (Int) -> Unit) {
         if (parent.childCount > 0) divider(parent)
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(8), 0, px(8)) }
         row.addView(TextView(this).apply { text = label; textSize = 14f; setTextColor(TEXT); setLineSpacing(0f, 1.15f) },
@@ -552,7 +552,14 @@ abstract class SettingsActivity : Activity() {
         et.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(s: Editable?) { s?.toString()?.toIntOrNull()?.let(save) }
+            override fun afterTextChanged(s: Editable?) {
+                val n = s?.toString()?.toIntOrNull()
+                if (validate != null) {
+                    et.error = validate(n ?: 0)
+                    if (et.error != null) return
+                }
+                n?.let(save)
+            }
         })
         row.addView(et, LinearLayout.LayoutParams(px(84), LinearLayout.LayoutParams.WRAP_CONTENT))
         parent.addView(row)

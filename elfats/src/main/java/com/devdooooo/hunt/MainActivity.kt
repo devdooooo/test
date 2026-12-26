@@ -102,6 +102,20 @@ class MainActivity : SettingsActivity() {
         num(back, "귀환 화살 (발 이하, 0 = 끔)", p.arrowMin) { p.arrowMin = it.coerceIn(0, 99999) }
         num(back, "화살이 줄지 않으면 텔레포트\n(초, 0 = 끔)", p.arrowIdleSec) { p.arrowIdleSec = it.coerceIn(0, 120) }
         num(back, "이 시간이 지나면 멈춤 (분, 0 = 끔)", p.huntMaxMin) { p.huntMaxMin = it.coerceIn(0, 600) }
+        val stopInfo = sub(stopTimeLabel(p.stopAt))
+        toggle(back, "예약 종료", p.stopAt > 0L) {
+            p.scheduleStop(it)
+            stopInfo.text = stopTimeLabel(p.stopAt)
+        }
+        num(back, "종료까지 (분, 10분 단위)", p.stopMinutes, validate = {
+            if (validStopMinutes(it)) null else "10~1440분 사이의 10분 단위로 입력하세요. 현재 ${p.stopMinutes}분 유지"
+        }) {
+            p.changeStopMinutes(it)
+            stopInfo.text = stopTimeLabel(p.stopAt)
+        }
+        back.addView(stopInfo)
+        back.addView(sub("다시 시작해도 예약 시각은 그대로예요. 실행 중에만 귀환하며, 마을 확인 실패 시 3초 간격으로 총 5회까지 시도하고 알려요."))
+        stockItem(back, Stock.RET, "예약 귀환 퀵슬롯 · 귀환 주문서와 공유", "scheduledReturn")
         toggle(back, "사망 후 사냥 재개", p.deathResume) { p.deathResume = it }
         num(back, "사망 후 대기 (분)", p.deathWaitMin) { p.deathWaitMin = it.coerceIn(0, 120) }
         toggle(back, "다른 기기가 접속하면 1분 뒤 다시 접속", p.rejoinOn) { p.rejoinOn = it }
@@ -511,7 +525,7 @@ class MainActivity : SettingsActivity() {
     }
 
     /** 사냥 순서에서 따로 누르는 행동이 없는 물건 (귀환 주문서·화살·체력 회복제): 이 칸을 보고 개수를 셈 */
-    private fun stockItem(parent: LinearLayout, st: Stock, label: String) = keyBox(parent, st.name, label, KeyItem.values().first { it.stock == st },
+    private fun stockItem(parent: LinearLayout, st: Stock, label: String, id: String = st.name) = keyBox(parent, id, label, KeyItem.values().first { it.stock == st },
         now = { p.stTab(st) to fKey(p.stSlot(st)) }, text = { p.stPlace(st) }, rows = { Key.values().filter { it.slot != null }.chunked(4) }) { tab, k -> p.setStPlace(st, tab!!, k.slot!!) }
 
     /** 칸 하나: 접히면 이름과 지금 키만, 누르면 그 항목만 펼쳐져 [퀵슬롯 탭]·[단축키] 큰 버튼으로 바로 저장. 겹치면 먼저 물음 */
