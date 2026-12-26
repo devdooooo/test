@@ -508,3 +508,30 @@ test("귀환 주문서도 실패하면 ATS를 끄고 두루마리로 이동한�
 
     assert.ok(home >= 0 && off > home && tele > off && talk > tele);
 });
+
+test("마을에서 여관열쇠가 빈 칸으로 시작해도 방을 빌려 한 바퀴 돈다", async () => {
+    const { s, cycle } = fixture();
+
+    s.key = false;
+    s.stage = "outside";
+
+    const result = await cycle.run();
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.turns, 1);
+    assert.equal(s.paid, 1);
+});
+
+test("여관열쇠가 빈 칸이면 위험할 때 1.5초 안에 귀환 주문서를 누른다", async () => {
+    const { s, cycle } = fixture();
+
+    s.key = false;
+    s.urgent = true;
+
+    const result = await cycle.run();
+    const inn = s.keys.find((item) => item.name === "F10")!;
+    const home = s.keys.find((item) => item.name === "F12")!;
+
+    assert.equal(result.ok, true, result.message);
+    assert.ok(home.at - inn.at <= 1500, String(home.at - inn.at));
+});

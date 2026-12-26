@@ -13,6 +13,8 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 
+import { silence, silence_notifications } from "./silent.mjs";
+
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const DIST = resolve(ROOT, "dist");
 const BROWSER = process.env.E2E_BROWSER
@@ -612,6 +614,7 @@ async function prepare_browser() {
     );
 
     worker = await Cdp.connect(worker_target.webSocketDebuggerUrl);
+    await silence_notifications(worker);
 
     const navigation = await page.send("Page.navigate", {
         url: GAME_URL
@@ -641,6 +644,7 @@ async function dispatch_icon() {
         );
 
         worker = await Cdp.connect(target.webSocketDebuggerUrl);
+        await silence_notifications(worker);
     }
 
     const result = await worker.evaluate(`(async () => {
@@ -677,6 +681,7 @@ async function dispatch_icon() {
 
         panel = await Cdp.connect(target.webSocketDebuggerUrl);
         await panel.send("Runtime.enable");
+        await silence(panel);
 
         await wait_for(async () => panel.evaluate(
             `Boolean(document.getElementById("start")

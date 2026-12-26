@@ -263,8 +263,8 @@ function install_game(templates, token) {
                 "pc_floor2", "pc_abyss_floor"
             ].includes(mode),
             floor_clicks: [],
-            rent_mode: ["rent", "already"].includes(mode),
-            has_key: !["rent", "already"].includes(mode),
+            rent_mode: ["rent", "already", "town_rent"].includes(mode),
+            has_key: !["rent", "already", "town_rent"].includes(mode),
             owned: mode === "already",
             rent_count: 0,
             rent_clicks: 0,
@@ -273,7 +273,11 @@ function install_game(templates, token) {
             unexpected: []
         };
 
-        mark("inn");
+        if (mode === "town_rent") {
+            state.stage = "outside";
+        }
+
+        mark(state.stage);
         draw();
 
         return snapshot();

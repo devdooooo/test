@@ -96,6 +96,9 @@ export class TurnSlots {
     private readonly supply = new TeleSupply();
     private exhausted = false;
 
+    /** 마지막으로 본 여관열쇠 칸이 비어 있었는지 */
+    inn_empty = false;
+
     constructor(options: TurnSlotsOptions) {
         this.options = options;
         this.settings = options.settings;
@@ -248,6 +251,10 @@ export class TurnSlots {
         }
 
         this.options.log(`${position} ${label} · ${slot_text(value)}`);
+
+        if (action === "inn") {
+            this.inn_empty = value === "empty";
+        }
 
         if (departure && action === "inn" && value === "empty") {
             this.options.log("여관열쇠 칸이 비어 있어요. 귀환 때 방 대여를 시도해요");

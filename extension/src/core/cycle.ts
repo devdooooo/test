@@ -1922,7 +1922,8 @@ export class TurnCycle {
             this.skip_thumb = false;
         }
 
-        if (sent && await this._reached_safe(6000, true)) {
+        // 출발할 때 빈 칸이었으면 잠깐만 보고 바로 귀환 주문서로 간다.
+        if (sent && await this._reached_safe(this.slots.inn_empty ? 800 : 6000, true)) {
             if (await this._leave_town()) {
                 return;
             }
@@ -1990,7 +1991,7 @@ export class TurnCycle {
 
                     await this._pause(250);
                 }
-            } else if (await this._reached_safe(urgent ? 6000 : 5000, urgent)) {
+            } else if (await this._reached_safe(this.slots.inn_empty ? 1500 : 5000, urgent)) {
                 if (await this._leave_town()) {
                     return;
                 }

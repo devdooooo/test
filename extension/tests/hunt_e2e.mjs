@@ -16,6 +16,8 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { fake_html, load_templates } from "./hunt_fake.mjs";
 
+import { silence, silence_notifications } from "./silent.mjs";
+
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const DIST = resolve(ROOT, "dist");
 const BROWSER = process.env.E2E_BROWSER
@@ -57,6 +59,7 @@ const CASES = [
     ["n", "오라클 흰 줄이면 선택 없이 정지"],
     ["o", "여관열쇠 실패 뒤 방 대여 한 번으로 완료"],
     ["p", "이미 빌린 방은 대여 확인 없이 완료"],
+    ["t", "마을에서 여관열쇠 빈 칸으로 시작해도 방을 빌려 출발"],
     ["r", "PC방 그림자 신전 2층으로 한 바퀴 완료"],
     ["s", "PC방 그림자 신전 심연에서 예상 못 한 층 창이면 정지"]
 ];
@@ -424,6 +427,7 @@ async function prepare() {
     );
 
     worker = await Cdp.connect(background.webSocketDebuggerUrl);
+    await silence_notifications(worker);
 
     const navigation = await page.send("Page.navigate", { url: GAME_URL });
 
@@ -466,6 +470,7 @@ async function prepare() {
 
     panel = await Cdp.connect(popup.webSocketDebuggerUrl);
     await panel.send("Runtime.enable");
+    await silence(panel);
 
     await wait_for(async () => panel.evaluate(`Boolean(
         document.getElementById("hunt-start")
@@ -1371,6 +1376,29 @@ async function run() {
 
         check_inputs(value);
         await no_more_inputs(400);
+    });
+
+    await run_case("t", async () => {
+        await start("town_rent");
+
+        const value = await wait_game(
+            (item) => item.stage === "combat" && item.ats,
+            "방을 빌린 뒤 사냥 시작",
+            45000
+        );
+
+        assert.equal(value.rent_count, 1);
+        ordered(value.history.map((item) => item.name), [
+            "outside", "talk_key", "keeper_click", "rent_ok", "inn", "combat"
+        ]);
+
+        await trigger("mp");
+
+        const result = await stopped(20000);
+
+        assert.equal(result.halt?.completed, true);
+        assert.equal((await game()).rent_count, 1);
+        check_inputs(await game());
     });
 
     for (const [id, mode] of [["o", "rent"], ["p", "already"]]) {
