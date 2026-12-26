@@ -77,7 +77,12 @@ export class PixelFont {
         return new PixelFont(pgm(bytes));
     }
 
-    private _cell(g: Gray, x: number, y: number): Cell {
+    private _cell(
+        g: Gray,
+        x: number,
+        y: number,
+        allowed = "0123456789"
+    ): Cell {
         const x0 = Math.floor(x);
         const y0 = Math.floor(y);
         const fx = x - x0;
@@ -101,13 +106,13 @@ export class PixelFont {
         let second = -1;
         let digit = "";
 
-        for (let i = 0; i < 10; i++) {
-            const score = dot(buf, this.templates[i]!);
+        for (const c of allowed) {
+            const score = dot(buf, this.templates[ORDER.indexOf(c)]!);
 
             if (score > best) {
                 second = best;
                 best = score;
-                digit = String(i);
+                digit = c;
             } else {
                 second = Math.max(second, score);
             }
@@ -116,9 +121,163 @@ export class PixelFont {
         return {
             digit,
             score: best,
-            margin: best - second,
+            margin: allowed.length === 1 ? 1 : best - second,
             slash: dot(buf, this.templates[13]!),
             contrast
+        };
+    }
+
+    private _align(
+        g: Gray,
+        positions: readonly (readonly [number, string])[],
+        y: number,
+        radius = 3.5,
+        cx = 0,
+        cy = 0
+    ): [number, number] {
+        let best = -Infinity;
+        let bx = cx;
+        let by = cy;
+
+        for (let i = -radius * 2; i <= radius * 2; i++) {
+            for (let j = -radius * 2; j <= radius * 2; j++) {
+                const dx = cx + i / 2;
+                const dy = cy + j / 2;
+                let score = 0;
+
+                for (const [x, allowed] of positions) {
+                    score += this._cell(g, x + dx, y + dy, allowed).score;
+                }
+
+                if (score > best) {
+                    best = score;
+                    bx = dx;
+                    by = dy;
+                }
+            }
+        }
+
+        return [bx, by];
+    }
+
+    private _money(text: string): number | null {
+        const digits = text.replaceAll(",", "");
+
+        if (!/^\d+$/.test(digits)) {
+            return null;
+        }
+
+        const value = Number(digits);
+        return Number.isSafeInteger(value) && value <= 2147483647
+            ? value : null;
+    }
+
+    price(g: Gray): number | null {
+        if (g.w !== 150 || g.h !== 40) {
+            return null;
+        }
+
+        const digits = "0123456789";
+        const x = (i: number) => 130 - 51.1 - i * PITCH;
+        const [dx, dy] = this._align(g, [
+            [x(0), digits], [x(1), digits]
+        ], 12);
+
+        let text = "";
+
+        for (let i = 0; i < 7; i++) {
+            const c = this._cell(g, x(i) + dx, 12 + dy, digits + ",");
+
+            if (c.score < 0.6 || c.contrast < 18) {
+                break;
+            }
+
+            text = c.digit + text;
+        }
+
+        return this._money(text);
+    }
+
+    total(g: Gray): number | null {
+        if (g.w !== 170 || g.h !== 40) {
+            return null;
+        }
+
+        const allowed = "0123456789,/";
+        const x = (i: number) => 3.75 + i * PITCH;
+        const [dx, dy] = this._align(g,
+            [0, 1, 2].map((i) => [x(i), allowed] as const), 15);
+        let text = "";
+
+        for (let i = 0; i < 12; i++) {
+            const c = this._cell(g, x(i) + dx, 15 + dy, allowed);
+
+            if (c.score < 0.6 || c.contrast < 18) {
+                return null;
+            }
+
+            if (c.digit === "/") {
+                return this._money(text);
+            }
+
+            text += c.digit;
+        }
+
+        return null;
+    }
+
+    exp(g: Gray): { level: number | null; pct: number } | null {
+        if (g.w !== 250 || g.h !== 42) {
+            return null;
+        }
+
+        const digits = "0123456789";
+        const positions = Array.from({ length: 8 }, (_, i) => [
+            124.6 + i * PITCH,
+            i === 2 ? "." : i === 7 ? "%" : digits
+        ] as const);
+
+        const [dx, dy] = this._align(g, positions.slice(1), 13);
+        const cells = positions.map(([x, allowed]) =>
+            this._cell(g, x + dx, 13 + dy, allowed));
+        const blank = (c: Cell) => c.contrast < 18 || c.score < 0.5;
+        const used = blank(cells[0]!) ? cells.slice(1) : cells;
+
+        if (used.some((c) => c.score < 0.6 || c.margin < 0.015)) {
+            return null;
+        }
+
+        const text = used.slice(0, -1).map((c) => c.digit).join("");
+
+        if (!/^\d{1,2}\.\d{4}$/.test(text)) {
+            return null;
+        }
+
+        const pct = Number(text);
+        const levels = [29, 40.25].map((x) => [x, digits] as const);
+        const [lx, ly] = this._align(g, levels, 13, 0.5, dx, dy);
+        let level_text = "";
+
+        for (const [x] of levels) {
+            const c = this._cell(g, x + lx, 13 + ly);
+
+            if (blank(c)) {
+                break;
+            }
+
+            if (c.margin < 0.015) {
+                level_text = "";
+                break;
+            }
+
+            level_text += c.digit;
+        }
+
+        const level = Number(level_text);
+
+        return {
+            level: level >= 1 && level <= 99 ? level : null,
+            pct
         };
     }
 

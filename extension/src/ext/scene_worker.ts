@@ -6,7 +6,7 @@ import type { Found } from "../core/place.ts";
 import { ZoneMemory } from "../core/zone_memory.ts";
 import { game_crop, pgm } from "../core/pixels.ts";
 import type { ScreenReader } from "../core/reader.ts";
-import type { Look, SlotView } from "../core/eyes.ts";
+import type { Look, SlotView, UserTemplates } from "../core/eyes.ts";
 import type { Raster } from "../core/pixels.ts";
 import type { Work } from "../core/match.ts";
 import type { SlotIcons } from "../core/slot_scan.ts";
@@ -91,6 +91,15 @@ export class SceneWorker {
         }
 
         this.context = context;
+    }
+
+    set_templates(items: UserTemplates): boolean {
+        if (this.closed || !this.reader.set_templates(items)) {
+            return false;
+        }
+
+        this.reset();
+        return true;
     }
 
     reset(): void {
@@ -285,13 +294,19 @@ export class SceneWorker {
 
         const result: SlotView = {
             tab,
-            slots: []
+            slots: [],
+            ranges: []
         };
 
         let start = performance.now();
 
         for (let i = 0; i < 8; i++) {
-            result.slots.push(tab === null ? null : source.slot(i + 5));
+            const detail = tab === null
+                ? { value: null, range: null }
+                : this.screen.slot_detail(crop, i + 5);
+
+            result.slots.push(detail.value);
+            result.ranges!.push(detail.range);
 
             if (performance.now() - start >= 8) {
                 yield;
@@ -350,6 +365,47 @@ export class SceneWorker {
             const { image, at } = frame;
 
             switch (message.kind) {
+                case "shop_qty":
+                    return run(this.reader.shop_qty(image, message.point));
+
+                case "unit_price":
+                case "buy_total":
+                case "exp": {
+                    const crop = game_crop(image, {
+                        x: 0, y: 0, width: SCENE_WIDTH, height: SCENE_HEIGHT
+                    });
+
+                    if (message.kind === "unit_price") {
+                        return this.screen.unit_price(
+                            crop, message.point.x, message.point.y
+                        );
+                    }
+
+                    return message.kind === "exp"
+                        ? this.screen.exp(crop)
+                        : this.screen.buy_total(crop);
+                }
+
+                case "weight":
+                    return this.reader.weight(image);
+
+                case "shop_list":
+                    return Array.from(await run(this.reader.shop_list(image)));
+
+                case "blue_potion":
+                    return run(this.reader.blue_potion(image));
+
+                case "exp_recover":
+                    return run(this.reader.exp_recover(image));
+
+                case "undead":
+                    return run(this.reader.undead(image));
+
+                case "crop_template":
+                    return run(this.reader.crop_template(
+                        image, message.name, message.point
+                    ));
+
                 case "find":
                     return run(this.reader.find(image, message.name));
 

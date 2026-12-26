@@ -7,7 +7,10 @@ import type {
     PortalView
 } from "../core/eyes.ts";
 import type { Clock, Point } from "../core/ports.ts";
-import type { SlotView } from "../core/eyes.ts";
+import type {
+    SlotView, ExpView, PotionState, UndeadSpot,
+    UserTemplate, UserTemplateName
+} from "../core/eyes.ts";
 import { BLOCK, InputBlocked } from "../core/guard.ts";
 
 export const ASK_TOTAL_MS = 5000;
@@ -48,9 +51,16 @@ export class HuntEyes implements Eyes {
         return this.eyes.next(after, timeout);
     }
 
-    private async ask<T>(action: (timeout: number) => Promise<T>): Promise<T> {
+    private async ask<T>(
+        action: (timeout: number) => Promise<T>,
+        timeout = ASK_TOTAL_MS
+    ): Promise<T> {
+        if (!Number.isFinite(timeout) || timeout <= 0) {
+            throw new Error("화면 판독 시간이 지났습니다.");
+        }
+
         const started = this.clock.now();
-        const deadline = started + ASK_TOTAL_MS;
+        const deadline = started + Math.min(timeout, ASK_TOTAL_MS);
         let last_error: unknown = new Error("사냥 화면을 읽지 못했습니다.");
 
         for (let attempt = 0; attempt < ASK_ATTEMPTS; attempt++) {
@@ -136,5 +146,52 @@ export class HuntEyes implements Eyes {
 
     thumb(): Promise<Uint8Array | null> {
         return this.ask((timeout) => this.eyes.thumb(timeout));
+    }
+
+    shop_qty(point: Point, timeout?: number): Promise<number | null> {
+        return this.ask((ms) => this.eyes.shop_qty(point, ms), timeout);
+    }
+
+    unit_price(point: Point, timeout?: number): Promise<number | null> {
+        return this.ask((ms) => this.eyes.unit_price(point, ms), timeout);
+    }
+
+    buy_total(timeout?: number): Promise<number | null> {
+        return this.ask((ms) => this.eyes.buy_total(ms), timeout);
+    }
+
+    exp(timeout?: number): Promise<ExpView | null> {
+        return this.ask((ms) => this.eyes.exp(ms), timeout);
+    }
+
+    weight(timeout?: number): Promise<number | null> {
+        return this.ask((ms) => this.eyes.weight(ms), timeout);
+    }
+
+    shop_list(timeout?: number): Promise<Uint8Array | null> {
+        return this.ask((ms) => this.eyes.shop_list(ms), timeout);
+    }
+
+    blue_potion(timeout?: number): Promise<PotionState> {
+        return this.ask((ms) => this.eyes.blue_potion(ms), timeout);
+    }
+
+    exp_recover(timeout?: number): Promise<boolean | null> {
+        return this.ask((ms) => this.eyes.exp_recover(ms), timeout);
+    }
+
+    undead(timeout?: number): Promise<UndeadSpot[]> {
+        return this.ask((ms) => this.eyes.undead(ms), timeout);
+    }
+
+    crop_template(
+        name: UserTemplateName,
+        point: Point,
+        timeout?: number
+    ): Promise<UserTemplate | null> {
+        return this.ask(
+            (ms) => this.eyes.crop_template(name, point, ms),
+            timeout
+        );
     }
 }

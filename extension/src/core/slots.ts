@@ -155,6 +155,10 @@ export class SlotNet {
     }
 
     cell(g: Gray, x: number): string {
+        return this.cell_info(g, x).text;
+    }
+
+    cell_info(g: Gray, x: number): { text: string; blank: number } {
         const a = new Float32Array(11);
 
         for (let dx = -1; dx <= 1; dx++) {
@@ -169,9 +173,11 @@ export class SlotNet {
             }
         }
 
-        return a[best]! >= 0.9 ? String(best)
+        const text = a[best]! >= 0.9 ? String(best)
             : a[10]! >= 0.5 ? " "
             : a[10]! <= 0.1 ? "*" : "?";
+
+        return { text, blank: a[10]! };
     }
 }
 
@@ -208,6 +214,86 @@ function join_cells(cell: string[], scores?: number[]): string {
     }
 
     return text;
+}
+
+export interface SlotDetail {
+    value: SlotValue;
+    range: { lo: number; hi: number } | null;
+}
+
+// 흰 글자의 세로 분포와 모양, 모델의 빈칸 확률을 함께 확인한다.
+export function sure_blank(
+    num: Gray,
+    x: number,
+    score: number,
+    probability: number | null
+): boolean {
+    if (x < 0 || x + GW > num.w || num.h < 24
+        || !Number.isFinite(score)) {
+        return false;
+    }
+
+    let first = 24;
+    let last = -1;
+    let rows = 0;
+    let longest = 0;
+    let run = 0;
+    let light = 0;
+    let minimum = 255;
+    let maximum = 0;
+
+    for (let y = 7; y < 23; y++) {
+        let count = 0;
+
+        for (let xx = x + 1; xx < x + GW - 1; xx++) {
+            const v = num.v[y * num.w + xx]!;
+
+            minimum = Math.min(minimum, v);
+            maximum = Math.max(maximum, v);
+
+            if (v >= 180) {
+                count++;
+            }
+        }
+
+        if (count > 0) {
+            first = Math.min(first, y);
+            last = y;
+            rows++;
+            run++;
+            longest = Math.max(longest, run);
+            light += count;
+        } else {
+            run = 0;
+        }
+    }
+
+    // PC 화면의 숫자 획은 늘 205 이상으로 밝다. 그런 점이 없으면 아이콘 무늬다.
+    if (maximum < 200 && score < 0.58) {
+        return probability === null || probability > 0.6;
+    }
+
+    // 실제 PC 화면으로 확인 필요
+    if (score >= 0.58
+        || (probability !== null && !(probability >= 0.90))) {
+        return false;
+    }
+
+    // 넓고 밝은 단색 배경은 글자 획과 구분한다.
+    // 실제 PC 화면으로 확인 필요
+    const flat = maximum - minimum <= 8 && score < 0.35;
+    const white_stroke = rows >= 6 && last - first >= 8
+        || longest >= 7;
+
+    if (white_stroke && !flat) {
+        return false;
+    }
+
+    if (probability === null) {
+        return score < 0.45 && (flat || light <= 4);
+    }
+
+    return flat || light <= 12 || probability >= 0.985;
 }
 
 export class SlotFont {
@@ -344,13 +430,39 @@ export class SlotFont {
     } {
         const plain = this._plain(num, k);
         const model = this.net;
-        const net = model
-            ? join_cells(Array.from({ length: 5 }, (_, i) =>
-                model.cell(num, cell_x(k, i))))
+        const info = model
+            ? Array.from({ length: 5 }, (_, i) =>
+                model.cell_info(num, cell_x(k, i)))
+            : null;
+        const net = info
+            ? join_cells(info.map((item) => item.text))
             : plain.text;
 
+        let text = model ? SlotFont.pick(plain.text, net) : plain.text;
+        const sure = text.replace(/^\?+/, "");
+        const left = sure.length;
+
+        // 다섯 자리가 차면 더 왼쪽에 숫자가 들어갈 자리가 없다.
+        if (left > 0 && left < 5) {
+            const blank = sure_blank(
+                num,
+                cell_x(k, left),
+                plain.scores[left]!,
+                info?.[left]?.blank ?? null
+            );
+
+            const other_digit = plain.cells.slice(left).some((c) =>
+                /[\d*]/.test(c))
+                || (info?.slice(left).some((c) =>
+                    /[\d*]/.test(c.text)) ?? false);
+
+            if (!blank || other_digit || text.startsWith("?")) {
+                text = "?" + sure;
+            }
+        }
+
         return {
-            text: model ? SlotFont.pick(plain.text, net) : plain.text,
+            text,
             plain: plain.text,
             net,
             last: plain.cells[0]!,
@@ -363,10 +475,15 @@ export class SlotFont {
     }
 
     read_slot(crop: Crop, k: number): SlotValue {
+        return this.read_detail(crop, k).value;
+    }
+
+    read_detail(crop: Crop, k: number): SlotDetail {
         const i = k - 5;
+        const unknown: SlotDetail = { value: null, range: null };
 
         if (!Number.isInteger(i) || i < 0 || i >= 8) {
-            return null;
+            return unknown;
         }
 
         const x = 1139 + 76 * (i % 4);
@@ -382,20 +499,41 @@ export class SlotFont {
             if (result.last !== last || result.score < 0.78
                 || (/\d$/.test(result.net) && result.net.at(-1) !== last)
                 || /^0\d/.test(result.text)) {
-                return null;
+                return unknown;
             }
 
-            return value.exact;
+            return {
+                value: value.exact,
+                range: { lo: value.exact, hi: value.exact }
+            };
         }
 
-        if (value.known || /[\d*]/.test(result.plain + result.net)) {
-            return null;
+        if (value.known) {
+            const sure = result.text.replace(/^\?+/, "");
+
+            if (!/\d/.test(sure) || sure.length > 5
+                || (/\d$/.test(sure)
+                    && (result.last !== sure.at(-1) || result.score < 0.78))) {
+                return unknown;
+            }
+
+            return {
+                value: null,
+                range: {
+                    lo: value.lo,
+                    hi: result.text.startsWith("?") ? SlotNum.MAX : value.hi
+                }
+            };
+        }
+
+        if (/[\d*]/.test(result.plain + result.net)) {
+            return unknown;
         }
 
         const full = gray(crop(x - 2, y - 36, 62, 60), 62, true);
 
         if (SlotFont.is_empty(full, 4)) {
-            return "empty";
+            return { value: "empty", range: { lo: 0, hi: 0 } };
         }
 
         let low = 255;
@@ -406,8 +544,11 @@ export class SlotFont {
             high = Math.max(high, v);
         }
 
-        return high - low >= 55 && result.text === ""
-            && result.plain === "" && result.net === "" ? "none" : null;
+        return {
+            value: high - low >= 55 && result.text === ""
+                && result.plain === "" && result.net === "" ? "none" : null,
+            range: null
+        };
     }
 }
 

@@ -13,7 +13,11 @@ import {
     VideoFreshness
 } from "../core/video.ts";
 import type { Raster } from "../core/pixels.ts";
-import { READER_PORT } from "./protocol.ts";
+import { READER_PORT, valid_scene_ask } from "./protocol.ts";
+import { SCENE_ASSETS } from "./scene_assets.ts";
+import { pgm } from "../core/pixels.ts";
+import { copy_templates, valid_templates } from "../core/user_templates.ts";
+import type { UserTemplates, UserTemplateName } from "../core/eyes.ts";
 import { SceneWorker } from "./scene_worker.ts";
 import type { PageCommand, PageEvent } from "./protocol.ts";
 
@@ -51,7 +55,30 @@ function install(): void {
     let video: HTMLVideoElement | null = null;
     let reader: ScreenReader | null = null;
     let scene: SceneWorker | null = null;
+    let templates: UserTemplates = {};
+    const sizes = new Map<UserTemplateName, { w: number; h: number }>();
     let manager = new ReadingManager();
+
+    function template_size(name: UserTemplateName) {
+        const saved = sizes.get(name);
+
+        if (saved) {
+            return saved;
+        }
+
+        const bytes = name === "portal"
+            ? SCENE_ASSETS.portal ?? SCENE_ASSETS.lbl_a
+            : SCENE_ASSETS[name];
+
+        if (!bytes) {
+            return undefined;
+        }
+
+        const { w, h } = pgm(bytes);
+        const size = { w, h };
+        sizes.set(name, size);
+        return size;
+    }
     let size_key = "";
     let last_key = "";
     let last_sent = -Infinity;
@@ -358,6 +385,23 @@ function install(): void {
             return;
         }
 
+        if (message?.action === "templates" && session !== 0) {
+            if (Object.keys(message).length !== 2
+                || !Object.hasOwn(message, "items")
+                || !valid_templates(message.items, template_size)) {
+                return;
+            }
+
+            const next = copy_templates(message.items);
+
+            if (scene && !scene.set_templates(next)) {
+                return;
+            }
+
+            templates = next;
+            return;
+        }
+
         if (message?.action === "scene" && session !== 0) {
             if (message.enabled === false) {
                 scene?.close();
@@ -377,6 +421,10 @@ function install(): void {
                         () => fallback("reader"),
                         reader
                     );
+
+                    if (!scene.set_templates(templates)) {
+                        throw new Error("등록 그림을 적용하지 못했습니다.");
+                    }
                 } catch {
                     fallback("reader");
                 }
@@ -387,6 +435,18 @@ function install(): void {
 
         if (message?.action === "ask" && session !== 0) {
             if (!Number.isSafeInteger(message.id) || message.id <= 0) {
+                return;
+            }
+
+            const id = message.id;
+
+            if (!valid_scene_ask(message)) {
+                send({
+                    action: "answer",
+                    session,
+                    id,
+                    error: "화면 판독 요청이 올바르지 않습니다."
+                });
                 return;
             }
 

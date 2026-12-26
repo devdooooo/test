@@ -567,6 +567,54 @@ export function* match(
     const ry = options.radius_y ?? Math.floor(tpl.h / 2);
     const peaks: Peak[] = [];
 
+    // 여러 줄을 찾을 때마다 화면 전체를 다시 훑지 않는다.
+    if (limit > 32 && best_index >= 0) {
+        const indices: number[] = [];
+
+        for (let i = 0; i < scores.length; i++) {
+            if (scores[i]! >= threshold) {
+                indices.push(i);
+            }
+
+            if ((i & 32767) === 32767) {
+                yield* checkpoint(clock);
+            }
+        }
+
+        indices.sort((a, b) => scores[b]! - scores[a]! || a - b);
+
+        let visited = 0;
+
+        for (const index of indices) {
+            if ((++visited & 255) === 0) {
+                yield* checkpoint(clock);
+            }
+
+            if (scores[index] === -Infinity) {
+                continue;
+            }
+
+            const x = index % nx;
+            const y = Math.floor(index / nx);
+
+            peaks.push({
+                x, y, score: scores[index]!, std: deviations[index]!
+            });
+
+            if (peaks.length >= limit) {
+                break;
+            }
+
+            for (let j = Math.max(0, y - ry);
+                j <= Math.min(ny - 1, y + ry); j++) {
+                scores.fill(-Infinity, j * nx + Math.max(0, x - rx),
+                    j * nx + Math.min(nx, x + rx + 1));
+            }
+        }
+
+        return peaks;
+    }
+
     while (best_index >= 0 && peaks.length < limit) {
         const x = best_index % nx;
         const y = Math.floor(best_index / nx);

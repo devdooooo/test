@@ -6,7 +6,7 @@ import type { Crop } from "./pixels.ts";
 import { PlaceReader } from "./place.ts";
 import type { Place } from "./place.ts";
 import { SlotFont, SlotNet, SlotTab } from "./slots.ts";
-import type { SlotValue } from "./slots.ts";
+import type { SlotDetail, SlotValue } from "./slots.ts";
 
 export interface Reading {
     hp_bar: number | null;
@@ -109,6 +109,29 @@ export class ScreenReader {
             tab: () => SlotTab.read(gray(crop(1140, 835, 130, 35), 130)),
             slot: (k) => this.slots.read_slot(crop, k)
         };
+    }
+
+    slot_detail(crop: Crop, k: number): SlotDetail {
+        return this.slots.read_detail(crop, k);
+    }
+
+    unit_price(crop: Crop, x: number, y: number): number | null {
+        const left = Math.round(x) - 130;
+        const top = Math.round(y) - 20;
+
+        if (left < 0 || top < 0 || left + 150 > 1440 || top + 40 > 1080) {
+            return null;
+        }
+
+        return this.pixel.price(gray(crop(left, top, 150, 40), 150));
+    }
+
+    buy_total(crop: Crop): number | null {
+        return this.pixel.total(gray(crop(80, 600, 170, 40), 170));
+    }
+
+    exp(crop: Crop): { level: number | null; pct: number } | null {
+        return this.pixel.exp(gray(crop(20, 860, 250, 42), 250));
     }
 
     // 실제 화면 자료 시험에서는 한 장의 판독 결과를 직접 확인한다.

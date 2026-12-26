@@ -7,7 +7,13 @@ import type {
     PortalView
 } from "../core/eyes.ts";
 import type { Point } from "../core/ports.ts";
-import type { SlotView } from "../core/eyes.ts";
+import type {
+    SlotView, ExpView, PotionState, UndeadSpot,
+    UserTemplate, UserTemplateName
+} from "../core/eyes.ts";
+import { valid_template } from "../core/user_templates.ts";
+import { LIST_SIZE } from "../core/shop_reading.ts";
+import { valid_scene_ask } from "./protocol.ts";
 import type { SlotValue } from "../core/slots.ts";
 import type { SceneAsk } from "./protocol.ts";
 
@@ -181,7 +187,10 @@ function list<T>(
 
 export function valid_slot_view(value: unknown): value is SlotView {
     if (!record(value)
-        || !fields(value, ["tab", "slots"])
+        || !fields(value, Object.hasOwn(value, "ranges")
+            ? ["tab", "slots", "ranges"] : ["tab", "slots"])
+        || (Object.hasOwn(value, "ranges")
+            && (!Array.isArray(value.ranges) || value.ranges.length !== 8))
         || !(value.tab === null || integer(value.tab, 1, 3))
         || !Array.isArray(value.slots)
         || value.slots.length !== 8) {
@@ -199,6 +208,38 @@ export function valid_slot_view(value: unknown): value is SlotView {
             && !integer(slot, 0, 99999)) {
             return false;
         }
+
+        if (Array.isArray(value.ranges)) {
+            const range: unknown = value.ranges[i];
+
+            if (range === null) {
+                if (typeof slot === "number" || slot === "empty") {
+                    return false;
+                }
+
+                continue;
+            }
+
+            if (value.tab === null || slot === "none"
+                || !record(range) || !fields(range, ["lo", "hi"])
+                || !integer(range.lo, 0, 99999)
+                || !integer(range.hi, range.lo, 99999)) {
+                return false;
+            }
+
+            if (typeof slot === "number"
+                && (range.lo !== slot || range.hi !== slot)) {
+                return false;
+            }
+
+            if (slot === "empty" && (range.lo !== 0 || range.hi !== 0)) {
+                return false;
+            }
+
+            if (slot === null && range.lo === range.hi) {
+                return false;
+            }
+        }
     }
 
     return true;
@@ -206,6 +247,47 @@ export function valid_slot_view(value: unknown): value is SlotView {
 
 function invalid(): Error {
     return new Error("화면 판독 응답이 올바르지 않습니다.");
+}
+
+function read_number(value: unknown, maximum: number): number | null {
+    if (value === null || integer(value, 0, maximum)) {
+        return value;
+    }
+
+    throw invalid();
+}
+
+function read_bytes(value: unknown, length: number): Uint8Array | null {
+    if (value === null) {
+        return null;
+    }
+
+    if (!Array.isArray(value) || value.length !== length
+        || Object.keys(value).length !== length) {
+        throw invalid();
+    }
+
+    const bytes = new Uint8Array(length);
+
+    for (let i = 0; i < length; i++) {
+        const v: unknown = value[i];
+
+        if (!integer(v, 0, 255)) {
+            throw invalid();
+        }
+
+        bytes[i] = v;
+    }
+
+    return bytes;
+}
+
+function undead_spot(value: unknown): value is UndeadSpot {
+    return record(value)
+        && fields(value, ["x", "y", "score"])
+        && finite(value.x, 0, WIDTH - 1)
+        && finite(value.y, 0, 849)
+        && finite(value.score, 0, 1);
 }
 
 // 사냥을 다시 시작해도 지난 요청 번호를 재사용하지 않는다.
@@ -388,7 +470,13 @@ export class RemoteEyes implements Eyes {
             });
 
             try {
-                this.send(make(id));
+                const message = make(id);
+
+                if (!valid_scene_ask(message)) {
+                    throw new Error("화면 판독 요청이 올바르지 않습니다.");
+                }
+
+                this.send(message);
             } catch (error) {
                 clearTimeout(timer);
                 this.pending.delete(id);
@@ -443,10 +531,17 @@ export class RemoteEyes implements Eyes {
                     throw invalid();
                 }
 
-                return {
+                const result: SlotView = {
                     tab: value.tab,
                     slots: Array.from<SlotValue>(value.slots)
                 };
+
+                if (value.ranges) {
+                    result.ranges = value.ranges.map((range) =>
+                        range ? { lo: range.lo, hi: range.hi } : null);
+                }
+
+                return result;
             },
             timeout
         );
@@ -475,6 +570,147 @@ export class RemoteEyes implements Eyes {
                 }
 
                 return value;
+            },
+            timeout
+        );
+    }
+
+    shop_qty(point: Point, timeout = REQUEST_MS): Promise<number | null> {
+        return this.ask(
+            (id) => ({
+                action: "ask", id, kind: "shop_qty",
+                point: { x: point.x, y: point.y }
+            }),
+            (value) => read_number(value, 9999),
+            timeout
+        );
+    }
+
+    unit_price(point: Point, timeout = REQUEST_MS): Promise<number | null> {
+        return this.ask(
+            (id) => ({
+                action: "ask", id, kind: "unit_price",
+                point: { x: point.x, y: point.y }
+            }),
+            (value) => read_number(value, 9999999),
+            timeout
+        );
+    }
+
+    buy_total(timeout = REQUEST_MS): Promise<number | null> {
+        return this.ask(
+            (id) => ({ action: "ask", id, kind: "buy_total" }),
+            (value) => read_number(value, 2147483647),
+            timeout
+        );
+    }
+
+    exp(timeout = REQUEST_MS): Promise<ExpView | null> {
+        return this.ask(
+            (id) => ({ action: "ask", id, kind: "exp" }),
+            (value) => {
+                if (value === null) {
+                    return null;
+                }
+
+                if (!record(value) || !fields(value, ["level", "pct"])
+                    || !(value.level === null || integer(value.level, 1, 99))
+                    || !finite(value.pct, 0, 100)) {
+                    throw invalid();
+                }
+
+                return { level: value.level, pct: value.pct };
+            },
+            timeout
+        );
+    }
+
+    weight(timeout = REQUEST_MS): Promise<number | null> {
+        return this.ask(
+            (id) => ({ action: "ask", id, kind: "weight" }),
+            (value) => read_number(value, 100),
+            timeout
+        );
+    }
+
+    shop_list(timeout = REQUEST_MS): Promise<Uint8Array | null> {
+        return this.ask(
+            (id) => ({ action: "ask", id, kind: "shop_list" }),
+            (value) => read_bytes(value, LIST_SIZE),
+            timeout
+        );
+    }
+
+    blue_potion(timeout = REQUEST_MS): Promise<PotionState> {
+        return this.ask<PotionState>(
+            (id) => ({ action: "ask", id, kind: "blue_potion" }),
+            (value) => {
+                if (value !== "ON" && value !== "OFF" && value !== "UNKNOWN") {
+                    throw invalid();
+                }
+
+                return value;
+            },
+            timeout
+        );
+    }
+
+    exp_recover(timeout = REQUEST_MS): Promise<boolean | null> {
+        return this.ask(
+            (id) => ({ action: "ask", id, kind: "exp_recover" }),
+            (value) => {
+                if (value !== null && typeof value !== "boolean") {
+                    throw invalid();
+                }
+
+                return value;
+            },
+            timeout
+        );
+    }
+
+    undead(timeout = REQUEST_MS): Promise<UndeadSpot[]> {
+        return this.ask(
+            (id) => ({ action: "ask", id, kind: "undead" }),
+            (value) => {
+                if (!list(value, 256, undead_spot)) {
+                    throw invalid();
+                }
+
+                return value.map(({ x, y, score }) => ({ x, y, score }));
+            },
+            timeout
+        );
+    }
+
+    crop_template(
+        name: UserTemplateName,
+        point: Point,
+        timeout = REQUEST_MS
+    ): Promise<UserTemplate | null> {
+        return this.ask(
+            (id) => ({
+                action: "ask", id, kind: "crop_template", name,
+                point: { x: point.x, y: point.y }
+            }),
+            (value) => {
+                if (value === null) {
+                    return null;
+                }
+
+                if (!valid_template(value)) {
+                    throw invalid();
+                }
+
+                const left = Math.round(point.x) - Math.floor(value.w / 2);
+                const top = Math.round(point.y) - Math.floor(value.h / 2);
+
+                if (left < 0 || top < 0
+                    || left + value.w > WIDTH || top + value.h > HEIGHT) {
+                    throw invalid();
+                }
+
+                return { w: value.w, h: value.h, v: value.v.slice() };
             },
             timeout
         );

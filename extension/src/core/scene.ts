@@ -1,4 +1,17 @@
 import { average3, hp_pct, mp_pct } from "./bars.ts";
+import {
+    is_user_template_name, USER_TEMPLATE_NAMES
+} from "./eyes.ts";
+import type {
+    PotionState, UndeadSpot, UserTemplate,
+    UserTemplateName, UserTemplates
+} from "./eyes.ts";
+import { valid_templates } from "./user_templates.ts";
+import { shop_list, shop_qty, read_weight } from "./shop_reading.ts";
+import { blue_potion, ExpRecoverReader } from "./buff_reading.ts";
+import { PictureUndead } from "./undead.ts";
+import type { UndeadSource } from "./undead.ts";
+import { game_crop, pgm } from "./pixels.ts";
 import type {
     Hit, ImageName, Look, MenuLine, PortalView, Zone
 } from "./eyes.ts";
@@ -12,7 +25,17 @@ import type { Gray, Raster } from "./pixels.ts";
 import type { Place } from "./place.ts";
 import type { Point, Rect } from "./ports.ts";
 
+export const SHOP_NAMES = [
+    "talk_tria", "shop_search", "sug_scroll", "filt_bless",
+    "filt_opt", "res_row", "yes_no", "shop_row", "scroll_icon",
+    "buy_btn", "buy_ok", "talk_town", "bius_title", "bius_buy",
+    "row_tp", "row_cret", "row_ret", "arrow_buy_ok",
+    "sell_btn", "sell_row", "sell_row2", "sell_ok",
+    "pc_only", "yes_no2"
+] as const;
+
 const GRAY_NAMES = [
+    ...SHOP_NAMES,
     "bookmark", "opt_land", "opt_abyss", "opt_step", "portal_title",
     "lbl_a", "lbl_b", "lbl_a2", "lbl_b2", "menu_restart",
     "menu_cancel", "time_over", "shadow_abyss",
@@ -27,9 +50,14 @@ const COLOR_NAMES = [
 ] as const;
 
 type ColorName = typeof COLOR_NAMES[number];
-type TemplateName = typeof GRAY_NAMES[number] | ColorName;
+type TemplateName = typeof GRAY_NAMES[number] | ColorName | "portal";
+type ShopName = typeof SHOP_NAMES[number];
+type ExtraName = ShopName | "portal" | "blue_potion" | "exp_recover"
+    | `sq_${number}` | `ud_${number}`;
 
-export type SceneAssets = Record<TemplateName, Uint8Array>;
+export type SceneAssets =
+    Record<Exclude<TemplateName, ShopName | "portal">, Uint8Array>
+    & Partial<Record<ExtraName, Uint8Array>>;
 
 export interface PlaceInput {
     place: Place | null;
@@ -70,7 +98,34 @@ const SPECS: Record<ImageName, readonly [Rect, number]> = {
     already: [DIALOG, 0.85],
     qty_ok: [GAME, 0.80],
     rented: [DIALOG, 0.85],
-    enter_room: [DIALOG, 0.85]
+    enter_room: [DIALOG, 0.85],
+    talk_tria: [DIALOG, 0.88],
+    shop_search: [DIALOG, 0.85],
+    sug_scroll: [{ x: 0, y: 92, width: 350, height: 108 }, 0.88],
+    filt_bless: [DIALOG, 0.88],
+    filt_opt: [{ x: 0, y: 140, width: 350, height: 120 }, 0.90],
+    res_row: [{ x: 0, y: 130, width: 350, height: 530 }, 0.93],
+    yes_no: [{ x: 650, y: 940, width: 600, height: 135 }, 0.88],
+    shop_row: [DIALOG, 0.93],
+    scroll_icon: [DIALOG, 0.90],
+    buy_btn: [{ x: 0, y: 560, width: 550, height: 140 }, 0.88],
+    buy_ok: [{ x: 0, y: 900, width: 1250, height: 180 }, 0.88],
+    talk_town: [DIALOG, 0.88],
+    // 실제 PC 화면으로 확인 필요
+    bius_title: [DIALOG, 0.88],
+    bius_buy: [DIALOG, 0.85],
+    row_tp: [DIALOG, 0.90],
+    row_cret: [DIALOG, 0.92],
+    // 고른 줄은 파란 바탕이라 0.887이었다. 비슷한 줄은 자리로 거른다.
+    row_ret: [DIALOG, 0.88],
+    arrow_buy_ok: [{ x: 250, y: 560, width: 330, height: 140 }, 0.80],
+    sell_btn: [DIALOG, 0.85],
+    sell_row: [DIALOG, 0.88],
+    sell_row2: [DIALOG, 0.88],
+    sell_ok: [{ x: 250, y: 560, width: 330, height: 140 }, 0.80],
+    // 채팅창 왼쪽 끝에서 시작하는 줄만. 다른 사람 말은 이름만큼 오른쪽에서 시작한다.
+    pc_only: [{ x: 246, y: 900, width: 282, height: 160 }, 0.85],
+    portal: [GAME, 0.72]
 };
 
 const ORACLE_CHOICES = [
@@ -513,6 +568,13 @@ export class SceneReader {
     private readonly soft = new Map<TemplateName, Gray>();
     private readonly small_labels = new Map<string, Gray>();
     private readonly ats_center: Point;
+    private readonly assets: SceneAssets;
+    private readonly originals = new Map<UserTemplateName, Gray>();
+    private user = new Map<UserTemplateName, Gray>();
+    private quantity: Gray[] | null = null;
+    private potion: Gray | null = null;
+    private recovery: ExpRecoverReader | null = null;
+    private undead_source: UndeadSource | null = null;
     private previous: { at: number; gray: Uint8Array } | null = null;
 
     constructor(assets: SceneAssets, ats_center: Point = { x: 690, y: 740 }) {
@@ -523,15 +585,38 @@ export class SceneReader {
         }
 
         this.ats_center = { ...ats_center };
+        this.assets = assets;
 
         for (const name of GRAY_NAMES) {
-            const image = pnm(assets[name]);
+            const bytes = assets[name];
+
+            if (!bytes) {
+                if (SHOP_NAMES.some((item) => item === name)) {
+                    continue;
+                }
+
+                throw new Error(`${name} 그림이 없습니다.`);
+            }
+
+            const image = pnm(bytes);
 
             if (!("v" in image)) {
                 throw new Error(`${name} 회색 그림이 필요합니다.`);
             }
 
             this.templates.set(name, image);
+        }
+
+        // PC의 기존 포탈 이름표 첫 조각을 등록 기준으로 사용한다.
+        this.templates.set("portal", assets.portal
+            ? pgm(assets.portal) : this.templates.get("lbl_a")!);
+
+        for (const name of USER_TEMPLATE_NAMES) {
+            const tpl = this.templates.get(name);
+
+            if (tpl) {
+                this.originals.set(name, tpl);
+            }
         }
 
         for (const name of COLOR_NAMES) {
@@ -546,6 +631,166 @@ export class SceneReader {
                 ? red_blue(image)
                 : finish(luminance(image, full_rect(image))));
         }
+    }
+
+    template_size(name: UserTemplateName): { w: number; h: number } | undefined {
+        const tpl = this.originals.get(name);
+        return tpl ? { w: tpl.w, h: tpl.h } : undefined;
+    }
+
+    set_templates(items: UserTemplates): boolean {
+        if (!valid_templates(items, (name) => this.template_size(name))) {
+            return false;
+        }
+
+        const next = new Map<UserTemplateName, Gray>();
+
+        for (const name of USER_TEMPLATE_NAMES) {
+            const item = items[name];
+
+            if (item) {
+                next.set(name, {
+                    w: item.w,
+                    h: item.h,
+                    v: Float32Array.from(item.v)
+                });
+            }
+        }
+
+        // 전부 검사한 뒤 한 번에 교체한다.
+        this.user = next;
+        this.soft.clear();
+        this.small_labels.clear();
+        this.previous = null;
+        return true;
+    }
+
+    private _template(name: TemplateName): Gray | undefined {
+        if (name === "lbl_a" && this.user.has("portal")) {
+            return this.user.get("portal");
+        }
+
+        return is_user_template_name(name)
+            ? this.user.get(name) ?? this.templates.get(name)
+            : this.templates.get(name);
+    }
+
+    *crop_template(
+        image: Raster,
+        name: UserTemplateName,
+        point: Point
+    ): Work<UserTemplate | null> {
+        check_frame(image);
+        const size = this.template_size(name);
+
+        if (!size || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+            return null;
+        }
+
+        const { w, h } = size;
+        const x = Math.round(point.x) - Math.floor(w / 2);
+        const y = Math.round(point.y) - Math.floor(h / 2);
+
+        if (x < 0 || y < 0 || x + w > 1440 || y + h > 1080) {
+            return null;
+        }
+
+        const g = yield* luminance(image, { x, y, width: w, height: h });
+        return { w, h, v: Array.from(g.v) };
+    }
+
+    *shop_qty(image: Raster, point: Point): Work<number | null> {
+        check_frame(image);
+
+        if (!this.quantity) {
+            const templates: Gray[] = [];
+
+            for (let i = 0; i < 10; i++) {
+                const bytes = this.assets[`sq_${i}`];
+
+                if (!bytes) {
+                    return null;
+                }
+
+                templates.push(pgm(bytes));
+            }
+
+            this.quantity = templates;
+        }
+
+        return yield* shop_qty(
+            game_crop(image, full_rect(image)), point, this.quantity
+        );
+    }
+
+    weight(image: Raster): number | null {
+        check_frame(image);
+        return read_weight(image);
+    }
+
+    *shop_list(image: Raster): Work<Uint8Array> {
+        check_frame(image);
+        return yield* shop_list(image);
+    }
+
+    *blue_potion(image: Raster): Work<PotionState> {
+        check_frame(image);
+
+        if (!this.assets.blue_potion) {
+            return "UNKNOWN";
+        }
+
+        this.potion ??= pgm(this.assets.blue_potion);
+
+        return yield* blue_potion(
+            game_crop(image, full_rect(image)), this.potion
+        );
+    }
+
+    *exp_recover(image: Raster): Work<boolean | null> {
+        check_frame(image);
+
+        if (!this.assets.exp_recover) {
+            return null;
+        }
+
+        if (!this.recovery) {
+            const source = pnm(this.assets.exp_recover);
+
+            if ("v" in source) {
+                return null;
+            }
+
+            this.recovery = new ExpRecoverReader(source);
+        }
+
+        return yield* this.recovery.read(image);
+    }
+
+    set_undead_source(source: UndeadSource | null): void {
+        this.undead_source = source;
+    }
+
+    *undead(image: Raster): Work<UndeadSpot[]> {
+        check_frame(image);
+
+        if (!this.undead_source) {
+            const templates: Gray[] = [];
+
+            for (let i = 0; i < 12; i++) {
+                const bytes = this.assets[`ud_${i}`];
+
+                if (!bytes) {
+                    return [];
+                }
+
+                templates.push(pgm(bytes));
+            }
+
+            this.undead_source = new PictureUndead(templates);
+        }
+
+        return yield* this.undead_source.read(image);
     }
 
     private *read_zone(image: Raster, clock: TimeSlice): Work<Zone> {
@@ -631,9 +876,26 @@ export class SceneReader {
         check_frame(image);
         const clock = new TimeSlice();
         const [rect, threshold] = SPECS[name];
-        const tpl = this.templates.get(name)!;
+        const tpl = this._template(name);
+
+        if (!tpl) {
+            return [];
+        }
+
         const area = yield* luminance(image, rect, clock);
-        const peaks = yield* match(area, tpl, threshold, {}, clock);
+        let peaks = yield* match(area, tpl, threshold, {
+            limit: 4096
+        }, clock);
+
+        // 마우스가 올라간 Yes는 흰 글자로 바뀐다.
+        if (name === "yes_no" && peaks.length === 0) {
+            const hover = this.templates.get("yes_no2");
+
+            if (hover) {
+                peaks = yield* match(area, hover, threshold, {}, clock);
+            }
+        }
+
         const hits: Hit[] = [];
 
         for (const p of peaks) {
@@ -644,7 +906,7 @@ export class SceneReader {
             let rejected = false;
 
             for (const rival_name of rivals(name)) {
-                const rival = this.templates.get(rival_name)!;
+                const rival = this._template(rival_name)!;
                 const x = Math.max(0, p.x - 12);
                 const y = Math.max(0, p.y - 6);
                 const w = Math.min(area.w - x, rival.w + 24);
@@ -670,6 +932,14 @@ export class SceneReader {
                 continue;
             }
 
+            const box = { x: left, y: top, width: tpl.w, height: tpl.h };
+            const colored = yellow(image, box);
+
+            // 안내 글은 노란빛이다. 흰 글자는 다른 사람 말일 수 있다.
+            if (name === "pc_only" && !colored) {
+                continue;
+            }
+
             hits.push({
                 x: left + Math.floor(tpl.w / 2),
                 y: top + Math.floor(tpl.h / 2),
@@ -677,20 +947,14 @@ export class SceneReader {
                 width: tpl.w,
                 height: tpl.h,
                 score: p.score,
-                yellow: yellow(image, {
-                    x: left, y: top, width: tpl.w, height: tpl.h
-                })
+                yellow: colored
             });
 
             yield* checkpoint(clock);
         }
 
-        if (name === "opt_land" || name === "ora_floor_row"
-            || ORACLE_CHOICES.some((item) => item === name)) {
-            hits.sort((a, b) => a.top - b.top || b.score - a.score);
-        }
-
-        return hits;
+        return hits.sort((a, b) =>
+            a.top - b.top || b.score - a.score || a.left - b.left);
     }
 
     private *label_template(
@@ -698,7 +962,7 @@ export class SceneReader {
         wide: boolean,
         clock: TimeSlice
     ): Work<Gray> {
-        const tpl = this.templates.get(name)!;
+        const tpl = this._template(name)!;
 
         if (!wide) {
             return tpl;
@@ -740,10 +1004,12 @@ export class SceneReader {
         clock: TimeSlice
     ): Work<Label[]> {
         const out: Label[] = [];
-        const pairs = [
-            ["lbl_a", "lbl_b"],
-            ["lbl_a2", "lbl_b2"]
-        ] as const;
+        const pairs = this.user.has("portal")
+            ? [["lbl_a", "lbl_b"]] as const
+            : [
+                ["lbl_a", "lbl_b"],
+                ["lbl_a2", "lbl_b2"]
+            ] as const;
         const templates: Gray[] = [];
 
         for (const [an] of pairs) {

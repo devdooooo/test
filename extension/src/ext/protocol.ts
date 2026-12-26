@@ -10,11 +10,33 @@ import type { RunState } from "../core/guard.ts";
 import type { StreamStatus } from "../core/stream_watch.ts";
 import type { TestResult } from "../core/tabtest.ts";
 import type { ReadingReport } from "../core/reader.ts";
-import type { ImageName, Look } from "../core/eyes.ts";
+import type {
+    ImageName, Look, UserTemplateName, UserTemplates
+} from "../core/eyes.ts";
+import { is_image_name, is_user_template_name } from "../core/eyes.ts";
 import type { TurnSettings } from "../core/turn_settings.ts";
 import type { SlotBook } from "../core/slot_scan.ts";
 
 export type SceneAsk =
+    | {
+        action: "ask";
+        id: number;
+        kind: "shop_qty" | "unit_price";
+        point: Point;
+    }
+    | {
+        action: "ask";
+        id: number;
+        kind: "buy_total" | "exp" | "weight" | "shop_list"
+            | "blue_potion" | "exp_recover" | "undead";
+    }
+    | {
+        action: "ask";
+        id: number;
+        kind: "crop_template";
+        name: UserTemplateName;
+        point: Point;
+    }
     | { action: "ask"; id: number; kind: "find"; name: ImageName }
     | {
         action: "ask";
@@ -29,6 +51,85 @@ export type SceneAsk =
         kind: "equip" | "lines" | "thumb" | "slots" | "slot_icons";
     };
 
+function ask_record(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null
+        && !Array.isArray(value);
+}
+
+function ask_fields(
+    value: Record<string, unknown>,
+    extra: readonly string[]
+): boolean {
+    const names = ["action", "id", "kind", ...extra];
+
+    return Object.keys(value).length === names.length
+        && names.every((name) => Object.hasOwn(value, name));
+}
+
+function ask_point(value: unknown): value is Point {
+    return ask_record(value)
+        && Object.keys(value).length === 2
+        && Object.hasOwn(value, "x") && Object.hasOwn(value, "y")
+        && typeof value.x === "number" && Number.isFinite(value.x)
+        && typeof value.y === "number" && Number.isFinite(value.y)
+        && value.x >= 0 && value.x < 1440
+        && value.y >= 0 && value.y < 1080;
+}
+
+export function valid_scene_ask(value: unknown): value is SceneAsk {
+    if (!ask_record(value) || value.action !== "ask"
+        || typeof value.id !== "number"
+        || !Number.isSafeInteger(value.id) || value.id <= 0) {
+        return false;
+    }
+
+    switch (value.kind) {
+        case "find":
+            return ask_fields(value, ["name"]) && is_image_name(value.name);
+
+        case "shop_qty":
+        case "unit_price":
+            return ask_fields(value, ["point"]) && ask_point(value.point);
+
+        case "crop_template":
+            return ask_fields(value, ["name", "point"])
+                && is_user_template_name(value.name)
+                && ask_point(value.point);
+
+        case "portal":
+            if (!ask_fields(value, ["previous", "avoid"])
+                || typeof value.previous !== "boolean"
+                || !Array.isArray(value.avoid) || value.avoid.length > 4096) {
+                return false;
+            }
+
+            for (let i = 0; i < value.avoid.length; i++) {
+                if (!ask_point(value.avoid[i])) {
+                    return false;
+                }
+            }
+
+            return true;
+
+        case "equip":
+        case "lines":
+        case "thumb":
+        case "slots":
+        case "slot_icons":
+        case "buy_total":
+        case "exp":
+        case "weight":
+        case "shop_list":
+        case "blue_potion":
+        case "exp_recover":
+        case "undead":
+            return ask_fields(value, []);
+
+        default:
+            return false;
+    }
+}
+
 export type SceneEvent =
     | { action: "look"; session: number; look: Look }
     | { action: "answer"; session: number; id: number; value: unknown }
@@ -38,6 +139,7 @@ export const PREVIEW_CHANNEL = "dudu-pc-preview-v1";
 export const READER_PORT = "dudu-pc-reader-v1";
 
 export type PageCommand =
+    | { action: "templates"; items: UserTemplates }
     | { action: "begin"; session: number }
     | { action: "scene"; enabled: boolean }
     | SceneAsk
