@@ -124,7 +124,7 @@ const SPECS: Record<ImageName, readonly [Rect, number]> = {
     sell_row2: [DIALOG, 0.88],
     sell_ok: [{ x: 250, y: 560, width: 330, height: 140 }, 0.80],
     // 채팅창 왼쪽 끝에서 시작하는 줄만. 다른 사람 말은 이름만큼 오른쪽에서 시작한다.
-    pc_only: [{ x: 246, y: 900, width: 282, height: 160 }, 0.85],
+    pc_only: [{ x: 246, y: 900, width: 282, height: 160 }, 0.70],
     // 채팅 입력칸의 한글 입력 표시
     ime_ko: [{ x: 240, y: 1035, width: 60, height: 45 }, 0.85],
     portal: [GAME, 0.72]
@@ -259,7 +259,7 @@ function black_ratio(image: Raster): number {
     return count / (124 * 58);
 }
 
-function yellow(image: Raster, rect: Rect): boolean {
+function yellow(image: Raster, rect: Rect, warm = 18): boolean {
     let difference = 0;
     let n = 0;
     const right = Math.min(image.width - 1, rect.x + rect.width);
@@ -279,7 +279,7 @@ function yellow(image: Raster, rect: Rect): boolean {
         }
     }
 
-    return n >= 20 && difference >= n * 18;
+    return n >= 20 && difference >= n * warm;
 }
 
 function inside_ellipse(x: number, y: number): boolean {
@@ -935,7 +935,8 @@ export class SceneReader {
             }
 
             const box = { x: left, y: top, width: tpl.w, height: tpl.h };
-            const colored = yellow(image, box);
+            // 폰 영상에서는 압축 때문에 안내 글의 노란빛이 22까지 옅어졌다.
+            const colored = yellow(image, box, name === "pc_only" ? 8 : 18);
 
             // 안내 글은 노란빛이다. 흰 글자는 다른 사람 말일 수 있다.
             if (name === "pc_only" && !colored) {
