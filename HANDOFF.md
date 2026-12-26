@@ -2,6 +2,11 @@
 
 최신 기록이 맨 위다. 80줄이 넘으면 오래된 기록을 [docs/SESSION_HISTORY.md](docs/SESSION_HISTORY.md)로 옮긴다.
 
+## 2026-12-26 · 크롬 확장 시작 (TASK-022)
+
+- 사용자 지시로 개발을 시작했다. 결정과 범위: docs/PC_MANAGER_PLAN.md 13절. 지금 상태와 다음 할 일: docs/CURRENT_WORK.md 맨 위.
+- **사용량 제한 교대(사용자 지시 2026-12-26 13:18):** 한쪽이 5시간이나 주간 제한에 걸리면 풀릴 때까지 다른 쪽이 이어서 맡고, 풀리면 돌려준다. 맡는 동안에도 릴리즈와 합치기는 사용자가 지시할 때만 한다. 돌려받는 쪽은 남긴 글과 바뀐 코드를 먼저 검토한다.
+
 ## 2026-12-26 · Claude → Codex · PC 매니저 계획 인계 (TASK-021)
 
 - 사용자 지시(2026-12-26): PC → PC(퍼플) 계획을 Codex에 넘긴다. 전체는 [docs/PC_MANAGER_PLAN.md](docs/PC_MANAGER_PLAN.md).

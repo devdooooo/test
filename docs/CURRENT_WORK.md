@@ -4,6 +4,11 @@
 
 ## 한눈에
 
+- **진행 중: TASK-022 크롬 확장 첫 버전** (사용자 지시 2026-12-26 13:17). 범위는 [PC_MANAGER_PLAN.md](PC_MANAGER_PLAN.md) 13절. 코드는 `codex/chrome-ext` 브랜치의 `extension/`, 로컬 사본은 `linmanage/private/pc-ext`.
+- 지금 위치: Codex가 첫 코드를 쓰는 중. 다음은 `extension/`에서 `npm install`, `npm run check`, 그다음 Claude 검토와 실제 화면 시험.
+- Codex 혼자 이어서 할 수 있는 일: `extension/`의 코드, 버그 수정, `npm run check`. 실제 화면 시험, 업로드, 합치기, 릴리즈는 Claude와 사용자를 기다린다.
+- 아래 "보류" 내용은 파이썬 첫 버전(`dudu-pc`)에 대한 것이다.
+
 - **2026-12-26 사용자 지시로 PC 매니저 계획을 Codex에 인계했다 (TASK-021).** 먼저 [PC_MANAGER_PLAN.md](PC_MANAGER_PLAN.md)를 읽는다.
 - TASK-018 역할 분담과 자동 확인 절차 반영 완료. 새 배정 대기 중이며 기존 보류 작업은 재개하지 않았다.
 - 프로그램 개발 상태: **보류**. 사용자가 12/24에 "플랜을 짜고 환경이 되면 그때 다시 하자"고 결정했고, 아직 시작 지시가 없다.
