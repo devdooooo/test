@@ -102,6 +102,7 @@ class MainActivity : SettingsActivity() {
         num(back, "귀환 화살 (발 이하, 0 = 끔)", p.arrowMin) { p.arrowMin = it.coerceIn(0, 99999) }
         num(back, "화살이 줄지 않으면 텔레포트\n(초, 0 = 끔)", p.arrowIdleSec) { p.arrowIdleSec = it.coerceIn(0, 120) }
         num(back, "이 시간이 지나면 멈춤 (분, 0 = 끔)", p.huntMaxMin) { p.huntMaxMin = it.coerceIn(0, 600) }
+        toggle(back, "사망 후 사냥 재개", p.deathResume) { p.deathResume = it }
         num(back, "사망 후 대기 (분)", p.deathWaitMin) { p.deathWaitMin = it.coerceIn(0, 120) }
         toggle(back, "다른 기기가 접속하면 1분 뒤 다시 접속", p.rejoinOn) { p.rejoinOn = it }
         resumeRows(back)

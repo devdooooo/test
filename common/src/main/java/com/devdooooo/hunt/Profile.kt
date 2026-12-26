@@ -38,6 +38,7 @@ fun commonProfileItems(talkMin: Int) = listOf(
     profNum(Prefs::teleHpDrop, "HP 급감", 0..100, "%"),
     profSwitch(Prefs::attackTele, "공격 알림 텔레포트"),
     profNum(Prefs::attackQuietSec, "공격 알림 대기", 3..600, "초"),
+    profSwitch(Prefs::deathResume, "사망 후 사냥 재개"),
     profNum(Prefs::deathWaitMin, "사망 후 대기", 0..120, "분"),
     profSwitch(Prefs::rejoinOn, "다른 기기 접속 후 재접속"),
     profSwitch(Prefs::urgentResume, "비상 귀환 후 사냥 재개"),

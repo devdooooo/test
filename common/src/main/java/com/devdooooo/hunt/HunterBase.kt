@@ -1541,6 +1541,11 @@ abstract class HunterBase(protected val svc: TapService) {
         deaths++
         DLog.i("$msg (${deaths}번째)")
         if (deaths >= 3) { noteFail("$msg (${deaths}번째)"); svc.onHuntEnded("💀 이번 실행에서 3번 죽어서 멈췄어요. 사냥터·설정을 확인해 주세요", false); return false }
+        if (!p.deathResume) {
+            noteFail("$msg → 정지 (사망 후 사냥 재개 꺼짐)")
+            svc.onHuntEnded("💀 캐릭터가 죽어서 멈췄어요. 게임 화면을 확인해 주세요", false)
+            return false
+        }
         noteFail("$msg → 리스타트 후 ${p.deathWaitMin}분 대기 (${deaths}번째)")
         dying = true
         try {

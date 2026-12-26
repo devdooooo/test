@@ -149,6 +149,7 @@ abstract class PrefsBase(ctx: Context) {
     var bookmarkTaps: Int get() = i("bookmarkTaps", 1); set(v) = pi("bookmarkTaps", v)
     var restMaxMin: Int get() = i("restMaxMin", 15); set(v) = pi("restMaxMin", v)
     var buyGap: Int get() = i("buyGap", 1500); set(v) = pi("buyGap", v)
+    var deathResume: Boolean get() = b("deathResume", true); set(v) = pb("deathResume", v)
     /** 죽으면 리스타트 후 기다리는 분 */
     var deathWaitMin: Int get() = i("deathWaitMin", deathWaitDefault); set(v) = pi("deathWaitMin", v)
     var rejoinOn: Boolean get() = b("rejoinOn", false); set(v) = pb("rejoinOn", v)

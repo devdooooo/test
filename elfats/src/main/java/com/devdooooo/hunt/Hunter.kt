@@ -653,7 +653,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             Spot.values().filter { it.isAction }.joinToString(" ") { "${it.short}=${pr0.placeText(it)}" } +
             " · HP귀환${pr0.hpReturn} 화살귀환${pr0.arrowMin} 심연${pr0.huntAbyss} 디버프감지${if (pr0.debuffOn) "켬" else "끔"} 방식${pr0.debuffMode} 소울${pr0.soulOn} 힐${pr0.healOn} 어스${pr0.partyOn}" +
             " 시간귀환${if (pr0.loopOnNow) "${pr0.loopMinNow}분" else "끔"}" +
-            " 비상재개${if (pr0.urgentResume) "켬" else "끔"} 문제재개${if (pr0.troubleResume) "켬" else "끔"}" +
+            " 비상재개${if (pr0.urgentResume) "켬" else "끔"} 문제재개${if (pr0.troubleResume) "켬" else "끔"} 사망재개${if (pr0.deathResume) "켬" else "끔"}" +
             if (pr0.debugNow) " 디버그모드" else "")
         if (pr0.fieldNotice) {
             p.fieldNotice = false
