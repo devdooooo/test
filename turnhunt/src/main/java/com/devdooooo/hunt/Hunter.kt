@@ -1303,10 +1303,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 why = "오라클 목록에 '$dName'이 안 보여요"
                 closeWindows(); return@repeat
             }
+            val pcOnly = PcOnly(pcOnlyTops())
             svc.tap(opt.x, opt.y)
             var end = now() + 10_000
             var floorTaps = 0
             while (now() < end) {
+                if (pcOnly.isNew(pcOnlyTops())) stopPcOnly(dName)
                 if (find("ORA_FLOOR_ASK") != null) {
                     if (place.floor == 0) {
                         DLog.i("  '$dName' 다음에 예상하지 못한 층 선택 창"); DLog.shot("pc_floor_$name", force = true)
@@ -1330,9 +1332,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             DLog.i("  PC방 이동 후 ${read().text()} (시도 ${tries + 1})")
             val floorOpen = find("ORA_FLOOR_ASK") != null
             if (floorOpen || read().zone == Zone.SAFE || find("ORA_NPC") != null) {
+                // 이미 네 줄이 모두 같은 안내면 새 줄을 구별할 수 없음
+                val oracleOpen = !floorOpen && find("ORA_TITLE") != null
+                if (!floorOpen && !oracleOpen && PcOnly.atBottom(pcOnlyTops())) stopPcOnly(dName)
                 why = when {
                     floorOpen -> "층 선택 창에서 ${place.floor}층으로 이동하지 못했어요"
-                    find("ORA_TITLE") != null -> "'$dName'을 눌렀지만 오라클 창이 그대로예요"
+                    oracleOpen -> "'$dName'을 눌렀지만 오라클 창이 그대로예요"
                     else -> "'$dName'을 눌렀지만 이동하지 못했어요"
                 }
                 DLog.i("  PC방 이동 실패: $why"); DLog.shot("pc_stuck_$name")

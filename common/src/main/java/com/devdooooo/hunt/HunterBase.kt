@@ -1216,6 +1216,20 @@ abstract class HunterBase(protected val svc: TapService) {
     /** 이름이 보이는데 [target]이 아님 → 그 마을에서만 맞는 자리를 누르면 안 됨 */
     protected fun elsewhere(target: Place) = placeNow().let { it != null && it != target }
 
+    /** 채팅의 연노란 PC방 안내 줄 위쪽 y (기준 좌표) */
+    protected suspend fun pcOnlyTops(): List<Float> = withContext(Dispatchers.Default) {
+        Vision.findAll(svc, "PC_ONLY")
+            .filter { Vision.isYellow(it, min = 8) }
+            .map { Vision.toCanon(it.left, it.top).second }
+    }
+
+    protected suspend fun stopPcOnly(dName: String): Nothing {
+        val msg = "🚫 '${dName}'은 PC방 전용 콘텐츠라서 들어갈 수 없어 멈췄어요. PC방 혜택을 확인하거나 사냥터를 '일반 · 축순'으로 바꿔 주세요"
+        DLog.i(msg)
+        DLog.shot("pc_only", force = true)
+        throw Stop(msg, fatal = true)
+    }
+
     /** 화면에서 그림 찾기 (시험에서 바꿔 끼움) */
     internal var seeTpl: suspend (String) -> Hit? = { name -> withContext(Dispatchers.Default) { Vision.find(svc, name) } }
     protected suspend fun find(name: String): Hit? {

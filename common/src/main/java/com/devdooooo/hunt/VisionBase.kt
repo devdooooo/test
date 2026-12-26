@@ -97,6 +97,8 @@ abstract class VisionBase {
         put("ORA_FLOOR_ROW", Spec(DIALOG, 0.82))              // 층 줄의 '그림자 신전' (1층·2층 두 줄 다 맞음)
         put("ORA_FL1", Spec(DIALOG, 0.60))                    // 줄 끝 '1층' / '2층' — 서로 0.84 까지 맞으므로 같은 줄에서 둘을 비교만 함
         put("ORA_FL2", Spec(DIALOG, 0.60))
+        // 안내는 왼쪽(x 704)부터 시작. '이름: '이 붙는 사람 채팅은 다 들어오지 않게 폭을 좁힘
+        put("PC_ONLY", Spec(intArrayOf(690, 870, 992, 1078), 0.70))
         put("SHADOW_HDR", Spec(DIALOG, 0.72))                 // 일그러짐 대화의 흰 제목 '그림자 신전' (오라클 글자에서 잘라냄)
         // 리스타트 창 (죽었을 때, 살아서 게임 종료를 눌러도 같은 창). 예전 녹화 23개에서 최고 0.53, Restart·Quit·Cancel 서로 0.47 이하
         put("MENU_RESTART", Spec(GAME, 0.80, cut = Cuts.MENU))
@@ -1079,9 +1081,9 @@ abstract class VisionBase {
 
     /**
      * 글자가 노란색인지 (선택할 수 있는 대화 선택지 = 노랑, 못 고르는 줄 = 흰색).
-     * 밝은 글자 픽셀의 R-B 평균이 18 이상이면 노랑 (실측: 흰 글자 ≈0, 노란 글자 ≈38)
+     * 밝은 글자 픽셀의 R-B 평균이 [min] 이상이면 노랑 (실측: 흰 글자 ≈0, 노란 글자 ≈38)
      */
-    fun isYellow(h: Hit): Boolean {
+    fun isYellow(h: Hit, min: Int = 18): Boolean {
         synchronized(CaptureService.lock) {
             val b = CaptureService.bmp ?: return false
             var r = 0L; var bl = 0L; var n = 0
@@ -1099,7 +1101,7 @@ abstract class VisionBase {
                 y += 2
             }
             if (n < 20) return false
-            return (r - bl) / n >= 18
+            return (r - bl) / n >= min
         }
     }
 
