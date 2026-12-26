@@ -7,6 +7,7 @@ import type {
     Size
 } from "../core/ports.ts";
 import type { RunState } from "../core/guard.ts";
+import type { VideoSide } from "../core/video_selection.ts";
 import type { StreamStatus } from "../core/stream_watch.ts";
 import type { TestResult } from "../core/tabtest.ts";
 import type { ReadingReport } from "../core/reader.ts";
@@ -160,14 +161,26 @@ export const READER_PORT = "dudu-pc-reader-v1";
 
 export type PageCommand =
     | { action: "templates"; items: UserTemplates }
-    | { action: "begin"; session: number }
+    | {
+        action: "begin";
+        session: number;
+        video_side: VideoSide;
+        video_revision: number;
+    }
     | { action: "scene"; enabled: boolean }
     | SceneAsk
     | { action: "close" };
 
 export type PageEvent =
     | SceneEvent
-    | { action: "reading"; session: number; reading: ReadingReport | null }
+    | {
+        action: "reading";
+        session: number;
+        reading: ReadingReport | null;
+        video_revision: number;
+        video_identity: number;
+    }
+    | { action: "video_lost"; session: number; video_revision: number }
     | { action: "fallback"; session: number; cause: "canvas" | "solid" | "reader" };
 
 export interface Layout {
@@ -202,6 +215,9 @@ export interface PanelState {
     hunt_status: string;
     hunt_turns: number;
     video_reader: boolean;
+    video_count: number;
+    video_side: VideoSide;
+    video_message: string;
     focus_emulation: boolean;
     reason: string;
     stats: FrameStats;
@@ -217,6 +233,7 @@ export interface PanelState {
 
 export type PanelAction =
     | { action: "state" }
+    | { action: "video_side"; side: VideoSide }
     | { action: "disconnect" }
     | { action: "live"; settings: TurnSettings }
     | { action: "license"; op: "load" | "check" | "register"; key?: string }

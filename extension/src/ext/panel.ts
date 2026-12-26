@@ -33,6 +33,10 @@ function element<T extends HTMLElement>(id: string): T {
     return value as T;
 }
 
+const video_selector = element("video-selector");
+const video_left = element<HTMLButtonElement>("video-left");
+const video_right = element<HTMLButtonElement>("video-right");
+const video_message = element("video-message");
 const start_button = element<HTMLButtonElement>("start");
 const stop_button = element<HTMLButtonElement>("stop");
 const focus_button = element<HTMLButtonElement>("focus");
@@ -479,6 +483,34 @@ function refresh_buttons(): void {
 
     start_button.textContent = running ? "해제" : "연결";
 
+    const multiple = current?.capturing === true
+        && current.video_count >= 2;
+    const selection_disabled = !multiple || running
+        || current?.attached === true
+        || current?.testing === true
+        || current?.hunting === true
+        || current?.busy === true
+        || pending > 0;
+
+    video_selector.hidden = !multiple;
+
+    for (const [button, side] of [
+        [video_left, "left"],
+        [video_right, "right"]
+    ] as const) {
+        const selected = current?.video_side === side;
+
+        button.disabled = selection_disabled;
+        button.setAttribute("aria-pressed", String(selected));
+        button.classList.toggle("primary", selected);
+        button.title = running
+            ? "입력 연결을 해제한 뒤 화면을 바꿀 수 있어요."
+            : "";
+    }
+
+    video_message.textContent = current?.video_message ?? "";
+    video_message.hidden = !current?.capturing || !current.video_message;
+
     start_button.disabled = running
         ? current?.hunting === true || current?.busy === true || pending > 0
         : !current?.capturing || current.busy || pending > 0;
@@ -550,7 +582,8 @@ function render(state: PanelState): void {
     render_halt(state);
     update_halt_sound(state.halt);
 
-    if (previous?.session !== state.session || !state.capturing) {
+    if (previous?.session !== state.session || !state.capturing
+        || previous?.video_side !== state.video_side) {
         clear_preview();
     }
 
@@ -770,6 +803,14 @@ for (const key of KEYS.filter((item) => item.name !== "Escape")) {
     keys.append(button);
     key_buttons.set(key.name, button);
 }
+
+video_left.addEventListener("click", () => {
+    void request({ action: "video_side", side: "left" });
+});
+
+video_right.addEventListener("click", () => {
+    void request({ action: "video_side", side: "right" });
+});
 
 start_button.addEventListener("click", () => {
     if (current?.state === "running") {

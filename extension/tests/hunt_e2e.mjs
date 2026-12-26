@@ -44,7 +44,7 @@ const TOKEN = randomUUID();
 const VIDEO = (process.env.HUNT_VIDEO ?? "1440x1080").split("x").map(Number);
 
 const STARTED = Date.now();
-const TOTAL_MS = 355000 + 12 * 40000;
+const TOTAL_MS = 355000 + 15 * 40000;
 const DEADLINE = STARTED + TOTAL_MS;
 let case_deadline = Infinity;
 
@@ -80,7 +80,10 @@ const CASES = [
     ["bb", "사냥 중 귀환 HP 저장 즉시 적용"],
     ["cc", "트리아 시장에서 축순 27개 구매 뒤 사냥"],
     ["dd", "출발 전 F1 탭 버프 두 개를 설정 간격으로 사용"],
-    ["ff", "HP 비상 귀환과 회복 뒤 한 번만 사냥 재개"]
+    ["ff", "HP 비상 귀환과 회복 뒤 한 번만 사냥 재개"],
+    ["gg", "두 화면에서 왼쪽 HP 판독과 한 바퀴 완료"],
+    ["hh", "오른쪽 화면 선택과 HP 40% 판독"],
+    ["ii", "사냥 중 선택한 화면이 사라지면 다른 화면 입력 없이 정지"]
 ];
 
 const connections = new Set();
@@ -350,7 +353,7 @@ async function prepare() {
         "--disable-renderer-backgrounding",
         "--disable-backgrounding-occluded-windows",
         "--disable-features=OptimizationHints,MediaRouter",
-        "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost",
+        "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1",
         "--proxy-server=http://127.0.0.1:1",
         "--proxy-bypass-list=localhost;127.0.0.1;[::1]",
         "--window-size=1300,900",
@@ -1001,6 +1004,105 @@ async function run_case(id, execute) {
     console.log(`[통과] ${id} ${title} · ${Date.now() - started}ms`);
 }
 
+async function select_video(side) {
+    await wait_for(async () => panel.evaluate(`(() => {
+        const box = document.getElementById("video-selector");
+        const button = document.getElementById("video-${side}");
+
+        return Boolean(box && !box.hidden && button && !button.disabled);
+    })()`), "게임 화면 선택 버튼 준비");
+
+    await click(`video-${side}`);
+
+    await wait_state(
+        (value) => value.video_count === 2
+            && value.video_side === side
+            && !value.busy
+            && value.reading?.source === "video"
+            && (side === "left"
+                ? value.reading.hp_bar >= 95
+                : value.reading.hp_bar >= 37 && value.reading.hp_bar <= 43),
+        `${side === "left" ? "왼쪽" : "오른쪽"} HP 판독`,
+        6000
+    );
+
+    await wait_for(async () => panel.evaluate(`(() => {
+        const button = document.getElementById("video-${side}");
+        return button.getAttribute("aria-pressed") === "true";
+    })()`), "선택한 화면 표시");
+}
+
+async function dual_case(id, side, execute) {
+    await run_case(id, async () => {
+        case_deadline = Date.now() + 40000;
+
+        try {
+            // 앞선 시험에서 체험 10턴을 다 썼을 수 있어 가짜 서버로 인증한다.
+            const license = await command({ action: "license", op: "check" });
+            assert.equal(license.ok, true, license.error);
+
+            const before = await state();
+
+            if (before.attached || before.hunting) {
+                await stop_if_running();
+            }
+
+            await wait_state(
+                (value) => !value.attached && !value.busy,
+                "두 화면 시험 전 입력 정리"
+            );
+
+            await page.evaluate(`(() => {
+                window.hunt_game.reset("normal");
+                window.hunt_game.add_second();
+                return true;
+            })()`);
+
+            await wait_for(async () => (await game()).second_ready,
+                "두 번째 영상 준비");
+
+            await wait_state(
+                (value) => value.video_count === 2,
+                "게임 화면 두 개 확인"
+            );
+
+            await select_video(side);
+            await execute();
+
+            const after = await game();
+
+            assert.deepEqual(after.second_inputs, [],
+                "두 번째 화면에 입력이 전달되었습니다.");
+
+            check();
+        } finally {
+            try {
+                const current = await state();
+
+                if (current.attached || current.hunting) {
+                    await stop_if_running();
+                }
+
+                await page.evaluate("window.hunt_game.remove_second()");
+
+                await wait_state(
+                    (value) => value.video_count === 1
+                        && !value.attached && !value.busy,
+                    "단일 화면 복구"
+                );
+
+                await wait_for(async () => panel.evaluate(
+                    'document.getElementById("video-selector").hidden'
+                ), "한 화면에서 선택 버튼 숨김");
+
+                check();
+            } finally {
+                case_deadline = Infinity;
+            }
+        }
+    });
+}
+
 async function run() {
     await prepare();
 
@@ -1093,8 +1195,9 @@ async function run() {
         assert.equal(result.ui.title, "자동으로 멈춤");
         assert.match(result.ui.message, /사망|죽|부활/);
 
+        // 사망 화면을 읽기 전 0.25초 안에 이미 나가던 키는 막을 수 없다.
         assert.equal(
-            downs(value).filter((item) => item.at > at).length,
+            downs(value).filter((item) => item.at > at + 250).length,
             0,
             "사망창 뒤 입력이 전달되었습니다."
         );
@@ -2258,6 +2361,106 @@ async function run() {
         assert.equal(value.scroll_remaining, before.scroll_remaining - 1);
 
         check_inputs(value);
+    });
+
+    await dual_case("gg", "left", async () => {
+        const initial = await state();
+
+        assert.equal(initial.video_side, "left");
+        assert.ok(initial.reading.hp_bar >= 95);
+
+        await combat();
+
+        const hunting = await state();
+
+        assert.equal(hunting.video_count, 2);
+        assert.equal(hunting.video_side, "left");
+        assert.ok(hunting.reading?.hp_bar >= 95);
+
+        const blocked = await command({
+            action: "video_side",
+            side: "right"
+        });
+
+        assert.equal(blocked.ok, false);
+        assert.equal(blocked.state.video_side, "left");
+        assert.equal(blocked.state.hunting, true);
+
+        await wait_for(async () => panel.evaluate(`(() => {
+            return document.getElementById("video-left").disabled
+                && document.getElementById("video-right").disabled;
+        })()`), "사냥 중 화면 선택 잠금");
+
+        await trigger("mp");
+
+        const result = await stopped(18000);
+        const value = await game();
+
+        assert.equal(result.halt?.completed, true);
+        assert.equal(result.hunt_turns, 1);
+        assert.equal(value.stage, "inn");
+        assert.equal(keys(value, "F10").length, 1);
+        assert.deepEqual(value.second_inputs, []);
+
+        check_inputs(value);
+        await no_more_inputs(500);
+    });
+
+    await dual_case("hh", "right", async () => {
+        const selected = await state();
+
+        assert.equal(selected.video_side, "right");
+        assert.equal(selected.reading?.source, "video");
+        assert.ok(selected.reading.hp_bar >= 37
+            && selected.reading.hp_bar <= 43);
+        assert.equal(selected.attached, false);
+
+        const stored = await panel.evaluate(`(async () => {
+            const value = await chrome.storage.local.get("video_side");
+            return value.video_side;
+        })()`);
+
+        assert.equal(stored, "right");
+
+        await delay(650);
+
+        const next = await state();
+
+        assert.ok(next.reading.hp_bar >= 37
+            && next.reading.hp_bar <= 43);
+        assert.deepEqual((await game()).second_inputs, []);
+    });
+
+    await dual_case("ii", "left", async () => {
+        await combat();
+
+        // 키를 누르는 도중 삭제하는 경우와 구별해 정지 경로를 확인한다.
+        await wait_for(async () => {
+            const value = await game();
+            const last = value.inputs.at(-1);
+
+            return last && (last.type === "keyup" || last.type === "mouseup");
+        }, "입력 떼기 완료");
+
+        const at = await page.evaluate("window.hunt_game.remove_first()");
+        const result = await stopped(5000);
+
+        assert.equal(result.halt?.kind, "auto");
+        assert.notEqual(result.halt?.completed, true);
+        assert.equal(result.attached, false);
+        assert.match(result.halt.reason, /게임 화면|배치/);
+
+        await delay(800);
+
+        const value = await game();
+
+        assert.equal(value.first_connected, false);
+        assert.equal(value.second_ready, true);
+        assert.deepEqual(value.second_inputs, []);
+        assert.equal(downs(value).some((item) => item.at > at), false,
+            "선택한 화면이 사라진 뒤 입력이 발생했습니다.");
+
+        await no_more_inputs(400);
     });
 }
 

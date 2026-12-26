@@ -20,10 +20,12 @@ import { copy_templates, valid_templates } from "../core/user_templates.ts";
 import type { UserTemplates, UserTemplateName } from "../core/eyes.ts";
 import { SceneWorker } from "./scene_worker.ts";
 import type { PageCommand, PageEvent } from "./protocol.ts";
+import { create_video_selector } from "./video_world.ts";
+import type { VideoSelector, VideoWorld } from "./video_world.ts";
 
 const SOLID_LIMIT_MS = 5000;
 
-interface ReaderWorld {
+interface ReaderWorld extends VideoWorld {
     dudu_page_reader_close?: () => void;
 }
 
@@ -53,6 +55,10 @@ function install(): void {
     let timer: number | null = null;
     let callback: number | null = null;
     let video: HTMLVideoElement | null = null;
+    let selector: VideoSelector | null = null;
+    let last_revision = -1;
+    let last_identity = -1;
+    let reported_loss = -1;
     let reader: ScreenReader | null = null;
     let scene: SceneWorker | null = null;
     let templates: UserTemplates = {};
@@ -146,6 +152,29 @@ function install(): void {
         }
     }
 
+    function report_loss(): void {
+        if (!selector || reported_loss === selector.revision) {
+            return;
+        }
+
+        reported_loss = selector.revision;
+        send({
+            action: "video_lost",
+            session,
+            video_revision: selector.revision
+        });
+    }
+
+    function send_reading(reading: ReadingReport | null): void {
+        send({
+            action: "reading",
+            session,
+            reading,
+            video_revision: last_revision,
+            video_identity: last_identity
+        });
+    }
+
     function fallback(cause: "canvas" | "solid" | "reader"): void {
         send({ action: "fallback", session, cause });
         close();
@@ -162,7 +191,7 @@ function install(): void {
 
         if (now - last_sent >= 500) {
             last_sent = now;
-            send({ action: "reading", session, reading: null });
+            send_reading(null);
         }
     }
 
@@ -182,6 +211,21 @@ function install(): void {
             if (scene && session && next === video
                 && location.origin === "https://purpleon.plaync.com"
                 && /^\/webplay\/linclassic\/?$/.test(location.pathname)) {
+                const target = selector?.read();
+
+                if (target?.lost) {
+                    scene.reset();
+                    report_loss();
+                    return;
+                }
+
+                // 200ms 판독 주기 사이에 배치가 바뀐 경우도 확인한다.
+                if (target?.video !== next
+                    || target.identity !== last_identity) {
+                    scene.reset();
+                    return;
+                }
+
                 scene.frame(next);
             }
         }
@@ -218,7 +262,7 @@ function install(): void {
             warning: ""
         };
 
-        send({ action: "reading", session, reading });
+        send_reading(reading);
     }
 
     function tick(): void {
@@ -245,8 +289,38 @@ function install(): void {
 
         last_time = now;
 
-        const videos = document.querySelectorAll("video");
-        const current = videos.length === 1 ? videos[0] : undefined;
+        if (!selector || world.dudu_video_selector !== selector) {
+            close();
+            return;
+        }
+
+        const target = selector.read();
+        const current = target.video;
+
+        // 연결과 해제로 번호만 바뀌면 같은 영상이므로 판독을 이어 간다.
+        if (last_revision !== selector.revision) {
+            last_revision = selector.revision;
+            last_key = "";
+            last_sent = -Infinity;
+        }
+
+        if (last_identity !== target.identity) {
+            unwatch();
+            last_identity = target.identity;
+            manager = new ReadingManager();
+            durations.length = 0;
+            has_reading = false;
+            picture_seen = false;
+            solid_since = null;
+            last_key = "";
+            last_sent = -Infinity;
+            size_key = "";
+        }
+
+        if (target.lost) {
+            report_loss();
+        }
+
         const text = (document.body?.innerText ?? "").replace(/\s+/g, "");
 
         // 다른 기기 안내는 실제 퍼플온 문구 확인이 필요하다.
@@ -472,8 +546,29 @@ function install(): void {
             return;
         }
 
+        if ((message.video_side !== "left" && message.video_side !== "right")
+            || !Number.isSafeInteger(message.video_revision)
+            || message.video_revision < 0) {
+            close();
+            return;
+        }
+
         window.clearTimeout(handshake);
         session = message.session;
+
+        // 같은 확장의 최상위 프레임 격리 세계에서만 요소를 공유한다.
+        // 탭 판독으로 전환해도 입력 검사를 위해 선택기는 남겨 둔다.
+        const previous = world.dudu_video_selector;
+
+        selector = previous?.session === session
+            ? previous
+            : create_video_selector(
+                session,
+                message.video_side,
+                message.video_revision
+            );
+
+        world.dudu_video_selector = selector;
 
         try {
             reader = new ScreenReader({ pixel, place, slot, net });

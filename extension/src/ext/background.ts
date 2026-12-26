@@ -39,6 +39,8 @@ import {
     READER_PORT
 } from "./protocol.ts";
 import { valid_video_report } from "./reading_validation.ts";
+import type { VideoSide } from "../core/video_selection.ts";
+import type { VideoWorld } from "./video_world.ts";
 import { HuntRunner } from "./hunt_runner.ts";
 import {
     license,
@@ -82,6 +84,27 @@ const DEBUGGER_TIMEOUT_MS = 700;
 const EMERGENCY_MESSAGE = "단축키로 긴급 정지했습니다.";
 const BUTTON_STOP_MESSAGE = "버튼으로 긴급 정지했습니다.";
 const PAGE_TIMEOUT_MESSAGE = "게임 페이지가 3초 이상 응답하지 않아 멈췄습니다.";
+
+const VIDEO_LOST = "선택한 게임 화면이 사라지거나 배치가 바뀌어 멈췄어요.";
+const VIDEO_MISSING = "게임 화면을 찾지 못했어요.";
+const VIDEO_FOCUS_LOST = "선택한 게임 화면의 초점을 잃어 멈췄어요.";
+
+let video_side: VideoSide = "left";
+let video_count = 0;
+let video_identity = 0;
+let video_revision = 0;
+let video_locked = false;
+let video_multiple = false;
+let video_message = "";
+let focus_ready = false;
+let changing_video = false;
+
+interface VideoSnapshot extends GameSnapshot {
+    video_count: number;
+    video_identity: number;
+    video_lost: boolean;
+    selector_ready: boolean;
+}
 
 let inspect_sequence = 0;
 let applied_inspection = 0;
@@ -302,6 +325,16 @@ chrome.runtime.onConnect.addListener((port) => {
             return;
         }
 
+        if (event.action === "video_lost") {
+            if (video_locked && event.video_revision === video_revision
+                && !stopping) {
+                video_message = VIDEO_LOST;
+                void stop(VIDEO_LOST, true);
+            }
+
+            return;
+        }
+
         if (event.action === "look" || event.action === "answer") {
             if (reader_mode === "video") {
                 hunt?.receive(event);
@@ -327,7 +360,9 @@ chrome.runtime.onConnect.addListener((port) => {
             return;
         }
 
-        if (event.action !== "reading") {
+        if (event.action !== "reading"
+            || event.video_revision !== video_revision
+            || event.video_identity !== video_identity) {
             return;
         }
 
@@ -372,7 +407,12 @@ chrome.runtime.onConnect.addListener((port) => {
     });
 
     try {
-        port.postMessage({ action: "begin", session: id });
+        port.postMessage({
+            action: "begin",
+            session: id,
+            video_side,
+            video_revision
+        });
         void send_images().catch(() => log("등록 그림을 화면 읽기에 넘기지 못했습니다."));
     } catch {
         use_tab_reader(id, revision,
@@ -467,12 +507,16 @@ function panel_state(): PanelState {
         halt: halt ? { ...halt } : null,
         capturing,
         attached: attached_id !== null,
-        busy: busy || hunt !== null || checking_hunt || applying_profile,
+        busy: busy || hunt !== null || checking_hunt || applying_profile
+            || changing_video || stopping !== null,
         testing,
         hunting: hunt !== null,
         hunt_status,
         hunt_turns,
         video_reader: reader_mode === "video" && page_port !== null,
+        video_count,
+        video_side,
+        video_message,
         focus_emulation,
         reason,
         stats: { ...stats },
@@ -606,14 +650,26 @@ async function open_panel(): Promise<void> {
     return open_panel_task;
 }
 
-function inspect_page(ratio?: Point): GameSnapshot {
+function inspect_page(
+    session_id: number,
+    revision: number,
+    side: VideoSide,
+    locked: boolean,
+    expected: number,
+    ratio: Point | null
+): VideoSnapshot {
     const viewport = {
         width: window.innerWidth,
         height: window.innerHeight
     };
 
-    const videos = document.querySelectorAll("video");
-    const video = videos.length === 1 ? videos[0] : undefined;
+    const world = globalThis as typeof globalThis & VideoWorld;
+    const selector = world.dudu_video_selector;
+    const target = selector?.session === session_id
+        ? selector.configure(revision, side, locked, expected)
+        : null;
+
+    const video = target?.video;
     const text = (document.body?.innerText ?? "").replace(/\s+/g, "");
 
     // 다른 기기 안내는 실제 퍼플온 문구 확인이 필요하다.
@@ -621,7 +677,11 @@ function inspect_page(ratio?: Point): GameSnapshot {
     const disconnected = other_device
         || text.includes("스트리밍연결이끊어졌습니다");
 
-    const base: GameSnapshot = {
+    const base: VideoSnapshot = {
+        video_count: target?.count ?? 0,
+        video_identity: target?.identity ?? 0,
+        video_lost: target?.lost === true || (locked && !target),
+        selector_ready: target !== null,
         video: null,
         source: { width: 0, height: 0 },
         viewport,
@@ -813,10 +873,20 @@ const game_port: GamePort = {
             throw new InputBlocked("먼저 퍼플온 화면을 받아 주세요.");
         }
 
+        const revision = video_revision;
+
         const request = chrome.scripting.executeScript({
             target: { tabId: id, frameIds: [0] },
+            world: "ISOLATED",
             func: inspect_page,
-            args: point ? [point] : []
+            args: [
+                current_session,
+                revision,
+                video_side,
+                video_locked,
+                video_identity,
+                point ?? null
+            ]
         });
 
         const results = await with_timeout(
@@ -843,6 +913,7 @@ const game_port: GamePort = {
 
         if (!value
             || current_session !== session
+            || revision !== video_revision
             || id !== target_id
             || !capturing
             || sequence <= applied_inspection) {
@@ -850,7 +921,44 @@ const game_port: GamePort = {
         }
 
         applied_inspection = sequence;
+
+        if (video_identity !== value.video_identity) {
+            reading = null;
+            reading_history.length = 0;
+
+            // 화면이 없어진 동안은 멈춤 시간을 계속 센다.
+            if (value.video) {
+                stream_watch.reset();
+                source_stalled = false;
+                capture_recovery_at = 0;
+            }
+        }
+
+        video_identity = value.video_identity;
+        video_count = value.video_count;
         snapshot = value;
+
+        if (value.disconnected) {
+            video_message = disconnect_message(value);
+        } else if (value.video_lost) {
+            video_message = VIDEO_LOST;
+        } else if (value.selector_ready && !value.video) {
+            video_message = VIDEO_MISSING;
+        } else {
+            video_message = "";
+        }
+
+        if (video_locked && value.video_lost && !stopping) {
+            reading = null;
+            void stop(VIDEO_LOST, true);
+            throw new InputBlocked(VIDEO_LOST);
+        }
+
+        if (video_locked && video_multiple && focus_ready
+            && !value.disconnected && !value.video_focused && !stopping) {
+            void stop(VIDEO_FOCUS_LOST, true);
+            throw new InputBlocked(VIDEO_FOCUS_LOST);
+        }
 
         const now = Date.now();
         stream_watch.observe(value.video_frames ?? null, now);
@@ -939,6 +1047,80 @@ async function cdp(
     }
 
     const hunting = hunt !== null;
+
+    // 두 화면에서는 전송 직전에 대상과 좌표를 검사한다.
+    // 떼기까지 막으면 키가 눌린 채 남으므로 떼기는 언제나 보낸다.
+    if (video_multiple && method.startsWith("Input.")
+        && params.type !== "keyUp" && params.type !== "mouseReleased") {
+        const revision = video_revision;
+        const session_id = session;
+        const is_key = method === "Input.dispatchKeyEvent";
+        const x = typeof params.x === "number" ? params.x : null;
+        const y = typeof params.y === "number" ? params.y : null;
+
+        const result = await with_timeout(
+            chrome.scripting.executeScript({
+                target: { tabId: id, frameIds: [0] },
+                world: "ISOLATED",
+                func: (
+                    expected_session: number,
+                    expected_revision: number,
+                    expected_identity: number,
+                    key: boolean,
+                    require_focus: boolean,
+                    point_x: number | null,
+                    point_y: number | null
+                ) => {
+                    const world = globalThis as typeof globalThis & VideoWorld;
+                    const selector = world.dudu_video_selector;
+
+                    if (!selector || selector.session !== expected_session
+                        || selector.revision !== expected_revision) {
+                        return false;
+                    }
+
+                    const target = selector.read();
+                    const video = target.video;
+                    const text = (document.body?.innerText ?? "").replace(/\s+/g, "");
+
+                    if (!video || target.lost
+                        || target.identity !== expected_identity
+                        || target.count < 2
+                        || text.includes("스트리밍연결이끊어졌습니다")
+                        || text.includes("다른기기에서퍼플온을이용하고있습니다")
+                        || ((key || require_focus)
+                            && document.activeElement !== video)) {
+                        return false;
+                    }
+
+                    return key || (point_x !== null && point_y !== null
+                        && document.elementFromPoint(point_x, point_y) === video);
+                },
+                args: [
+                    session_id,
+                    revision,
+                    video_identity,
+                    is_key,
+                    focus_ready,
+                    x,
+                    y
+                ]
+            }),
+            clock,
+            DEBUGGER_TIMEOUT_MS,
+            "게임 화면 확인 시간이 지났습니다."
+        );
+
+        if (result[0]?.result !== true || revision !== video_revision
+            || session_id !== session || attached_id !== id
+            || !video_locked || guard.state !== "running") {
+            if (!stopping && guard.state === "running") {
+                void stop(VIDEO_LOST, true);
+            }
+
+            throw new InputBlocked(VIDEO_LOST);
+        }
+    }
 
     await chrome.debugger.sendCommand({ tabId: id }, method, params);
 
@@ -1127,6 +1309,18 @@ async function stop(
         }
 
         focus_emulation = false;
+        focus_ready = false;
+        video_multiple = false;
+
+        // 떼기와 디버거 해제가 끝난 뒤에만 다른 영상을 허용한다.
+        if (video_locked) {
+            video_locked = false;
+            video_revision++;
+            reading = null;
+            reading_history.length = 0;
+            applied_inspection = inspect_sequence;
+        }
+
         input = new SafeInput(guard, input_port, clock);
 
         if (close_capture) {
@@ -1150,6 +1344,13 @@ async function close_screen(): Promise<void> {
     capturing = false;
     target_id = null;
     snapshot = null;
+    video_count = 0;
+    video_identity = 0;
+    video_message = "";
+    video_locked = false;
+    video_multiple = false;
+    focus_ready = false;
+    video_revision++;
     reading = null;
     source_stalled = false;
     capture_recovery_at = 0;
@@ -1232,14 +1433,27 @@ async function move_focus(token: number): Promise<void> {
     await inspect_for_input(token, "key");
 }
 
-function focus_video(): boolean {
+function focus_video(session_id: number, revision: number): boolean {
     if (location.origin !== "https://purpleon.plaync.com"
         || !/^\/webplay\/linclassic\/?$/.test(location.pathname)) {
         return false;
     }
 
-    const videos = document.querySelectorAll("video");
-    const video = videos.length === 1 ? videos[0] : undefined;
+    const world = globalThis as typeof globalThis & VideoWorld;
+    const selector = world.dudu_video_selector;
+
+    if (!selector || selector.session !== session_id
+        || selector.revision !== revision) {
+        return false;
+    }
+
+    const target = selector.read();
+    const video = target.video;
+
+    // 여러 화면은 스크립트 초점만으로 활성 화면을 판단하지 않는다.
+    if (target.count !== 1 || target.lost) {
+        return false;
+    }
 
     if (!video || video.readyState < 2 || !video.isConnected
         || video.videoWidth <= 0 || video.videoHeight <= 0) {
@@ -1334,6 +1548,8 @@ async function start(emulate: boolean): Promise<void> {
     }
 
     const value = await inspect_start();
+    const selected_identity = video_identity;
+    const selected_count = video_count;
     await screen_port.stats();
     assert_starting();
 
@@ -1359,7 +1575,38 @@ async function start(emulate: boolean): Promise<void> {
         throw new InputBlocked(BLOCK.cancelled);
     }
 
-    await chrome.storage.session.set({ debugger_tab: id });
+    if (selected_identity !== video_identity
+        || selected_count !== video_count
+        || !selected_identity || selected_count < 1) {
+        throw new InputBlocked("게임 화면이 바뀌었어요. 다시 연결해 주세요.");
+    }
+
+    // 디버거 연결을 기다리는 동안에도 읽는 요소를 바꾸지 않는다.
+    video_locked = true;
+    video_multiple = selected_count >= 2;
+    focus_ready = false;
+    video_revision++;
+    applied_inspection = inspect_sequence;
+
+    try {
+        const pinned = await game_port.inspect();
+        assert_starting();
+
+        if (!pinned.video || pinned.disconnected
+            || selected_identity !== video_identity
+            || selected_count !== video_count) {
+            throw new InputBlocked(VIDEO_LOST);
+        }
+
+        await chrome.storage.session.set({ debugger_tab: id });
+    } catch (error) {
+        if (op === operation && current_session === session) {
+            await stop(error instanceof InputBlocked
+                ? error.message : VIDEO_LOST);
+        }
+
+        throw error;
+    }
 
     if (op !== operation || current_session !== session) {
         await chrome.storage.session.remove("debugger_tab");
@@ -1370,7 +1617,14 @@ async function start(emulate: boolean): Promise<void> {
         await chrome.debugger.attach({ tabId: id }, "1.3");
     } catch {
         await chrome.storage.session.remove("debugger_tab");
-        throw new InputBlocked("입력 연결 실패. 개발자 도구나 다른 디버거를 확인해 주세요.");
+
+        const message = "입력 연결 실패. 개발자 도구나 다른 디버거를 확인해 주세요.";
+
+        if (op === operation && current_session === session) {
+            await stop(message);
+        }
+
+        throw new InputBlocked(message);
     }
 
     if (op !== operation || current_session !== session || !capturing) {
@@ -1396,13 +1650,14 @@ async function start(emulate: boolean): Promise<void> {
 
         let focused = value.video_focused;
 
-        if (!focused) {
+        if (!focused && !video_multiple) {
             try {
                 const results = await with_timeout(
                     chrome.scripting.executeScript({
                         target: { tabId: id, frameIds: [0] },
                         world: "ISOLATED",
-                        func: focus_video
+                        func: focus_video,
+                        args: [current_session, video_revision]
                     }),
                     clock,
                     STOP_MS,
@@ -1446,9 +1701,20 @@ async function start(emulate: boolean): Promise<void> {
         }
 
         focus_emulation = emulate;
-        guard.start();
+        const token = guard.start();
+
+        if (video_multiple) {
+            // 기존 초점이 있어도 실제 클릭으로 활성 화면을 지정한다.
+            await move_focus(token);
+            assert_starting();
+            guard.assert_current(token);
+            focus_ready = true;
+            reason = "";
+        } else {
+            reason = focused && checked.video_focused ? "" : BLOCK.focus;
+        }
+
         halt = null;
-        reason = focused && checked.video_focused ? "" : BLOCK.focus;
         log("입력 시험에 연결했습니다.");
 
         if (reader_mode === "off") {
@@ -1552,12 +1818,26 @@ async function restore_hunt_focus(token: number): Promise<boolean> {
         return false;
     }
 
+    if (video_multiple) {
+        try {
+            await inspect_for_input(token, "key");
+            return true;
+        } catch {
+            if (guard.current(token)) {
+                void stop(VIDEO_FOCUS_LOST, true);
+            }
+
+            return false;
+        }
+    }
+
     try {
         const result = await with_timeout(
             chrome.scripting.executeScript({
                 target: { tabId: id, frameIds: [0] },
                 world: "ISOLATED",
-                func: focus_video
+                func: focus_video,
+                args: [session, video_revision]
             }),
             clock,
             DEBUGGER_TIMEOUT_MS,
@@ -1958,8 +2238,68 @@ async function handle_panel(action: PanelAction): Promise<SlotBook | void> {
         throw new InputBlocked("입력 시험이 끝난 뒤 시작해 주세요.");
     }
 
-    if (busy || stopping || launching || checking_hunt || applying_profile) {
+    if (busy || stopping || launching || checking_hunt || applying_profile
+        || changing_video) {
         throw new InputBlocked("앞선 작업이 끝날 때까지 기다려 주세요.");
+    }
+
+    if (action.action === "video_side") {
+        if (action.side !== "left" && action.side !== "right") {
+            throw new InputBlocked("게임 화면 선택을 확인해 주세요.");
+        }
+
+        if (!capturing || video_count < 2) {
+            throw new InputBlocked("게임 화면이 두 개 이상일 때 고를 수 있어요.");
+        }
+
+        if (attached_id !== null || video_locked || testing
+            || slot_scan || image_crop || guard.state === "running") {
+            throw new InputBlocked("입력 연결을 해제한 뒤 화면을 바꿔 주세요.");
+        }
+
+        if (action.side === video_side) {
+            return;
+        }
+
+        const id = session;
+        const op = operation;
+        changing_video = true;
+
+        try {
+            await chrome.storage.local.set({ video_side: action.side });
+
+            if (id !== session || op !== operation || !capturing
+                || video_locked || attached_id !== null) {
+                throw new InputBlocked(BLOCK.cancelled);
+            }
+
+            video_side = action.side;
+            video_revision++;
+            applied_inspection = inspect_sequence;
+            reading = null;
+            reading_history.length = 0;
+            snapshot = null;
+            stream_watch.reset();
+            source_stalled = false;
+            capture_recovery_at = 0;
+
+            const selected = await game_port.inspect();
+
+            if (selected.video && video_count >= 2) {
+                video_message = "";
+                reason = video_side === "left"
+                    ? "왼쪽 게임 화면을 선택했어요."
+                    : "오른쪽 게임 화면을 선택했어요.";
+            } else {
+                video_message = VIDEO_MISSING;
+            }
+
+            last_monitor_at = 0;
+        } finally {
+            changing_video = false;
+        }
+
+        return;
     }
 
     if (action.action === "hunt") {
@@ -2081,7 +2421,7 @@ async function handle_panel(action: PanelAction): Promise<SlotBook | void> {
 }
 
 async function monitor(): Promise<void> {
-    if (!capturing || monitor_busy) {
+    if (!capturing || monitor_busy || changing_video) {
         return;
     }
 
@@ -2124,7 +2464,10 @@ async function monitor(): Promise<void> {
             ) ?? "";
         }
     } catch (error) {
-        if (error instanceof InputBlocked && error.message === BLOCK.cancelled) {
+        // 선택한 화면을 잃은 경우는 inspect에서 이미 멈췄다. 화면 받기는 끊지 않는다.
+        if (error instanceof InputBlocked && (error.message === BLOCK.cancelled
+            || error.message === VIDEO_LOST
+            || error.message === VIDEO_FOCUS_LOST)) {
             return;
         }
 
@@ -2196,6 +2539,13 @@ async function activate(
 
         target_id = tab.id;
         capturing = true;
+        video_revision++;
+        video_identity = 0;
+        video_count = 0;
+        video_message = "";
+        video_locked = false;
+        video_multiple = false;
+        focus_ready = false;
         stats = empty_stats();
         snapshot = null;
         stream_watch.reset();
@@ -2253,8 +2603,11 @@ async function recover(): Promise<void> {
 
     const stored = await chrome.storage.local.get([
         "last_stats",
-        "last_result"
+        "last_result",
+        "video_side"
     ]);
+
+    video_side = stored.video_side === "right" ? "right" : "left";
 
     if (stored.last_stats) {
         stats = stored.last_stats as FrameStats;

@@ -31,6 +31,16 @@
                 <button id="hunt-start" type="button" class="primary" disabled>▶ 사냥 시작</button>
                 <button id="stop" class="stop" type="button">긴급 정지</button>
             </div>
+            <div id="video-selector" hidden>
+                <div class="row" role="group" aria-label="게임 화면">
+                    <span>게임 화면</span>
+                    <button id="video-left" type="button"
+                        aria-pressed="true" disabled>왼쪽</button>
+                    <button id="video-right" type="button"
+                        aria-pressed="false" disabled>오른쪽</button>
+                </div>
+            </div>
+            <p id="video-message" class="hint" role="status" hidden></p>
             <div class="strip-line">
                 <p id="hunt-status" role="status">대기</p>
                 <strong id="vitals">HP — · MP —</strong>

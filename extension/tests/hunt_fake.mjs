@@ -221,6 +221,11 @@ function install_game(templates, token, size) {
 
     let state;
     let draw_count = 0;
+    let second_video = null;
+    let second_canvas = null;
+    let second_context = null;
+    let second_inputs = [];
+    let second_stream = null;
 
     function fill(x, y, width, height, color) {
         context.fillStyle = color;
@@ -342,8 +347,122 @@ function install_game(templates, token, size) {
         return {
             ...state,
             draw_count,
-            frames: video.getVideoPlaybackQuality().totalVideoFrames
+            frames: video.getVideoPlaybackQuality().totalVideoFrames,
+            second_inputs: [...second_inputs],
+            second_ready: Boolean(second_video
+                && second_video.readyState >= 2
+                && second_video.videoWidth === size[0]
+                && second_video.videoHeight === size[1]),
+            first_connected: video.isConnected
         };
+    }
+
+    function draw_second() {
+        if (!second_context) {
+            return;
+        }
+
+        const drawing = second_context;
+
+        drawing.save();
+        drawing.setTransform(size[0] / 1440, 0, 0, size[1] / 1080, 0, 0);
+        drawing.drawImage(canvas, 0, 0);
+
+        // 왼쪽의 HP 100%와 구별되는 오른쪽 HP 40%를 그린다.
+        drawing.fillStyle = "#131313";
+        drawing.fillRect(310, 870, 322, 20);
+        drawing.fillStyle = "#bc292c";
+        drawing.fillRect(315, 873, Math.round(312 * 0.4), 12);
+        drawing.fillStyle = "#181818";
+        drawing.fillRect(418, 891, 205, 30);
+        drawing.fillStyle = "#ffffff";
+        drawing.font = "bold 16px monospace";
+        drawing.fillText("400/1000", 430, 910);
+        drawing.restore();
+    }
+
+    function add_second() {
+        if (second_video) {
+            return;
+        }
+
+        second_inputs = [];
+        second_video = document.createElement("video");
+        second_video.tabIndex = 0;
+        second_video.muted = true;
+        second_video.autoplay = true;
+        second_video.playsInline = true;
+
+        video.style.width = "600px";
+        video.style.height = "450px";
+        second_video.style.position = "absolute";
+        second_video.style.left = "610px";
+        second_video.style.top = "0";
+        second_video.style.width = "600px";
+        second_video.style.height = "450px";
+
+        document.getElementById("activity").style.pointerEvents = "none";
+        document.body.append(second_video);
+
+        for (const type of [
+            "keydown", "keyup", "keypress",
+            "pointerdown", "pointerup", "pointermove",
+            "mousedown", "mouseup", "mousemove",
+            "click", "dblclick", "wheel", "contextmenu"
+        ]) {
+            second_video.addEventListener(type, (event) => {
+                second_inputs.push({
+                    type: event.type,
+                    code: event.code ?? "",
+                    trusted: event.isTrusted,
+                    at: Date.now()
+                });
+            }, true);
+        }
+
+        second_canvas = document.createElement("canvas");
+        second_canvas.width = size[0];
+        second_canvas.height = size[1];
+
+        second_context = second_canvas.getContext("2d", { alpha: false });
+        second_context.imageSmoothingQuality = "high";
+        draw_second();
+
+        second_stream = second_canvas.captureStream(30);
+        second_video.srcObject = second_stream;
+        second_video.play().catch(() => undefined);
+    }
+
+    function remove_first() {
+        if (!second_video || !video.isConnected) {
+            throw new Error("두 화면 준비가 필요합니다.");
+        }
+
+        video.remove();
+        return Date.now();
+    }
+
+    function remove_second() {
+        if (second_stream) {
+            for (const track of second_stream.getTracks()) {
+                track.stop();
+            }
+        }
+
+        second_video?.remove();
+        second_video = null;
+        second_stream = null;
+        second_canvas = null;
+        second_context = null;
+
+        if (!video.isConnected) {
+            document.body.prepend(video);
+            video.play().catch(() => undefined);
+        }
+
+        video.style.removeProperty("width");
+        video.style.removeProperty("height");
+        document.getElementById("activity").style.removeProperty("pointer-events");
     }
 
     function trigger(mode) {
@@ -1716,7 +1835,14 @@ function install_game(templates, token, size) {
     });
 
     window.test_token = token;
-    window.hunt_game = { reset, snapshot, trigger };
+    window.hunt_game = {
+        reset,
+        snapshot,
+        trigger,
+        add_second,
+        remove_first,
+        remove_second
+    };
 
     reset("normal");
 
@@ -1738,6 +1864,10 @@ function install_game(templates, token, size) {
 
         if (small) {
             output_context.drawImage(canvas, 0, 0, size[0], size[1]);
+        }
+
+        if (second_video) {
+            draw_second();
         }
     }, 33);
 }
