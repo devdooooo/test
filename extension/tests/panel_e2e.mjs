@@ -436,11 +436,15 @@ async function run() {
 
     assert.equal(await panel.evaluate(
         `document.querySelectorAll("#hunt-fields > .card").length`
-    ), 10);
+    ), 11);
 
     assert.equal(await panel.evaluate(`document.querySelector("#hunt-turns").checkVisibility()
-        && document.querySelector("#hunt-turns").getBoundingClientRect().top
-            < document.querySelector("#hunt-fields > .card").getBoundingClientRect().top`), true);
+        && document.querySelector("#hunt-turns").closest(".card")
+            === document.querySelector("#hunt-fields > .card")`), true);
+    assert.equal(await panel.evaluate('document.querySelector("#hunt-turns").value'), "0");
+    await fold("목표 턴", false);
+    assert.equal(await panel.evaluate('document.querySelector("#hunt-turns").checkVisibility()'), false);
+    await fold("목표 턴", true);
     await set_input("#hunt-turns", 3);
     await wait_setting("turns", 3);
     await set_input("#hunt-turns", 0);

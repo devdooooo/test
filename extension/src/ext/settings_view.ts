@@ -255,7 +255,9 @@ export function install_settings_view(
         draws.push((s) => render(s[key] ? 1 : 0));
     }
 
-    num(fields, "turns", "목표 턴 (0 = 무제한)");
+    const turns = fold("목표 턴", (s) =>
+        s.turns === 0 ? "무제한" : `${s.turns}턴 후 종료`, true);
+    num(turns, "turns", "반복 횟수 (0 = 무제한)");
 
     const areas = ["일반 · 축순", "PC방 · 오라클"];
     const place_card = fold("사냥터", (s) => {
