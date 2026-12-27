@@ -22,7 +22,7 @@ export function bookmark_top(image: Raster): Point | null {
             }
             return false;
         };
-        if (cap(34) && cap(554)) return { x: x - 3, y: 75 };
+        if (cap(34) && cap(554)) return { x: x - 3, y: 84 };
     }
     return null;
 }

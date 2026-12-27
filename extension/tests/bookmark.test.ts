@@ -15,7 +15,7 @@ test("기억 목록 위쪽을 찾고 일반 대화창과 빈 화면에는 클릭
     assert.equal(bookmark_top(image), null);
     draw(439, 48, 14, 8);
     draw(439, 574, 14, 8);
-    assert.deepEqual(bookmark_top(image), { x: 443, y: 75 });
+    assert.deepEqual(bookmark_top(image), { x: 443, y: 84 });
     draw(446, 570, 5, 75);
     assert.equal(bookmark_top(image), null);
 });

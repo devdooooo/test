@@ -674,7 +674,7 @@ export class RemoteEyes implements Eyes {
             (id) => ({ action: "ask", id, kind: "bookmark_top" }),
             (value) => {
                 if (value === null) return null;
-                if (!point(value) || !integer(value.x, 421, 461) || value.y !== 75) throw invalid();
+                if (!point(value) || !integer(value.x, 421, 461) || value.y !== 84) throw invalid();
                 return value;
             },
             timeout

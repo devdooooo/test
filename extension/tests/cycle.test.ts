@@ -222,7 +222,7 @@ class FakeGame implements Eyes, Hands {
     }
 
     async bookmark_top(): Promise<Point | null> {
-        return this.dialog === "bookmark" ? { x: 443, y: 75 } : null;
+        return this.dialog === "bookmark" ? { x: 443, y: 84 } : null;
     }
 
     async find(name: ImageName): Promise<Hit[]> {
@@ -431,7 +431,7 @@ test("정상 한 바퀴는 마지막 MP 회복과 지능 세트 복귀까지 마
         "Escape",
         "Escape",
         "F6",
-        "클릭(443,75)×1",
+        "클릭(443,84)×1",
         "클릭(100,100)×2",
         "클릭(200,150)×1",
         "클릭(300,200)×1",

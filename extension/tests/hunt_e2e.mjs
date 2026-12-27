@@ -826,7 +826,7 @@ async function combat() {
     );
 
     assert.deepEqual(clicks.map(item => item.count), [1, 1, 2]);
-    assert.ok(Math.abs(clicks[0].x - 443) < 8 && Math.abs(clicks[0].y - 75) < 8);
+    assert.ok(Math.abs(clicks[0].x - 443) < 8 && Math.abs(clicks[0].y - 84) < 4);
     assert.ok(clicks[1].at - clicks[0].at >= 350);
     assert.ok(clicks[2].at - clicks[1].at >= 70);
 

@@ -1805,7 +1805,7 @@ function install_game(templates, token, size) {
             return;
         }
 
-        if (state.stage === "book" && Math.abs(x - 443) < 8 && Math.abs(y - 75) < 8) {
+        if (state.stage === "book" && Math.abs(x - 443) < 8 && Math.abs(y - 84) < 4) {
             state.book_top = true;
             draw();
             return;
