@@ -1303,6 +1303,21 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     }
 
     // ---------- PC방: 오라클로 이동 ----------
+    private suspend fun findOracle(timeout: Long = 0): Hit? {
+        val end = now() + timeout
+        while (true) {
+            find("ORA_NPC")?.let { return it }
+            val text = withContext(Dispatchers.Default) { Vision.oracleText(svc) }
+            checkUrgent()
+            if (text != null) {
+                DLog.i("  오라클 이름과 [PC방 던전 안내인] 문자 확인 · %.2f".format(text.score))
+                return text
+            }
+            if (now() >= end) return null
+            pause(200)
+        }
+    }
+
     /** 오라클에서 고른 장소로 이동하고 ATS 남은시간으로 입장 확인 */
     private suspend fun pcGo(): Boolean {
         val place = HuntPlaces.PC[p.pcDungeon]
@@ -1310,20 +1325,20 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         var why = ""
         repeat(3) { tries ->
             // 오라클이 안 보이면(여관 방 안 등) 말하는 두루마리로 여관 앞으로
-            if (find("ORA_NPC") == null) {
+            if (findOracle() == null) {
                 setStatus("턴 ${turn + 1} · PC방 · 말하는 두루마리 → 말하는 섬 여관")
                 val from = placeNow()
                 val inn = openTalk("TALK_INN") ?: run { why = "말하는 섬 여관을 못 찾았어요"; closeWindows(); return@repeat }
                 svc.tap(inn.x, inn.y)
                 arriveAt(Place.TALK, from)
                 // 도착 후 오라클이 보이면 바로 (예전: 0.8초 고정)
-                if (waitHit("ORA_NPC", 4000) == null) DLog.i("  여관 앞 도착 후 오라클이 4초 안에 안 보임")
+                if (findOracle(4000) == null) DLog.i("  여관 앞 도착 후 오라클이 4초 안에 안 보임")
             }
             // 오라클 누르기 → '오라클:' 대화창
             setStatus("턴 ${turn + 1} · PC방 · 오라클 대화")
             var opened = false
             for (i in 0 until 3) {
-                val npc = waitHit("ORA_NPC", 3000)
+                val npc = findOracle(3000)
                 if (npc == null) { DLog.i("  오라클 못 찾음 · 최고 ${Vision.last["ORA_NPC"]}"); DLog.shot("notfound_ORA_NPC"); break }
                 svc.tap(npc.x, npc.y)
                 if (waitHit("ORA_TITLE", 2500) != null) { opened = true; break }

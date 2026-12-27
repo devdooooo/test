@@ -23,6 +23,24 @@ import kotlin.math.abs
  * 위치 편집의 '이미지 등록'으로 내 화면에서 새로 잘라 저장하면 그걸 먼저 씀 (files/tpl).
  */
 object Vision : VisionBase() {
+    @Synchronized
+    fun oracleText(ctx: Context): Hit? {
+        if (!init(ctx) || hasUser(ctx, "ORA_NPC")) return null
+        val (gray, map) = grab() ?: return null
+        val width = minOf(gray.cols(), GAME[2]) - GAME[0]
+        val height = minOf(gray.rows(), GAME[3]) - GAME[1]
+        if (width < 192 || height < 78) return null
+        val pixels = ByteArray(width * height)
+        val area = Mat(gray, Rect(GAME[0], GAME[1], width, height))
+        try {
+            if (area.get(0, 0, pixels) != pixels.size) return null
+        } finally {
+            area.release()
+        }
+        val target = OracleLabel.find(pixels, width, height) ?: return null
+        return Hit(map.x((GAME[0] + target.x).toFloat()), map.y((GAME[1] + target.y).toFloat()), target.score)
+    }
+
     /** 버프창의 파란물약이 켜져 있는지 */
     fun bluePotion(ctx: Context): BluePotion.State =
         brightAt(ctx, BluePotion.X, BluePotion.Y, BluePotion.W, BluePotion.H)?.let { g -> BluePotion.of(ctx).let { b -> b.read(g).also { last["BLUE"] = b.last } } } ?: BluePotion.State.UNKNOWN
