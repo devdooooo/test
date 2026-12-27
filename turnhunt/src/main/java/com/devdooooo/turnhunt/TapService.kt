@@ -1,5 +1,9 @@
 package com.devdooooo.turnhunt
 
+import com.devdooooo.hunt.AtsControl
+import com.devdooooo.hunt.BarButton
+import com.devdooooo.hunt.BarIcon
+
 /**
  * 턴사냥 접근성 서비스. 내용은 공통(com.devdooooo.hunt.TapService)에 있음.
  * ⚠ 이 클래스 이름은 바꾸지 말 것 — 폰 접근성 설정이 이 이름으로 저장돼 있어, 바뀌면 업데이트한 사용자의 접근성이 꺼짐.
@@ -7,6 +11,13 @@ package com.devdooooo.turnhunt
 class TapService : com.devdooooo.hunt.TapService() {
     override val statusMinDp = 120
     override val statusMaxDp = 400
+    private val ats = AtsControl(this)
+
+    override fun addAppButtons(add: (BarIcon, String, Int, () -> Unit) -> BarButton) {
+        add(BarIcon.KEYS, "턴 설정", 0xFF72EBC3.toInt()) { ats.open() }
+    }
+
+    override fun onBarRemoved() { ats.cancel() }
 
     /** 파란물약은 켰을 때만 버튼이 필요함 */
     override fun needsKey(s: com.devdooooo.hunt.Spot) = s != com.devdooooo.hunt.Spot.BLUE_POTION || com.devdooooo.hunt.Prefs(this).potionOn

@@ -24,6 +24,20 @@ import kotlin.math.abs
  */
 object Vision : VisionBase() {
     @Synchronized
+    internal fun atsFrame(ctx: Context): Pair<ByteArray, Layout.M>? {
+        if (!init(ctx)) return null
+        val (gray, map) = grab() ?: return null
+        val area = Mat(gray, Rect(Layout.CGX, 0, 1440, 1080))
+        try {
+            val pixels = ByteArray(1440 * 1080)
+            if (area.get(0, 0, pixels) != pixels.size) return null
+            return pixels to map
+        } finally {
+            area.release()
+        }
+    }
+
+    @Synchronized
     fun oracleText(ctx: Context): Hit? {
         if (!init(ctx) || hasUser(ctx, "ORA_NPC")) return null
         val (gray, map) = grab() ?: return null
