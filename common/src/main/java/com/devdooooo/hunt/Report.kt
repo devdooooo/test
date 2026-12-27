@@ -35,13 +35,13 @@ object Report {
 
     data class Turn(val end: Long, val turnMs: Long, val huntMs: Long, val gain: Double, val from: Exp? = null, val to: Exp? = null)
 
-    data class Undead(val end: Long, val tries: Int, val hit: Int, val miss: Int, val up: Int, val same: Int)
+    data class Undead(val end: Long, val tries: Int, val hit: Int, val miss: Int, val up: Int, val same: Int, val cooldown: Boolean = false)
 
     private fun file(ctx: Context) = File(ctx.applicationContext.filesDir, "report.jsonl")
 
     fun addUndead(ctx: Context, u: Undead) {
         runCatching {
-            val o = JSONObject().put("undead", 1).put("end", u.end).put("tries", u.tries)
+            val o = JSONObject().put("undead", 1).put("end", u.end).put("tries", u.tries).put("cooldown", u.cooldown)
                 .put("hit", u.hit).put("miss", u.miss).put("up", u.up).put("same", u.same)
             file(ctx).appendText(o.toString() + "\n")
         }
@@ -53,7 +53,7 @@ object Report {
                 val o = JSONObject(l)
                 if (o.optInt("undead") != 1) null
                 else Undead(o.getLong("end"), o.getInt("tries"), o.getInt("hit"),
-                    o.getInt("miss"), o.getInt("up"), o.getInt("same"))
+                    o.getInt("miss"), o.getInt("up"), o.getInt("same"), o.optBoolean("cooldown", false))
             }.getOrNull()
         }
     }.getOrDefault(emptyList())
@@ -144,12 +144,27 @@ object Report {
         return if (ms <= 0) 0.0 else list.sumOf { it.gain } * 3_600_000.0 / ms
     }
 
+    internal fun cooldownText(rows: List<Undead>, start: Long, end: Long): String {
+        val items = rows.filter { it.cooldown && it.end in start..end }
+        val tries = items.sumOf { it.tries }
+        val hit = items.sumOf { it.hit }
+        val miss = items.sumOf { it.miss }
+        val rate = if (hit + miss == 0) "판정 자료 없음" else "${(100.0 * hit / (hit + miss)).roundToInt()}%"
+        val detail = if (tries > 0) " (시행 $tries · 성공 $hit · 실패 $miss · 미판정 ${tries-hit-miss})" else ""
+        return "  턴성공률 : $rate$detail\n"
+    }
+
     fun summary(ctx: Context): String {
         val list = all(ctx)
         val now = System.currentTimeMillis()
         val today0 = dayStart(now)
         val week0 = today0 - 6 * 86_400_000L
-        val undead = undeadText(undeads(ctx), today0, week0)
+        val rows = undeads(ctx)
+        val cooldown = rows.filter { it.cooldown }
+        val undead = if (cooldown.isEmpty()) undeadText(rows, today0, week0)
+            else "■ 턴 언데드\n" + cooldownText(cooldown, today0, now) + "  쿨타임 중 경험치 상승을 성공으로 집계합니다. 미판정과 예전 기록은 제외합니다.\n\n"
+        fun rate(start: Long, end: Long = now) =
+            if (App.unit == "턴") cooldownText(cooldown, start, end) else ""
         if (list.isEmpty()) {
             val empty = "아직 기록이 없어요.\n${App.emptyReportHunt}을 한 번 돌고 여관에 돌아오면 기록돼요.\n(경험치는 화면 왼쪽 아래 % 숫자를 읽어요)"
             return if (undead.isEmpty()) empty else "$empty\n\n$undead"
@@ -162,26 +177,26 @@ object Report {
 
         // 지금 경험치 (마지막 기록 끝)
         last.to?.let { sb.append("■ 지금  ${it.text()}\n\n") }
-        sb.append("■ 1회당\n")
+        sb.append("■ 1회당\n").append(rate(last.end - last.turnMs, last.end))
         val base = if (today.isNotEmpty()) today else week
         sb.append("  평균 ${pct(base.sumOf { it.gain } / base.size)}  (${if (today.isNotEmpty()) "오늘" else "7일"} ${base.size}회)\n")
         sb.append("  최근 ${pct(last.gain)}${span(last.from, last.to).let { if (it.isEmpty()) "" else " ($it)" }} · 사냥 ${dur(last.huntMs)} + 회복 ${dur((last.turnMs - last.huntMs).coerceAtLeast(0))}\n")
         sb.append("  평균 사냥 ${dur(base.sumOf { it.huntMs } / base.size)} · ${App.unit} 전체 ${dur(base.sumOf { it.turnMs } / base.size)}\n\n")
 
-        sb.append("■ 시간당 (회복 시간 포함)\n")
+        sb.append("■ 시간당 (회복 시간 포함)\n").append(rate(now - 3600000L))
         if (today.isNotEmpty()) sb.append("  오늘 ${pct(perHour(today))}\n")
         sb.append("  7일 ${pct(perHour(week))}\n")
         val huntMs = week.sumOf { it.huntMs }
         if (huntMs > 0) sb.append("  (사냥 시간만 ${pct(week.sumOf { it.gain } * 3_600_000.0 / huntMs)})\n")
         sb.append("\n")
 
-        sb.append(undead)
-        sb.append("■ 일간 (오늘 ${df.format(Date(now))})\n")
+        if (cooldown.isEmpty() && undead.isNotEmpty()) sb.append("이전 방식 기록\n").append(undead)
+        sb.append("■ 일간 (오늘 ${df.format(Date(now))})\n").append(rate(today0))
         sb.append("  ${pct(today.sumOf { it.gain })} · ${today.size}회 · ${dur(today.sumOf { it.turnMs })}\n")
         if (today.isNotEmpty()) span(today.first().from, today.last().to).takeIf { it.isNotEmpty() }?.let { sb.append("  $it\n") }
         sb.append("\n")
 
-        sb.append("■ 주간 (최근 7일)\n")
+        sb.append("■ 주간 (최근 7일)\n").append(rate(week0))
         sb.append("  합계 ${pct(week.sumOf { it.gain })} · ${week.size}회 · ${dur(week.sumOf { it.turnMs })}\n")
         for (d in 0..6) {
             val s = today0 - d * 86_400_000L
@@ -211,6 +226,7 @@ object Report {
             }
         }
         sb.append("\n경험치는 화면 왼쪽 아래 레벨·% 숫자로 계산해요 (실제 경험치 값은 화면에 없어서 %로만).\n레벨이 오르면 (100 - 시작%) + 끝%  예) Lv.45 90.9555% → Lv.46 10.9555% = +20.0000%")
+        if (cooldown.isNotEmpty()) sb.append("\n턴성공률은 퀵슬롯의 쿨타임 중 경험치가 오른 비율입니다. 미판정과 이전 방식 기록은 제외해요. 시간당은 최근 60분입니다.")
         return sb.toString()
     }
 }
