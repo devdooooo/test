@@ -438,6 +438,13 @@ async function run() {
         `document.querySelectorAll("#hunt-fields > .card").length`
     ), 10);
 
+    assert.equal(await panel.evaluate(`document.querySelector("#hunt-turns").checkVisibility()
+        && document.querySelector("#hunt-turns").getBoundingClientRect().top
+            < document.querySelector("#hunt-fields > .card").getBoundingClientRect().top`), true);
+    await set_input("#hunt-turns", 3);
+    await wait_setting("turns", 3);
+    await set_input("#hunt-turns", 0);
+    await wait_setting("turns", 0);
     await fold("귀환 · MP 회복", true);
     assert.equal(await panel.evaluate('document.querySelector("#setting-stop_min").value'), "60");
     await set_input("#setting-stop_min", 35);

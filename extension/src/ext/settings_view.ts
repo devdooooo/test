@@ -255,6 +255,8 @@ export function install_settings_view(
         draws.push((s) => render(s[key] ? 1 : 0));
     }
 
+    num(fields, "turns", "목표 턴 (0 = 무제한)");
+
     const areas = ["일반 · 축순", "PC방 · 오라클"];
     const place_card = fold("사냥터", (s) => {
         const name = s.route === "PC"
@@ -521,10 +523,9 @@ export function install_settings_view(
     });
 
     const etc = fold("실행 · 알림", (s) =>
-        `최대 ${s.turns === 0 ? "무제한" : `${s.turns}턴`} · 소리 ${on_off(sound.checked)}`
+        `소리 ${on_off(sound.checked)} · 두루마리 대기 ${s.talk_wait_ms}ms`
     );
 
-    num(etc, "turns", "최대 턴 (0 = 무제한)");
     num(etc, "talk_wait_ms", "말하는 두루마리 이동 대기\n(1000 = 1초)");
     etc.append(by_id("sound-row"));
 
