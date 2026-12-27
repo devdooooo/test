@@ -1,6 +1,9 @@
 package com.devdooooo.hunt
 
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
 import android.app.AlertDialog
+import android.graphics.Path
 import android.content.Intent
 import android.os.SystemClock
 import android.view.Gravity
@@ -55,7 +58,7 @@ internal class AtsControl(private val svc: TapService) : AtsPort {
         job = CoroutineScope(Dispatchers.Main).launch {
             val setup = AtsSetup(this@AtsControl)
             val message = try {
-                delay(400)
+                delay(260)
                 withTimeout(90000) { setup.run() }
                 "저장 버튼을 눌렀어요. 시간 1초와 마법 조건을 확인한 뒤 직접 시작하세요."
             } catch (e: Exception) {
@@ -94,13 +97,51 @@ internal class AtsControl(private val svc: TapService) : AtsPort {
     override suspend fun tap(x: Int, y: Int, twice: Boolean) {
         guard()
         if (twice) svc.doubleTap(x(x), y(y)) else svc.tap(x(x), y(y))
-        delay(if (twice) 260 else 100)
+        delay(if (twice) 215 else 75)
     }
 
     override suspend fun drag(x: Int, y: Int, to: Pair<Int, Int>) {
         guard()
-        svc.swipeHold(x(x), y(y), x(to.first), y(to.second), 470, 140)
-        delay(670)
+        val startX = x(x)
+        val startY = y(y)
+        val endX = x(to.first)
+        val endY = y(to.second)
+        val gripX = this.x(x - 16)
+        // 같은 손가락으로 원래 칸 안에서 먼저 움직여 선택을 잡고, 도착 후 떼기까지 기다린다.
+        val grip = GestureDescription.StrokeDescription(Path().apply {
+            moveTo(startX, startY)
+            lineTo(gripX, startY)
+        }, 0, 175, true)
+        val move = grip.continueStroke(Path().apply {
+            moveTo(gripX, startY)
+            lineTo(endX, endY)
+        }, 0, 285, true)
+        val drop = move.continueStroke(Path().apply {
+            moveTo(endX, endY)
+            lineTo(endX, endY + 0.5f)
+        }, 0, 85, false)
+        withTimeout(3000) {
+            suspendCancellableCoroutine<Unit> { ready ->
+                svc.live.gesture(startX, startY, endX, endY) {
+                    if (ready.isActive) ready.resumeWith(Result.success(Unit))
+                }
+            }
+            for (stroke in listOf(grip, move, drop)) {
+                guard()
+                val ok = suspendCancellableCoroutine<Boolean> { result ->
+                    fun finish(done: Boolean) {
+                        if (result.isActive) result.resumeWith(Result.success(done))
+                    }
+                    val callback = object : AccessibilityService.GestureResultCallback() {
+                        override fun onCompleted(g: GestureDescription) = finish(true)
+                        override fun onCancelled(g: GestureDescription) = finish(false)
+                    }
+                    val gesture = GestureDescription.Builder().addStroke(stroke).build()
+                    if (!svc.dispatchGesture(gesture, callback, null)) finish(false)
+                }
+                check(ok) { "스킬 끌기 중단" }
+            }
+        }
     }
 
     override suspend fun number() {

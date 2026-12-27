@@ -6,6 +6,7 @@ import org.junit.Test
 
 class AtsSetupTest {
     private class Fake(val fail: Boolean = false) : AtsPort {
+        var opened = false
         var buff = true
         var high = false
         var menu = false
@@ -16,6 +17,7 @@ class AtsSetupTest {
         val cells = listOf(CharArray(18) { 'X' }, CharArray(16) { 'X' })
         val active get() = cells[if (buff) 0 else 1]
         override suspend fun read(): AtsReader.View {
+            if (!opened) return AtsReader.View(setOf("settings", "off"), "")
             val flags = mutableSetOf("book", "save")
             flags += if (buff) listOf("buff", "items") else listOf("combat", "condition")
             flags += if (high) listOf("haste") else listOf("first", "turn", "shield", "armor")
@@ -25,6 +27,12 @@ class AtsSetupTest {
             return AtsReader.View(flags, String(active))
         }
         override suspend fun tap(x: Int, y: Int, twice: Boolean) {
+            if (!opened) {
+                assertEquals(1200 to 355, x to y)
+                assertTrue(twice)
+                opened = true
+                return
+            }
             if (twice) {
                 val i = (if (buff) AtsReader.buffs else AtsReader.slots).indexOf(x to y)
                 if (buff) assertTrue(y >= 426)
@@ -42,6 +50,7 @@ class AtsSetupTest {
             }
         }
         override suspend fun drag(x: Int, y: Int, to: Pair<Int, Int>) {
+            if (!buff) assertEquals(1214 to 353, x to y)
             if (fail) return
             val i = (if (buff) AtsReader.buffs else AtsReader.slots).indexOf(to)
             active[i] = if (buff) "SAH"[i] else 'T'

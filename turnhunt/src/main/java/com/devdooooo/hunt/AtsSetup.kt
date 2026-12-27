@@ -16,8 +16,8 @@ internal class AtsSetup(private val io: AtsPort, private val wait: suspend (Long
         private set
 
     private suspend fun verify(label: String, test: AtsReader.View.() -> Boolean) {
-        repeat(6) {
-            wait(if (it == 0) 380 else 180)
+        repeat(9) {
+            wait(if (it == 0) 125 else 140)
             view = io.read()
             if (view.test()) return
         }
@@ -52,7 +52,7 @@ internal class AtsSetup(private val io: AtsPort, private val wait: suspend (Long
                 verify("ATS 설정 아이콘") { has("settings") }
             }
             check(view.has("off")) { "ATS를 끄고 다시 시도하세요" }
-            io.tap(1200, 355)
+            io.tap(1200, 355, true)
             verify("ATS 설정창") { has("tab") || combat() || buff() }
         }
         if (!view.buff()) {
@@ -79,7 +79,8 @@ internal class AtsSetup(private val io: AtsPort, private val wait: suspend (Long
             combat() && has("book", "first", "turn") && cells == "-".repeat(16)
         }
         for (i in 0..8) {
-            io.drag(1206, 353, AtsReader.slots[i])
+            // 턴 언데드 오른쪽 안쪽에서 출발해 왼쪽 라이트닝과 거리를 둔다.
+            io.drag(1214, 353, AtsReader.slots[i])
             verify(if (i < 8) "순차 ${i+1}번" else "조건 첫 칸") {
                 combat() && has("book", "first", "turn") && cells == "T".repeat(i+1) + "-".repeat(15-i)
             }
