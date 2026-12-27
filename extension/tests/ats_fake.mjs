@@ -61,7 +61,7 @@ export function install_ats(patterns) {
             if (tab === "combat") combat.push("slot");
             result.drags++;
         } else if (near(1399,1051)) tab = "action";
-        else if (near(1200,355)) tab = "combat";
+        else if (near(1200,355) && e.detail === 2) tab = "combat";
         else if (near(54,27)) tab = "buff";
         else if (near(160,27)) tab = "combat";
         else if (e.detail === 2 && (near(53,426) || near(126,133))) {

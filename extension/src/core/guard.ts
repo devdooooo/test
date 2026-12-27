@@ -348,10 +348,11 @@ export class SafeInput {
                 this.sent_count++;
                 await this.port.mouse_down(from, 1);
             });
-            for (let i = 1; i <= 6; i++) {
-                await this.clock.wait(i === 1 ? 110 : 35);
+            // 처음 두 번은 원래 스킬 칸 안에서만 움직여 옆 칸이 선택되지 않게 한다.
+            for (const ratio of [0.006, 0.015, 0.25, 0.5, 0.75, 1]) {
+                await this.clock.wait(ratio === 0.006 ? 85 : ratio === 0.015 ? 65 : 24);
                 await check();
-                const point = { x: from.x + (to.x-from.x)*i/6, y: from.y + (to.y-from.y)*i/6 };
+                const point = { x: from.x + (to.x-from.x)*ratio, y: from.y + (to.y-from.y)*ratio };
                 await this.enqueue(async () => {
                     this.guard.assert_current(token);
                     if (!this.mouse) throw new InputBlocked(BLOCK.cancelled);
@@ -359,7 +360,7 @@ export class SafeInput {
                     await move(point);
                 });
             }
-            await this.clock.wait(90);
+            await this.clock.wait(65);
             await check();
         } finally {
             await this.release_all();

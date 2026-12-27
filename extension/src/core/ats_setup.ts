@@ -97,8 +97,8 @@ export async function setup_turn(io: SetupPort): Promise<void> {
     const has = (...flags: string[]) => flags.every(f => view.flags.includes(f));
     const combat = () => has("combat", "condition", "save") && view.slots.length === 16;
     async function verify(test: () => boolean, name: string): Promise<void> {
-        for (let i = 0; i < 6; i++) {
-            await io.wait(i ? 180 : 380);
+        for (let i = 0; i < 9; i++) {
+            await io.wait(i ? 140 : 125);
             view = await io.read();
             if (test()) return;
         }
@@ -114,7 +114,7 @@ export async function setup_turn(io: SetupPort): Promise<void> {
             await verify(() => has("settings"), "ATS 설정 아이콘");
         }
         if (!has("off")) throw new Error("ATS를 끄고 다시 시도하세요");
-        await io.tap(1200, 355);
+        await io.tap(1200, 355, true);
         await verify(() => has("tab") || combat() || buff(), "ATS 설정창");
     }
     if (!buff()) {
@@ -164,7 +164,7 @@ export async function setup_turn(io: SetupPort): Promise<void> {
     await verify(() => combat() && has("book", "first", "turn") && view.slots === empty, "1단계 마법과 턴 언데드");
     for (let i = 0; i < 9; i++) {
         const p = places[i]!;
-        await io.drag(p.x, p.y, 1206, 353);
+        await io.drag(p.x, p.y, 1214, 353);
         const expected = "T".repeat(i + 1) + empty.slice(i + 1);
         await verify(() => combat() && has("book", "first", "turn") && view.slots === expected,
             i < 8 ? "순차 " + (i + 1) + "번" : "조건 첫 칸");

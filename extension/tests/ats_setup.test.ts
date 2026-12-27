@@ -23,6 +23,11 @@ function simulate(failure = "") {
             return { flags, slots: (panel === "buff" ? buff : turn).join("") };
         },
         async tap(x, y, twice) {
+            if (x === 1200) {
+                assert.equal(twice, true);
+                panel = "buff";
+                return;
+            }
             if (twice) {
                 const isBuff = panel === "buff";
                 if (isBuff) assert.ok(y >= 426);
@@ -34,7 +39,7 @@ function simulate(failure = "") {
             }
             switch (x) {
                 case 1399: panel = "settings"; break;
-                case 1200: panel = "buff"; break;
+
                 case 1225: book = true; break;
                 case 1065: high = y === 225; break;
                 case 418: saves.push(panel); break;
@@ -49,7 +54,7 @@ function simulate(failure = "") {
             if (failure === panel) return;
             const isBuff = panel === "buff";
             const i = (isBuff ? buffs : places).findIndex(p => p.x === x && p.y === y);
-            assert.deepEqual([sx, sy], isBuff ? [[1277,74],[1137,424],[1277,354]][i] : [1206,353]);
+            assert.deepEqual([sx, sy], isBuff ? [[1277,74],[1137,424],[1277,354]][i] : [1214,353]);
             (isBuff ? buff : turn)[i] = isBuff ? "SAH"[i] : "T";
         },
         async number() { one = failure !== "one"; }
