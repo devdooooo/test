@@ -53,6 +53,9 @@ test("새 단축키 기본값과 이름표가 맞는다", () => {
 
 test("새 기능 기본값이 맞는다", () => {
     const s = DEFAULT_TURN_SETTINGS;
+    assert.equal(s.tele_max_sec, 0);
+    assert.equal(read_hunt_settings({}).settings.tele_max_sec, 0);
+    assert.equal(read_hunt_settings({ tele_max_sec: 15 }).settings.tele_max_sec, 15);
 
     assert.deepEqual(BOOLEAN_SETTINGS.map((name) => s[name]), [
         false, false, true, true, false, true,
