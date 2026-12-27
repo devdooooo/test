@@ -12,8 +12,17 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w1040dp-h480dp-land-xxhdpi")
 class BuyTest {
+    @Test fun retryRequiresBothQuantityAndAmount() {
+        assertEquals(true, sameBuyValues(40, 25, 40, 25, 1000))
+        assertEquals(false, sameBuyValues(40, 25, 41, 25, 1000))
+        assertEquals(false, sameBuyValues(40, 25, 40, 26, 1000))
+        assertEquals(false, sameBuyValues(40, 25, 40, 25, 900))
+        assertEquals(false, sameBuyValues(40, 25, null, 25, 1000))
+        assertEquals(false, sameBuyValues(40, null, 40, null, null))
+    }
     /** [bag] = 가진 개수 (null = 숫자를 못 읽음). [results] = 살 때마다: 산 비율대로 들어온 개수, -1 = 개수가 틀려서 안 삼, -2 = 눌렀는데 모름 */
     private class Shop(svc: TapService, var bag: Int?, private val results: List<Int>) : HunterBase(svc) {
+        init { seeTpl = { null } }
         override suspend fun normalHome(n: Int) = false
         override fun outOfGame() = false
         val asked = ArrayList<Int>(); var fails = 0
@@ -45,6 +54,7 @@ class BuyTest {
         shop(19, 50, -1).let { assertEquals(true, it.go(19, 100)); assertEquals(listOf(81, 31), it.asked) }
     }
     @Test fun unknownResultIsNotBoughtAgain() {
+        shop(19, -2).let { assertEquals(true, it.go(19, 100)); assertEquals(listOf(81), it.asked) }
         shop(null, -2).let { assertEquals(true, it.go(19, 100)); assertEquals(1, it.asked.size) }
         shop(null, 81).let { assertEquals(true, it.go(19, 100)); assertEquals(1, it.asked.size) }
         // 사고 나서도 칸이 비어 있으면 더 안 사고 기억해 둠

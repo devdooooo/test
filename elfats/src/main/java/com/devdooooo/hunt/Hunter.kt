@@ -3143,7 +3143,11 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     }
                 }
             }
-            if (checked) { arrowKnown = null; break }
+            if (checked) {
+                arrowKnown = countAfterBuy("화살", arrowKnown) { readStock(Stock.ARROW) }
+                arrowKnown?.let { left = keep - it }
+                break
+            }
             if (buys == 0 && !unsure) break
             // 산 뒤 지금 개수를 다시 읽음. 못 읽으면 더 사지 않음 (두 번 사지 않게)
             checked = true
@@ -3151,6 +3155,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             arrowKnown = cur
             if (cur == null) { left = 0; break }
             left = keep - cur
+            if (unsure && cur <= have.hi + boughtUnits * per) break
             if (left < per || fails >= BUY_TRIES) break
             DLog.i("  은 화살 ${cur}발 < ${keep}발 → 모자란 ${left}발만 한 번 더")
         }
@@ -3201,18 +3206,16 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         setStatus("은 화살 구매 · ${units}개 입력")
         val qx = row.left + 262 * k; val qy = row.top + 49 * k
         // 비우스와 같은 방식: Total 로 확인하고, 틀리면 창을 닫고 처음부터 다시
-        val q = fillQty("은 화살", units, QtyBox(qx, qy, row.h, 25f), readPrice(qx, qy), modes, trustCell = true, max = maxUnits)
+        val box = QtyBox(qx, qy, row.h, 25f)
+        val price = readPrice(qx, qy)
+        val q = fillQty("은 화살", units, box, price, modes, trustCell = true, max = maxUnits)
         if (q == null) {
             noteFail("은 화살 ${units}개 입력이 안 맞음 → 사지 않고 다시 시도 (${tries + 1}/$BUY_TRIES)", cropBuyList()); closeBuyList(); return Bought.RETRY
         }
         setStatus("은 화살 구매 · ${q.n}개")
-        // Buy 뒤에는 아래에서 목록이 닫히는지 확인 (예전: 0.5초 + 1.2초 고정)
-        if (!tapTpl("ARROW_BUY_OK", 2000, 0)) { closeWindows(); return Bought.RETRY }
-        val end = now() + 3000
-        while (now() < end && find("ARROW_BUY_OK") != null) pause(250)
-        if (find("ARROW_BUY_OK") == null) return Bought.OK
-        DLog.i("  구매 목록이 안 닫힘 (아데나 부족?)"); DLog.shot("arrow_noclose"); closeBuyList()
-        return Bought.UNSURE
+        val result = confirmBuy("은 화살", "ARROW_BUY_OK", box, price, modes.actual)
+        if (result != Bought.OK) closeBuyList()
+        return result
     }
 
     private suspend fun checkResumeStocks() {

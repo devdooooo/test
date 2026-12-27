@@ -1705,6 +1705,8 @@ abstract class HunterBase(protected val svc: TapService) {
     protected class BiusItem(val keep: Int?, val goods: Goods, val have: Int?, val need: Int, val tab: Int = 1, val slot: Int? = null) {
         val modes = QtyTry()
         var actual = 0
+        var box: QtyBox? = null
+        var price: Int? = null
         /** Buy 를 눌렀음 → 다시 사지 않고, 퀵슬롯 개수로 확인함 */
         var pressed = false
     }
@@ -1961,7 +1963,6 @@ abstract class HunterBase(protected val svc: TapService) {
                 mark(Func.BUY, null, "$label · 개수 확인 못 함")
                 return true
             }
-            if (topUp && !p.debugNow) return true
             val cur = countAfterBuy(label, have, read)
             if (cur == null) {
                 mark(Func.BUY, null, "$label · 개수 확인 못 함")
@@ -1971,7 +1972,7 @@ abstract class HunterBase(protected val svc: TapService) {
                 mark(Func.BUY, true, "$label ${cur}개")
                 return true
             }
-            if (topUp) {
+            if (topUp || (result == Bought.UNSURE && (have == null || cur <= have))) {
                 mark(Func.BUY, false, "$label ${cur}개 / 목표 ${keep}개")
                 return true
             }
@@ -1987,6 +1988,64 @@ abstract class HunterBase(protected val svc: TapService) {
         return topUp
     }
 
+    /** 최초 입력 후에는 같은 창의 새 화면 두 장에서 값이 모두 같아야 다시 누른다. */
+    protected suspend fun confirmBuy(label: String, button: String, box: QtyBox, price: Int?, count: Int): Bought {
+        val market = button == "BUY_BTN"
+        val originalList = withContext(Dispatchers.Default) { Vision.shopList() }
+        val first = waitHit(button, if (market) 3000L else 2000L) ?: return Bought.RETRY
+        var target = first
+        val start = now()
+        fun uncertain(reason: String): Bought {
+            DLog.i("  $label Buy 결과 불명 · $reason → 재입력 중단, 재고 확인")
+            return Bought.UNSURE
+        }
+        suspend fun closed(): Bought {
+            if (!market || waitTpl("BUY_OK", (6000L - (now() - start)).coerceAtLeast(200L))) return Bought.OK
+            return uncertain("시장 구매 완료 문구 없음")
+        }
+        for (n in 1..BUY_TRIES) {
+            if (n > 1) {
+                repeat(2) {
+                    val seq = CaptureService.seq
+                    nextFrame(seq)
+                    if (CaptureService.seq == seq) return uncertain("새 화면 없음")
+                    if (market && find("BUY_OK") != null) return Bought.OK
+                    if (find(button) == null) return closed()
+                    val same = withContext(Dispatchers.Default) {
+                        val currentList = Vision.shopList()
+                        originalList != null && currentList != null && !listMoved(originalList, currentList) &&
+                            sameBuyValues(count, price, Vision.readShopQty(svc, box.x, box.y),
+                                Vision.readUnitPrice(svc, box.x, box.y), Vision.readBuyTotal(svc))
+                    }
+                    if (!same) return uncertain("목록·수량·단가·합계 변경 또는 미판독")
+                    if (it == 0) pause(200)
+                }
+                if (market && find("BUY_OK") != null) return Bought.OK
+                target = find(button) ?: return closed()
+                if (kotlin.math.abs(first.x - target.x) > 6 || kotlin.math.abs(first.y - target.y) > 6)
+                    return uncertain("버튼 이동")
+            }
+            currentCoroutineContext().ensureActive()
+            val seq = CaptureService.seq
+            val sent = svc.buyTap(target.x, target.y)
+            DLog.i("  $label Buy $n/$BUY_TRIES · 터치 $sent · ${count}개")
+            if (sent == "차단" || sent == "응답 없음") return uncertain("터치 $sent")
+            val until = now() + 1000L
+            while (now() < until) {
+                pause(125)
+                if (CaptureService.seq == seq) continue
+                if (market && find("BUY_OK") != null) return Bought.OK
+                if (find(button) == null) {
+                    if (sent != "완료") return uncertain("터치 $sent 후 창 변경")
+                    return closed()
+                }
+            }
+            if (CaptureService.seq == seq) return uncertain("터치 후 새 화면 없음")
+            DLog.i("  $label Buy $n/$BUY_TRIES · 구매창 유지")
+        }
+        return uncertain("구매창이 닫히지 않음")
+    }
+
     /** 개인 상점 구매 목록(비우스와 같은 모양)에서 [row] = 축순 줄을 [want]개 삼 */
     protected suspend fun buyMarketRow(row: Hit, want: Int, tries: QtyTry): Bought {
         // 줄 그림(SHOP_ROW 242×30)의 왼쪽 위에서 개수 칸 가운데까지 (334, 58) — 녹화에서 잼
@@ -1995,8 +2054,8 @@ abstract class HunterBase(protected val svc: TapService) {
         val price = readPrice(box.x, box.y)
         val q = fillQty("축순", want, box, price, tries, trustCell = true, partial = true, max = 9999) ?: return Bought.RETRY
         setStatus("축순 구매 · ${q.n}개")
-        if (!tapTpl("BUY_BTN", 3000, 0)) return Bought.RETRY   // Buy는 다시 누르면 두 번 살 수 있어서 한 번만
-        if (!waitTpl("BUY_OK", 6000)) { DLog.i("  '구매에 성공하였습니다'가 안 보임"); DLog.shot("buy_nook"); return Bought.UNSURE }
+        val result = confirmBuy("축순", "BUY_BTN", box, price, tries.actual)
+        if (result != Bought.OK) return result
         noteBuy("축순 ${q.n}개 구매 (트리아 중앙 시장)")
         setStatus("축순 ${q.n}개 구매 완료")
         val end = now() + 2500
@@ -2037,6 +2096,8 @@ abstract class HunterBase(protected val svc: TapService) {
         // 줄이 움직였는데 Total 로 확인하지 못했으면 다른 줄에 들어갔을 수도 있음 → 사지 않음
         if (ok == null || (!ok.byTotal && moved)) return RowRes.BAD
         it.actual = ok.n ?: return RowRes.BAD
+        it.box = box
+        it.price = price
         return RowRes.OK
     }
 
@@ -2078,6 +2139,7 @@ abstract class HunterBase(protected val svc: TapService) {
                 continue
             }
             if (it.keep == null) continue
+            if (failed && (it.have == null || cur <= it.have)) continue
             if (cur >= it.keep) {
                 if (!failed) mark(Func.BUY, true, "${it.goods.label} ${cur}개")
                 continue
@@ -2086,7 +2148,7 @@ abstract class HunterBase(protected val svc: TapService) {
             if (!buyAtBius(BiusItem(it.keep, it.goods, cur, (it.keep - cur).coerceAtMost(BIUS_MAX)))) {
                 noteFail("${it.goods.label} 추가 구매 실패", buyCrop)
                 if (!failed) mark(Func.BUY, false, "${it.goods.label} 추가 구매 실패")
-            } else if (!failed && p.debugNow) {
+            } else {
                 pause(slotWait(cur))
                 readAll(listOf(it))
                 if (notYet(cur, got.getValue(it))) {
@@ -2162,17 +2224,13 @@ abstract class HunterBase(protected val svc: TapService) {
                     }
                 }
                 setStatus("비우스 구매 · $name ${it.actual}개")
-                if (!tapTpl("ARROW_BUY_OK", 2000, 0)) {
-                    DLog.i("  구매 버튼이 안 보임 (목록이 닫힘?) → 다시")
+                val result = confirmBuy(name, "ARROW_BUY_OK", it.box ?: return false, it.price, it.actual)
+                if (result == Bought.RETRY) {
                     closeBuyList()
                     continue
                 }
-                // Buy 를 눌렀으면 다시 사지 않음
                 it.pressed = true
-                val end = now() + 3000
-                while (now() < end && find("ARROW_BUY_OK") != null) pause(200)
-                if (find("ARROW_BUY_OK") != null) {
-                    DLog.i("  $name Buy를 눌렀는데 구매 목록이 안 닫힘")
+                if (result == Bought.UNSURE) {
                     DLog.shot("bius_noclose")
                     closeBuyList()
                     return false
@@ -2493,6 +2551,10 @@ fun qtyFromTotal(total: Int?, price: Int?, cell: Int?): QtyRead = when {
 
 /** 물건 하나를 처음부터 다시 사 보는 횟수 (Doo 12/23 "3번해야지") · 비우스에서 한 번에 사는 최대 개수 */
 const val BUY_TRIES = 3
+
+internal fun sameBuyValues(count: Int, price: Int?, cell: Int?, unit: Int?, total: Int?): Boolean =
+    count > 0 && price != null && price > 0 && cell == count && unit == price &&
+        total != null && total.toLong() == price.toLong() * count
 const val BIUS_MAX = 999
 
 /**

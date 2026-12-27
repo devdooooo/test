@@ -213,6 +213,32 @@ abstract class TapService : AccessibilityService() {
         tap(p.px(s, scr.x), p.py(s, scr.y))
     }
 
+    // Buy에만 사용한다. OS 제스처 완료와 게임 결제 성공은 별도로 확인한다.
+    internal suspend fun buyTap(x: Float, y: Float): String {
+        if (!canTapNow()) return "차단"
+        val result = kotlinx.coroutines.CompletableDeferred<String>()
+        try {
+            live.gesture(x, y, x, y) {
+                if (!result.isActive) return@gesture
+                if (!canTapNow()) {
+                    result.complete("차단")
+                    return@gesture
+                }
+                val path = Path().apply { moveTo(x, y) }
+                val gesture = GestureDescription.Builder()
+                    .addStroke(GestureDescription.StrokeDescription(path, 0, 60)).build()
+                val callback = object : GestureResultCallback() {
+                    override fun onCompleted(g: GestureDescription) { result.complete("완료") }
+                    override fun onCancelled(g: GestureDescription) { result.complete("취소") }
+                }
+                if (!dispatchGesture(gesture, callback, null)) result.complete("거절")
+            }
+            return kotlinx.coroutines.withTimeoutOrNull(600L) { result.await() } ?: "응답 없음"
+        } finally {
+            result.cancel()
+        }
+    }
+
     fun tap(x: Float, y: Float) {
         if (!canTapNow()) {
             DLog.i("  터치 안 함(퍼플·가로·화면켜짐·잠금해제 아님) (%.0f,%.0f)".format(x, y))
