@@ -92,14 +92,14 @@ export class InnRoute extends TalkRoute<InnRouteOptions> {
                 const entries = await this.find("enter_room");
                 const entry = entries.length === 1 ? entries[0] : undefined;
                 saw_entry ||= entries.length > 0;
-                // 대여가 늦게 그려질 수 있으므로 먼저 기다린다. 입장만 보이면 결제 없이 시도한다.
-                if (entry && previous && same_button(previous, entry)
-                    && (name === "enter_room" || o.now() >= end - 1000)) {
+                // 방이 없어도 입장 메뉴는 표시된다.
+                if (name === "enter_room" && entry && previous && same_button(previous, entry)) {
                     return { name: "enter_room", hit: entry };
                 }
                 previous = entry;
             }
-            o.log(saw_entry ? "셀레나 · 입장 선택지 위치가 불확실함" : "셀레나 · 대화 선택지 미검출");
+            o.log(!saw_entry ? "셀레나 · 대화 선택지 미검출" : name === "rent"
+                ? "셀레나 · 대여 미검출로 입장 차단" : "셀레나 · 입장 선택지 위치가 불확실함");
 
             if (i < 2) {
                 await o.close();
@@ -107,7 +107,7 @@ export class InnRoute extends TalkRoute<InnRouteOptions> {
         }
 
         throw new InnFailure(name === "rent"
-            ? "셀레나 클릭 후 대여·입장 선택지를 확인하지 못했어요. 이미지 설정과 대화창을 확인해 주세요"
+            ? "셀레나 클릭 후 방 대여 선택지를 확인하지 못했어요. 이미지 설정과 대화창을 확인해 주세요"
             : "셀레나 대화창에서 방 또는 홀로 들어간다를 찾지 못했어요");
     }
 
@@ -273,10 +273,6 @@ export class InnRoute extends TalkRoute<InnRouteOptions> {
         o.status("셀레나 대화 → 방 대여 확인");
 
         const choice = await this.dialog("rent");
-        if (choice.name === "enter_room") {
-            o.status("방 입장만 확인됨 · 대여 결제 없이 입장 시도");
-            return this.enter(choice.hit);
-        }
         const rent = choice.hit;
 
         // 이미 다른 수량 창이 떠 있으면 대여를 진행하지 않는다.
@@ -288,12 +284,13 @@ export class InnRoute extends TalkRoute<InnRouteOptions> {
 
         const candidates = await this.find("rent");
         const fresh = candidates.length === 1 && same_button(candidates[0]!, rent)
-            && candidates[0]!.score >= 0.94 ? candidates[0] : null;
+            && candidates[0]!.score >= 0.90 ? candidates[0] : null;
 
         if (!fresh) {
             throw new InnFailure("방 대여 선택지가 바뀌어 누르지 않았어요");
         }
 
+        o.log(`방 대여 · 일치도 ${fresh.score.toFixed(3)} · 위치 ${fresh.x},${fresh.y}`);
         await o.click(fresh);
         o.check();
 

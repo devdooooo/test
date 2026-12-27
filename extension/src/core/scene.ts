@@ -956,6 +956,28 @@ export class SceneReader {
             yield* checkpoint(clock);
         }
 
+        if (name === "rent" && !hits.length) {
+            // 흐린 영상에서는 입장 줄을 기준으로 방과 홀 두 줄을 함께 대조한다.
+            const entries = yield* this.find(image, "enter_room");
+            if (entries.length !== 1) return [];
+            const entry = entries[0]!;
+            const rows = yield* match(area, tpl, 0.78, { limit: 4096 }, clock);
+            const row = (offset: number) => rows.filter(p =>
+                Math.abs(rect.x + p.x - entry.left) <= 3
+                && Math.abs(rect.y + p.y + offset - entry.top) <= 2);
+            const rooms = row(77);
+            const halls = row(51);
+            if (rooms.length !== 1 || halls.length !== 1) return [];
+            const room = rooms[0]!;
+            if (room.score < 0.90 || room.score < halls[0]!.score + 0.04) return [];
+            const left = rect.x + room.x;
+            const top = rect.y + room.y;
+            const box = { left, top, width: tpl.w, height: tpl.h };
+            if (!yellow(image, { x: left, y: top, width: tpl.w, height: tpl.h }, 18)) return [];
+            hits.push({ ...box, x: left + Math.floor(tpl.w / 2), y: top + Math.floor(tpl.h / 2),
+                score: room.score, yellow: true });
+        }
+
         return hits.sort((a, b) =>
             a.top - b.top || b.score - a.score || a.left - b.left);
     }

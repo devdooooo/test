@@ -178,12 +178,12 @@ function fixture(limit = new RentLimit()) {
     return { s, route, limit };
 }
 
-test("대여가 안 보이고 입장만 보이면 결제 없이 입장한다", async () => {
+test("대여가 안 보이고 입장만 보이면 결제와 입장을 모두 차단한다", async () => {
     const { s, route } = fixture();
     s.keeper_rival = true;
     s.rent_visible = false;
-    await route.run();
-    assert.deepEqual([s.rent, s.ok, s.enter, s.stage], [0, 0, 1, "room"]);
+    await assert.rejects(route.run(), /방 대여 선택지/);
+    assert.deepEqual([s.rent, s.ok, s.enter], [0, 0, 0]);
 });
 
 test("선택지를 못 찾으면 세 번만 시도하고 결제하지 않는다", async () => {
