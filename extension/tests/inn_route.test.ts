@@ -10,6 +10,10 @@ function fixture(limit = new RentLimit()) {
         stage: "town",
         already: false,
         keeper: true,
+        rent_visible: true,
+        keeper_rival: false,
+        entry_visible: true,
+        two_rents: false,
         single: false,
         weak: false,
         stop: false,
@@ -72,14 +76,16 @@ function fixture(limit = new RentLimit()) {
         }
 
         if (name === "innkeeper" && s.stage === "outside" && s.keeper) {
+            if (s.keeper_rival) return [{ ...hit(120, 200), score: 0.79 }, hit(800, 300, 62, 88)];
             return [hit(800, 300, 62, 88)];
         }
 
-        if (name === "rent" && s.stage === "dialog") {
+        if (name === "rent" && s.stage === "dialog" && s.rent_visible) {
+            if (s.two_rents) return [hit(60, 320), hit(60, 350)];
             return [hit(60, 320)];
         }
 
-        if (name === "enter_room" && s.stage === "dialog") {
+        if (name === "enter_room" && s.stage === "dialog" && s.entry_visible) {
             return [hit(60, 390)];
         }
 
@@ -171,6 +177,29 @@ function fixture(limit = new RentLimit()) {
 
     return { s, route, limit };
 }
+
+test("대여가 안 보이고 입장만 보이면 결제 없이 입장한다", async () => {
+    const { s, route } = fixture();
+    s.keeper_rival = true;
+    s.rent_visible = false;
+    await route.run();
+    assert.deepEqual([s.rent, s.ok, s.enter, s.stage], [0, 0, 1, "room"]);
+});
+
+test("선택지를 못 찾으면 세 번만 시도하고 결제하지 않는다", async () => {
+    const { s, route } = fixture();
+    s.rent_visible = s.entry_visible = false;
+    await assert.rejects(route.run(), /선택지를 확인하지/);
+    assert.equal(s.log.filter((line) => line.includes("미검출")).length, 3);
+    assert.equal(s.rent + s.enter + s.ok, 0);
+});
+
+test("홀과 방 대여 후보가 둘이면 결제하지 않는다", async () => {
+    const { s, route } = fixture();
+    s.two_rents = true;
+    await assert.rejects(route.run(), /여러 개/);
+    assert.equal(s.rent + s.ok, 0);
+});
 
 test("열쇠 실패 뒤 방 대여 한 번과 방 진입", async () => {
     const { s, route, limit } = fixture();

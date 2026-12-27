@@ -39,26 +39,67 @@ export class InnRoute extends TalkRoute<InnRouteOptions> {
     private confirmed = false;
     private started = false;
 
-    private async dialog(name: "rent" | "enter_room"): Promise<Hit> {
+    private async keeper(ms: number): Promise<Hit | null> {
+        const o = this.options;
+        const end = o.now() + ms;
+        let previous: Hit | undefined;
+        let sequence = -1;
+        while (o.now() < end) {
+            const r = await o.read();
+            if (r.sequence !== sequence) {
+                sequence = r.sequence;
+                // 탐색 결과는 화면 위쪽부터 정렬된다. 가장 닮은 후보가 같은 위치에 남았는지 확인한다.
+                const candidates = (await this.find("innkeeper")).sort((a, b) => b.score - a.score);
+                const best = candidates[0];
+                if (best && previous && same_button(previous, best)
+                    && (!candidates[1] || best.score > candidates[1].score)) {
+                    return best;
+                }
+                previous = best;
+            }
+            await o.pause(100);
+        }
+        return null;
+    }
+
+    private async dialog(name: "rent" | "enter_room"): Promise<{ name: "rent" | "enter_room"; hit: Hit }> {
         const o = this.options;
 
         for (let i = 0; i < 3; i++) {
             o.check();
 
-            const keeper = await this.hit("innkeeper", i === 0 ? 9000 : 4000);
+            const keeper = await this.keeper(i === 0 ? 9000 : 4000);
 
             if (!keeper) {
                 throw new InnFailure("말하는 섬 여관 앞에서 셀레나를 찾지 못했어요");
             }
 
+            o.log(`셀레나 ${i + 1}/3 · 일치도 ${keeper.score.toFixed(2)} · 위치 ${keeper.x},${keeper.y}`);
             await o.click(keeper);
             o.check();
-
-            const option = await this.hit(name, 4000);
-
-            if (option) {
-                return option;
+            const end = o.now() + 4000;
+            let previous: Hit | undefined;
+            let sequence = -1;
+            let saw_entry = false;
+            while (o.now() < end) {
+                await o.pause(150);
+                const r = await o.read();
+                if (r.sequence <= sequence) continue;
+                sequence = r.sequence;
+                const rents = name === "rent" ? await this.find("rent") : [];
+                if (rents.length > 1) throw new InnFailure("방 대여 선택지가 여러 개라 누르지 않았어요");
+                if (rents[0]) return { name: "rent", hit: rents[0] };
+                const entries = await this.find("enter_room");
+                const entry = entries.length === 1 ? entries[0] : undefined;
+                saw_entry ||= entries.length > 0;
+                // 대여가 늦게 그려질 수 있으므로 먼저 기다린다. 입장만 보이면 결제 없이 시도한다.
+                if (entry && previous && same_button(previous, entry)
+                    && (name === "enter_room" || o.now() >= end - 1000)) {
+                    return { name: "enter_room", hit: entry };
+                }
+                previous = entry;
             }
+            o.log(saw_entry ? "셀레나 · 입장 선택지 위치가 불확실함" : "셀레나 · 대화 선택지 미검출");
 
             if (i < 2) {
                 await o.close();
@@ -66,8 +107,24 @@ export class InnRoute extends TalkRoute<InnRouteOptions> {
         }
 
         throw new InnFailure(name === "rent"
-            ? "셀레나 대화창에서 방을 대여한다를 찾지 못했어요"
+            ? "셀레나 클릭 후 대여·입장 선택지를 확인하지 못했어요. 이미지 설정과 대화창을 확인해 주세요"
             : "셀레나 대화창에서 방 또는 홀로 들어간다를 찾지 못했어요");
+    }
+
+    private async enter(hit: Hit): Promise<void> {
+        const o = this.options;
+        const current = await this.find("enter_room");
+        const look = await o.read();
+        if (current.length !== 1 || !same_button(hit, current[0]!)
+            || look.hp === null || look.hp <= 3 || look.zone !== "SAFE" || look.town_combat) {
+            throw new InnFailure("방 입장 직전에 위치가 바뀌었거나 안전을 확인하지 못했어요");
+        }
+        o.check();
+        await o.click(current[0]!);
+        o.check();
+        if (!await this.wait_room(6000)) {
+            throw new InnFailure("여관 방에 들어가지 못했어요. 마을에서 멈췄어요");
+        }
     }
 
     private async confirmation(after: number): Promise<void> {
@@ -215,7 +272,12 @@ export class InnRoute extends TalkRoute<InnRouteOptions> {
 
         o.status("셀레나 대화 → 방 대여 확인");
 
-        const rent = await this.dialog("rent");
+        const choice = await this.dialog("rent");
+        if (choice.name === "enter_room") {
+            o.status("방 입장만 확인됨 · 대여 결제 없이 입장 시도");
+            return this.enter(choice.hit);
+        }
+        const rent = choice.hit;
 
         // 이미 다른 수량 창이 떠 있으면 대여를 진행하지 않는다.
         const before = await o.read();
@@ -224,9 +286,9 @@ export class InnRoute extends TalkRoute<InnRouteOptions> {
             throw new InnFailure("HP를 확인하지 못해 방을 빌리지 않았어요");
         }
 
-        const fresh = (await this.find("rent")).find((item) =>
-            same_button(item, rent) && item.score >= 0.85
-        );
+        const candidates = await this.find("rent");
+        const fresh = candidates.length === 1 && same_button(candidates[0]!, rent)
+            && candidates[0]!.score >= 0.94 ? candidates[0] : null;
 
         if (!fresh) {
             throw new InnFailure("방 대여 선택지가 바뀌어 누르지 않았어요");
@@ -252,11 +314,6 @@ export class InnRoute extends TalkRoute<InnRouteOptions> {
 
         const enter = await this.dialog("enter_room");
 
-        await o.click(enter);
-        o.check();
-
-        if (!await this.wait_room(6000)) {
-            throw new InnFailure("여관 방에 들어가지 못했어요. 마을에서 멈췄어요");
-        }
+        await this.enter(enter.hit);
     }
 }
