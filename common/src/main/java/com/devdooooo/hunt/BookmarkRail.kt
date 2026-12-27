@@ -2,7 +2,8 @@ package com.devdooooo.hunt
 
 /** 1440×1080 게임 기준. 기억 목록은 일반 NPC 창보다 스크롤바가 짧고 아래에 개수 줄이 있다. */
 internal object BookmarkRail {
-    const val TOP = 75
+    // 게임 높이 1080 기준, 위쪽 원형 장식 바로 아래의 스크롤 홈 중심.
+    const val TOP = 84
 
     fun find(gray: (Int, Int) -> Int): Int? {
         for (x in 424..464) {
