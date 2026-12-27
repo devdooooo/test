@@ -122,7 +122,7 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
     /** ATS 중 이 초 동안 MP가 안 줄면(= 싸우는 중 아님) 텔레포트 */
     var teleIdleSec: Int get() = i("teleIdleSec5", 5); set(v) = pi("teleIdleSec5", v)   // 기본 5초 (예전 3초 설정은 새 키로 초기화)
     /** 마지막 텔레포트 후 이 초가 지나면 싸우는 중이어도 무조건 텔레포트 (0 = 끔) */
-    var teleMaxSec: Int get() = i("teleMaxSec", 15); set(v) = pi("teleMaxSec", v)
+    var teleMaxSec: Int get() = i("teleMaxSec", 0); set(v) = pi("teleMaxSec", v)
     var lastLevel: Int get() = i("lastLevel", 0); set(v) = pi("lastLevel", v)
     var portalDungeon: Int get() = i("portalDungeon", if (huntAbyss) 1 else 0).coerceIn(0, 4); set(v) = pi("portalDungeon", v)
     var pcDungeon: Int get() = i("pcDungeon", if (huntAbyss) 1 else 0).coerceIn(0, 4); set(v) = pi("pcDungeon", v)
