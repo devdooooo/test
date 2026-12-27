@@ -23,6 +23,7 @@ import { SlotIconReader } from "./slot_icon_reader.ts";
 import { UndeadModel } from "./undead_model.ts";
 import { undead_glow } from "../core/undead_rate.ts";
 import { field_light } from "../core/ats_rate.ts";
+import { bookmark_top } from "../core/bookmark.ts";
 import type { SceneAsk, SceneEvent } from "./protocol.ts";
 
 const LOOK_MS = 100;
@@ -370,6 +371,8 @@ export class SceneWorker {
             const { image, at } = frame;
 
             switch (message.kind) {
+                case "bookmark_top":
+                    return bookmark_top(image);
                 case "shop_qty":
                     return run(this.reader.shop_qty(image, message.point));
 

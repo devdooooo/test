@@ -180,6 +180,10 @@ export class HuntEyes implements Eyes {
         return this.ask((ms) => this.eyes.exp_recover(ms), timeout);
     }
 
+    bookmark_top(timeout?: number): Promise<Point | null> {
+        return this.ask((ms) => this.eyes.bookmark_top?.(ms) ?? Promise.resolve(null), timeout);
+    }
+
     ats_sample(timeout = 100) {
         this.check();
         return this.eyes.ats_sample?.(timeout) ?? Promise.resolve(null);

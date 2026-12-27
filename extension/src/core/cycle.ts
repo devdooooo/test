@@ -1749,6 +1749,26 @@ export class TurnCycle {
         await this._switch_set(1);
     }
 
+    private async _bookmark_from_top(): Promise<Hit | null> {
+        const end = this._now() + 4500;
+        while (this._now() < end) {
+            await this._pause(150);
+            const top = await this.eyes.bookmark_top?.();
+            if (!top) continue;
+            await this._click(top);
+            this.report("축순 기억 목록 · 스크롤바 상단 클릭", "log");
+            const after = await this._pause(350);
+            const fresh = await this._pause(150);
+            if (fresh.sequence <= after.sequence || !await this.eyes.bookmark_top?.()) continue;
+            const hit = await this._hit("bookmark", 1500);
+            if (!hit) return null;
+            await this._pause(150);
+            const current = await this._hit("bookmark");
+            if (current && Math.abs(current.x - hit.x) <= 3 && Math.abs(current.y - hit.y) <= 3) return current;
+        }
+        return null;
+    }
+
     private async _go(): Promise<void> {
         this._check_place();
         this._status("출발 전 키 자리와 주문서 확인");
@@ -1786,7 +1806,7 @@ export class TurnCycle {
 
         for (let n = 0; n < 4; n++) {
             await this._slot("scroll");
-            const bookmark = await this._hit("bookmark", 4500);
+            const bookmark = await this._bookmark_from_top();
 
             if (bookmark === null) {
                 missing++;

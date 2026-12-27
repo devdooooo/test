@@ -49,7 +49,7 @@ export type SceneAsk =
         action: "ask";
         id: number;
         kind: "buy_total" | "exp" | "weight" | "shop_list"
-            | "blue_potion" | "exp_recover" | "undead" | "ats_sample";
+            | "blue_potion" | "exp_recover" | "undead" | "ats_sample" | "bookmark_top";
     }
     | {
         action: "ask";
@@ -141,6 +141,7 @@ export function valid_scene_ask(value: unknown): value is SceneAsk {
         case "buy_total":
         case "exp":
         case "ats_sample":
+        case "bookmark_top":
         case "weight":
         case "shop_list":
         case "blue_potion":

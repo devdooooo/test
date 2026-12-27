@@ -825,10 +825,10 @@ async function combat() {
         item.type === "mousedown" && item.stage === "book"
     );
 
-    assert.ok(clicks.length >= 2);
-    assert.equal(clicks[0].count, 1);
-    assert.equal(clicks[1].count, 2);
-    assert.ok(clicks[1].at - clicks[0].at >= 70);
+    assert.deepEqual(clicks.map(item => item.count), [1, 1, 2]);
+    assert.ok(Math.abs(clicks[0].x - 443) < 8 && Math.abs(clicks[0].y - 75) < 8);
+    assert.ok(clicks[1].at - clicks[0].at >= 350);
+    assert.ok(clicks[2].at - clicks[1].at >= 70);
 
     assert.ok(keys(value, "F6").length >= 1);
     assert.ok(keys(value, "F6").every((item) => item.tab === 2));

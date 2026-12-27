@@ -267,6 +267,7 @@ function install_game(templates, token, size) {
     }
 
     function change(stage, zone) {
+        if (stage === "book") state.book_top = false;
         state.stage = stage;
         state.zone = zone;
         state.changed_at = Date.now();
@@ -879,7 +880,10 @@ function install_game(templates, token, size) {
 
         if (state.stage === "book") {
             fill(10, 45, 540, 620, "#202020");
-            option("bookmark");
+            fill(446, 60, 5, 510, "#ded0aa");
+            fill(439, 48, 14, 8, "#efecdd");
+            fill(439, 574, 14, 8, "#efecdd");
+            if (state.book_top) option("bookmark");
         }
 
         if (state.stage === "talk_list") {
@@ -1798,6 +1802,12 @@ function install_game(templates, token, size) {
 
         if (["already", "rented"].includes(state.stage)) {
             state.unexpected.push(state.inputs.at(-1));
+            return;
+        }
+
+        if (state.stage === "book" && Math.abs(x - 443) < 8 && Math.abs(y - 75) < 8) {
+            state.book_top = true;
+            draw();
             return;
         }
 

@@ -669,6 +669,18 @@ export class RemoteEyes implements Eyes {
         );
     }
 
+    bookmark_top(timeout = REQUEST_MS): Promise<Point | null> {
+        return this.ask(
+            (id) => ({ action: "ask", id, kind: "bookmark_top" }),
+            (value) => {
+                if (value === null) return null;
+                if (!point(value) || !integer(value.x, 421, 461) || value.y !== 75) throw invalid();
+                return value;
+            },
+            timeout
+        );
+    }
+
     ats_sample(timeout = 100) {
         return this.ask(
             (id) => ({ action: "ask", id, kind: "ats_sample" }),

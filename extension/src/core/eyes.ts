@@ -162,6 +162,7 @@ export interface MenuLine {
 }
 
 export interface Eyes {
+    bookmark_top?(timeout?: number): Promise<Point | null>;
     ats_sample?(timeout?: number): Promise<import("./ats_rate.ts").AtsSample | null>;
     look(): Look | null;
     next(after: number, timeout: number): Promise<Look | null>;
