@@ -1891,7 +1891,7 @@ function start_hunt(raw: TurnSettings): void {
 
         events: {
             undead_done: (total) => {
-                log(`턴 언데드 추정 · ATS ${total.auto ?? 0}회(빛 동반 ${total.flashes ?? 0}) · 직접 ${total.tries - (total.auto ?? 0)}회 · 성공 ${total.hit} 실패 ${total.miss}`);
+                log(`턴 쿨타임 ${total.tries}회 · 성공 ${total.hit} 실패 ${total.miss} 미판정 ${total.tries-total.hit-total.miss}`);
                 void save_report(total).catch(() => log("턴 언데드 기록을 저장하지 못했어요."));
             },
             turn_done: ({ turn, report }) => {

@@ -698,6 +698,15 @@ export class RemoteEyes implements Eyes {
         return this.ask(
             (id) => ({ action: "ask", id, kind: "ats_sample" }),
             (value) => {
+                if (record(value) && fields(value, ["exp", "cooldown"]) && "cooldown" in value) {
+                    const { exp, cooldown } = value;
+                    if (cooldown !== null && typeof cooldown !== "boolean") throw invalid();
+                    if (exp === null) return { exp, cooldown, light: [] };
+                    if (!record(exp) || !fields(exp, ["level", "pct"])
+                        || !(exp.level === null || integer(exp.level, 1, 99))
+                        || !finite(exp.pct, 0, 100)) throw invalid();
+                    return { cooldown, light: [], exp: { level: exp.level, pct: exp.pct } };
+                }
                 if (!record(value) || !fields(value, ["exp", "light"])
                     || !Array.isArray(value.light) || value.light.length !== 32
                     || !value.light.every(v => integer(v, 0, 1520))) throw invalid();

@@ -5,6 +5,7 @@ import type { Exp, UndeadTotal } from "./report.ts";
 export interface AtsSample {
     exp: Exp | null;
     light: number[];
+    cooldown?: boolean | null;
 }
 
 // 화면 테두리와 상태창을 제외하고 150×160 영역마다 4픽셀 간격으로 표본을 얻는다.

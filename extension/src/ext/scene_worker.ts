@@ -22,9 +22,10 @@ import {
 import { SlotIconReader } from "./slot_icon_reader.ts";
 import { UndeadModel } from "./undead_model.ts";
 import { undead_glow } from "../core/undead_rate.ts";
-import { field_light } from "../core/ats_rate.ts";
+
 import { bookmark_top } from "../core/bookmark.ts";
 import { read_ats } from "../core/ats_setup.ts";
+import { cooldown } from "../core/cooldown.ts";
 import type { SceneAsk, SceneEvent } from "./protocol.ts";
 
 const LOOK_MS = 100;
@@ -394,7 +395,7 @@ export class SceneWorker {
                     });
 
                     if (message.kind === "ats_sample") {
-                        return { exp: this.screen.exp(crop), light: field_light(image) };
+                        return { exp: this.screen.exp(crop), cooldown: cooldown(image) };
                     }
                     if (message.kind === "undead_sample") {
                         return { glow: undead_glow(image, message.point), exp: this.screen.exp(crop) };

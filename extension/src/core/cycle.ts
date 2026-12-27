@@ -282,6 +282,7 @@ export class TurnCycle {
             read: () => this._read(),
             pause: (ms) => this._pause(ms),
             find: () => this.eyes.undead(),
+            useCooldown: true,
             passive: () => this.eyes.ats_sample?.(100) ?? Promise.resolve(null),
             sample: (point) => this.eyes.undead_sample?.(point, 150) ?? Promise.resolve(null),
             prepare: () => this._prepare_slot("undead"),
@@ -2310,7 +2311,12 @@ export class TurnCycle {
         while (true) {
             try {
                 // MP가 모자라 보이면 빨리 다시 확인한다.
-                const r = await this._pause(low_mp > 0 ? 120 : 500);
+                const sampleStart = this._now();
+                if (low_mp === 0 && this.eyes.ats_sample) {
+                    const mid = await this._pause(230);
+                    await this.undead.observe_ats(mid);
+                }
+                const r = await this._pause(low_mp > 0 ? 120 : Math.max(1, 500 - (this._now() - sampleStart)));
 
                 if (r.sequence === last_sequence) {
                     continue;

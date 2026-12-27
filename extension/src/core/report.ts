@@ -352,6 +352,7 @@ function total_text(total: ReportTotals): string {
 }
 
 export interface UndeadTotal {
+    cooldown?: boolean;
     auto?: number;
     flashes?: number;
     end: number;
@@ -371,14 +372,18 @@ export function read_undead(raw: unknown): UndeadTotal[] {
 }
 
 function turn_rate(records: readonly UndeadTotal[], start: number, end: number): string {
-    let hit = 0, miss = 0;
+    let hit = 0, miss = 0, tries = 0;
+    const cooldown = records.some(r => r.cooldown === true);
     for (const r of records) {
+        if (cooldown && r.cooldown !== true) continue;
         if (r.end < start || r.end > end) continue;
+        tries += r.tries;
         hit += r.hit;
         miss += r.miss;
     }
     const value = hit + miss ? `${Math.round(100 * hit / (hit + miss))}%` : "판정 자료 없음";
-    return `  턴성공률 : ${value}`;
+    const detail = cooldown && tries ? ` (시행 ${tries} · 성공 ${hit} · 실패 ${miss} · 미판정 ${tries-hit-miss})` : "";
+    return `  턴성공률 : ${value}${detail}`;
 }
 
 export function report_summary(
@@ -395,7 +400,7 @@ export function report_summary(
     const hour = turn_rate(undead, now - 3600000, now);
     const daily = turn_rate(undead, day_start(now), now);
     const weekly = turn_rate(undead, day_start(now, -6), now);
-    const note = "턴성공률은 추정치입니다. 직접 시전은 타격 효과, ATS는 반복된 MP 소모와 경험치 변화로 판단합니다. 다른 처치가 섞일 수 있습니다. 시간당은 최근 60분 기준입니다.";
+    const note = undead.some(r => r.cooldown) ? "턴 언데드 쿨타임 시작당 1회, 경험치가 오르면 성공입니다. 미판정과 이전 방식 기록은 제외합니다. 시간당은 최근 60분입니다." : "이전 방식의 추정 기록입니다. 시간당은 최근 60분 기준입니다.";
 
     if (last === null) {
         if (latest >= day_start(now, -6)) {

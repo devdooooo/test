@@ -3,6 +3,7 @@ import type { Point } from "./ports.ts";
 import { pick_undead } from "./undead.ts";
 import { UndeadRate } from "./undead_rate.ts";
 import { AtsRate } from "./ats_rate.ts";
+import { CooldownRate } from "./cooldown.ts";
 import type { AtsSample } from "./ats_rate.ts";
 import type { UndeadSample } from "./undead_rate.ts";
 
@@ -16,6 +17,7 @@ export interface UndeadIo {
     find(): Promise<UndeadSpot[]>;
     sample?(point: Point): Promise<UndeadSample | null>;
     passive?(): Promise<AtsSample | null>;
+    useCooldown?: boolean;
     prepare(): Promise<void>;
     press(): Promise<void>;
     click(point: Point): Promise<void>;
@@ -37,12 +39,14 @@ export class UndeadHunt {
     private tried: Tried[] = [];
     private rate = new UndeadRate();
     private auto = new AtsRate();
+    private cooldown = new CooldownRate();
 
     constructor(io: UndeadIo) {
         this.io = io;
     }
 
     reset(): void {
+        this.cooldown = new CooldownRate();
         this.auto = new AtsRate();
         this.rate = new UndeadRate();
         this.last = -Infinity;
@@ -59,6 +63,7 @@ export class UndeadHunt {
     }
 
     async observe(r: Look): Promise<void> {
+        if (this.io.useCooldown) return;
         const point = this.rate.waiting(this.io.now());
         if (!point) return;
         if (!available(r)) {
@@ -71,6 +76,16 @@ export class UndeadHunt {
 
     async observe_ats(r: Look): Promise<void> {
         const at = this.io.now();
+        if (this.io.useCooldown) {
+            if (!available(r)) { this.cooldown.resetEdge(); return; }
+            try {
+                const sample = await this.io.passive?.();
+                this.cooldown.observe(at, sample?.cooldown ?? null, sample?.exp ?? null);
+            } catch {
+                // 통계 판독 실패로 사냥을 중단하지 않는다.
+            }
+            return;
+        }
         if (!available(r) || !r.mp || at - this.last < 1700) {
             this.auto.interrupt(at);
             return;
@@ -90,6 +105,11 @@ export class UndeadHunt {
     }
 
     finish(end: number) {
+        if (this.io.useCooldown) {
+            const result = this.cooldown.total(end);
+            this.cooldown = new CooldownRate();
+            return result;
+        }
         const result = this.auto.combine(this.rate.total(this.io.now(), end), end);
         this.auto = new AtsRate();
         this.rate = new UndeadRate();
@@ -114,7 +134,7 @@ export class UndeadHunt {
         }
 
         await io.prepare();
-        const before = await this.sample(target);
+        const before = io.useCooldown ? null : await this.sample(target);
         const ready = await io.read();
 
         if (!io.enabled() || io.due() || !available(ready)) {
@@ -132,7 +152,7 @@ export class UndeadHunt {
         await io.click(target);
         this.last = io.now();
         this.auto.interrupt(this.last);
-        this.rate.tap(this.last, target, ready.mp, before);
+        if (!io.useCooldown) this.rate.tap(this.last, target, ready.mp, before);
 
         this.tried.push({
             x: target.x,
@@ -140,7 +160,9 @@ export class UndeadHunt {
             at: this.last
         });
 
-        await this.observe(await io.pause(250));
+        const after = await io.pause(250);
+        if (io.useCooldown) await this.observe_ats(after);
+        else await this.observe(after);
         return true;
     }
 }
