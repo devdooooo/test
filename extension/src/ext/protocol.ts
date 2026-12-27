@@ -49,7 +49,7 @@ export type SceneAsk =
         action: "ask";
         id: number;
         kind: "buy_total" | "exp" | "weight" | "shop_list"
-            | "blue_potion" | "exp_recover" | "undead" | "ats_sample" | "bookmark_top";
+            | "blue_potion" | "exp_recover" | "undead" | "ats_sample" | "bookmark_top" | "ats_setup";
     }
     | {
         action: "ask";
@@ -141,6 +141,7 @@ export function valid_scene_ask(value: unknown): value is SceneAsk {
         case "buy_total":
         case "exp":
         case "ats_sample":
+        case "ats_setup":
         case "bookmark_top":
         case "weight":
         case "shop_list":
@@ -253,6 +254,7 @@ export type PanelAction =
     | { action: "focus" }
     | { action: "test"; threshold: number }
     | { action: "read_slots" }
+    | { action: "ats_setup"; confirmed: true }
     | { action: "hunt"; settings: TurnSettings }
     | { action: "key"; name: string; dangerous: boolean }
     | { action: "click"; ratio: Point; dangerous: boolean }

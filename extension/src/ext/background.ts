@@ -62,6 +62,8 @@ import {
 import { live_blocked_item, live_items } from "../core/live_items.ts";
 import { validate_hunt_settings } from "./hunt_settings.ts";
 import { SlotScanRunner } from "./slot_scan_runner.ts";
+import { RemoteEyes } from "./remote_eyes.ts";
+import { setup_turn } from "../core/ats_setup.ts";
 import { IMAGE_STORAGE, ImageCrop, page_templates } from "./page_images.ts";
 import type { SlotBook } from "../core/slot_scan.ts";
 import type { TurnSettings } from "../core/turn_settings.ts";
@@ -132,6 +134,7 @@ let admin_mode = false;
 let applying_profile = false;
 let checking_hunt = false;
 let slot_scan: SlotScanRunner | null = null;
+let setup_eyes: RemoteEyes | null = null;
 let hunt_status = "대기";
 let hunt_turns = 0;
 let focus_emulation = false;
@@ -339,6 +342,7 @@ chrome.runtime.onConnect.addListener((port) => {
             if (reader_mode === "video") {
                 hunt?.receive(event);
                 slot_scan?.receive(event);
+                setup_eyes?.receive(event);
                 image_crop?.receive(event);
             }
 
@@ -433,7 +437,7 @@ async function crop_image(name: string, ratio: Point): Promise<StoredImage> {
     const port = page_port;
     const id = session;
 
-    if (hunt || checking_hunt || slot_scan || image_crop) {
+    if (hunt || checking_hunt || slot_scan || image_crop || setup_eyes || busy) {
         throw new InputBlocked("사냥을 멈춘 뒤 등록해 주세요");
     }
 
@@ -2217,6 +2221,87 @@ async function handle_service(
     }
 }
 
+async function prepare_ats(token: number): Promise<void> {
+    const port = page_port;
+    const id = session;
+    const device = input;
+    if (!port || reader_mode !== "video" || slot_scan || image_crop || hunt || testing || setup_eyes) {
+        throw new InputBlocked("원본 영상 연결과 사냥 정지 상태를 확인하세요");
+    }
+    function check() {
+        guard.assert_current(token);
+        if (session !== id || page_port !== port || device !== input || reader_mode !== "video"
+            || hunt || testing || stopping || !capturing || !attached_id || target_id !== attached_id) {
+            throw new InputBlocked(BLOCK.cancelled);
+        }
+    }
+    check();
+    await check_license();
+    check();
+    const error = run_error();
+    if (error) throw new LicenseRequired(error);
+    if (!await restore_hunt_focus(token)) throw new InputBlocked(BLOCK.focus);
+    check();
+    const eyes = new RemoteEyes(message => { check(); port.postMessage(message); });
+    setup_eyes = eyes;
+    async function position(x: number, y: number) {
+        check();
+        const ratio = { x: x/1440, y: y/1080 };
+        const layout = get_layout(await inspect_for_input(token, "click", ratio));
+        check();
+        if (!layout) throw new InputBlocked(BLOCK.missing);
+        return ratio_to_css(layout.game, ratio);
+    }
+    async function park() {
+        const point = await position(350, 58);
+        await input_port.mouse_move(point);
+    }
+    try {
+        port.postMessage({ action: "scene", enabled: true });
+        await park();
+        await setup_turn({
+            read: async () => {
+                check();
+                const view = await eyes.ats_setup();
+                check();
+                if (Math.abs(Date.now()-view.at) > 1000) throw new InputBlocked(BLOCK.frame);
+                return view;
+            },
+            wait: async ms => { await clock.wait(ms); check(); },
+            tap: async (x,y,twice) => {
+                check();
+                await click_ratio({ x: x/1440, y: y/1080 }, token, false, twice ? 2 : 1);
+                await park();
+            },
+            drag: async (x,y,sx,sy) => {
+                await device.drag(token, async () => [await position(sx,sy), await position(x,y)],
+                    point => cdp("Input.dispatchMouseEvent", {
+                        type: "mouseMoved", x: point.x, y: point.y, button: "left", buttons: 1
+                    }));
+                await park();
+            },
+            number: async () => {
+                for (const key of ["Backspace", "Backspace", "1"]) {
+                    check();
+                    await press_key(key, token);
+                    await clock.wait(100);
+                }
+                await click_ratio({ x: 185/1440, y: 350/1080 }, token, false);
+                await park();
+            }
+        });
+        log("ATS 저장 요청 · 시간 1초와 조건을 직접 확인한 후 사냥을 시작하세요");
+    } finally {
+        eyes.disconnect();
+        if (setup_eyes === eyes) {
+            setup_eyes = null;
+            if (session === id && page_port === port && !hunt && !slot_scan && !image_crop) {
+                port.postMessage({ action: "scene", enabled: false });
+            }
+        }
+    }
+}
+
 async function handle_panel(action: PanelAction): Promise<SlotBook | void> {
     if (action.action === "state") {
         return;
@@ -2372,6 +2457,9 @@ async function handle_panel(action: PanelAction): Promise<SlotBook | void> {
         reason = "";
 
         switch (action.action) {
+            case "ats_setup":
+                if (action.confirmed !== true) throw new InputBlocked("설정 변경 확인이 필요합니다.");
+                return prepare_ats(token);
             case "read_slots":
                 return read_slot_book(token);
 

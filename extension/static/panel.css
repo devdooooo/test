@@ -754,6 +754,13 @@ button.stop,
     color: white;
 }
 
+#ats-setup {
+    flex: none;
+    min-height: 30px;
+    padding: 4px 8px;
+    font-size: 12px;
+    border-radius: 9px;
+}
 .strip-line {
     display: flex;
     align-items: center;

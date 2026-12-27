@@ -669,6 +669,19 @@ export class RemoteEyes implements Eyes {
         );
     }
 
+    ats_setup() {
+        return this.ask(
+            (id) => ({ action: "ask", id, kind: "ats_setup" }),
+            value => {
+                if (!record(value) || !Array.isArray(value.flags)
+                    || !value.flags.every(f => typeof f === "string")
+                    || typeof value.at !== "number" || !Number.isFinite(value.at)
+                    || typeof value.slots !== "string" || !/^(?:[TX-]{16}|[SAHX-]{18})?$/.test(value.slots)) throw invalid();
+                return { at: value.at, flags: value.flags as string[], slots: value.slots };
+            }
+        );
+    }
+
     bookmark_top(timeout = REQUEST_MS): Promise<Point | null> {
         return this.ask(
             (id) => ({ action: "ask", id, kind: "bookmark_top" }),

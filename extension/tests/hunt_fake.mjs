@@ -1025,6 +1025,7 @@ function install_game(templates, token, size) {
             context.drawImage(pattern, 0, 0, 1, 1, 0, 0, 1, 1);
         }
 
+        window.draw_ats?.(context);
         window.draw_count = draw_count;
     }
 

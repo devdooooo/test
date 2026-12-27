@@ -24,6 +24,7 @@ import { UndeadModel } from "./undead_model.ts";
 import { undead_glow } from "../core/undead_rate.ts";
 import { field_light } from "../core/ats_rate.ts";
 import { bookmark_top } from "../core/bookmark.ts";
+import { read_ats } from "../core/ats_setup.ts";
 import type { SceneAsk, SceneEvent } from "./protocol.ts";
 
 const LOOK_MS = 100;
@@ -338,6 +339,12 @@ export class SceneWorker {
         const run = <T>(work: Work<T>) => run_work(work, current, pause);
 
         const calculate = async (): Promise<unknown> => {
+            if (message.kind === "ats_setup") {
+                const fresh = await this.next_frame();
+                if (!current() || Date.now() - fresh.at > FRAME_LIMIT_MS) throw new Error("새 화면이 없습니다.");
+                return { ...read_ats(fresh.image), at: fresh.at };
+            }
+
             if (message.kind === "slot_icons") {
                 // 요청 뒤에 도착한 프레임만 사용한다.
                 const fresh = await this.next_frame();
@@ -371,6 +378,7 @@ export class SceneWorker {
             const { image, at } = frame;
 
             switch (message.kind) {
+
                 case "bookmark_top":
                     return bookmark_top(image);
                 case "shop_qty":

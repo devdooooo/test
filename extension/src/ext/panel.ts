@@ -744,6 +744,9 @@ async function request(action: PanelAction): Promise<void> {
             render(reply.state);
         }
 
+        if (reply.ok && action.action === "ats_setup") {
+            text("notice", "저장 버튼을 눌렀어요. 게임에서 시간 1초와 마법 조건을 확인한 뒤 직접 시작하세요.");
+        }
         if (!reply.ok && interactive) {
             if (action.action === "hunt" && reply.license_required) {
                 render_license(reply.state);

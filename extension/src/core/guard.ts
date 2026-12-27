@@ -322,6 +322,51 @@ export class SafeInput {
         this.guard.assert_current(token);
     }
 
+    async drag(
+        token: number,
+        locate: () => Promise<[Point, Point]>,
+        move: (point: Point) => Promise<void>
+    ): Promise<void> {
+        this.guard.assert_current(token);
+        const [from, to] = await locate();
+        const check = async () => {
+            const [a, b] = await locate();
+            this.guard.assert_current(token);
+            if (a.x !== from.x || a.y !== from.y || b.x !== to.x || b.y !== to.y) {
+                throw new InputBlocked("게임 위치가 바뀌었어요");
+            }
+        };
+        await this.enqueue(async () => {
+            this.guard.assert_current(token);
+            await this.port.mouse_move(from);
+        });
+        await check();
+        try {
+            await this.enqueue(async () => {
+                this.guard.assert_current(token);
+                this.mouse = { point: from, count: 1 };
+                this.sent_count++;
+                await this.port.mouse_down(from, 1);
+            });
+            for (let i = 1; i <= 6; i++) {
+                await this.clock.wait(i === 1 ? 110 : 35);
+                await check();
+                const point = { x: from.x + (to.x-from.x)*i/6, y: from.y + (to.y-from.y)*i/6 };
+                await this.enqueue(async () => {
+                    this.guard.assert_current(token);
+                    if (!this.mouse) throw new InputBlocked(BLOCK.cancelled);
+                    this.mouse.point = point;
+                    await move(point);
+                });
+            }
+            await this.clock.wait(90);
+            await check();
+        } finally {
+            await this.release_all();
+        }
+        this.guard.assert_current(token);
+    }
+
     private async click_once(
         token: number,
         locate: () => Promise<Point>,

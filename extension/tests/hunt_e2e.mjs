@@ -15,6 +15,8 @@ import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { fake_html, load_templates } from "./hunt_fake.mjs";
+import { install_ats } from "./ats_fake.mjs";
+import { patterns } from "../src/core/ats_setup.ts";
 
 import { silence, silence_notifications } from "./silent.mjs";
 
@@ -49,6 +51,7 @@ const DEADLINE = STARTED + TOTAL_MS;
 let case_deadline = Infinity;
 
 const CASES = [
+    ["ats", "사냥 전 버프 및 턴 설정 후 수동 확인 대기"],
     ["a", "여관방에서 출발해 한 바퀴 완료"],
     ["b", "HP 부족 뒤 1초 안에 여관열쇠"],
     ["c", "사망창 뒤 입력 정지"],
@@ -1105,6 +1108,28 @@ async function dual_case(id, side, execute) {
 
 async function run() {
     await prepare();
+
+    await run_case("ats", async () => {
+        await start("normal", false);
+        await page.evaluate(`(${install_ats.toString()})(${JSON.stringify(patterns)})`);
+        await delay(500);
+        await panel.evaluate("window.confirm = () => true");
+        try {
+            await click("ats-setup");
+            await wait_state(value => !value.busy && value.ui.notice.length > 0, "ATS 저장", 60000);
+            const result = await page.evaluate("window.ats_result");
+            const current = await state();
+            assert.deepEqual(result.saves, ["buff", "combat"], JSON.stringify([result, current.ui.notice, current.reason]));
+            assert.equal(result.clears, 2);
+            assert.equal(result.drags, 12);
+            assert.equal(current.hunting, false);
+            assert.match(current.ui.notice, /1초/);
+        } finally {
+            await panel.evaluate("delete window.confirm");
+            await page.evaluate("window.end_ats()");
+            await stop_if_running();
+        }
+    });
 
     await run_case("a", async () => {
         await combat();

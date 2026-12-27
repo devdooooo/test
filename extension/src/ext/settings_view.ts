@@ -57,6 +57,12 @@ export function install_settings_view(
     const place = by_id<HTMLSelectElement>("hunt-place");
     const start = by_id<HTMLButtonElement>("hunt-start");
     const status = by_id("hunt-status");
+    const setup = by_id<HTMLButtonElement>("ats-setup");
+    setup.addEventListener("click", () => {
+        if (!setup.disabled && window.confirm("ATS 턴 설정을 시작할까요?\n버프 18칸과 공격 순차·조건을 비우고 쉴드, 아머, 헤이스트와 턴 언데드를 저장해요. 회복·기능 아이템은 유지해요.\nATS를 끄고 창을 닫은 뒤 진행하세요. 저장 뒤 조건을 직접 확인해 주세요.")) {
+            void request({ action: "ats_setup", confirmed: true });
+        }
+    });
     const sound = by_id<HTMLInputElement>("sound-enabled");
     const quick = by_id<HTMLButtonElement>("quick");
 
@@ -605,6 +611,9 @@ export function install_settings_view(
 
         const scanning = shortcuts.scanning();
 
+        setup.disabled = locked || scanning || pending > 0 || state?.state !== "running"
+            || !state.attached || !state.video_reader || state.busy || state.testing;
+        setup.hidden = hunting;
         fields.disabled = locked || scanning;
         shortcut_error = shortcuts.render(draft);
 
