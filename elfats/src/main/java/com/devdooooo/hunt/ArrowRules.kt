@@ -2,6 +2,34 @@ package com.devdooooo.hunt
 
 import kotlin.math.roundToLong
 
+/** 잠깐 어두워진 화살 칸은 0개로 보지 않아요. */
+class EmptyArrow {
+    private var firstAt = 0L
+    private var lastAt = 0L
+    private var count = 0
+    private var confirmed = false
+
+    val pending: Boolean get() = count > 0 && !confirmed
+    val started: Boolean get() = count == 1 && !confirmed
+
+    fun feed(raw: SlotNum, now: Long): SlotNum {
+        if (!raw.empty) {
+            count = 0
+            confirmed = false
+            return raw
+        }
+        if (count == 0 || now < lastAt || now - lastAt > 10000L) {
+            firstAt = now
+            count = 0
+            confirmed = false
+        }
+        lastAt = now
+        count++
+        if (count >= 3 && now - firstAt >= 8000L) confirmed = true
+        return if (confirmed) SlotNum.ZERO else SlotNum.NONE
+    }
+}
+
 /** 쏘는 중에는 두 번 사이에 3발까지 줄어도 마지막 개수를 믿음 */
 suspend fun settleArrow(tries: Int, gapMs: Long, wait: suspend (Long) -> Unit, read: suspend () -> SlotNum): SlotNum.Range {
     val seen = ArrayList<SlotNum>()
