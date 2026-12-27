@@ -27,13 +27,10 @@ object Vision : VisionBase() {
     internal fun atsFrame(ctx: Context): Pair<ByteArray, Layout.M>? {
         if (!init(ctx)) return null
         val (gray, map) = grab() ?: return null
-        val area = Mat(gray, Rect(Layout.CGX, 0, 1440, 1080))
-        try {
+        return Mat(gray, Rect(Layout.CGX, 0, 1440, 1080)).releasing { area ->
             val pixels = ByteArray(1440 * 1080)
             if (area.get(0, 0, pixels) != pixels.size) return null
-            return pixels to map
-        } finally {
-            area.release()
+            pixels to map
         }
     }
 
@@ -45,11 +42,8 @@ object Vision : VisionBase() {
         val height = minOf(gray.rows(), GAME[3]) - GAME[1]
         if (width < 192 || height < 78) return null
         val pixels = ByteArray(width * height)
-        val area = Mat(gray, Rect(GAME[0], GAME[1], width, height))
-        try {
+        Mat(gray, Rect(GAME[0], GAME[1], width, height)).releasing { area ->
             if (area.get(0, 0, pixels) != pixels.size) return null
-        } finally {
-            area.release()
         }
         val target = OracleLabel.find(pixels, width, height) ?: return null
         return Hit(map.x((GAME[0] + target.x).toFloat()), map.y((GAME[1] + target.y).toFloat()), target.score)
