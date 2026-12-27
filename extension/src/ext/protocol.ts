@@ -42,7 +42,7 @@ export type SceneAsk =
     | {
         action: "ask";
         id: number;
-        kind: "shop_qty" | "unit_price";
+        kind: "shop_qty" | "unit_price" | "undead_sample";
         point: Point;
     }
     | {
@@ -109,6 +109,7 @@ export function valid_scene_ask(value: unknown): value is SceneAsk {
             return ask_fields(value, ["name"]) && is_image_name(value.name);
 
         case "shop_qty":
+        case "undead_sample":
         case "unit_price":
             return ask_fields(value, ["point"]) && ask_point(value.point);
 

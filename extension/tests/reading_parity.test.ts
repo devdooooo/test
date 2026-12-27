@@ -718,6 +718,11 @@ test("원격 판독의 새 요청과 응답을 연결한다", async () => {
     answer([{ x: 500, y: 300, score: 0.75 }]);
     assert.deepEqual(await targets, [{ x: 500, y: 300, score: 0.75 }]);
 
+    const sample = eyes.undead_sample(point);
+    assert.equal(sent.at(-1)!.kind, "undead_sample");
+    answer({ glow: 150, exp: null });
+    assert.deepEqual(await sample, { glow: 150, exp: null });
+
     const template = eyes.crop_template("bookmark", point);
     const tpl = pgm(assets.bookmark);
     const item = { w: tpl.w, h: tpl.h, v: Array.from(tpl.v) };
@@ -755,6 +760,8 @@ test("새 판독의 잘못된 응답을 거절한다", async () => {
     await reject(eyes.shop_list(), [1, 2]);
     await reject(eyes.blue_potion(), "YES");
     await reject(eyes.exp_recover(), 1);
+    await reject(eyes.undead_sample(point), { glow: 24001, exp: null });
+    await reject(eyes.undead_sample(point), { glow: 100, exp: { level: 20, pct: -1 } });
     await reject(eyes.undead(), [{ x: 1440, y: 2, score: 0.9 }]);
     await reject(eyes.undead(), [{ x: 1, y: 2, score: 1.1 }]);
     await reject(eyes.undead(), [{ x: 1, y: 2, score: 0.9, extra: 1 }]);

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { UndeadHunt } from "../src/core/undead_hunt.ts";
 import type { Look } from "../src/core/eyes.ts";
 
-function fixture() {
+function fixture(fail_sample = false) {
     const s = {
         time: 1000,
         ats: true,
@@ -39,6 +39,10 @@ function fixture() {
         enabled: () => true,
         due: () => s.due,
         gap: () => 1000,
+        sample: async () => {
+            if (fail_sample) throw new Error("화면 없음");
+            return { glow: s.clicks.length ? 150 : 0, exp: null };
+        },
         read: async () => read(),
         pause: async (ms) => {
             s.time += ms;
@@ -61,6 +65,17 @@ function fixture() {
 
     return { s, hunt };
 }
+
+test("입력이 끝난 대상만 기록하고 판독 오류는 실패로 세지 않는다", async () => {
+    for (const fail of [true, false]) {
+        const { hunt } = fixture(fail);
+        assert.equal(await hunt.step(), true);
+        assert.deepEqual(hunt.finish(9000), {
+            end: 9000, tries: 1, hit: fail ? 0 : 1, miss: 0, up: 0, same: 0
+        });
+        assert.equal(hunt.finish(9001), null);
+    }
+});
 
 test("가까운 대상부터 누르고 3초 동안 같은 자리를 제외한다", async () => {
     const { s, hunt } = fixture();
@@ -100,6 +115,7 @@ test("HP 위험 예외는 무시하지 않는다", async () => {
     s.danger = true;
 
     await assert.rejects(hunt.step(), /HP 위험/);
+    assert.equal(hunt.finish(9000), null);
 
     assert.deepEqual(s.keys, []);
     assert.deepEqual(s.clicks, []);

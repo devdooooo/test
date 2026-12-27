@@ -1,4 +1,5 @@
 export const REPORT_STORAGE = "turn_report";
+export const UNDEAD_STORAGE = "undead_report";
 export const REPORT_MAX = 5000;
 
 export interface Exp {
@@ -350,14 +351,56 @@ function total_text(total: ReportTotals): string {
     return `${pct(total.gain)} · ${total.count}회 · ${report_duration(total.turn_ms)}`;
 }
 
+export interface UndeadTotal {
+    end: number;
+    tries: number;
+    hit: number;
+    miss: number;
+    up: number;
+    same: number;
+}
+
+export function read_undead(raw: unknown): UndeadTotal[] {
+    if (!Array.isArray(raw)) return [];
+    return raw.slice(-REPORT_MAX).filter((r): r is UndeadTotal =>
+        is_record(r) && valid_ms(r.end) && valid_ms(r.tries) && r.tries > 0
+        && valid_ms(r.hit) && valid_ms(r.miss) && r.hit + r.miss <= r.tries
+        && valid_ms(r.up) && valid_ms(r.same) && r.up + r.same <= r.tries);
+}
+
+function undead_text(records: readonly UndeadTotal[], now: number): string {
+    const lines: string[] = [];
+    for (const [label, offset] of [["오늘", 0], ["7일", -6]] as const) {
+        const start = day_start(now, offset);
+        let tries = 0, hit = 0, miss = 0, up = 0, same = 0;
+        for (const r of records) {
+            if (r.end < start || r.end > now) continue;
+            tries += r.tries;
+            hit += r.hit;
+            miss += r.miss;
+            up += r.up;
+            same += r.same;
+        }
+        if (!tries) continue;
+        const light = hit + miss ? `성공 ${Math.round(100 * hit / (hit + miss))}%` : "성공 확인 중";
+        const exp = up + same ? `경험치 오름 ${Math.round(100 * up / (up + same))}%` : "경험치 확인 중";
+        lines.push(`  ${label}  ${tries}회 · ${light} · ${exp}`);
+    }
+    return lines.length ? ["■ 턴 언데드", ...lines,
+        "  (성공은 맞은 빛으로 본 추정이에요. 경험치는 ATS가 잡은 것도 섞여요)"].join("\n") : "";
+}
+
 export function report_summary(
     list: readonly Turn[],
-    now: number = Date.now()
+    now: number = Date.now(),
+    undead: readonly UndeadTotal[] = []
 ): string {
+    const rate = undead_text(undead, now);
     const groups = report_groups(list, now);
     const { last, base, base_name, today, week, days } = groups;
 
     if (last === null) {
+        if (rate) return rate;
         return "아직 기록이 없어요.\n"
             + "턴사냥을 한 번 돌고 여관에 돌아오면 기록돼요.\n"
             + "(경험치는 화면 왼쪽 아래 % 숫자를 읽어요)";
@@ -369,6 +412,7 @@ export function report_summary(
         lines.push(`■ 지금  ${exp_text(last.to)}`, "");
     }
 
+    if (rate) lines.push(rate, "");
     const recent_span = exp_span(last.from, last.to);
     const recovery = Math.max(0, last.turn_ms - last.hunt_ms);
 

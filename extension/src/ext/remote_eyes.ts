@@ -669,6 +669,23 @@ export class RemoteEyes implements Eyes {
         );
     }
 
+    undead_sample(point: Point, timeout = 150) {
+        return this.ask(
+            (id) => ({ action: "ask", id, kind: "undead_sample", point: { x: point.x, y: point.y } }),
+            (value) => {
+                if (!record(value) || !fields(value, ["glow", "exp"])
+                    || !(value.glow === null || integer(value.glow, 0, 24000))) throw invalid();
+                const exp = value.exp;
+                if (exp === null) return { glow: value.glow, exp: null };
+                if (!record(exp) || !fields(exp, ["level", "pct"])
+                    || !(exp.level === null || integer(exp.level, 1, 99))
+                    || !finite(exp.pct, 0, 100)) throw invalid();
+                return { glow: value.glow, exp: { level: exp.level, pct: exp.pct } };
+            },
+            timeout
+        );
+    }
+
     undead(timeout = REQUEST_MS): Promise<UndeadSpot[]> {
         return this.ask(
             (id) => ({ action: "ask", id, kind: "undead" }),

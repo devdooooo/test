@@ -1886,6 +1886,9 @@ function start_hunt(raw: TurnSettings): void {
         settings: checked.settings,
 
         events: {
+            undead_done: (total) => {
+                void save_report(total).catch(() => log("턴 언데드 기록을 저장하지 못했어요."));
+            },
             turn_done: ({ turn, report }) => {
                 if (hunt !== runner || !guard.current(token)) {
                     return;

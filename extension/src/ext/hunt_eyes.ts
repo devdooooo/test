@@ -180,6 +180,11 @@ export class HuntEyes implements Eyes {
         return this.ask((ms) => this.eyes.exp_recover(ms), timeout);
     }
 
+    undead_sample(point: Point, timeout = 150) {
+        this.check();
+        return this.eyes.undead_sample?.(point, timeout) ?? Promise.resolve(null);
+    }
+
     undead(timeout?: number): Promise<UndeadSpot[]> {
         return this.ask((ms) => this.eyes.undead(ms), timeout);
     }

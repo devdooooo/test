@@ -6,10 +6,13 @@ import { LogClient } from "./log_client.ts";
 import { InputBlocked } from "../core/guard.ts";
 import {
     REPORT_STORAGE,
+    UNDEAD_STORAGE,
+    REPORT_MAX,
+    read_undead,
     add_report,
     read_report
 } from "../core/report.ts";
-import type { Turn } from "../core/report.ts";
+import type { Turn, UndeadTotal } from "../core/report.ts";
 import type { ProfileAction } from "./protocol.ts";
 
 declare const __DUDU_TEST_ORIGIN__: string;
@@ -121,10 +124,18 @@ export async function profile_call(action: ProfileAction) {
     return result;
 }
 
-export function save_report(turn: Turn | null): Promise<void> {
+export function save_report(turn: Turn | UndeadTotal | null): Promise<void> {
     const task = report_queue.then(async () => {
         if (!turn) {
-            await chrome.storage.local.set({ [REPORT_STORAGE]: [] });
+            await chrome.storage.local.set({ [REPORT_STORAGE]: [], [UNDEAD_STORAGE]: [] });
+            return;
+        }
+
+        if ("tries" in turn) {
+            const stored = await chrome.storage.local.get(UNDEAD_STORAGE);
+            const list = read_undead(stored[UNDEAD_STORAGE]);
+            list.push(turn);
+            await chrome.storage.local.set({ [UNDEAD_STORAGE]: list.slice(-REPORT_MAX) });
             return;
         }
 

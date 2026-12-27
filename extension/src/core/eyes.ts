@@ -183,6 +183,7 @@ export interface Eyes {
     blue_potion(timeout?: number): Promise<PotionState>;
     exp_recover(timeout?: number): Promise<boolean | null>;
     undead(timeout?: number): Promise<UndeadSpot[]>;
+    undead_sample?(point: Point, timeout?: number): Promise<import("./undead_rate.ts").UndeadSample | null>;
     crop_template(
         name: UserTemplateName,
         point: Point,

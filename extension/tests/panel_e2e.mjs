@@ -590,6 +590,7 @@ async function run() {
     assert.ok(!server.reports[0].log.includes("data:image"));
 
     await panel.evaluate(`chrome.storage.local.set({
+        undead_report: [{ end: Date.now(), tries: 5, hit: 3, miss: 1, up: 2, same: 2 }],
         turn_report: [{
             end: Date.now(),
             turn_ms: 60000,
@@ -600,6 +601,9 @@ async function run() {
 
     await click("#report-open");
     await dialog_title("📊 사냥 기록");
+    assert.ok(await panel.evaluate(`
+        document.querySelector(".report-text").textContent.includes("5회 · 성공 75% · 경험치 오름 50%")
+    `));
 
     assert.ok(await panel.evaluate(`
         document.querySelector(".report-text").textContent.includes("+0.1234%")
@@ -611,6 +615,7 @@ async function run() {
     await wait_for(() => panel.evaluate(`
         document.querySelector(".report-text").textContent.includes("아직 기록이 없어요")
     `), "기록 지우기");
+    assert.deepEqual(await panel.evaluate(`chrome.storage.local.get("undead_report").then(r => r.undead_report)`), []);
 
     await click_text("닫기");
 

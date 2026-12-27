@@ -27,12 +27,13 @@ import {
     refill_enough, resume_hp_goal, PORTAL_PLACES
 } from "./hunt_loop.ts";
 import { exp_gain, exp_vote } from "./report.ts";
-import type { Exp, Turn } from "./report.ts";
+import type { Exp, Turn, UndeadTotal } from "./report.ts";
 
 // 폰의 비우스 자리(1753, 468)와 같다. PC 화면 캡처에서도 이름표 바로 아래다.
 const BIUS_POINT: Point = { x: 1303, y: 468 };
 
 export interface HuntEvents {
+    undead_done?(total: UndeadTotal): void;
     turn_done(info: { turn: number; report: Turn | null }): void;
     level(value: number): void;
     can_run(): string | null;
@@ -281,6 +282,7 @@ export class TurnCycle {
             read: () => this._read(),
             pause: (ms) => this._pause(ms),
             find: () => this.eyes.undead(),
+            sample: (point) => this.eyes.undead_sample?.(point, 150) ?? Promise.resolve(null),
             prepare: () => this._prepare_slot("undead"),
             press: () => this._key(this.settings.undead),
             click: (point) => this._click(point)
@@ -2236,6 +2238,7 @@ export class TurnCycle {
             return;
         }
 
+        this.undead.close();
         this.teleporting = true;
 
         try {
@@ -2296,6 +2299,7 @@ export class TurnCycle {
                 const t = this._now();
 
                 this._status(`사냥 · MP ${r.mp ?? "?"}% HP ${r.hp ?? "?"}%`);
+                await this.undead.observe(r);
 
                 if (r.hp === null || r.hp <= 3) {
                     continue;
@@ -3055,6 +3059,8 @@ export class TurnCycle {
                                     await this._hunt();
                                 } finally {
                                     this.hunt_ended = this._now();
+                                    const total = this.undead.finish(Date.now());
+                                    if (total) this.events?.undead_done?.(total);
                                 }
 
                                 this.ready = false;
