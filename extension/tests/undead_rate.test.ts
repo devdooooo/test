@@ -50,8 +50,19 @@ test("경험치 기록이 없어도 오늘 및 최근 7일의 판정 가능한 �
         { ...one, end: now - 7 * 86400000 }]);
     assert.equal(rows.length, 3);
     const text = report_summary([], now, rows);
-    assert.match(text, /오늘  4회 · 성공 50% · 경험치 확인 중/);
-    assert.match(text, /7일  8회 · 성공 75%/);
-    assert.match(report_summary([], now, [{ ...one, hit: 0, miss: 0 }]), /성공 확인 중/);
+    assert.match(text, /일간 .*\n  턴성공률 : 50%/);
+    assert.match(text, /7일\)\n  턴성공률 : 75%/);
+    assert.match(report_summary([], now, [{ ...one, hit: 0, miss: 0 }]), /판정 자료 없음/);
     assert.doesNotMatch(report_summary([], now, []), /턴 언데드/);
+});
+
+test("최근 회차, 60분, 오늘, 7일의 성공률을 각 구역에 표시한다", () => {
+    const now = new Date(2026, 11, 27, 12).getTime();
+    const list = [{ end: now, turn_ms: 60000, hunt_ms: 30000, gain: 1 }];
+    const rows = [0, 30, 120, 1440].map((minutes, i) => ({
+        end: now - minutes * 60000, tries: 2, hit: i ? 0 : 1, miss: i ? 1 : 0, up: 0, same: 0
+    }));
+    const text = report_summary(list, now, rows);
+    assert.deepEqual([...text.matchAll(/턴성공률 : (\d+)%/g)].map(m => m[1]), ["100", "50", "33", "25"]);
+    assert.equal(report_summary(list, now).split("턴성공률 : 판정 자료 없음").length, 5);
 });

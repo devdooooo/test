@@ -602,7 +602,7 @@ async function run() {
     await click("#report-open");
     await dialog_title("📊 사냥 기록");
     assert.ok(await panel.evaluate(`
-        document.querySelector(".report-text").textContent.includes("5회 · 성공 75% · 경험치 오름 50%")
+        document.querySelector(".report-text").textContent.split("턴성공률 : 75%").length === 5
     `));
 
     assert.ok(await panel.evaluate(`

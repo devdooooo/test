@@ -368,26 +368,15 @@ export function read_undead(raw: unknown): UndeadTotal[] {
         && valid_ms(r.up) && valid_ms(r.same) && r.up + r.same <= r.tries);
 }
 
-function undead_text(records: readonly UndeadTotal[], now: number): string {
-    const lines: string[] = [];
-    for (const [label, offset] of [["오늘", 0], ["7일", -6]] as const) {
-        const start = day_start(now, offset);
-        let tries = 0, hit = 0, miss = 0, up = 0, same = 0;
-        for (const r of records) {
-            if (r.end < start || r.end > now) continue;
-            tries += r.tries;
-            hit += r.hit;
-            miss += r.miss;
-            up += r.up;
-            same += r.same;
-        }
-        if (!tries) continue;
-        const light = hit + miss ? `성공 ${Math.round(100 * hit / (hit + miss))}%` : "성공 확인 중";
-        const exp = up + same ? `경험치 오름 ${Math.round(100 * up / (up + same))}%` : "경험치 확인 중";
-        lines.push(`  ${label}  ${tries}회 · ${light} · ${exp}`);
+function turn_rate(records: readonly UndeadTotal[], start: number, end: number): string {
+    let hit = 0, miss = 0;
+    for (const r of records) {
+        if (r.end < start || r.end > end) continue;
+        hit += r.hit;
+        miss += r.miss;
     }
-    return lines.length ? ["■ 턴 언데드", ...lines,
-        "  (성공은 맞은 빛으로 본 추정이에요. 경험치는 ATS가 잡은 것도 섞여요)"].join("\n") : "";
+    const value = hit + miss ? `${Math.round(100 * hit / (hit + miss))}%` : "판정 자료 없음";
+    return `  턴성공률 : ${value}`;
 }
 
 export function report_summary(
@@ -395,12 +384,22 @@ export function report_summary(
     now: number = Date.now(),
     undead: readonly UndeadTotal[] = []
 ): string {
-    const rate = undead_text(undead, now);
     const groups = report_groups(list, now);
     const { last, base, base_name, today, week, days } = groups;
+    const latest = undead.reduce((end, r) => r.end <= now ? Math.max(end, r.end) : end, -1);
+    const recent = last
+        ? turn_rate(undead, last.end - last.turn_ms, last.end)
+        : turn_rate(undead, latest, latest);
+    const hour = turn_rate(undead, now - 3600000, now);
+    const daily = turn_rate(undead, day_start(now), now);
+    const weekly = turn_rate(undead, day_start(now, -6), now);
+    const note = "턴성공률은 타격 효과로 판정한 시도만 계산합니다. 시간당은 최근 60분 기준입니다.";
 
     if (last === null) {
-        if (rate) return rate;
+        if (latest >= day_start(now, -6)) {
+            return ["■ 1회당", recent, "", "■ 시간당", hour, "", "■ 일간 (오늘)", daily,
+                "", "■ 주간 (최근 7일)", weekly, "", note].join("\n");
+        }
         return "아직 기록이 없어요.\n"
             + "턴사냥을 한 번 돌고 여관에 돌아오면 기록돼요.\n"
             + "(경험치는 화면 왼쪽 아래 % 숫자를 읽어요)";
@@ -412,7 +411,6 @@ export function report_summary(
         lines.push(`■ 지금  ${exp_text(last.to)}`, "");
     }
 
-    if (rate) lines.push(rate, "");
     const recent_span = exp_span(last.from, last.to);
     const recovery = Math.max(0, last.turn_ms - last.hunt_ms);
 
@@ -426,6 +424,7 @@ export function report_summary(
     lines.push(
         `  평균 사냥 ${report_duration(base.average_hunt_ms)}`
         + ` · 턴 전체 ${report_duration(base.average_turn_ms)}`,
+        recent,
         ""
     );
 
@@ -441,8 +440,9 @@ export function report_summary(
         lines.push(`  (사냥 시간만 ${pct(week.hunt_per_hour)})`);
     }
 
-    lines.push("", `■ 일간 (오늘 ${day_text(now)})`);
+    lines.push(hour, "", `■ 일간 (오늘 ${day_text(now)})`);
     lines.push(`  ${total_text(today)}`);
+    lines.push(daily);
 
     const today_span = exp_span(today.from, today.to);
 
@@ -452,6 +452,7 @@ export function report_summary(
 
     lines.push("", "■ 주간 (최근 7일)");
     lines.push(`  합계 ${total_text(week)}`);
+    lines.push(weekly);
 
     for (const day of days) {
         lines.push(`  ${day_text(day.start)}  ${total_text(day)}`);
@@ -465,6 +466,7 @@ export function report_summary(
 
     lines.push(
         "",
+        note,
         "경험치는 화면 왼쪽 아래 레벨·% 숫자로 계산해요 (실제 경험치 값은 화면에 없어서 %로만).",
         "레벨이 오르면 (100 - 시작%) + 끝%  예) Lv.45 90.9555% → Lv.46 10.9555% = +20.0000%"
     );
