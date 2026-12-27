@@ -669,6 +669,25 @@ export class RemoteEyes implements Eyes {
         );
     }
 
+    ats_sample(timeout = 100) {
+        return this.ask(
+            (id) => ({ action: "ask", id, kind: "ats_sample" }),
+            (value) => {
+                if (!record(value) || !fields(value, ["exp", "light"])
+                    || !Array.isArray(value.light) || value.light.length !== 32
+                    || !value.light.every(v => integer(v, 0, 1520))) throw invalid();
+                const exp = value.exp;
+                const light: number[] = value.light;
+                if (exp === null) return { exp: null, light };
+                if (!record(exp) || !fields(exp, ["level", "pct"])
+                    || !(exp.level === null || integer(exp.level, 1, 99))
+                    || !finite(exp.pct, 0, 100)) throw invalid();
+                return { light, exp: { level: exp.level, pct: exp.pct } };
+            },
+            timeout
+        );
+    }
+
     undead_sample(point: Point, timeout = 150) {
         return this.ask(
             (id) => ({ action: "ask", id, kind: "undead_sample", point: { x: point.x, y: point.y } }),

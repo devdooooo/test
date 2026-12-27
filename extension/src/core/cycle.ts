@@ -282,6 +282,7 @@ export class TurnCycle {
             read: () => this._read(),
             pause: (ms) => this._pause(ms),
             find: () => this.eyes.undead(),
+            passive: () => this.eyes.ats_sample?.(100) ?? Promise.resolve(null),
             sample: (point) => this.eyes.undead_sample?.(point, 150) ?? Promise.resolve(null),
             prepare: () => this._prepare_slot("undead"),
             press: () => this._key(this.settings.undead),
@@ -2300,6 +2301,7 @@ export class TurnCycle {
 
                 this._status(`사냥 · MP ${r.mp ?? "?"}% HP ${r.hp ?? "?"}%`);
                 await this.undead.observe(r);
+                await this.undead.observe_ats(r);
 
                 if (r.hp === null || r.hp <= 3) {
                     continue;

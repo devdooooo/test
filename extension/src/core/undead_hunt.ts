@@ -2,6 +2,8 @@ import type { Look, UndeadSpot } from "./eyes.ts";
 import type { Point } from "./ports.ts";
 import { pick_undead } from "./undead.ts";
 import { UndeadRate } from "./undead_rate.ts";
+import { AtsRate } from "./ats_rate.ts";
+import type { AtsSample } from "./ats_rate.ts";
 import type { UndeadSample } from "./undead_rate.ts";
 
 export interface UndeadIo {
@@ -13,6 +15,7 @@ export interface UndeadIo {
     pause(ms: number): Promise<Look>;
     find(): Promise<UndeadSpot[]>;
     sample?(point: Point): Promise<UndeadSample | null>;
+    passive?(): Promise<AtsSample | null>;
     prepare(): Promise<void>;
     press(): Promise<void>;
     click(point: Point): Promise<void>;
@@ -33,12 +36,14 @@ export class UndeadHunt {
     private last = -Infinity;
     private tried: Tried[] = [];
     private rate = new UndeadRate();
+    private auto = new AtsRate();
 
     constructor(io: UndeadIo) {
         this.io = io;
     }
 
     reset(): void {
+        this.auto = new AtsRate();
         this.rate = new UndeadRate();
         this.last = -Infinity;
         this.tried = [];
@@ -64,12 +69,29 @@ export class UndeadHunt {
         this.rate.look(this.io.now(), r.mp, sample);
     }
 
+    async observe_ats(r: Look): Promise<void> {
+        const at = this.io.now();
+        if (!available(r) || !r.mp || at - this.last < 1700) {
+            this.auto.interrupt(at);
+            return;
+        }
+        try {
+            const sample = await this.io.passive?.();
+            if (sample) this.auto.observe(at, r.mp, sample);
+        } catch {
+            // 통계용 판독 지연은 사냥을 중단시키지 않는다.
+            this.auto.interrupt(at);
+        }
+    }
+
     close(): void {
+        this.auto.interrupt(this.io.now());
         this.rate.close(this.io.now());
     }
 
     finish(end: number) {
-        const result = this.rate.total(this.io.now(), end);
+        const result = this.auto.combine(this.rate.total(this.io.now(), end), end);
+        this.auto = new AtsRate();
         this.rate = new UndeadRate();
         return result;
     }
@@ -109,6 +131,7 @@ export class UndeadHunt {
 
         await io.click(target);
         this.last = io.now();
+        this.auto.interrupt(this.last);
         this.rate.tap(this.last, target, ready.mp, before);
 
         this.tried.push({

@@ -22,6 +22,7 @@ import {
 import { SlotIconReader } from "./slot_icon_reader.ts";
 import { UndeadModel } from "./undead_model.ts";
 import { undead_glow } from "../core/undead_rate.ts";
+import { field_light } from "../core/ats_rate.ts";
 import type { SceneAsk, SceneEvent } from "./protocol.ts";
 
 const LOOK_MS = 100;
@@ -374,12 +375,16 @@ export class SceneWorker {
 
                 case "unit_price":
                 case "undead_sample":
+                case "ats_sample":
                 case "buy_total":
                 case "exp": {
                     const crop = game_crop(image, {
                         x: 0, y: 0, width: SCENE_WIDTH, height: SCENE_HEIGHT
                     });
 
+                    if (message.kind === "ats_sample") {
+                        return { exp: this.screen.exp(crop), light: field_light(image) };
+                    }
                     if (message.kind === "undead_sample") {
                         return { glow: undead_glow(image, message.point), exp: this.screen.exp(crop) };
                     }

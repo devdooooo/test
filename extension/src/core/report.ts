@@ -352,6 +352,8 @@ function total_text(total: ReportTotals): string {
 }
 
 export interface UndeadTotal {
+    auto?: number;
+    flashes?: number;
     end: number;
     tries: number;
     hit: number;
@@ -393,7 +395,7 @@ export function report_summary(
     const hour = turn_rate(undead, now - 3600000, now);
     const daily = turn_rate(undead, day_start(now), now);
     const weekly = turn_rate(undead, day_start(now, -6), now);
-    const note = "턴성공률은 타격 효과로 판정한 시도만 계산합니다. 시간당은 최근 60분 기준입니다.";
+    const note = "턴성공률은 추정치입니다. 직접 시전은 타격 효과, ATS는 반복된 MP 소모와 경험치 변화로 판단합니다. 다른 처치가 섞일 수 있습니다. 시간당은 최근 60분 기준입니다.";
 
     if (last === null) {
         if (latest >= day_start(now, -6)) {
