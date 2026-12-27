@@ -67,4 +67,6 @@ TASK-023: **사용자 지시 (2026-12-26 14:56)** · 안전장치. 긴급 정지
 
 | TASK-041 | ATS 열기와 드래그 보정 및 대기 단축 | DONE | CODEX | 2026-12-28 | 로컬 턴사냥 6b90b48, PC 46ea610 |
 
-다음에 쓸 번호: TASK-042, BUG-010
+| TASK-042 | 턴 언데드 쿨타임과 경험치 집계 및 배포 | IN_PROGRESS | CODEX | 2026-12-28 | Hunter, Report, Cooldown, PC scene_worker, undead_hunt, report, 시험과 버전 |
+
+다음에 쓸 번호: TASK-043, BUG-010
