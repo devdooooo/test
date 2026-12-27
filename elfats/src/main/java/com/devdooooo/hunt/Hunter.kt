@@ -873,7 +873,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         DLog.i("===== 시작 v${Updater.currentName(svc)} (빌드 ${Updater.currentCode(svc)}) 화면 ${scr.x}x${scr.y} · 키 " +
             Spot.values().filter { it.isAction }.joinToString(" ") { "${it.short}=${pr0.placeText(it)}" } +
             " · HP귀환${pr0.hpReturn} 화살귀환${pr0.arrowMin} 심연${pr0.huntAbyss} 디버프감지${if (pr0.debuffOn) "켬" else "끔"} 방식${pr0.debuffMode} 소울${pr0.soulOn} 힐${pr0.healOn} 어스${pr0.partyOn}" +
-            " 시간귀환${if (pr0.loopOnNow) "${pr0.loopMinNow}분" else "끔"}" +
+            " 시간귀환${if (pr0.loopOnNow || pr0.comboDrain) "${pr0.loopMinNow}분" else "끔"}" +
+            " 자동 조합 ${pr0.comboSummary()}" +
             " 비상재개${if (pr0.urgentResume) "켬" else "끔"} 문제재개${if (pr0.troubleResume) "켬" else "끔"} 사망재개${if (pr0.deathResume) "켬" else "끔"}" +
             if (pr0.debugNow) " 디버그모드" else "")
         if (pr0.fieldNotice) {
@@ -888,6 +889,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         noteStartKeys()
         first = read()
         restoreEmptyAfterBuy()
+        if (pr0.comboOn) {
+            if (first.ats && first.place?.town != true &&
+                (first.zone == Zone.COMBAT || first.zone == Zone.UNKNOWN || first.atsTime)) {
+                dropComboWithoutKeys(pr0)
+            } else checkComboKeys(pr0)
+        }
         val lost = needKeys().filter { it !in keys }
         if (lost.isNotEmpty()) {
             throw Stop("퍼플 버튼을 못 찾았어요: ${lost.joinToString(", ") { it.label }}. 퍼플 버튼 배치를 확인하거나 설정에서 다른 키를 골라 주세요")
@@ -1007,33 +1014,44 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     debuffBack = false
                     huntLoopBack = false
                     huntStartAt = now()
+                    resetComboRecord()
                     debugHuntStart()
-                    urgentBack = try { hunt(); false } catch (u: Urgent) {
-                        noteTrouble(u.why, urgent = true)
-                        backReason = u.why; setStatus("${u.why} → 바로 귀환"); true
-                    } catch (t: Trouble) {
-                        noteTrouble(t.why)
-                        backReason = t.why
-                        setStatus("${t.why} → 귀환")
-                        false
-                    } catch (e: LeftNormal) {
-                        if (e.stop) {
-                            if (!p.troubleResume) throw e
-                            noteTrouble(e.why)
+                    var returned = false
+                    try {
+                        urgentBack = try { hunt(); false } catch (u: Urgent) {
+                            noteTrouble(u.why, urgent = true)
+                            backReason = u.why; setStatus("${u.why} → 바로 귀환"); true
+                        } catch (t: Trouble) {
+                            noteTrouble(t.why)
+                            backReason = t.why
+                            setStatus("${t.why} → 귀환")
+                            false
+                        } catch (e: LeftNormal) {
+                            if (e.stop) {
+                                if (!p.troubleResume) throw e
+                                noteTrouble(e.why)
+                            }
+                            backReason = if (e.why.startsWith("마을 안")) "마을 안 컴뱃존" else "사냥터 밖 노멀존"
+                            setStatus("$backReason → 귀환")
+                            false
+                        } finally {
+                            debugHuntEnd()
+                            endGuard()
                         }
-                        backReason = if (e.why.startsWith("마을 안")) "마을 안 컴뱃존" else "사냥터 밖 노멀존"
-                        setStatus("$backReason → 귀환")
-                        false
+                        huntEndAt = now(); CaptureService.wantAt = realNow()   // 다음 단계가 옛 화면을 보지 않게
+                        huntCarryMs = nextHuntCarryMs(
+                            huntLoopBack, huntCarryMs, huntStartAt, huntEndAt
+                        )
+                        EventLog.add(svc, EventLog.Kind.RETURN, "귀환 · $backReason (사냥 ${(huntEndAt - huntStartAt) / 60_000}분)")
+                        returned = true
+                        Phase.BACK
                     } finally {
-                        debugHuntEnd()
-                        endGuard()
+                        if (comboRecords.isNotEmpty()) {
+                            val at = if (returned) huntEndAt else now()
+                            if (!returned) EventLog.add(svc, EventLog.Kind.INFO, "사냥이 중단됐어요.")
+                            finishComboRecord(at)
+                        }
                     }
-                    huntEndAt = now(); CaptureService.wantAt = realNow()   // 다음 단계가 옛 화면을 보지 않게
-                    huntCarryMs = nextHuntCarryMs(
-                        huntLoopBack, huntCarryMs, huntStartAt, huntEndAt
-                    )
-                    EventLog.add(svc, EventLog.Kind.RETURN, "귀환 · $backReason (사냥 ${(huntEndAt - huntStartAt) / 60_000}분)")
-                    Phase.BACK
                 }
                 Phase.BACK -> {
                     debugHome { goTown(urgent = urgentBack) }
@@ -1092,14 +1110,22 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     private suspend fun refill() {
         val pr = p
         val checking = trouble != null
-        if (!checking && !pr.refillOn) return
-        val minutes = if (checking) maxOf(pr.refillMin, 10) else pr.refillMin.coerceIn(1, 30)
-        fun failed(): Nothing {
+        val drain = pr.comboDrain
+        if (!drain && !checking && !pr.refillOn) return
+        val minutes = when {
+            drain -> 10
+            checking -> maxOf(pr.refillMin, 10)
+            else -> pr.refillMin.coerceIn(1, 30)
+        }
+        fun failed(reason: String = ""): Nothing {
             val r = CaptureService.reading
+            if (drain) throw Stop("만피·만엠을 채우지 못해 마을에서 멈췄어요 ($reason · HP ${r?.hp ?: "?"}% · MP ${r?.mp ?: "?"}%)", fatal = true)
             throw Stop("HP·MP가 회복되지 않았어요 (HP ${r?.hp ?: "?"}% · MP ${r?.mp ?: "?"}%)")
         }
-        val hpGoal = pr.refillHp.coerceIn(0, 100); val mpGoal = pr.refillMp.coerceIn(0, 100)
+        val hpGoal = if (drain) 100 else pr.refillHp.coerceIn(0, 100)
+        val mpGoal = if (drain) 99 else pr.refillMp.coerceIn(0, 100)
         if (!waitFor(3000) { it.zone == Zone.SAFE && it.hp > 0 }) {
+            if (drain) failed("세이프티존을 확인하지 못했어요")
             EventLog.add(svc, EventLog.Kind.FAIL, "출발 전 회복 건너뜀 · 세이프티존을 확인하지 못함")
             if (checking) failed()
             return
@@ -1107,7 +1133,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val soulOn = pr.uses(Spot.SOUL)
         val healSpot = if (pr.isOn(Spot.HEAL)) Spot.HEAL else Spot.GHEAL
         val healOn = pr.uses(healSpot)   // 소울이 켜져 있으면 힐 옵션이 꺼져 있어도 세트로 씀
-        val plan = Refill(soulOn, healOn, hpGoal, mpGoal)
+        val plan = if (drain) Refill(soulOn, healOn, hpGoal, mpGoal, finish = true)
+            else Refill(soulOn, healOn, hpGoal, mpGoal)
         val t0 = now(); val end = t0 + minutes * 60_000L
         val first = read()
         var last: Reading? = null; var fulls = 0; var out = 0; var souls = 0; var heals = 0; var seenAt = t0; var lastAt = 0L
@@ -1118,6 +1145,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             // 화면이 가만히 있으면 새 판독이 안 옴 → 1초 지나면 같은 판독도 씀
             if (r == null || (r === last && now() - lastAt < 1000)) { if (now() - seenAt > 10_000) { why = "HP·MP를 못 읽음"; break }; pause(100); continue }
             last = r; lastAt = now()
+            if (drain && r.zone != Zone.SAFE) {
+                fulls = 0
+                if (++out >= 3) { why = "세이프티존을 확인하지 못했어요"; break }
+                pause(POLL)
+                continue
+            }
             if (r.zone == Zone.COMBAT || r.zone == Zone.NORMAL) { if (++out >= 3) { why = "세이프티존을 벗어남"; break }; pause(POLL); continue }
             out = 0
             if (r.hp <= 0) { if (now() - seenAt > 10_000) { why = "HP를 못 읽음"; break }; pause(POLL); continue }   // 창에 가렸거나 화면 전환 중
@@ -1142,6 +1175,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         }
         val r = CaptureService.reading
         EventLog.add(svc, EventLog.Kind.INFO, "출발 전 회복을 다 못 채움 ($why) · HP ${r?.hp}% · MP ${r?.mp}% (소울 ${souls}번 · 힐 ${heals}번)")
+        if (drain) failed(why)
         if (checking && (r == null || !inTown(r) || !refillEnough(r.hp, r.mp, hpGoal, mpGoal))) failed()
         if (r != null && r.hp in 1..pr.hpReturn) throw Stop("HP가 ${r.hp}%에서 더 회복되지 않아 출발하지 않고 마을에서 멈췄어요. 힐 키와 MP를 확인해 주세요", fatal = true)
     }
@@ -1872,6 +1906,86 @@ class Hunter(svc: TapService) : HunterBase(svc) {
 
     private enum class DebuffResult { NONE, CONTINUE, BACK }
 
+    private fun checkComboKeys(pr: Prefs) {
+        val missing = pr.comboMissing()
+        if (missing.isNotEmpty())
+            throw Stop("자동 조합에 필요한 ${missing.joinToString("·")} 키가 없어요. 퍼플 버튼에서 정해 주세요.", fatal = true)
+    }
+
+    /** 사냥터에서 키가 없어진 걸 알았을 때: 멈추면 위험하니 자동 조합만 끄고 원래 설정으로 이어서 사냥 */
+    private fun dropComboWithoutKeys(pr: Prefs) {
+        if (!pr.comboOn) return
+        val missing = pr.comboMissing()
+        if (missing.isEmpty()) return
+        pr.comboOn = false
+        comboNotice("${missing.joinToString("·")} 키가 없어서 자동 조합을 껐어요. 원래 소울·힐 설정대로 써요.")
+    }
+
+    private fun comboNotice(msg: String) {
+        EventLog.add(svc, EventLog.Kind.MP, msg)
+        Notice.show(svc, msg, long = true)
+    }
+
+    // 사냥 도중 설정이 바뀌면 각 구간을 남기고 이번 추천은 쉬어요.
+    private val comboRecords = ArrayList<ComboRun>()
+    private var comboChanged = false
+    private var comboOriginal: ComboCfg? = null
+    private var comboArrowFirst: Int? = null
+    private var comboArrowLast: Int? = null
+    private var comboArrowRate: Int? = null
+    private var comboArrowInterval = 0
+    private var comboArrowStart = 0L
+    private var comboArrowEnd = 0L
+
+    private fun resetComboRecord() {
+        comboRecords.clear()
+        comboChanged = false
+        comboOriginal = null
+        comboArrowFirst = null
+        comboArrowLast = null
+        comboArrowRate = null
+        comboArrowInterval = 0
+        comboArrowStart = 0L
+        comboArrowEnd = 0L
+    }
+
+    private fun finishComboRecord(at: Long) {
+        val run = comboRecords.lastOrNull() ?: return
+        try {
+            EventLog.add(svc, EventLog.Kind.MP, comboRecords.joinToString(" / ") { it.summary() })
+            val first = comboArrowFirst
+            val last = comboArrowLast
+            val rate = comboArrowRate
+            if (first != null && last != null && first >= last && rate != null) {
+                val sec = ((comboArrowEnd - comboArrowStart).coerceAtLeast(0L) / 1000L)
+                    .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                val triples = if (comboArrowInterval > 0) sec / comboArrowInterval + 1 else 0
+                val expected = (rate.toLong() * sec + 999L) / 1000L + triples * 2L
+                EventLog.add(svc, EventLog.Kind.MP, "화살 예상 $expected · 실제 ${first - last}")
+            }
+            val tip = if (comboChanged || !p.comboOn || p.comboCfg() != comboOriginal)
+                ComboTip.Skip("사냥 중 설정 변경") else run.tip(at)
+            val text = when (tip) {
+                ComboTip.Off -> {
+                    p.comboNext = -1
+                    "게임 ATS의 트리플을 꺼 주세요."
+                }
+                ComboTip.Keep -> {
+                    p.comboNext = -2
+                    "게임 ATS의 트리플을 그대로 두세요."
+                }
+                is ComboTip.Sec -> {
+                    p.comboNext = tip.sec
+                    "게임 ATS의 트리플을 ${tip.sec}초로 넣어 주세요."
+                }
+                is ComboTip.Skip -> "이번에는 추천을 쉬어요 (${tip.why})."
+            }
+            EventLog.add(svc, EventLog.Kind.MP, "다음 추천 · $text")
+        } finally {
+            resetComboRecord()
+        }
+    }
+
     /** 시작할 때 ATS가 이미 사냥 중이었음 → 이번 사냥은 ATS 켜기·텔포 2번 건너뜀 */
     private var resumeHunt = false
 
@@ -1891,6 +2005,19 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         else { ensureAts(); teleTwiceAfterAts() }
         // 리포트: 사냥 시작 경험치
         huntStartAt = now()
+        dropComboWithoutKeys(pr)
+        val initialCombo = if (pr.comboOn) pr.comboCfg() else null
+        var combo: ComboRun? = null
+        var appliedCombo = initialCombo
+        var firstComboReading = true
+        var comboPressFailed = false
+        comboOriginal = initialCombo
+        if (initialCombo != null) {
+            comboArrowRate = pr.comboSpeed()
+            comboArrowInterval = pr.comboArrowSec()
+            comboArrowFirst = arrowKnown
+            comboArrowStart = huntStartAt
+        }
         expStart = readExpStable()
         DLog.i("  사냥 시작 경험치 ${expStart?.text() ?: "?"}")
         var zeroHp = 0
@@ -1906,9 +2033,54 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         fun healOn() = pr.healOn && pr.isOn(Spot.HEAL)
         val fixOn = pr.isOn(Spot.DEBUFF_FIX)
         var lastSoul = now(); var lastHeal = 0L; var souls = 0; var heals = 0
-        val useGheal = pr.mpCombo == 1 && pr.uses(Spot.GHEAL)
-        val setHeal = useGheal || pr.isOn(Spot.HEAL)   // 소울 세트의 힐: 힐 옵션이 꺼져 있어도 씀 (Doo 12/24)
-        val soulHeal = SoulHeal((if (useGheal) pr.soulGhealSec else pr.soulHealSec) * 1000L, (pr.soulMinHp - 15).coerceAtLeast(10), if (useGheal) 1 else 2)
+        fun originalGheal() = pr.mpCombo == 1 && pr.isOn(Spot.GHEAL) && pr.isOn(Spot.SOUL) && pr.soulOn
+        var useGheal = originalGheal()
+        var setHeal = useGheal || pr.isOn(Spot.HEAL)
+        fun originalSoulHeal() = SoulHeal(
+            (if (useGheal) pr.soulGhealSec else pr.soulHealSec) * 1000L,
+            (pr.soulMinHp - 15).coerceAtLeast(10), if (useGheal) 1 else 2
+        )
+        var soulHeal = originalSoulHeal()
+        var lastSetHeal = 0L
+        fun waitingHeal() = soulHeal.waiting || combo?.waiting == true
+
+        fun syncCombo(r: Reading) {
+            if (waitingHeal()) return
+            dropComboWithoutKeys(pr)
+            val cfg = if (pr.comboOn) pr.comboCfg() else null
+            val first = firstComboReading
+            firstComboReading = false
+            if (cfg == appliedCombo && (cfg == null || combo != null)) return
+            val old = combo
+            val changed = !first || cfg != initialCombo
+            if (changed) comboChanged = true
+            if (cfg == null) {
+                if (old != null) {
+                    lastSoul = now()
+                    lastHeal = old.lastHealAt
+                    useGheal = originalGheal()
+                    setHeal = useGheal || pr.isOn(Spot.HEAL)
+                    soulHeal = originalSoulHeal()
+                }
+                combo = null
+                appliedCombo = null
+                if (changed) comboNotice("게임 ATS의 트리플은 그대로예요. 자동 조합을 껐으니 트리플도 꺼 주세요.")
+                return
+            }
+            val start = if (changed) now() else huntStartAt
+            val end = huntStartAt + cfg.huntMs
+            val active = if (changed) cfg.copy(huntMs = (end - start).coerceAtLeast(1L)) else cfg
+            val previousHeal = old?.lastHealAt ?: maxOf(lastHeal, lastSetHeal)
+            val previousAct = old?.lastActionAt ?: if (changed) maxOf(previousHeal, lastSoul) else previousHeal
+            val next = ComboRun(active, start, maxOf(start + 1L, end), r.mp, previousHeal, previousAct)
+            combo = next
+            appliedCombo = cfg
+            comboRecords += next
+            if (changed) {
+                comboNotice("게임 ATS의 트리플은 그대로예요. ${pr.comboGuide()} 이번 판은 추천을 쉬어요.")
+            }
+        }
+
         var lastFullDebuff = 0L; Debuff.reset()
         var lastArrowRead = 0L; var lowArrow = 0; var arrows = -1
         val arrowPace = ArrowPace()
@@ -1945,7 +2117,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 ?: return DebuffResult.NONE
             if (pr.debuffMode == 1 && fixOn) {
                 EventLog.add(svc, EventLog.Kind.DEBUFF, "$d 걸림 → 텔레포트 → 리무브")
-                if (teleOn) { press(Spot.TELE, 300); lastTele = now(); lastDrop = now(); arrowMoveAt = now(); teles++ }
+                if (teleOn) {
+                    if (press(Spot.TELE, 300)) combo?.teleported()
+                    lastTele = now(); lastDrop = now(); arrowMoveAt = now(); teles++
+                }
                 val still = Debuff.remove({ selfCast(Spot.DEBUFF_FIX) }) {
                     CaptureService.wantAt = realNow(); pause(350)
                     withContext(Dispatchers.Default) { Debuff.detect(svc) }
@@ -1964,7 +2139,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         }
 
         while (true) try {
-            pause(soulHeal.wait(now(), 500))
+            pause(if (combo?.waiting == true) 100L else soulHeal.wait(now(), 500))
             val r0 = CaptureService.reading
             // 게임 화면을 계속 못 읽음 (세로 화면·다른 앱·퍼플 끊김) → 60초면 멈춤
             if (r0 == null || (r0.zone == Zone.UNKNOWN && !(r0.ats && r0.atsTime) && r0.hp == 0)) {
@@ -1975,8 +2150,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             if (r === last) continue
             last = r
             if (now() - lastLog > 3000) { lastLog = now(); DLog.i("  사냥 판독 ${r.text()}") }
-            setStatus("${turn + 1}사이클 · 사냥 · MP ${r.mp}% HP ${r.hp}%${if (arrows >= 0) " · 화살 $arrows" else ""}${if (r.ats) "" else " · ATS 꺼짐"}",
-                liveRow(r, if (arrows >= 0) " 화살$arrows" else ""))
+            if (r.hp in 4..100 && r.mp in 0..100) syncCombo(r)
+            val leftText = if (combo?.leftover(now()) == true) " · MP가 남아요" else ""
+            setStatus("${turn + 1}사이클 · 사냥 · MP ${r.mp}% HP ${r.hp}%${if (arrows >= 0) " · 화살 $arrows" else ""}${if (r.ats) "" else " · ATS 꺼짐"}$leftText",
+                liveRow(r, (if (arrows >= 0) " 화살$arrows" else "") + leftText))
 
             // 커스에 걸리면 HP바가 회색이 되어 0으로 읽힐 수 있음
             if (r.hp <= 3) {
@@ -2011,7 +2188,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             if (seen != null) {
                 DLog.i("  텔레포트: $seen → 바로 텔포")
                 EventLog.add(svc, EventLog.Kind.AVOID, "$seen → 텔레포트")
-                press(Spot.TELE, 300)
+                if (press(Spot.TELE, 300)) combo?.teleported()
                 lastTele = now(); lastDrop = now(); lastMp = -1; arrowMoveAt = now(); teles++
                 continue
             }
@@ -2043,6 +2220,19 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 } else arrowDoubts = 0
                 arrowSeen = n != null
                 if (n != null) {
+                    if (combo != null && !arrowTrack.doubt) {
+                        if (comboArrowFirst == null) {
+                            comboArrowFirst = n
+                            comboArrowStart = at
+                            if (comboArrowRate == null) {
+                                comboArrowRate = pr.comboSpeed()
+                                comboArrowInterval = pr.comboArrowSec()
+                            }
+                        } else {
+                            comboArrowLast = n
+                            comboArrowEnd = at
+                        }
+                    }
                     if (arrows < 0 || n < arrows) arrowMoveAt = now()
                     if (arrows - n in 1..100) lastShot = now()   // 더 크게 주는 건 잘못 읽은 것
                     arrows = n
@@ -2056,13 +2246,13 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             val arrowIdle = idleMs()
             if (arrowFast() && arrowSeen && arrowIdle > 0 && teleOn && inAts &&
                 r.ats && now() - arrowMoveAt >= arrowIdle && now() - lastTele >= arrowIdle) {
-                press(Spot.TELE, 700)
+                if (press(Spot.TELE, 700)) combo?.teleported()
                 lastTele = now(); arrowMoveAt = now(); teles++; idleTeles++
                 if (idleTeles == 1 || idleTeles % 20 == 0) EventLog.add(svc, EventLog.Kind.INFO, "화살이 ${arrowIdle / 1000}초 동안 안 줄어서 텔레포트 · 이번 사냥 ${idleTeles}번")
                 continue
             }
             // 무기 손상도 → 손상되면 귀환 → 마을에서 숫돌 사서 수리
-            if (dmgOn() && inAts && !soulHeal.waiting && now() - lastDmg >= pr.dmgSec * 1000L) {
+            if (dmgOn() && inAts && !waitingHeal() && now() - lastDmg >= pr.dmgSec * 1000L) {
                 lastDmg = now()
                 val d = checkDamage()
                 lastDmg = now()
@@ -2086,8 +2276,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 if (!soulOn()) check.off(Func.SOUL)
                 debugSoulRead(r.mp)
             }
-            if (!soulHeal.waiting &&
-                huntLoopDue(pr.loopOnNow, loopMin, huntStartAt, huntNow)
+            if (!waitingHeal() &&
+                huntLoopDue(pr.loopOnNow || pr.comboDrain, loopMin, huntStartAt, huntNow)
             ) {
                 backReason = "사냥 ${loopMin}분"
                 setStatus("$backReason → 귀환")
@@ -2105,28 +2295,62 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             //  · 소울 조합: MP ≤ 50% → 30초, MP ≥ 80% → 50초, 그 사이 → 40초마다 (HP가 넉넉할 때만)
             //      세트: 소울 1번 → N초 뒤 익힐 1번 또는 일반 힐 2번(1초 간격), 힐마다 더블 터치. 기다리는 동안에도 위의 감시는 계속
             //  · MP ≥ 80% 이고 HP < 80% → 힐 1번(더블 터치), 다음 힐까지 20초 (소울 세트의 힐과 별개)
-            val comboSec = when {
-                r.mp <= pr.soulLowMp -> pr.soulLowSec
-                r.mp >= pr.soulHighMp -> pr.soulHighSec
-                else -> pr.soulSec
-            }
-            if (soulHeal.take(now(), r.hp)) {
-                selfCast(if (useGheal) Spot.GHEAL else Spot.HEAL, 250)
-                continue
-            } else if (soulHeal.waiting) {
-                // 소울 뒤 힐을 기다리는 중 → 다른 소울·힐은 쉼 (아래 ATS 확인은 계속)
-            } else if (soulOn() && r.hp >= pr.soulMinHp && now() - lastSoul >= comboSec.coerceIn(5, 600) * 1000L) {
-                val soulAt = realNow()
-                press(Spot.SOUL, 300)
-                debugSoulPressed(r.mp, soulAt)
-                if (setHeal) soulHeal.souled(now() - 300)
-                val how = if (useGheal) "${pr.soulGhealSec}초 뒤 익힐" else if (setHeal) "${pr.soulHealSec}초 뒤 힐 2번" else "힐 없음"
-                lastSoul = now(); souls++
-                if (souls == 1 || souls % 10 == 0) EventLog.add(svc, EventLog.Kind.MP, "소울 + $how (MP ${r.mp}% · HP ${r.hp}% · ${comboSec}초 간격) · 이번 사냥 ${souls}번")
-                continue
-            } else if (healOn() && pr.healNow(r.hp, r.mp, now() - lastHeal)) {
-                selfCast(Spot.HEAL); lastHeal = now(); heals++
-                if (heals == 1 || heals % 20 == 0) EventLog.add(svc, EventLog.Kind.MP, "힐 (HP ${r.hp}% · MP ${r.mp}%) · 이번 사냥 ${heals}번")
+            val activeCombo = combo
+            if (activeCombo != null) {
+                if (r.hp in 4..100 && r.mp in 0..100) {
+                    val act = activeCombo.next(now(), r.hp, r.mp)
+                    activeCombo.note()?.let { comboNotice(it) }
+                    if (activeCombo.stuck) {
+                        backReason = "MP·HP 부족"
+                        setStatus("$backReason → 귀환")
+                        return
+                    }
+                    when (act) {
+                        ComboRun.Act.SOUL -> {
+                            val soulAt = realNow()
+                            if (press(Spot.SOUL, 300)) {
+                                activeCombo.did(act, now())
+                                debugSoulPressed(r.mp, soulAt)
+                            } else if (!comboPressFailed) {
+                                comboPressFailed = true
+                                comboNotice("소울 키를 누르지 못했어요. 퍼플 버튼을 확인해 주세요.")
+                            }
+                            continue
+                        }
+                        ComboRun.Act.HEAL -> {
+                            val spot = if (activeCombo.cfg.gheal) Spot.GHEAL else Spot.HEAL
+                            selfCast(spot, 250)
+                            activeCombo.did(act, now())
+                            continue
+                        }
+                        ComboRun.Act.NONE -> Unit
+                    }
+                }
+            } else if (soulHeal.waiting || !pr.comboOn) {
+                val comboSec = when {
+                    r.mp <= pr.soulLowMp -> pr.soulLowSec
+                    r.mp >= pr.soulHighMp -> pr.soulHighSec
+                    else -> pr.soulSec
+                }
+                if (soulHeal.take(now(), r.hp)) {
+                    selfCast(if (useGheal) Spot.GHEAL else Spot.HEAL, 250)
+                    lastSetHeal = now()
+                    continue
+                } else if (soulHeal.waiting) {
+                    // 남은 힐을 기다리면서 ATS도 확인해요.
+                } else if (!pr.comboOn && soulOn() && r.hp >= pr.soulMinHp && now() - lastSoul >= comboSec.coerceIn(5, 600) * 1000L) {
+                    val soulAt = realNow()
+                    press(Spot.SOUL, 300)
+                    debugSoulPressed(r.mp, soulAt)
+                    if (setHeal) soulHeal.souled(now() - 300)
+                    val how = if (useGheal) "${pr.soulGhealSec}초 뒤 익힐" else if (setHeal) "${pr.soulHealSec}초 뒤 힐 2번" else "힐 없음"
+                    lastSoul = now(); souls++
+                    if (souls == 1 || souls % 10 == 0) EventLog.add(svc, EventLog.Kind.MP, "소울 + $how (MP ${r.mp}% · HP ${r.hp}% · ${comboSec}초 간격) · 이번 사냥 ${souls}번")
+                    continue
+                } else if (!pr.comboOn && healOn() && pr.healNow(r.hp, r.mp, now() - lastHeal)) {
+                    selfCast(Spot.HEAL); lastHeal = now(); heals++
+                    if (heals == 1 || heals % 20 == 0) EventLog.add(svc, EventLog.Kind.MP, "힐 (HP ${r.hp}% · MP ${r.mp}%) · 이번 사냥 ${heals}번")
+                }
             }
 
             // ATS 꺼짐: 싸우는 중도 아닌데 6초 넘게 꺼져 있으면 → 말하는 섬 여관 + 'ATS 시간 확인' 알림
@@ -2152,7 +2376,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             DLog.i("  텔레포트: ${u.why} → 바로 텔포")
             dangerSince = u.since
             try {
-                press(Spot.TELE, 300)
+                if (press(Spot.TELE, 300)) combo?.teleported()
             } finally {
                 if (dangerSince == u.since) dangerSince = 0L
             }
@@ -2428,8 +2652,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         fun check(st: Stock) {
             val h = counts.getValue(st)
             val below = pr.townBuyLess(st)
-            if (st == Stock.ARROW) DLog.i("  화살 마을 구매 기준 ${below}발 미만 · 보유 $h · 목표 ${pr.stKeep(st)}발")
-            val n = buyCount(h, below - 1, pr.stKeep(st))
+            if (st == Stock.ARROW) DLog.i("  화살 마을 구매 기준 ${below}발 미만 · 보유 $h · 목표 ${pr.keepNow(st)}발")
+            val n = buyCount(h, below - 1, pr.keepNow(st))
             val label = buyName(st)
             have[st] = h; needs[st] = n ?: 0
             if (st == Stock.TELE && pr.teleWare) {
@@ -2477,7 +2701,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 st in toBuy -> " → 구매"
                 else -> " ✓"
             }
-            "${st.label.substringBefore(" (")} ${have[st] ?: "?"}/${pr.stKeep(st)}$action"
+            "${st.label.substringBefore(" (")} ${have[st] ?: "?"}/${pr.keepNow(st)}$action"
         } + if (toBuy.isEmpty()) " · 살 것 없음" else "")
 
         val canWithdraw = picks.isNotEmpty()
@@ -2890,7 +3114,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
      */
     private suspend fun buyArrows(have: SlotNum.Range): Boolean {
         val pr = p
-        val keep = pr.stKeep(Stock.ARROW)
+        val keep = pr.keepNow(Stock.ARROW)
         val per = pr.arrowPerUnit.coerceIn(1, 1000)
         val maxUnits = pr.arrowMaxUnits.coerceIn(1, 9999)
         // 정확히 모르면 가장 많을 때 기준으로 (채울 개수를 넘겨 사지 않게)
@@ -3002,7 +3226,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             val counts = readStocks(sts, HashMap())
             return sts.mapNotNull { st ->
                 val r = counts[st]
-                val n = r?.let { buyCount(it, pr.buyLess(st) - 1, pr.stKeep(st)) }
+                val n = r?.let { buyCount(it, pr.lessNow(st) - 1, pr.keepNow(st)) }
                 if (n == null) DLog.i("  재개 점검 · ${buyName(st)} 개수를 못 읽음")
                 if ((n ?: 0) > 0) buyName(st) else null
             }

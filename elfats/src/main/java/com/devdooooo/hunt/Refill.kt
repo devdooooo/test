@@ -7,7 +7,12 @@ package com.devdooooo.hunt
  *  - 힐만 쓰면 목표에 닿을 만큼 모였으면 HP를 끝까지 채움, 아니면 HP를 [HEAL_TO]% 까지만 채우고 다시 소울 (넘쳐서 버리지 않게)
  * [soul]·[heal] = 쓸 수 있는지. 힐 없이 소울만 쓰면 HP가 낮은 채로 남으므로 그때는 둘 다 자연 회복을 기다림
  */
-class Refill(private var soul: Boolean, private var heal: Boolean, private val hpGoal: Int = 100, private val mpGoal: Int = 90) {
+class Refill(
+    private var soul: Boolean, private var heal: Boolean,
+    private val hpGoal: Int = 100, private val mpGoal: Int = 90,
+    private val finish: Boolean = false
+) {
+    private var finishing = false
     enum class Act { DONE, SOUL, HEAL, WAIT }
 
     private var healing = true
@@ -33,9 +38,12 @@ class Refill(private var soul: Boolean, private var heal: Boolean, private val h
     }
 
     private fun pick(hp: Int, mp: Int): Act {
+        if (finish && hp >= 90 && mp >= 98) finishing = true
         if (full(hp, mp)) return Act.DONE
         if (!heal) return Act.WAIT
         val canHeal = mp >= HEAL_MP && hp < hpGoal
+        // 마무리에 들어가면 소울을 더 쓰지 않아요.
+        if (finishing) return if (canHeal) Act.HEAL else Act.WAIT
         if (!soul || mpGoal <= 0) return if (canHeal) Act.HEAL else Act.WAIT
         // 남은 HP를 힐로 채우고도 MP가 목표만큼 남는지 (HP 1%를 채우는 데 MP 약 0.34%)
         val enough = mp - (hpGoal - hp).coerceAtLeast(0) * MP_PER_HP >= mpGoal + 1

@@ -88,6 +88,124 @@ class MainActivity : SettingsActivity() {
         toggle(sw, "힐", p.healOn) { p.healOn = it; swShow() }
         toggle(sw, "어스 받기", p.partyOn) { p.partyOn = it; swShow() }
         sw.addView(sub("끄면 그 단계를 건너뛰어요. 소울과 그 뒤의 힐은 한 세트라, 힐을 꺼도 함께 나가요.\n자세한 값은 아래 각 칸에서 정해요."))
+        val comboBox = fold("자동 조합") { p.comboSummary() }
+        swFolds += lastFold
+        var comboHints: () -> Unit = {}
+
+        fun drawCombo() {
+            comboBox.removeAllViews()
+            val goalText = sub("")
+            val tripleText = sub("")
+            val arrowText = sub("")
+            fun amount(n: Int) = String.format(java.util.Locale.KOREA, "%,d", n)
+
+            fun hints() {
+                goalText.text = when (ComboGoal.values()[p.comboGoal]) {
+                    ComboGoal.RECOVER -> "MP를 95%까지 채워요."
+                    ComboGoal.KEEP -> "출발할 때의 MP를 50~90% 안에서 유지해요."
+                    ComboGoal.DRAIN -> "${p.huntLoopMin}분 뒤 MP 5%로 귀환해요. 만피·만엠으로 다시 출발해요."
+                }
+                tripleText.text = p.comboGuide()
+                val arrows = p.comboArrows()
+                arrowText.text = when {
+                    !p.comboOn -> "자동 조합을 켜면 출발 화살을 계산해요."
+                    p.comboPoly == 0 -> "변신을 고르면 출발 화살을 계산해요."
+                    !p.loopOnNow && !p.comboDrain -> "시간마다 귀환이 꺼져 있어 출발 화살을 계산할 수 없어요."
+                    arrows != null -> {
+                        val extra = maxOf(500, p.arrowMin + 200)
+                        "출발할 때 화살 ${amount(arrows)}발 (예상 소모 + ${amount(extra)}발). 촐기·와퍼를 쓸 때 기준이에요."
+                    }
+                    else -> "변신과 사냥 시간을 확인해 주세요."
+                }
+            }
+            comboHints = ::hints
+
+            fun number(label: String, value: Int, save: (Int) -> Unit) {
+                num(comboBox, label, value) {
+                    save(it)
+                    hints()
+                }
+            }
+
+            fun changed() {
+                swShow()
+                drawCombo()
+            }
+
+            fun missing(kind: Int): Boolean {
+                val heal = if (kind % 2 == 1) Spot.GHEAL else Spot.HEAL
+                val names = if (kind == p.comboKind) p.comboMissing()
+                    else listOf(Spot.SOUL, heal).filter { p.key(it) == Key.NONE }.map { it.label }
+                if (names.isEmpty()) return false
+                Notice.show(this, "퍼플 버튼에서 ${names.joinToString("·")} 키를 정해 주세요.", long = true)
+                return true
+            }
+
+            toggle(comboBox, "자동 조합", p.comboOn) { on ->
+                if (on && missing(p.comboKind)) {
+                    drawCombo()
+                } else {
+                    p.comboOn = on
+                    Notice.show(this, if (on) p.comboGuide()
+                        else "자동 조합을 껐어요. 게임 ATS의 트리플도 꺼 주세요.", long = true)
+                    changed()
+                }
+            }
+            comboBox.addView(sub("켜면 아래 소울·힐 설정은 쉬고 앱이 HP·MP를 보고 써요. 끄면 원래 설정대로 돌아가요."))
+
+            title(comboBox, "조합")
+            fun chooseKind(n: Int) {
+                if (n == p.comboKind) return
+                if (p.comboOn && missing(n)) return
+                p.comboKind = n
+                Notice.show(this, p.comboGuide(), long = true)
+                changed()
+            }
+            segment(comboBox, Prefs.COMBO_KINDS.take(2), p.comboKind) { chooseKind(it) }
+            segment(comboBox, Prefs.COMBO_KINDS.drop(2), p.comboKind - 2) { chooseKind(it + 2) }
+
+            title(comboBox, "목표")
+            val goals = ComboGoal.values().filter { Combo.allowed(p.comboTriple, it) }
+            segment(comboBox, goals.map { it.label }, goals.indexOfFirst { it.ordinal == p.comboGoal }) { i ->
+                if (p.comboGoal != goals[i].ordinal) {
+                    p.comboGoal = goals[i].ordinal
+                    Notice.show(this, p.comboGuide(), long = true)
+                    changed()
+                }
+            }
+            if (!p.comboTriple) comboBox.addView(sub("소진형은 트리플이 있는 조합에서만 고를 수 있어요."))
+            comboBox.addView(goalText)
+            comboBox.addView(tripleText)
+            if (p.comboTriple) {
+                number("게임에 넣은 트리플 간격 (초, 0 = 안 적음)", p.comboTripleSec) {
+                    p.comboTripleSec = it
+                }
+            }
+
+            title(comboBox, "변신")
+            fun choosePoly(n: Int) {
+                if (n == p.comboPoly) return
+                p.comboPoly = n
+                changed()
+            }
+            segment(comboBox, Prefs.COMBO_POLYS.take(3), p.comboPoly) { choosePoly(it) }
+            segment(comboBox, Prefs.COMBO_POLYS.drop(3), p.comboPoly - 3) { choosePoly(it + 3) }
+            if (p.comboPoly == 5) number("공속 × 1000", p.comboRate) { p.comboRate = it }
+            comboBox.addView(arrowText)
+
+            title(comboBox, "내 캐릭터 수치")
+            number("최대 HP", p.comboMaxHp) { p.comboMaxHp = it }
+            number("최대 MP", p.comboMaxMp) { p.comboMaxMp = it }
+            number("소울로 쓰는 HP", p.comboSoulHp) { p.comboSoulHp = it }
+            number("소울로 얻는 MP", p.comboSoulMp) { p.comboSoulMp = it }
+            number("힐 MP", p.comboHealMp) { p.comboHealMp = it }
+            number("익힐 MP", p.comboGhealMp) { p.comboGhealMp = it }
+            number("트리플 MP", p.comboTripleMp) { p.comboTripleMp = it }
+            hints()
+        }
+        drawCombo()
+        keyItems += { swShow(); comboHints() }
+
         stockCard()
         // ---- 기능별로 접고 펼치는 칸 (Doo 12/23) ----
         val back = fold("귀환 · 사냥 시간") {
@@ -96,10 +214,10 @@ class MainActivity : SettingsActivity() {
                 (if (p.arrowMin > 0) " · 화살 ${p.arrowMin}발 이하" else "") +
                 "면 귀환"
         }
-        toggle(back, "시간마다 귀환해서 다시 준비", p.huntLoopOn) { p.huntLoopOn = it }
-        num(back, "사냥 시간 (분)", p.huntLoopMin) { p.huntLoopMin = it.coerceIn(1, 600) }
+        toggle(back, "시간마다 귀환해서 다시 준비", p.huntLoopOn) { p.huntLoopOn = it; comboHints() }
+        num(back, "사냥 시간 (분)", p.huntLoopMin) { p.huntLoopMin = it.coerceIn(1, 600); comboHints() }
         num(back, "귀환 HP (% 이하)", p.hpReturn) { p.hpReturn = it.coerceIn(0, 95) }
-        num(back, "귀환 화살 (발 이하, 0 = 끔)", p.arrowMin) { p.arrowMin = it.coerceIn(0, 99999) }
+        num(back, "귀환 화살 (발 이하, 0 = 끔)", p.arrowMin) { p.arrowMin = it.coerceIn(0, 99999); comboHints() }
         num(back, "화살이 줄지 않으면 텔레포트\n(초, 0 = 끔)", p.arrowIdleSec) { p.arrowIdleSec = it.coerceIn(0, 120) }
         num(back, "이 시간이 지나면 멈춤 (분, 0 = 끔)", p.huntMaxMin) { p.huntMaxMin = it.coerceIn(0, 600) }
         val stopInfo = sub(stopTimeLabel(p.stopAt))
@@ -128,7 +246,12 @@ class MainActivity : SettingsActivity() {
         num(refill, "MP (% 이상)", p.refillMp) { p.refillMp = it.coerceIn(0, 100) }
         num(refill, "최대 대기 (분)", p.refillMin) { p.refillMin = it.coerceIn(1, 30) }
 
-        val soul = fold("소울 (MP 회복)") { if (!p.soulOn) "꺼짐" else if (!p.isOn(Spot.SOUL)) "소울 키 없음" else "MP 부족 ${p.soulLowSec}초 · 보통 ${p.soulSec}초 · 여유 ${p.soulHighSec}초마다" }
+        val soul = fold("소울 (MP 회복)") {
+            if (p.comboOn) "자동 조합이 켜져 있어 쉬는 중"
+            else if (!p.soulOn) "꺼짐"
+            else if (!p.isOn(Spot.SOUL)) "소울 키 없음"
+            else "MP 부족 ${p.soulLowSec}초 · 보통 ${p.soulSec}초 · 여유 ${p.soulHighSec}초마다"
+        }
         swFolds += lastFold; keyItems += ::swShow
         title(soul, "소울 뒤에 쓸 힐")
         pickOne(soul, listOf("익힐 1번", "일반 힐 2번"), if (p.mpCombo == 1) 0 else 1) { p.mpCombo = if (it == 0) 1 else 0 }
@@ -143,7 +266,11 @@ class MainActivity : SettingsActivity() {
 
         dangerCard()
 
-        val heal = fold("힐") { if (!p.healOn) "꺼짐" else "MP ${p.healMp}% 이상 · HP ${p.healHp}% 미만 · ${p.healSec}초 간격" }
+        val heal = fold("힐") {
+            if (p.comboOn) "자동 조합이 켜져 있어 쉬는 중"
+            else if (!p.healOn) "꺼짐"
+            else "MP ${p.healMp}% 이상 · HP ${p.healHp}% 미만 · ${p.healSec}초 간격"
+        }
         swFolds += lastFold
         heal.addView(sub("MP가 넉넉하고 HP가 낮을 때 써요. 소울 뒤에 나가는 힐과는 따로예요."))
         num(heal, "MP (% 이상)", p.healMp) { p.healMp = it.coerceIn(0, 100) }

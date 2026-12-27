@@ -10,6 +10,41 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class ScheduledStopTest {
+    @Test fun townArrowTargetUsesOneEstimateAndRestoresManualSettings() {
+        val p = Prefs(RuntimeEnvironment.getApplication())
+        val a = Stock.ARROW
+        p.huntLoopOn = true
+        p.huntLoopMin = 60
+        p.setStLess(a, 1000)
+        p.setStKeep(a, 15000)
+        val legacy = arrowBuyBelow(p.stLess(a), p.arrowMin, p.stKeep(a), p.loopMinNow)
+        p.comboOn = true
+        p.comboPoly = 0
+        check(p.townBuyLess(a) == legacy)
+        p.comboPoly = 5
+        p.comboRate = 1000
+        p.comboKind = 2
+        p.comboTripleSec = 10
+        val target = Combo.arrows(1000, p.loopMinNow * 60, 10, p.arrowMin)
+        check(p.townBuyLess(a) == target && p.keepNow(a) == target + p.arrowPerUnit)
+        p.comboOn = false
+        check(p.townBuyLess(a) == legacy && p.keepNow(a) == 15000)
+        check(p.lessNow(a) == p.buyLess(a))
+    }
+
+    @Test fun stopDuringDrainRefillWait() = runBlocking {
+        val refill = Refill(true, true, 100, 99, finish = true)
+        var now = 0L
+        var returned = false
+        runWithStopTimer({ 10L }, { now }, {
+            check(refill.next(100, 98) == Refill.Act.WAIT)
+            now = 10L
+            kotlinx.coroutines.delay(1000)
+            error("예약 종료 뒤 회복 계속")
+        }, { returned = true })
+        check(returned)
+    }
+
     @Test fun expiredRestartSkipsHunt() = runBlocking {
         var ended = false
         runWithStopTimer({ 50L }, { 55L }, { error("기한 뒤 사냥 시작") }, { ended = it == 50L })

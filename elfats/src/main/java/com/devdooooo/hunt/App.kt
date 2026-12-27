@@ -51,6 +51,11 @@ object App : AppSpec {
                     allowed = { p, v -> !Prefs.placeBlocked(v, p.lastLevel) }
                 ))
 
+            add(profSwitch(Prefs::comboOn, "자동 조합"))
+            add(profNum(Prefs::comboKind, "자동 조합 종류", 0..3)
+                .copy(show = { Prefs.COMBO_KINDS.getOrNull(it) ?: "$it" }))
+            add(profNum(Prefs::comboGoal, "자동 조합 목표", 0..2)
+                .copy(show = { ComboGoal.values().getOrNull(it)?.label ?: "$it" }))
             add(profSwitch(Prefs::soulOn, "소울"))
             add(profSwitch(Prefs::healOn, "힐"))
             add(profSwitch(Prefs::partyOn, "어스 파티"))
@@ -119,6 +124,23 @@ object App : AppSpec {
                 else System.currentTimeMillis() + minutes * 60_000L
             stopTimeLabel(at) + " · 귀환 " + p.stPlace(Stock.RET)
         }))
+
+        add(liveToggle("자동 조합",
+            get = { it.comboOn }, set = { q, v -> q.comboOn = v }
+        ).copy(group = LiveGroup.HEAL))
+        add(LiveItem(
+            "조합", true, LiveKind.Pick(Prefs.COMBO_KINDS),
+            { it.comboKind }, { q, v -> q.comboKind = v },
+            group = LiveGroup.HEAL
+        ))
+        add(LiveItem(
+            "목표", true,
+            LiveKind.Pick(ComboGoal.values().map { it.label }) { q, i ->
+                Combo.allowed(q.comboTriple, ComboGoal.values()[i])
+            },
+            { it.comboGoal }, { q, v -> q.comboGoal = v },
+            group = LiveGroup.HEAL
+        ))
 
         add(liveToggle("힐",
             get = { it.healOn }, set = { q, v -> q.healOn = v }
