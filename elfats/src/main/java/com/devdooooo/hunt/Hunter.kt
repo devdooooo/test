@@ -114,6 +114,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     /** 한 번의 start()에서 실행횟수는 한 번만 기록 */
     private var runCounted = false
 
+    /** 시작을 누른 뒤 처음 한 번만 칸 그림을 확인해요. */
+    private var slotsChecked = false
+
     /** 오류가 이어진 시작 시각 (단계를 하나 끝내면 0으로) */
     private var errSince = 0L
     private val ERR_LIMIT_MS = 30_000L
@@ -293,6 +296,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         if (running) return
         resetResume()
         runCounted = false
+        slotsChecked = false
         turn = 0
         death.reset(); lostSince = 0L; hpSeen = false
         errSince = 0L; deaths = 0; entryFails = 0
@@ -551,6 +555,98 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         } else {
             DLog.i("  F$tab 탭을 확인하지 못함 → 숫자만 사용하고 빈 칸은 못 읽음 처리")
             TabCheck.UNKNOWN
+        }
+    }
+
+    /** 사냥터에서는 F1 탭만 보고 알려 드려요. */
+    private suspend fun checkSlots(inCombat: Boolean) {
+        if (slotsChecked) return
+        slotsChecked = true
+
+        val results = ArrayList<SlotResult>()
+        val skipped = ArrayList<String>()
+        try {
+            try {
+                val targets = slotCheckItems.filter { item ->
+                    val buyOn = when (item) {
+                        KeyItem.ARROW -> p.buyOn(Stock.ARROW)
+                        KeyItem.RED -> p.buyOn(Stock.RED)
+                        else -> false
+                    }
+                    slotNeeded(item, p.townOn, buyOn, p.arrowMin, p.arrowIdleSec, p.pcRoom)
+                }.map { it to it.saved(p) }
+                    .filter { (_, pick) ->
+                        !pick.off && pick.slot != null && (!inCombat || pick.tab == 1)
+                    }
+                for ((tab, group) in targets.groupBy { it.second.tab }.toSortedMap()) {
+                    if (!inCombat && openTabSure(tab) != TabCheck.SURE) {
+                        skipped += "F$tab 탭 확인 못 함"
+                        continue
+                    }
+
+                    val looks = group.associate { it.first to ArrayList<SlotLook>() }
+                    var previous: Board? = null
+                    for (attempt in 1..3) {
+                        CaptureService.wantAt = realNow()
+                        pause(if (attempt == 1) 120L else 600L)
+                        val board = withContext(Dispatchers.Default) { Vision.board(svc) }
+                        if (board == null || board.tab != tab) continue
+
+                        val current = board.after(previous)
+                        previous = current
+                        for ((item, pick) in group) {
+                            val slot = pick.slot ?: continue
+                            val num = readSlotOnce(slot)
+                            looks.getValue(item).add(SlotLook(current[slot], num))
+                        }
+                        if (group.all { (item, _) ->
+                                judgeSlot(item, looks.getValue(item)) == SlotState.OK
+                            }) break
+                    }
+
+                    for ((item, pick) in group) {
+                        results += SlotResult(item, pick, looks.getValue(item))
+                    }
+                }
+            } finally {
+                tabReset()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Stop) {
+            throw e
+        } catch (e: Exception) {
+            skipped += "확인 중 오류 (${e.message ?: e.javaClass.simpleName})"
+        }
+
+        val summary = results.map { it.summary() } + skipped
+        DLog.i("칸 그림 확인: ${summary.joinToString(" · ").ifEmpty { "대상 없음" }}")
+
+        try {
+            val issues = results.filter { it.state != SlotState.OK }
+            if (issues.isEmpty()) {
+                if (results.isNotEmpty() && skipped.isEmpty()) {
+                    EventLog.add(svc, EventLog.Kind.INFO, "시작 전 칸 그림 확인 ✓")
+                }
+                return
+            }
+
+            val message = slotMessage(issues)
+            if (!inCombat && issues.any {
+                    it.state == SlotState.WRONG ||
+                        (it.item == KeyItem.ARROW && it.state == SlotState.EMPTY &&
+                            !(p.townOn && p.buyOn(Stock.ARROW)))
+                }) {
+                throw Stop(message, fatal = true)
+            }
+            EventLog.add(svc, EventLog.Kind.INFO, message)
+            Notice.show(svc, message, long = true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Stop) {
+            throw e
+        } catch (e: Exception) {
+            DLog.i("  칸 그림 확인 알림 오류: ${e.message ?: e.javaClass.simpleName}")
         }
     }
 
@@ -815,6 +911,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         }
         if (!resume) checkLevel()   // 못 들어가는 사냥터면 물건을 사거나 이동하기 전에 멈춤 (Doo 12/23)
         openTab(1)   // 지난번에 다른 탭을 연 채 멈췄거나 사용자가 바꿔 뒀어도 F1 탭에서 시작
+        checkSlots(resume || first.zone == Zone.COMBAT)
         if (resume) {
             if (!License.canRun(svc)) throw Stop("🔑 ${License.statusText(svc)}")
             EventLog.add(svc, EventLog.Kind.INFO, "시작: ATS가 사냥터에서 돌고 있음 → 바로 사냥 관리")
@@ -1815,6 +1912,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         var lastFullDebuff = 0L; Debuff.reset()
         var lastArrowRead = 0L; var lowArrow = 0; var arrows = -1
         val arrowPace = ArrowPace()
+        val emptyArrow = EmptyArrow()
         var arrowGap = 30_000L
         // 화살이 N초 동안 안 줄면(때릴 게 없음) 텔레포트 — 화살이 F1 탭에 있을 때만 (탭을 안 바꾸고 1초마다 읽음)
         fun idleMs() = pr.arrowIdleSec.coerceIn(0, 120) * 1000L
@@ -1923,12 +2021,19 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 lastArrowRead = now()
                 val raw = if (arrowTab1) readSlotOnce(pr.stSlot(Stock.ARROW)) else arrowNum(readArrow())
                 val at = now()
-                val n = arrowTrack.feed(raw, pr.arrowMin, at)
+                val checked = emptyArrow.feed(raw, at)
+                val n = arrowTrack.feed(checked, pr.arrowMin, at)
                 if (!arrowTab1) {
                     lastArrowRead = at
-                    arrowGap = if (arrowTrack.doubt) 30_000L else arrowPace.next(n, at, pr.arrowMin)
+                    arrowGap = when {
+                        emptyArrow.pending || checked.empty -> 3000L
+                        arrowTrack.doubt -> 30_000L
+                        else -> arrowPace.next(n, at, pr.arrowMin)
+                    }
                 }
-                if (arrowTrack.doubt) {
+                if (emptyArrow.pending) {
+                    if (emptyArrow.started) DLog.i("  화살 칸이 비어 보여요. 8초 이상 이어지는지 확인해요")
+                } else if (arrowTrack.doubt) {
                     // 갑자기 크게 바뀌었거나 못 읽음 → 귀환하지 않고 3초 뒤 다시 읽음
                     arrowDoubts++
                     if (arrowTab1 && arrowDoubts < 10) openTab(1)   // 다른 탭이 열려 있어서 다른 물건을 읽었을 수 있음
