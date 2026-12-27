@@ -1142,8 +1142,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         repeat(4) {
             setStatus("턴 ${turn + 1} · 축순 이동")
             press(Spot.TELEPORT, 0)
-            // 기억 목록 줄은 더블 터치해야 이동함 (목록이 뜨는 즉시 찾음 — 예전: 0.4초 고정 후 3초)
-            val listed = click(Spot.BOOKMARK, 4500, 0, fallback = false, double = true)
+            val top = bookmarkTop(4500)
+            val listed = top && click(Spot.BOOKMARK, 1500, 0, fallback = false, double = true)
             if (!listed) {
                 noList++
                 // 축순을 눌러도 기억 목록이 2번 안 뜸 → 축순이 없는 것 → 구매 (한 번만)
@@ -1158,7 +1158,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     } else noteFail("축순이 ${have}장인데 기억 목록이 안 열림 → 구매 안 함", listOfNotNull(Vision.cropSlots()))
                     return@repeat
                 }
-                if (bought || !p.autoBuy) svc.doubleTapSpot(Spot.BOOKMARK) else return@repeat
+                if (top && (bought || !p.autoBuy)) svc.doubleTapSpot(Spot.BOOKMARK) else return@repeat
             }
             // 존 글자가 바뀌면 이동 끝. 노멀존은 바로 진행: 포탈 앞엔 적이 기다리고, 이전 화면이 남아 있어도 이름표가 또렷해야(흐리면 두 장에서 보여야) 누름 (예전: 0.4초 확인 + 0.4초 고정)
             // 전투존은 '이미 사냥터 안'으로 보고 입장을 건너뛰므로 잠깐 더 확인
@@ -1658,7 +1658,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     private suspend fun retele() {
         repeat(3) {
             press(Spot.TELEPORT, 0)
-            click(Spot.BOOKMARK, 4500, 0, double = true)
+            if (!bookmarkTop(4500)) return@repeat
+            click(Spot.BOOKMARK, 1500, 0, double = true)
             // 노멀존(오렌 설벽) 글자가 보이면 바로 (예전: 2.5초 고정 후 한 번 읽음)
             if (waitFor(6000) { it.zone == Zone.NORMAL }) { pause(400); return }   // 400: 도착 직후 화면 지연 (teleport와 같음)
             val r = read()

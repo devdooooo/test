@@ -1375,8 +1375,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             setStatus("${turn + 1}사이클 · 축순 이동")
             noteIcons()
             press(Spot.TELEPORT, 400)
-            // 기억 목록 줄은 더블 터치해야 이동함 (목록이 뜨는 즉시 찾음)
-            val listed = click(Spot.BOOKMARK, 3000, 300, fallback = false, double = true)
+            val top = bookmarkTop(3000)
+            val listed = top && click(Spot.BOOKMARK, 1500, 300, fallback = false, double = true)
             if (!listed) {
                 noList++
                 // 축순을 눌러도 기억 목록이 2번 안 뜸 → 축순이 없는 것 → 구매 (한 번만)
@@ -1402,7 +1402,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     }
                     return@repeat
                 }
-                if (bought || !p.buyOn(Stock.TELE)) { svc.doubleTapSpot(Spot.BOOKMARK); pause(300) } else return@repeat
+                if (top && (bought || !p.buyOn(Stock.TELE))) { svc.doubleTapSpot(Spot.BOOKMARK); pause(300) } else return@repeat
             }
             // 노멀존은 바로 진행: 포탈 앞엔 적이 기다리고, 이전 화면이 남아 있어도 이름표가 또렷해야(흐리면 두 장에서 보여야) 누름 (예전: 0.4초 확인 + 0.15초)
             CaptureService.fastUntil = realNow() + 20_000   // 도착부터 입장까지는 화면을 자주 읽음

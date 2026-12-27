@@ -437,6 +437,16 @@ abstract class VisionBase {
         }
     }
 
+    @Synchronized fun bookmarkTop(ctx: Context): Pair<Float, Float>? {
+        if (!init(ctx)) return null
+        val (frame, map) = grab() ?: return null
+        val left = Layout.CGX + 400
+        val pixels = ByteArray(66 * 640)
+        frame.submat(Rect(left, 0, 66, 640)).releasing { it.get(0, 0, pixels) }
+        val x = BookmarkRail.find { col, row -> pixels[row * 66 + col - 400].toInt() and 255 } ?: return null
+        return map.x((Layout.CGX + x).toFloat()) to map.y(BookmarkRail.TOP.toFloat())
+    }
+
     /** 기준 좌표 → 실제 화면 좌표 (끌기 등) */
     fun toDev(cx: Float, cy: Float): Pair<Float, Float> = frameMap.let { it.x(cx) to it.y(cy) }
 

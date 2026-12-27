@@ -2364,6 +2364,27 @@ abstract class HunterBase(protected val svc: TapService) {
         return false
     }
 
+    /** 재시도 때마다 새로 열린 기억 목록의 스크롤바 위쪽을 먼저 누른다. */
+    protected suspend fun bookmarkTop(ms: Long): Boolean {
+        val end = now() + ms
+        while (now() < end) {
+            val seq = CaptureService.seq
+            nextFrame(seq)
+            if (seq == CaptureService.seq) continue
+            val target = withContext(Dispatchers.Default) { Vision.bookmarkTop(svc) } ?: continue
+            if (!svc.canTapNow()) return false
+            svc.tap(target.first, target.second)
+            DLog.i("  축순 기억 목록 · 스크롤바 상단 터치")
+            pause(350)
+            val after = CaptureService.seq
+            nextFrame(after, 600)
+            if (after != CaptureService.seq &&
+                withContext(Dispatchers.Default) { Vision.bookmarkTop(svc) } != null) return true
+        }
+        DLog.i("  축순 기억 목록 스크롤바 미확인")
+        return false
+    }
+
     protected suspend fun waitHit(name: String, ms: Long): Hit? {
         val end = now() + ms
         while (true) {
