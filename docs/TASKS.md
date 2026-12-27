@@ -63,4 +63,6 @@ TASK-023: **사용자 지시 (2026-12-26 14:56)** · 안전장치. 긴급 정지
 
 | TASK-039 | 턴사냥 오라클 두 줄 문자 인식 | DONE | CODEX | 2026-12-27 | codex/oracle-label 607e42d 로컬 |
 
-다음에 쓸 번호: TASK-040, BUG-010
+| TASK-040 | ATS 턴 설정 | IN_PROGRESS | CODEX | 2026-12-27 | 턴사냥 TapService, AtsSetup, PC background, panel, 화면 판독 및 시험 |
+
+다음에 쓸 번호: TASK-041, BUG-010
