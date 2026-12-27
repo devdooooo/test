@@ -16,6 +16,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * ATS 리포트: 한 바퀴마다 경험치를 기록하고 1회당 · 시간당 · 일간 · 주간 (· 월간)으로 정리.
@@ -34,7 +35,51 @@ object Report {
 
     data class Turn(val end: Long, val turnMs: Long, val huntMs: Long, val gain: Double, val from: Exp? = null, val to: Exp? = null)
 
+    data class Undead(val end: Long, val tries: Int, val hit: Int, val miss: Int, val up: Int, val same: Int)
+
     private fun file(ctx: Context) = File(ctx.applicationContext.filesDir, "report.jsonl")
+
+    fun addUndead(ctx: Context, u: Undead) {
+        runCatching {
+            val o = JSONObject().put("undead", 1).put("end", u.end).put("tries", u.tries)
+                .put("hit", u.hit).put("miss", u.miss).put("up", u.up).put("same", u.same)
+            file(ctx).appendText(o.toString() + "\n")
+        }
+    }
+
+    fun undeads(ctx: Context): List<Undead> = runCatching {
+        file(ctx).readLines().mapNotNull { l ->
+            runCatching {
+                val o = JSONObject(l)
+                if (o.optInt("undead") != 1) null
+                else Undead(o.getLong("end"), o.getInt("tries"), o.getInt("hit"),
+                    o.getInt("miss"), o.getInt("up"), o.getInt("same"))
+            }.getOrNull()
+        }
+    }.getOrDefault(emptyList())
+
+    internal fun undeadText(list: List<Undead>, today0: Long, week0: Long): String {
+        val week = list.filter { it.end >= week0 }
+        if (week.sumOf { it.tries } == 0) return ""
+        val sb = StringBuilder("■ 턴 언데드\n")
+        fun row(name: String, items: List<Undead>) {
+            val tries = items.sumOf { it.tries }
+            if (tries == 0) return
+            val hit = items.sumOf { it.hit }
+            val miss = items.sumOf { it.miss }
+            val up = items.sumOf { it.up }
+            val same = items.sumOf { it.same }
+            val light = if (hit + miss == 0) "성공 확인 중"
+                else "성공 ${(100.0 * hit / (hit + miss)).roundToInt()}%"
+            val exp = if (up + same == 0) "경험치 확인 중"
+                else "경험치 오름 ${(100.0 * up / (up + same)).roundToInt()}%"
+            sb.append("  $name  ${tries}회 · $light · $exp\n")
+        }
+        row("오늘", week.filter { it.end >= today0 })
+        row("7일", week)
+        sb.append("  (성공은 맞은 빛으로 본 추정이에요. 경험치는 ATS가 잡은 것도 섞여요)\n\n")
+        return sb.toString()
+    }
 
     fun add(ctx: Context, t: Turn) {
         runCatching {
@@ -101,10 +146,14 @@ object Report {
 
     fun summary(ctx: Context): String {
         val list = all(ctx)
-        if (list.isEmpty()) return "아직 기록이 없어요.\n${App.emptyReportHunt}을 한 번 돌고 여관에 돌아오면 기록돼요.\n(경험치는 화면 왼쪽 아래 % 숫자를 읽어요)"
         val now = System.currentTimeMillis()
         val today0 = dayStart(now)
         val week0 = today0 - 6 * 86_400_000L
+        val undead = undeadText(undeads(ctx), today0, week0)
+        if (list.isEmpty()) {
+            val empty = "아직 기록이 없어요.\n${App.emptyReportHunt}을 한 번 돌고 여관에 돌아오면 기록돼요.\n(경험치는 화면 왼쪽 아래 % 숫자를 읽어요)"
+            return if (undead.isEmpty()) empty else "$empty\n\n$undead"
+        }
         val today = list.filter { it.end >= today0 }
         val week = list.filter { it.end >= week0 }
         val last = list.last()
@@ -126,6 +175,7 @@ object Report {
         if (huntMs > 0) sb.append("  (사냥 시간만 ${pct(week.sumOf { it.gain } * 3_600_000.0 / huntMs)})\n")
         sb.append("\n")
 
+        sb.append(undead)
         sb.append("■ 일간 (오늘 ${df.format(Date(now))})\n")
         sb.append("  ${pct(today.sumOf { it.gain })} · ${today.size}회 · ${dur(today.sumOf { it.turnMs })}\n")
         if (today.isNotEmpty()) span(today.first().from, today.last().to).takeIf { it.isNotEmpty() }?.let { sb.append("  $it\n") }

@@ -34,7 +34,8 @@ object Cuts {
     /** 몬스터를 찾는 게임 부분 · 리스타트 창을 찾는 부분 (쓰는 때가 달라 따로 둠) */
     val WORLD = Area(Layout.CGX, 0, Layout.CGX + 1440, 848)
     val MENU = Area(440, 0, 1900, 850)
-    private val ALL = listOf(BUFF_TOP, BUFF_SIDE, SLOTS, WORLD, MENU)
+    val EXP = Area(456, 850, 734, 912)
+    private val ALL = listOf(BUFF_TOP, BUFF_SIDE, SLOTS, WORLD, MENU, EXP)
 
     private const val KEEP = 10_000L
     private val lock = Any()
