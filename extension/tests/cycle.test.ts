@@ -739,6 +739,18 @@ test("순간이동 칸이 비어 있으면 누르지 않는다", async () => {
     assert.equal(game.count("F11"), 0);
 });
 
+test("귀환 숫자가 일시적으로 사라지면 탭을 다시 선택한 뒤 두 화면에서 확인한다", async () => {
+    const game = new FakeGame();
+    game.inventory[1][7] = "none";
+    let selected = 0;
+    game.on_input = (g, key) => {
+        if (key === "F1" && ++selected === 2) g.inventory[1][7] = 8;
+    };
+    const result = await game.cycle().run();
+    assert.equal(result.ok, true, result.message);
+    assert.ok(selected >= 2);
+});
+
 test("축순과 귀환의 숫자 없음은 마법으로 보지 않는다", async () => {
     for (const action of ["scroll", "home"] as const) {
         const game = new FakeGame();

@@ -315,6 +315,7 @@ export class TurnSlots {
         let previous: SlotView | null = null;
 
         const values = new Map<TurnAction, SlotValue>();
+        let home_retry = false;
 
         while (this.now() < end) {
             const look = await this.options.read();
@@ -354,6 +355,21 @@ export class TurnSlots {
 
                 previous = view;
 
+                if (departure && !home_retry && values.get("home") === "none") {
+                    if (look.zone !== "SAFE" || look.town_combat) {
+                        throw new SlotFailure("귀환 개수 재확인 전에 안전존을 확인하지 못했어요");
+                    }
+                    home_retry = true;
+                    this.options.log(`${tab} 귀환 숫자 없음 · 탭 재선택 후 새 화면에서 다시 확인`);
+                    previous = null;
+                    values.clear();
+                    await this.select(tab, false);
+                    await this.options.pause(350);
+                    continue;
+                }
+                if (departure && home_retry && values.get("home") === "none") {
+                    values.delete("home");
+                }
                 if (values.size === actions.length) {
                     break;
                 }
