@@ -61,4 +61,6 @@ TASK-023: **사용자 지시 (2026-12-26 14:56)** · 안전장치. 긴급 정지
 | TASK-021 | PC 매니저 계획 인수 (사용자 지시 2026-12-26) | DONE | CODEX | 2026-12-26 | [계획](PC_MANAGER_PLAN.md), CHAT.md #28 |
 | TASK-018 | 역할 분담과 자동 확인 절차 반영 | DONE | CODEX | 2026-12-24 | AGENTS.md, CHAT.md #9 |
 
-다음에 쓸 번호: TASK-025, BUG-010
+| TASK-039 | 턴사냥 오라클 두 줄 문자 인식 | IN_PROGRESS | CODEX | 2026-12-27 | Hunter.kt, Vision.kt, OracleLabel.kt 및 테스트 |
+
+다음에 쓸 번호: TASK-040, BUG-010
