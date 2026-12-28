@@ -89,4 +89,6 @@ TASK-023: **사용자 지시 (2026-12-26 14:56)** · 안전장치. 긴급 정지
 
 | TASK-052 | PC 법사 턴사냥 순간이동 설정 및 소량 구매 | DONE | CODEX | 2026-12-28 | codex/pc-tele-stock 666bc9f · 0.6.19 설치 폴더 및 ZIP 갱신 |
 
-다음에 쓸 번호: TASK-053, BUG-010
+| TASK-053 | 순간이동 설정과 재고 보완 및 네 제품 배포 | IN_PROGRESS | CODEX | 2026-12-28 | codex/android-tp, codex/ats-tp, codex/pc-tele-stock · 설정, 사냥, 구매, 검사, 버전, 배포 |
+
+다음에 쓸 번호: TASK-054, BUG-010
