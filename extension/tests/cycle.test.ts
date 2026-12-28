@@ -1985,3 +1985,17 @@ test("요정 사냥에서 소울과 힐을 사용하고 화살이 부족하면 �
     assert.equal(game.inputs.filter(i => i.zone === "COMBAT" && i.name === "F7").length, 0);
     assert.equal(game.r.zone, "SAFE");
 });
+
+test("귀환 수량이 7이어도 다른 그림이면 출발 전에 차단한다", async () => {
+    const game = new FakeGame();
+    Object.assign(game, { checks_icons: true });
+    const original = game.slots.bind(game);
+    game.slots = async () => ({
+        ...await original(),
+        identities: [null, null, "MEDI", null, "EQUIP", null, null, "ARROW"]
+    });
+    const result = await game.cycle().run();
+    assert.equal(result.ok, false);
+    assert.match(result.message, /F12 귀환 그림/);
+    for (const key of ["F6", "F7", "F9", "F12", "Alt+G"]) assert.equal(game.count(key), 0);
+});

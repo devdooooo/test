@@ -9,6 +9,7 @@ export interface SlotRange {
 }
 
 export interface SlotView {
+    identities?: (string | null)[];
     travel?: import("./travel_icon.ts").TravelIcon[];
     tab: 1 | 2 | 3 | null;
     slots: SlotValue[];
@@ -168,6 +169,7 @@ export interface MenuLine {
 }
 
 export interface Eyes {
+    readonly checks_icons?: boolean;
     bookmark_top?(timeout?: number): Promise<Point | null>;
     ats_sample?(timeout?: number): Promise<import("./ats_rate.ts").AtsSample | null>;
     look(): Look | null;

@@ -1,3 +1,4 @@
+import { SlotIdentity } from "../core/slot_identity.ts";
 import {
     fully_visible,
     game_in_frame,
@@ -90,15 +91,17 @@ async function load_reader(id: number): Promise<void> {
     }
 
     try {
-        const [pixel, place, slot, net] = await Promise.all([
+        const [pixel, place, slot, net, sheet, glow] = await Promise.all([
             asset("pixelfont.pgm"),
             asset("place.pgm"),
             asset("slotfont.pgm"),
-            asset("slotnet.bin")
+            asset("slotnet.bin"),
+            asset("slot_icons.ppm"),
+            asset("slot_glow.pgm")
         ]);
 
         if (id === active_session) {
-            screen_reader = new ScreenReader({ pixel, place, slot, net });
+            screen_reader = new ScreenReader({ pixel, place, slot, net, identity: new SlotIdentity(sheet, glow) });
             load_failed = false;
         }
     } catch {

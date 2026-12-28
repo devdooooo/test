@@ -23,6 +23,7 @@ export interface HuntEyesOptions {
 }
 
 export class HuntEyes implements Eyes {
+    get checks_icons(): boolean { return this.eyes.checks_icons === true; }
     private readonly eyes: Eyes;
     private readonly clock: Clock;
     private readonly current: () => boolean;

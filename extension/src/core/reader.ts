@@ -1,3 +1,4 @@
+import type { SlotIdentity } from "./slot_identity.ts";
 import { average3, hp_pct, mp_pct } from "./bars.ts";
 import { checked_amount, PixelFont } from "./font.ts";
 import type { Amount } from "./font.ts";
@@ -46,6 +47,7 @@ export interface ReaderAssets {
     place: Uint8Array;
     slot: Uint8Array;
     net: Uint8Array;
+    identity?: SlotIdentity;
 }
 
 export interface ReaderSource {
@@ -67,8 +69,10 @@ export class ScreenReader {
     private readonly pixel: PixelFont;
     private readonly places: PlaceReader;
     private readonly slots: SlotFont;
+    private readonly identity?: SlotIdentity;
 
     constructor(assets: ReaderAssets) {
+        this.identity = assets.identity;
         this.pixel = PixelFont.load(assets.pixel);
         this.places = new PlaceReader(pgm(assets.place));
         this.slots = new SlotFont(pgm(assets.slot), new SlotNet(assets.net));
@@ -107,8 +111,39 @@ export class ScreenReader {
             name_pixels: () => crop(-4, 802, 228, 48),
             place: (px) => this.places.read(px)?.place ?? null,
             tab: () => SlotTab.read(gray(crop(1140, 835, 130, 35), 130)),
-            slot: (k) => this.slots.read_slot(crop, k)
+            slot: (k) => this.inspect_slot(crop, k).detail.value
         };
+    }
+
+    inspect_slot(crop: Crop, k: number) {
+        const match = this.identity?.read(crop, k - 5);
+        const id = match?.id ?? null;
+        const detail = match && id && ["RET", "ARROW", "TELE", "TP", "RED", "WAFER", "WHET"].includes(id)
+            ? this.aligned_slot(crop, k, match.dx, match.dy)
+            : this.slot_detail(crop, k);
+        return { id, detail };
+    }
+
+    aligned_slot(crop: Crop, k: number, dx: number, dy: number): SlotDetail {
+        // 아이콘 중심 기준으로 일의 자리 근처만 비교한다. 옆 숫자를 끝자리로 읽지 않는다.
+        const counts = new Map<number, number>();
+        let first: SlotDetail | undefined;
+        const bias = (k - 5) % 4 === 3 ? 2 : 0;
+        for (const offset of [0, -1, 1, 2, -2]) {
+            const detail = this.slot_detail((x, y, w, h) => crop(x + dx + bias + offset, y + dy, w, h), k);
+            first ??= detail;
+            if (typeof detail.value === "number") {
+                const n = (counts.get(detail.value) ?? 0) + 1;
+                counts.set(detail.value, n);
+                if (n >= 3) return detail;
+            }
+        }
+        if (counts.size === 1) {
+            for (const [value, n] of counts) {
+                if (n >= 2) return { value, range: { lo: value, hi: value } };
+            }
+        }
+        return counts.size === 0 && first?.value === null ? first : { value: null, range: null };
     }
 
     slot_detail(crop: Crop, k: number): SlotDetail {

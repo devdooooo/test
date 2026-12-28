@@ -88,6 +88,11 @@ export async function load_templates() {
 
     templates.ora_white = templates.ora_land;
 
+    templates.icons = decode(await readFile(new URL("../static/reader/slot_icons.ppm", import.meta.url)));
+    templates.glow = decode(await readFile(new URL("../static/reader/slot_glow.pgm", import.meta.url)));
+    const lit = Buffer.from(templates.glow.data, "base64");
+    for (let i = 0; i < 3080; i++) if (lit[3080 + i] > 128) lit[i] = 100;
+    templates.blessed = { ...templates.glow, data: lit.toString("base64") };
     templates.slotfont = decode(await readFile(
         new URL("../static/reader/slotfont.pgm", import.meta.url)
     ));
@@ -538,6 +543,14 @@ function install_game(templates, token, size) {
             fill(x - 14, y - 19, 29, 25, "#957744");
             fill(x - 8, y - 15, 14, 16, "#dbc78c");
 
+            const icon = (state.slot === 1 ? [-1,-1,4,-1,32,-1,-1,15]
+                : state.slot === 2 ? [-1,13,-1,25,-1,38,13,-1] : [])[i];
+            if (icon >= 0) {
+                context.drawImage(pictures.icons, 0, icon * 20, 28, 20, x - 28, y - 28, 56, 40);
+                if (icon === 13) {
+                    context.drawImage(i === 1 ? pictures.blessed : pictures.glow, 0, 0, 70, 44, x - 29, y - 30, 70, 44);
+                }
+            }
             let value = null;
 
             if (i === 1 && state.slot === 2

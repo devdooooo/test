@@ -1,3 +1,4 @@
+import { valid_identities } from "../core/slot_identity.ts";
 import type {
     Eyes,
     Hit,
@@ -187,7 +188,8 @@ function list<T>(
 
 export function valid_slot_view(value: unknown): value is SlotView {
     if (!record(value)
-        || !fields(value, ["tab", "slots", ...["ranges", "travel"].filter(k => Object.hasOwn(value, k))])
+        || !fields(value, ["tab", "slots", ...["ranges", "travel", "identities"].filter(k => Object.hasOwn(value, k))])
+        || (Object.hasOwn(value, "identities") && !valid_identities(value.identities))
         || (Object.hasOwn(value, "travel") && (!Array.isArray(value.travel)
             || value.travel.length !== 8 || !Array.from(value.travel).every(k =>
                 k === null || (value.tab !== null && ["home", "scroll", "spell"].includes(k)))))
@@ -296,6 +298,7 @@ function undead_spot(value: unknown): value is UndeadSpot {
 let request_id = 0;
 
 export class RemoteEyes implements Eyes {
+    readonly checks_icons = true;
     private readonly send: Sender;
     private readonly pending = new Map<number, Pending>();
     private readonly waiting = new Set<Waiting>();
@@ -538,6 +541,7 @@ export class RemoteEyes implements Eyes {
                     slots: Array.from<SlotValue>(value.slots)
                 };
 
+                if (value.identities) result.identities = [...value.identities];
                 if (value.travel) result.travel = [...value.travel];
                 if (value.ranges) {
                     result.ranges = value.ranges.map((range) =>

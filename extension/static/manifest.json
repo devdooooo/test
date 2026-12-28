@@ -1,7 +1,7 @@
 {
     "manifest_version": 3,
     "name": "두두 PC ATS 매니저",
-    "version": "0.6.15",
+    "version": "0.6.16",
     "description": "요정 ATS 사냥 · 소울과 힐, 화살 잔량, 귀환과 예약 종료를 관리합니다.",
     "minimum_chrome_version": "118",
     "permissions": [

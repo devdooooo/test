@@ -1,3 +1,4 @@
+import { expected } from "./slot_identity.ts";
 import type { Eyes, Look, SlotView } from "./eyes.ts";
 import type { Clock } from "./ports.ts";
 import type { SlotValue } from "./slots.ts";
@@ -79,6 +80,9 @@ export function slot_value(
 
     const index = Number(settings[action].slice(1)) - 5;
 
+    const want = expected(settings, action);
+    if (want && view.identities && view.slots[index] !== "empty"
+        && !want.includes(view.identities[index] ?? "")) return null;
     return view.slots[index] ?? null;
 }
 
@@ -358,6 +362,12 @@ export class TurnSlots {
 
                 for (const action of actions) {
                     const value = slot_value(view, this.settings, action);
+                    const want = expected(this.settings, action);
+                    if (want && view.identities && value !== "empty") {
+                        const pos = Number(this.settings[action].slice(1)) - 5;
+                        const id = view.identities[pos];
+                        if (!id || !want.includes(id) || previous?.identities?.[pos] !== id) continue;
+                    }
 
                     if ((action === "home" || action === "tele") && view.travel
                         && (value === null || value === "none")) {
@@ -430,6 +440,48 @@ export class TurnSlots {
                 continue;
             }
             this.validate(action, values.get(action) ?? null, departure);
+        }
+    }
+
+    async check_icons(): Promise<void> {
+        if (!this.options.eyes.checks_icons) return;
+        for (const tab of ["F1", "F2", "F3"] as const) {
+            const actions = ACTIONS.filter(a => action_enabled(this.settings, a)
+                && uses_tab(this.settings, a) && action_tab(this.settings, a) === tab
+                && expected(this.settings, a));
+            if (!actions.length) continue;
+            await this.select(tab, false);
+            let last = -1;
+            let previous: SlotView | null = null;
+            let problem = "단축키 그림을 확인하지 못했어요";
+            const end = this.now() + COUNT_MS;
+            while (this.now() < end) {
+                const r = await this.options.pause(100);
+                if (last === r.sequence) continue;
+                last = r.sequence;
+                const view = await this.sample(SLOT_READ_MS);
+                if (!view?.identities || view.tab !== tab_number(tab)) {
+                    previous = null;
+                    continue;
+                }
+                if (previous?.identities) {
+                    const bad = actions.find(a => {
+                        const i = Number(this.settings[a].slice(1)) - 5;
+                        if ((a === "inn" || (a === "talk" && this.settings.route !== "PC"))
+                            && view.slots[i] === "empty" && previous?.slots[i] === "empty") return false;
+                        const id = view.identities?.[i];
+                        return !id || id !== previous?.identities?.[i] || !expected(this.settings, a)!.includes(id);
+                    });
+                    if (!bad) {
+                        problem = "";
+                        break;
+                    }
+                    problem = `${this.position(bad)} ${LABELS[bad]} 그림을 확인해 주세요`;
+                }
+                previous = view;
+            }
+            if (problem) throw new SlotFailure(problem);
+            this.options.log(`${tab} 그림 확인 · ${actions.map(a => LABELS[a]).join(", ")}`);
         }
     }
 

@@ -1,3 +1,4 @@
+import { identity } from "./identity.ts";
 import pixel from "../../static/reader/pixelfont.pgm";
 import place from "../../static/reader/place.pgm";
 import slot from "../../static/reader/slotfont.pgm";
@@ -571,7 +572,7 @@ function install(): void {
         world.dudu_video_selector = selector;
 
         try {
-            reader = new ScreenReader({ pixel, place, slot, net });
+            reader = new ScreenReader({ pixel, place, slot, net, identity });
         } catch {
             fallback("reader");
             return;

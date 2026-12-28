@@ -1,3 +1,4 @@
+import { expected } from "./slot_identity.ts";
 import type { Look, SlotRange, SlotView } from "./eyes.ts";
 import type { TurnSettings } from "./turn_settings.ts";
 import { LABELS, NONE, action_tab } from "./turn_settings.ts";
@@ -69,6 +70,8 @@ export function stock_range(
         return null;
     }
 
+    const want = expected(settings, action);
+    if (view.identities && want && !want.includes(view.identities[index] ?? "")) return null;
     const range = view.ranges?.[index];
 
     if (!range || !Number.isSafeInteger(range.lo)

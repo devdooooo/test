@@ -1148,6 +1148,8 @@ export class TurnCycle {
             await this._check_level();
         }
 
+        this._status("시작 전 단축키 그림 확인");
+        await this.slots.check_icons();
         const oracle = pc && Boolean(await this._hit("ora_npc"));
 
         if (r.zone === "SAFE" || oracle) {

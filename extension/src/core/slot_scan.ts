@@ -1,3 +1,4 @@
+import { expected, valid_identities } from "./slot_identity.ts";
 import {
     ACTIONS,
     NONE,
@@ -12,6 +13,7 @@ import type {
 import type { SlotValue } from "./slots.ts";
 
 export interface SlotIcons {
+    identities?: (string | null)[];
     tab: 1 | 2 | 3 | null;
     slots: SlotValue[];
     icons: string[];
@@ -68,7 +70,8 @@ export function valid_slot_icons(value: unknown): value is SlotIcons {
 
     const item = value as Record<string, unknown>;
 
-    if (Object.keys(item).length !== 3
+    if (Object.keys(item).length !== (Object.hasOwn(item, "identities") ? 4 : 3)
+        || (Object.hasOwn(item, "identities") && !valid_identities(item.identities))
         || !Object.hasOwn(item, "tab")
         || !Object.hasOwn(item, "slots")
         || !Object.hasOwn(item, "icons")
@@ -181,6 +184,14 @@ export function judge_slot(
         };
     }
 
+    const want = expected(settings, action);
+    if (want && page.identities && value !== "empty") {
+        const found = page.identities[index];
+        if (!found || !want.includes(found)) return {
+            level: found ? "error" : "warning",
+            message: found ? "다른 그림" : "그림 재확인 필요", icon, count: null
+        };
+    }
     if (value === "empty") {
         return { level: "error", message: "빈 칸", icon, count };
     }
