@@ -85,4 +85,6 @@ TASK-023: **사용자 지시 (2026-12-26 14:56)** · 안전장치. 긴급 정지
 
 | TASK-050 | PC 경험치 복구 표시 출발 차단 및 배포 | DONE | CODEX | 2026-12-28 | codex/pc-exp-stop 54a6050 · 0.6.17 배포 및 설치 폴더 갱신 |
 
-다음에 쓸 번호: TASK-051, BUG-010
+| TASK-051 | PC 복구 표시 판독 시간 초과 개선 | IN_PROGRESS | CODEX | 2026-12-28 | codex/pc-recover-fast · buff_reading, cycle, 검사, 버전 |
+
+다음에 쓸 번호: TASK-052, BUG-010
