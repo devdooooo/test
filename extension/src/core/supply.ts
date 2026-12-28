@@ -70,6 +70,17 @@ export function stock_range(
         return null;
     }
 
+    if (action === "tele") {
+        const icon = view.travel?.[index];
+        const slot = view.slots[index];
+        const id = view.identities?.[index];
+        if (settings.tele_magic || icon === "spell" || icon === "home" || (id && id !== "TP")) return null;
+        if (slot === "empty" && !icon && !id) return { lo: 0, hi: 0 };
+        if (!view.ranges?.[index] && (!view.identities || id === "TP")) {
+            if (slot === 0 || slot === 1) return { lo: slot, hi: slot };
+            if (slot === "none" && icon === "scroll") return { lo: 1, hi: 1 };
+        }
+    }
     const want = expected(settings, action);
     if (view.identities && want && !want.includes(view.identities[index] ?? "")) return null;
     const range = view.ranges?.[index];

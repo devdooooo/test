@@ -580,7 +580,8 @@ test("순간이동 주문서가 떨어지면 여관열쇠로 귀환하고 멈춘
 
     const result = await game.cycle({
         tele_idle_sec: 1,
-        tele_max_sec: 2
+        tele_max_sec: 2,
+        buy_tele: false
     }).run();
 
     assert.equal(result.ok, false, result.message);
@@ -588,6 +589,29 @@ test("순간이동 주문서가 떨어지면 여관열쇠로 귀환하고 멈춘
     assert.equal(game.count("F11"), 2);
     assert.equal(game.count("F10"), 1);
     assert.equal(game.r.zone, "SAFE");
+});
+
+test("자동 구매가 켜져 있으면 주문서 소진 후 귀환하고 구매 단계로 이어간다", async () => {
+    const game = new FakeGame();
+    game.drain = false;
+    game.inventory[2][6] = 1;
+    game.on_input = (g, key) => {
+        if (key === "F11") g.inventory[2][6] = 0;
+    };
+    const cycle = game.cycle({ turns: 2, tele_magic: false, buy_tele: true });
+    let runs = 0;
+    const supply = Reflect.get(cycle, "supply");
+    supply.run = async () => {
+        if (++runs === 2) {
+            assert.equal(game.r.zone, "SAFE");
+            assert.equal(game.inventory[2][6], 0);
+            game.inventory[2][6] = 100;
+            game.drain = true;
+        }
+    };
+    const result = await cycle.run();
+    assert.equal(runs, 2, result.message);
+    assert.ok(game.reports.some(line => line.includes("귀환 후 자동 구매 확인")));
 });
 
 test("순간이동 개수를 잠깐 못 읽어도 소진으로 판단하지 않는다", async () => {
@@ -679,7 +703,7 @@ test("순간이동 주문서 숫자가 사라지면 마법으로 바꾸지 않�
         }
     };
 
-    const result = await game.cycle().run();
+    const result = await game.cycle({ buy_tele: false }).run();
 
     assert.equal(result.ok, false);
     assert.match(result.message, /순간이동 주문서를 다 썼어요/);

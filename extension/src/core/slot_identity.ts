@@ -11,7 +11,7 @@ export function valid_identities(a: unknown): a is Identity[] {
 
 export function expected(s: TurnSettings, action: TurnAction): string[] | undefined {
     const types: Partial<Record<TurnAction, string[]>> = {
-        home: ["RET"], scroll: ["TELE"], tele: ["TP", "TELEPORT"],
+        home: ["RET"], scroll: ["TELE"], tele: [s.tele_magic ? "TELEPORT" : "TP"],
         talk: ["TALK"], arrow: ["ARROW"], medi: ["MEDI"], soul: ["SOUL"],
         heal: [s.greater ? "EXTRA" : "HEAL"], set: ["EQUIP"], inn: ["KEY"]
     };

@@ -135,7 +135,7 @@ export class TurnSlots {
             const view = await this.options.eyes.slots(timeout);
             this.options.check();
 
-            if (uses_tab(this.settings, "tele")) {
+            if (!this.settings.tele_magic && uses_tab(this.settings, "tele")) {
                 this.supply.observe_number(
                     slot_value(view, this.settings, "tele")
                 );
@@ -331,6 +331,7 @@ export class TurnSlots {
         const values = new Map<TurnAction, SlotValue>();
         const icons = new Map<TurnAction, "home" | "scroll" | "spell">();
         let home_retry = false;
+        let spellConfirmed = false;
 
         while (this.now() < end) {
             const look = await this.options.read();
@@ -361,6 +362,14 @@ export class TurnSlots {
                 values.clear();
 
                 for (const action of actions) {
+                    if (action === "tele" && this.settings.tele_magic && view.travel) {
+                        const i = Number(this.settings.tele.slice(1)) - 5;
+                        const icon = view.travel[i];
+                        if (icon === "spell" && previous?.travel?.[i] === "spell") spellConfirmed = true;
+                        else if (icon === "home" || icon === "scroll" || view.slots[i] === "empty") spellConfirmed = false;
+                        if (spellConfirmed) icons.set(action, "spell");
+                        continue;
+                    }
                     const value = slot_value(view, this.settings, action);
                     const want = expected(this.settings, action);
                     if (want && view.identities && value !== "empty") {
@@ -467,7 +476,8 @@ export class TurnSlots {
                 if (previous?.identities) {
                     const bad = actions.find(a => {
                         const i = Number(this.settings[a].slice(1)) - 5;
-                        if ((a === "inn" || (a === "talk" && this.settings.route !== "PC"))
+                        if ((a === "inn" || (a === "tele" && !this.settings.tele_magic && this.settings.buy_tele
+                            && this.settings.tele_min > 0 && this.settings.talk !== NONE) || (a === "talk" && this.settings.route !== "PC"))
                             && view.slots[i] === "empty" && previous?.slots[i] === "empty") return false;
                         const id = view.identities?.[i];
                         return !id || id !== previous?.identities?.[i] || !expected(this.settings, a)!.includes(id);

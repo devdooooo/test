@@ -109,7 +109,7 @@ function fixture() {
         log: () => {}
     };
 
-    return { settings, s, supply: new Supply(io) };
+    return { settings, s, io, supply: new Supply(io) };
 }
 
 test("757을 57로 읽을 수 있으면 구매하지 않는다", () => {
@@ -142,6 +142,30 @@ test("탭이 다르거나 범위가 없으면 구매용 재고를 확정하지 �
         tab: 2,
         slots: [0, 0]
     }, DEFAULT_TURN_SETTINGS, "scroll"), null);
+});
+
+test("순간이동 주문서 0개와 1개는 목표까지 부족한 수량만 산다", async () => {
+    for (const initial of [0, 1, "empty", "none", null] as const) {
+        const { settings, s, io, supply } = fixture();
+        settings.buy_home = settings.buy_scroll = false;
+        s.stock.tele = { lo: initial === 1 || initial === "none" ? 1 : 0,
+            hi: initial === 1 || initial === "none" ? 1 : 0 };
+        const slots = io.slots;
+        io.slots = async () => {
+            const view = await slots();
+            if (!s.calls.length) {
+                view.slots[6] = initial;
+                view.travel = Array(8).fill(null);
+                if (initial === "none" || initial === null) view.travel[6] = "scroll";
+                if (typeof initial !== "number") view.ranges![6] = null;
+            }
+            return view;
+        };
+        await supply.run();
+        assert.deepEqual(s.calls, initial === null ? [] : [
+            { goods: "row_tp", want: initial === 1 || initial === "none" ? 99 : 100 }
+        ]);
+    }
 });
 
 test("기능별 탭에서 순간이동, 귀환, 축순 순으로 구매한다", async () => {
