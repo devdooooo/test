@@ -69,4 +69,6 @@ TASK-023: **사용자 지시 (2026-12-26 14:56)** · 안전장치. 긴급 정지
 
 | TASK-042 | 턴 언데드 쿨타임과 경험치 집계 및 배포 | DONE | CODEX | 2026-12-28 | hunt 0cd4c5d, PC 7eb9668 |
 
-다음에 쓸 번호: TASK-043, BUG-010
+| TASK-043 | PC 귀환 수량 판독 및 출발 확인 | IN_PROGRESS | CODEX | 2026-12-28 | turn_slots, slots, 판독 시험 및 버전 |
+
+다음에 쓸 번호: TASK-044, BUG-010
