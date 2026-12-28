@@ -203,6 +203,24 @@ class ElfLiveItemsTest {
     }
 
     @Test
+    fun magicSkipsTeleportStockOnly() {
+        val p = prefs()
+        p.setBuyOn(Stock.TP, true)
+        p.setBuyOn(Stock.RET, true)
+        p.tpMagic = true
+        assertFalse(p.buyOn(Stock.TP))
+        assertTrue(p.buyOn(Stock.RET))
+        val items = App.liveItems(p)
+        val on = items.indexOfFirst { it.name == "순간이동 (마법) 자동 구매" }
+        assertTrue(on >= 0)
+        val d = draft(items, p)
+        assertFalse(d.visible(items, on + 1))
+        assertFalse(d.visible(items, on + 2))
+        p.tpMagic = false
+        assertTrue(p.buyOn(Stock.TP))
+    }
+
+    @Test
     fun allStockCanBeEnabledFromOff() {
         val p = prefs()
         for (s in Stock.values()) {
@@ -215,7 +233,8 @@ class ElfLiveItemsTest {
         assertEquals(Stock.values().size * 3, buys.size)
 
         for (s in Stock.values()) {
-            val on = items.indexOfFirst { it.name == "${s.label} 자동 구매" }
+            val label = if (s == Stock.TP) "순간이동" else s.label
+            val on = items.indexOfFirst { it.name == "$label 자동 구매" }
             assertTrue(on >= 0)
             assertTrue(d.visible(items, on))
             assertFalse(d.visible(items, on + 1))
