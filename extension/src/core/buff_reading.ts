@@ -61,6 +61,26 @@ export function* blue_potion(
     return "UNKNOWN";
 }
 
+// 후보 찾기만 3×3 평균으로 줄이고 실제 판정은 원본에서 한다.
+const STEP = 3;
+
+function compact(w: number, h: number, pixels: Float32Array): Gray {
+    const width = Math.floor(w / STEP);
+    const height = Math.floor(h / STEP);
+    const v = new Float32Array(width * height);
+    for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+            let sum = 0;
+            for (let j = 0; j < STEP; j++) {
+                const p = (y * STEP + j) * w + x * STEP;
+                for (let i = 0; i < STEP; i++) sum += pixels[p + i]!;
+            }
+            v[y * width + x] = sum / (STEP * STEP);
+        }
+    }
+    return { w: width, h: height, v };
+}
+
 interface ColorPattern {
     w: number;
     h: number;
@@ -107,7 +127,7 @@ function color_pattern(image: Raster, scale: number): ColorPattern {
 
     return {
         w, h, weights, energy,
-        candidates: [{ w, h, v: red }, { w, h, v: light }]
+        candidates: [compact(w, h, red), compact(w, h, light)]
     };
 }
 
@@ -187,7 +207,7 @@ export class ExpRecoverReader {
             }
         }
 
-        const areas = [{ w, h, v: red }, { w, h, v: light }];
+        const areas = [compact(w, h, red), compact(w, h, light)];
         const scales = [0.6, 0.7, 0.8, 0.9, 1, 1.1, 0.5, 1.2];
 
         if (this.best_scale >= 0) {
@@ -217,14 +237,15 @@ export class ExpRecoverReader {
                 // 실제 PC 화면으로 확인 필요
                 const peaks = yield* match(
                     areas[channel]!, tpl.candidates[channel]!, 0.42,
-                    { limit: 24, radius_x: 3, radius_y: 3 }, clock
+                    { limit: 24, radius_x: 1, radius_y: 1 }, clock
                 );
 
                 for (const peak of peaks) {
-                    for (let y = Math.max(0, peak.y - 1);
-                        y <= Math.min(h - tpl.h, peak.y + 1); y++) {
-                        for (let x = Math.max(0, peak.x - 1);
-                            x <= Math.min(w - tpl.w, peak.x + 1); x++) {
+                    yield* checkpoint(clock);
+                    for (let y = Math.max(0, peak.y * STEP - 2);
+                        y <= Math.min(h - tpl.h, peak.y * STEP + 2); y++) {
+                        for (let x = Math.max(0, peak.x * STEP - 2);
+                            x <= Math.min(w - tpl.w, peak.x * STEP + 2); x++) {
                             const key = y * w + x;
 
                             if (checked.has(key)) {

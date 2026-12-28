@@ -1292,10 +1292,20 @@ export class TurnCycle {
 
     private async _check_exp_recover(stage: string): Promise<void> {
         await this._read();
-        const result = await this.eyes.exp_recover();
+        const started = this.clock.now();
+        let result: boolean | null;
+        try {
+            result = await this.eyes.exp_recover();
+        } catch (error) {
+            this._check_stop();
+            if (error instanceof InputBlocked) throw error;
+            const reason = error instanceof Error ? error.message : "판독 실패";
+            this.report(`경험치 복구 표시 · ${stage} · ${this.clock.now() - started}ms · ${reason}`, "log");
+            throw new Finish(`경험치 복구 표시 확인 실패(${stage}) · ${reason}`);
+        }
         this._check_stop();
         const state = result === true ? "감지" : result === false ? "없음" : "판독 불가";
-        this.report(`경험치 복구 표시 · ${stage} · ${state}`, "log");
+        this.report(`경험치 복구 표시 · ${stage} · ${state} · ${this.clock.now() - started}ms`, "log");
         if (result === true) {
             throw new Finish("경험치 복구가 필요해요. 아덴 성당에서 복구한 뒤 다시 시작해 주세요");
         }

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { finish } from "../src/core/match.ts";
 import {
-    game_crop, pgm, pnm
+    game_crop, pgm, pnm, resize
 } from "../src/core/pixels.ts";
 import type { Gray, Raster } from "../src/core/pixels.ts";
 import {
@@ -363,6 +363,26 @@ test("파란물약의 줄과 선 밝기를 함께 확인한다", () => {
     assert.equal(finish(scene.blue_potion(on)), "ON");
     assert.equal(finish(scene.blue_potion(off)), "OFF");
     assert.equal(finish(scene.blue_potion(frame(0))), "UNKNOWN");
+});
+
+test("복구 표시의 크기와 축소 격자 위치가 달라도 원본에서 확인한다", () => {
+    const scene = new SceneReader(assets);
+    const tpl = pnm(assets.exp_recover!);
+    if ("v" in tpl) assert.fail("컬러 복구 표시 필요");
+    const image = frame();
+    for (const scale of [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2]) {
+        const w = Math.round(tpl.width * scale);
+        const h = Math.round(tpl.height * scale);
+        const pixels = resize(tpl, { x: 0, y: 0, width: tpl.width, height: tpl.height }, w, h);
+        for (let shift = 0; shift < 3; shift++) {
+            image.data.fill(25, 0, 1440 * 216 * 4);
+            const x = 1440 - w - shift;
+            const y = 216 - h - shift;
+            pixels.forEach((p, i) => put(image, x + i % w, y + Math.floor(i / w),
+                p >>> 16, (p >>> 8) & 255, p & 255));
+            assert.equal(finish(scene.exp_recover(image)), true, `크기 ${scale}, 이동 ${shift}`);
+        }
+    }
 });
 
 test("경험치 복구 표시는 위쪽 버프 줄에서만 찾는다", () => {

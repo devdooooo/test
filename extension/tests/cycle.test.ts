@@ -1164,6 +1164,18 @@ test("리스타트 직후 경험치 복구 표시가 있으면 재개 대기 전
     assert.ok(game.reports.some(s => s.includes("복구 표시 · 리스타트 후 · 감지")));
 });
 
+test("복구 판독 시간이 지나면 검사 위치를 알리고 축순 입력을 차단한다", async () => {
+    const game = new FakeGame();
+    let calls = 0;
+    game.exp_recover = async () => {
+        if (++calls === 3) throw new Error("사냥 화면 판독 시간이 지났습니다.");
+        return false;
+    };
+    const result = await game.cycle().run();
+    assert.match(result.message, /복구 표시 확인 실패.*축순 사용 직전/);
+    assert.equal(game.count("F6"), 0);
+});
+
 test("처음부터 사망이면 입력이 없다", async () => {
     const game = new FakeGame();
     game.r.hp = 0;
