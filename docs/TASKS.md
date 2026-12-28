@@ -83,4 +83,6 @@ TASK-023: **사용자 지시 (2026-12-26 14:56)** · 안전장치. 긴급 정지
 
 | TASK-049 | PC 순간이동 마법 수량 검사 제외 | DONE | CODEX | 2026-12-28 | codex/pc-tele-magic d599e8a · PC 턴사냥 0.6.16 폴더 갱신 |
 
-다음에 쓸 번호: TASK-050, BUG-010
+| TASK-050 | PC 경험치 복구 표시 출발 차단 및 배포 | IN_PROGRESS | CODEX | 2026-12-28 | codex/pc-exp-stop · cycle, buff_reading, 검사, 버전 및 안내 |
+
+다음에 쓸 번호: TASK-051, BUG-010
