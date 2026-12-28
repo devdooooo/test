@@ -87,6 +87,6 @@ TASK-023: **사용자 지시 (2026-12-26 14:56)** · 안전장치. 긴급 정지
 
 | TASK-051 | PC 복구 표시 판독 시간 초과 개선 | DONE | CODEX | 2026-12-28 | codex/pc-recover-fast 3ae6942 · 0.6.18 설치 폴더 갱신 |
 
-| TASK-052 | PC 법사 턴사냥 순간이동 설정 및 소량 구매 | IN_PROGRESS | CODEX | 2026-12-28 | codex/pc-tele-stock · settings_view, supply, turn_slots, 검사, 버전 |
+| TASK-052 | PC 법사 턴사냥 순간이동 설정 및 소량 구매 | DONE | CODEX | 2026-12-28 | codex/pc-tele-stock 666bc9f · 0.6.19 설치 폴더 및 ZIP 갱신 |
 
 다음에 쓸 번호: TASK-053, BUG-010
