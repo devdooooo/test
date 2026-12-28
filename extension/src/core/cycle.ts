@@ -265,7 +265,7 @@ export class TurnCycle {
         this.supply = new Supply({
             settings: () => this.settings,
             prepare: (action) => this._prepare_slot(action),
-            slots: () => this.eyes.slots(1000),
+            slots: () => this.slots.read_view(1000),
             read: () => this._read(),
             pause: (ms) => this._pause(ms),
             status: (message) => this._status(message),
@@ -1355,7 +1355,7 @@ export class TurnCycle {
             return;
         }
 
-        const previous = (await this.eyes.slots()).tab;
+        const previous = (await this.slots.read_view()).tab;
 
         this._status("파란물약");
         let used = false;
@@ -1382,7 +1382,7 @@ export class TurnCycle {
             await this._key(`F${previous}`);
             await this._pause(150);
 
-            if ((await this.eyes.slots()).tab !== previous) {
+            if ((await this.slots.read_view()).tab !== previous) {
                 this.report("파란물약 사용 전 탭으로 돌아오지 못했어요", "log");
             }
         }
@@ -2978,7 +2978,7 @@ export class TurnCycle {
                     await this.clock.wait(50);
                 }
                 this._check_stop();
-                const view = await this.eyes.slots(350).catch(() => null);
+                const view = await this.slots.read_view(350).catch(() => null);
                 this._check_stop();
                 if (arrived()) return success();
                 const r = this.eyes.look();

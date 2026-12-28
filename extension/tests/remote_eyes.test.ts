@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { RemoteEyes, valid_look } from "../src/ext/remote_eyes.ts";
 import type { Look } from "../src/core/eyes.ts";
-import type { SceneAsk } from "../src/ext/protocol.ts";
+import { valid_scene_ask, type SceneAsk } from "../src/ext/protocol.ts";
 
 function make_look(sequence = 1): Look {
     return {
@@ -232,6 +232,25 @@ test("축소본 크기와 화소 범위를 확인한다", async () => {
     answer(eyes, sent[2]!.id, pixels);
     await assert.rejects(third, /올바르지/);
 
+    eyes.disconnect();
+});
+
+test("마법 칸만 숫자 검사에서 제외하도록 요청한다", async () => {
+    const { eyes, sent } = make_eyes();
+    const pending = eyes.slots(1000, 14);
+    const request = sent[0]!;
+    assert.ok(valid_scene_ask(request));
+    assert.ok(request.kind === "slots" && request.spellCell === 14);
+    for (const cell of [-1, 24, 1.2, "14"]) {
+        assert.equal(valid_scene_ask({ ...request, spellCell: cell }), false);
+    }
+    const value = {
+        tab: 2,
+        slots: ["none", 28, null, "empty", 1, "none", null, 7],
+        travel: [null, null, null, null, null, null, "spell", "home"]
+    };
+    answer(eyes, request.id, value);
+    assert.deepEqual(await pending, value);
     eyes.disconnect();
 });
 

@@ -129,11 +129,11 @@ export class HuntEyes implements Eyes {
         );
     }
 
-    slots(timeout = 1000): Promise<SlotView> {
+    slots(timeout = 1000, spellCell?: number): Promise<SlotView> {
         this.check();
 
         // 탭 확인의 제한 시간은 사이클이 관리한다.
-        return this.eyes.slots(timeout);
+        return this.eyes.slots(timeout, spellCell);
     }
 
     equip(): Promise<1 | 2 | null> {

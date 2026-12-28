@@ -69,7 +69,13 @@ export type SceneAsk =
     | {
         action: "ask";
         id: number;
-        kind: "equip" | "lines" | "thumb" | "slots" | "slot_icons";
+        kind: "equip" | "lines" | "thumb" | "slot_icons";
+    }
+    | {
+        action: "ask";
+        id: number;
+        kind: "slots";
+        spellCell?: number;
     };
 
 function ask_record(value: unknown): value is Record<string, unknown> {
@@ -133,10 +139,14 @@ export function valid_scene_ask(value: unknown): value is SceneAsk {
 
             return true;
 
+        case "slots":
+            return ask_fields(value, []) || (ask_fields(value, ["spellCell"])
+                && typeof value.spellCell === "number" && Number.isInteger(value.spellCell)
+                && value.spellCell >= 0 && value.spellCell < 24);
+
         case "equip":
         case "lines":
         case "thumb":
-        case "slots":
         case "slot_icons":
         case "buy_total":
         case "exp":

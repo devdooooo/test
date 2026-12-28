@@ -251,6 +251,7 @@ function fixture(settings: Partial<TurnSettings> = {}) {
             talk_tab: "F2",
             talk: "F8",
             tele_tab: "F2",
+            tele_magic: false,
             inn_tab: "F2",
             inn: "F10",
             home_tab: "F1",

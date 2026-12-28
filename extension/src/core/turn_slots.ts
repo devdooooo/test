@@ -103,6 +103,7 @@ export class TurnSlots {
     constructor(options: TurnSlotsOptions) {
         this.options = options;
         this.settings = options.settings;
+        if (this.settings.tele_magic) this.supply.confirm("none");
     }
 
     private now(): number {
@@ -120,6 +121,15 @@ export class TurnSlots {
         return this.confirmed === tab && age >= 0 && age <= RECENT_MS;
     }
 
+    read_view(timeout?: number): Promise<SlotView> {
+        const s = this.settings;
+        // 각 탭의 F5~F12 중 마법으로 지정한 한 칸만 수량 판독에서 제외한다.
+        const cell = s.tele_magic && uses_tab(s, "tele")
+            ? (tab_number(s.tele_tab) - 1) * 8 + Number(s.tele.slice(1)) - 5
+            : undefined;
+        return this.options.eyes.slots(timeout, cell);
+    }
+
     private async sample(timeout: number): Promise<SlotView | null> {
         this.options.check();
 
@@ -128,10 +138,10 @@ export class TurnSlots {
         }
 
         try {
-            const view = await this.options.eyes.slots(timeout);
+            const view = await this.read_view(timeout);
             this.options.check();
 
-            if (uses_tab(this.settings, "tele")) {
+            if (!this.settings.tele_magic && uses_tab(this.settings, "tele")) {
                 this.supply.observe_number(
                     slot_value(view, this.settings, "tele")
                 );
@@ -347,6 +357,13 @@ export class TurnSlots {
                 values.clear();
 
                 for (const action of actions) {
+                    if (action === "tele" && this.settings.tele_magic) {
+                        const index = Number(this.settings.tele.slice(1)) - 5;
+                        if (view.travel?.[index] === "spell" && previous?.travel?.[index] === "spell") {
+                            icons.set(action, "spell");
+                        }
+                        continue;
+                    }
                     const value = slot_value(view, this.settings, action);
 
                     if ((action === "home" || action === "tele") && view.travel
@@ -413,6 +430,14 @@ export class TurnSlots {
 
         for (const action of actions) {
             const icon = icons.get(action);
+            if (action === "tele" && this.settings.tele_magic) {
+                if (icon !== "spell") {
+                    throw new SlotFailure(`${this.position(action)}에서 순간이동 마법 아이콘을 확인하지 못했어요. 단축키와 마법 설정을 확인해 주세요`);
+                }
+                this.supply.confirm("none");
+                this.options.log(TELE_SPELL_LOG);
+                continue;
+            }
             if (icon) {
                 if (icon === "scroll") this.supply.confirm_scroll_icon();
                 if (icon === "spell") this.supply.confirm("none");
@@ -536,7 +561,7 @@ export class TurnSlots {
     after_tele(sequence: number, at: number): void {
         this.generation++;
         this.supply.cast(at);
-        this.watch_enabled = !this.supply.spell;
+        this.watch_enabled = !this.settings.tele_magic && !this.supply.spell;
         this.watch_busy = false;
         this.watch_after = sequence;
         this.watch_sequence = sequence;

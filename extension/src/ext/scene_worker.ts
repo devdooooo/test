@@ -287,7 +287,7 @@ export class SceneWorker {
         });
     }
 
-    private *read_slots(image: Raster): Work<SlotView> {
+    private *read_slots(image: Raster, spellCell?: number): Work<SlotView> {
         const crop = game_crop(image, {
             x: 0,
             y: 0,
@@ -311,7 +311,7 @@ export class SceneWorker {
         let start = performance.now();
 
         for (let i = 0; i < 8; i++) {
-            const detail = tab === null
+            const detail = tab === null || (tab - 1) * 8 + i === spellCell
                 ? { value: null, range: null }
                 : this.screen.slot_detail(crop, i + 5);
 
@@ -447,7 +447,7 @@ export class SceneWorker {
                     ));
 
                 case "slots":
-                    return run(this.read_slots(image));
+                    return run(this.read_slots(image, message.spellCell));
 
                 case "equip":
                     return run(this.reader.equip(image));

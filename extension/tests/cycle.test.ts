@@ -408,7 +408,7 @@ class FakeGame implements Eyes, Hands {
             eyes: this,
             hands: this,
             clock: this.clock,
-            settings: { turns: 1, death_resume: false, ...settings },
+            settings: { turns: 1, death_resume: false, tele_magic: false, ...settings },
             report: (status, kind) => {
                 this.reports.push(`${kind} ${status}`);
             }
@@ -649,6 +649,30 @@ test("순간이동 개수 판독이 늦어도 위험 귀환을 막지 않는다"
 
     assert.ok(inn);
     assert.ok(inn.at - danger_at <= 1000);
+});
+
+test("F2 F11 마법은 수량 없이 아이콘만 확인하고 잘못된 아이콘은 차단한다", async () => {
+    for (const icon of ["spell", "scroll", "home", null] as const) {
+        const game = new FakeGame();
+        const slots = game.slots.bind(game);
+        const cells: (number | undefined)[] = [];
+        game.slots = async (timeout?: number, cell?: number) => {
+            cells.push(cell);
+            const view = await slots(timeout);
+            view.travel = Array(8).fill(null);
+            if (view.tab === 2) {
+                view.travel[6] = icon;
+                view.slots[6] = 0;
+            }
+            return view;
+        };
+        const result = await game.cycle({ tele_magic: true }).run();
+        assert.equal(result.ok, icon === "spell", result.message);
+        assert.ok(cells.length > 0 && cells.every(cell => cell === 14));
+        assert.ok(!game.reports.some(line => line.includes("순간이동 · 수량")));
+        if (icon === "spell") assert.ok(game.reports.includes("log 순간이동: 마법(개수 없음)"));
+        else assert.match(result.message, /마법 아이콘/);
+    }
 });
 
 test("순간이동 마법으로 한 바퀴를 완료한다", async () => {
@@ -1459,7 +1483,7 @@ test("회복 시작 때 안전존 판독이 잠깐 늦어져도 기다린다", a
         eyes: game,
         hands: game,
         clock: game.clock,
-        settings: { turns: 1 },
+        settings: { turns: 1, tele_magic: false },
         report: (status) => {
             if (started < 0 && status.includes("MP 회복")) {
                 started = game.clock.now();

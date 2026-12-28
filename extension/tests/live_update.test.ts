@@ -66,6 +66,7 @@ function fixture(settings: Partial<TurnSettings> = {}) {
             buy_home: false,
             buy_scroll: false,
             buy_tele: false,
+            tele_magic: false,
             tele_max_sec: 0,
             tele_idle_sec: 60,
             ...settings

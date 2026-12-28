@@ -521,6 +521,7 @@ async function prepare() {
         await chrome.storage.local.set({
             turn_settings: {
                 ...stored.turn_settings,
+                tele_magic: false,
                 tele_idle_sec: 1,
                 tele_max_sec: 2,
                 turns: 1,

@@ -174,7 +174,7 @@ export interface Eyes {
         timeout?: number
     ): Promise<PortalView | null>;
     equip(timeout?: number): Promise<1 | 2 | null>;
-    slots(timeout?: number): Promise<SlotView>;
+    slots(timeout?: number, spellCell?: number): Promise<SlotView>;
     lines(timeout?: number): Promise<MenuLine[]>;
     thumb(timeout?: number): Promise<Uint8Array | null>;
     shop_qty(point: Point, timeout?: number): Promise<number | null>;

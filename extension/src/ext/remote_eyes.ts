@@ -525,9 +525,9 @@ export class RemoteEyes implements Eyes {
         );
     }
 
-    slots(timeout = REQUEST_MS): Promise<SlotView> {
+    slots(timeout = REQUEST_MS, spellCell?: number): Promise<SlotView> {
         return this.ask(
-            (id) => ({ action: "ask", id, kind: "slots" }),
+            (id) => ({ action: "ask", id, kind: "slots", ...(spellCell === undefined ? {} : { spellCell }) }),
             (value) => {
                 if (!valid_slot_view(value)) {
                     throw invalid();
