@@ -73,6 +73,6 @@ TASK-023: **사용자 지시 (2026-12-26 14:56)** · 안전장치. 긴급 정지
 
 | TASK-044 | PC ATS 매니저 별도 확장 | DONE | CODEX | 2026-12-28 | codex/pc-elfats 58fbe1f · 별도 폴더와 ZIP 제작 |
 
-| TASK-045 | PC ATS 단축키 그림 우선 확인 및 수량 보정 | IN_PROGRESS | CODEX | 2026-12-28 | scene_worker, slots, turn_slots, supply, 판독 시험 |
+| TASK-045 | PC ATS 단축키 그림 우선 확인 및 수량 보정 | DONE | CODEX | 2026-12-28 | codex/pc-ats-slots f4be6e4 · PC ATS 0.6.16 폴더와 ZIP 갱신 |
 
 다음에 쓸 번호: TASK-046, BUG-010
