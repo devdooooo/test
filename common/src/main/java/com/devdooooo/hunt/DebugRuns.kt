@@ -4,6 +4,9 @@ import android.content.Context
 import android.util.AtomicFile
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -50,31 +53,45 @@ object DebugRuns {
                 put("detail", detail)
                 put("functions", functions)
             }
-            val rows = all(ctx).takeLast(LIMIT - 1) + row
             val target = file(ctx)
-            val out = target.startWrite()
+            val rows = readRows(target).takeLast(LIMIT - 1) + row
+            // 같은 폴더에서 쓰기를 마친 뒤 교체한다. 실패하면 기존 기록을 유지한다.
+            val dest = target.baseFile
+            val pending = File(dest.parentFile, dest.name + ".tmp")
             try {
-                for (item in rows) {
-                    out.write((item.toString() + "\n").toByteArray(Charsets.UTF_8))
+                FileOutputStream(pending).use { out ->
+                    val writer = out.bufferedWriter(Charsets.UTF_8)
+                    for (item in rows) {
+                        writer.write(item.toString())
+                        writer.write("\n")
+                    }
+                    writer.flush()
+                    out.fd.sync()
                 }
-                target.finishWrite(out)
-            } catch (e: Exception) {
-                target.failWrite(out)
-                throw e
+                Files.move(pending.toPath(), dest.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } finally {
+                if (pending.isFile) pending.delete()
             }
         }.onFailure {
             DLog.i("  [점검] 결과 저장 실패 · ${it.message.orEmpty()}")
         }
     }
 
-    @Synchronized
-    fun all(ctx: Context): List<JSONObject> = runCatching {
-        file(ctx).openRead().bufferedReader(Charsets.UTF_8).useLines { lines ->
+    // 이전 버전의 AtomicFile 백업도 복구한다. 읽기 오류가 나면 새 기록으로 덮어쓰지 않는다.
+    private fun readRows(target: AtomicFile): List<JSONObject> {
+        val base = target.baseFile
+        if (!base.exists() && !File(base.path + ".bak").exists()) return emptyList()
+        return target.openRead().bufferedReader(Charsets.UTF_8).useLines { lines ->
             lines.mapNotNull { line ->
                 runCatching { JSONObject(line) }.getOrNull()
             }.toList().takeLast(LIMIT)
         }
-    }.getOrDefault(emptyList())
+    }
+
+    @Synchronized
+    fun all(ctx: Context): List<JSONObject> =
+        runCatching { readRows(file(ctx)) }.getOrDefault(emptyList())
 
     @Synchronized
     fun clear(ctx: Context): Boolean = runCatching {

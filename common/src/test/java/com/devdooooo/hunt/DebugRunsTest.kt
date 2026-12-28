@@ -22,6 +22,32 @@ class DebugRunsTest {
     }
 
     @Test
+    fun appendsToExistingHistory() {
+        val file = java.io.File(ctx.filesDir, "debug_rounds.jsonl")
+        file.writeText("""{"turn":7,"detail":"기존 기록"}""" + "\n")
+        DebugRuns.add(ctx, RoundCheck().result(8), 1000L)
+        val rows = DebugRuns.all(ctx)
+        assertEquals(listOf(7, 8), rows.map { it.getInt("turn") })
+        assertEquals("기존 기록", rows.first().getString("detail"))
+    }
+
+    @Test
+    fun failedWritePreservesHistory() {
+        val check = RoundCheck()
+        DebugRuns.add(ctx, check.result(1), 1000L)
+        val blocked = java.io.File(ctx.filesDir, "debug_rounds.jsonl.tmp")
+        assertTrue(blocked.mkdir())
+        try {
+            DebugRuns.add(ctx, check.result(2), 1000L)
+            assertEquals(1, DebugRuns.all(ctx).single().getInt("turn"))
+        } finally {
+            blocked.delete()
+        }
+        DebugRuns.add(ctx, check.result(3), 1000L)
+        assertEquals(listOf(1, 3), DebugRuns.all(ctx).map { it.getInt("turn") })
+    }
+
+    @Test
     fun keepsLatestFifty() {
         val check = RoundCheck()
         check.note(Func.ENTER, true)
@@ -30,8 +56,7 @@ class DebugRunsTest {
         }
         val rows = DebugRuns.all(ctx)
         assertEquals(50, rows.size)
-        assertEquals(4, rows.first().getInt("turn"))
-        assertEquals(53, rows.last().getInt("turn"))
+        assertEquals((4..53).toList(), rows.map { it.getInt("turn") })
         assertTrue(DebugRuns.text(ctx).startsWith("53판"))
     }
 
