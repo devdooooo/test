@@ -378,8 +378,12 @@ test("경험치 복구 표시는 위쪽 버프 줄에서만 찾는다", () => {
 
     assert.equal(finish(scene.exp_recover(image)), true);
 
+    const lower = frame(0);
+    paste_color(lower, tpl, 1200, 128);
+    assert.equal(finish(scene.exp_recover(lower)), true);
+
     const outside = frame(0);
-    paste_color(outside, tpl, 300, 180);
+    paste_color(outside, tpl, 300, 260);
 
     assert.equal(finish(scene.exp_recover(outside)), false);
     assert.equal(finish(scene.exp_recover(frame(0))), false);

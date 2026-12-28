@@ -168,7 +168,8 @@ export class ExpRecoverReader {
 
         const clock = new TimeSlice();
         const w = 1440;
-        const h = 108;
+        // 버프가 여러 줄로 밀리는 경우까지 포함한다.
+        const h = Math.min(216, image.height);
         const red = new Float32Array(w * h);
         const light = new Float32Array(w * h);
 
@@ -187,7 +188,7 @@ export class ExpRecoverReader {
         }
 
         const areas = [{ w, h, v: red }, { w, h, v: light }];
-        const scales = [0.6, 0.7, 0.8, 0.9, 1, 1.1];
+        const scales = [0.6, 0.7, 0.8, 0.9, 1, 1.1, 0.5, 1.2];
 
         if (this.best_scale >= 0) {
             scales.splice(scales.indexOf(this.best_scale), 1);

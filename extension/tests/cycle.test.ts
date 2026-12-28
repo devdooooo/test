@@ -63,7 +63,7 @@ class FakeGame implements Eyes, Hands {
     readonly weight = extra_eyes.weight;
     readonly shop_list = extra_eyes.shop_list;
     readonly blue_potion = extra_eyes.blue_potion;
-    readonly exp_recover = extra_eyes.exp_recover;
+    exp_recover = extra_eyes.exp_recover;
     readonly undead = extra_eyes.undead;
     readonly crop_template = extra_eyes.crop_template;
     readonly clock = new FakeClock();
@@ -1112,6 +1112,56 @@ test("안전존으로 바뀌면 순간이동 키를 누르지 않는다", async 
     assert.equal(result.ok, false);
     assert.equal(game.count("F11"), 0);
     assert.equal(game.r.zone, "SAFE");
+});
+
+test("사망 재개 설정과 무관하게 복구 표시 한 번으로 마을에서 정지한다", async () => {
+    for (const death_resume of [true, false]) {
+        const game = new FakeGame();
+        let calls = 0;
+        game.exp_recover = async () => ++calls === 1;
+        const result = await game.cycle({ death_resume }).run();
+        assert.equal(result.ok, false);
+        assert.match(result.message, /경험치 복구/);
+        assert.equal(game.count("F6"), 0);
+        assert.equal(calls, 1);
+    }
+});
+
+test("축순 직전 표시가 생기거나 판독이 불가능하면 반복 출발도 차단한다", async () => {
+    for (const late of [true, null]) {
+        const game = new FakeGame();
+        let calls = 0;
+        game.exp_recover = async () => ++calls >= 3 ? late : false;
+        const result = await game.cycle({ death_resume: true, trouble_resume: true }).run();
+        assert.equal(result.ok, false);
+        assert.match(result.message, /경험치 복구/);
+        assert.equal(game.count("F6"), 0);
+        assert.ok(game.reports.some(s => s.includes("복구 표시 · 축순 사용 직전")));
+    }
+});
+
+test("축순 재시도 전 복구 표시가 나타나면 두 번째 사용을 막는다", async () => {
+    const game = new FakeGame();
+    game.scroll_available = false;
+    game.exp_recover = async () => game.count("F6") > 0;
+    const result = await game.cycle({ death_resume: true }).run();
+    assert.match(result.message, /경험치 복구/);
+    assert.equal(game.count("F6"), 1);
+});
+
+test("리스타트 직후 경험치 복구 표시가 있으면 재개 대기 전에 정지한다", async () => {
+    const game = new FakeGame();
+    game.r.hp = 0;
+    game.death = true;
+    game.click = async () => {
+        game.death = false;
+        game.r.hp = 50;
+    };
+    game.exp_recover = async () => true;
+    const result = await game.cycle({ death_resume: true }).run();
+    assert.match(result.message, /경험치 복구/);
+    assert.equal(game.count("F6"), 0);
+    assert.ok(game.reports.some(s => s.includes("복구 표시 · 리스타트 후 · 감지")));
 });
 
 test("처음부터 사망이면 입력이 없다", async () => {

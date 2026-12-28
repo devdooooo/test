@@ -292,8 +292,17 @@ function fixture(settings: Partial<TurnSettings> = {}) {
     const count = (name: string) =>
         s.keys.filter((item) => item.name === name).length;
 
-    return { s, cycle, count };
+    return { s, cycle, count, eyes };
 }
+
+test("PC방 출발 직전 복구 표시가 생기면 말하는 두루마리를 쓰지 않는다", async () => {
+    const { cycle, count, eyes } = fixture({ death_resume: true });
+    let calls = 0;
+    eyes.exp_recover = async () => ++calls >= 3;
+    const result = await cycle.run();
+    assert.match(result.message, /경험치 복구/);
+    assert.equal(count("F8"), 0);
+});
 
 for (const [place, floor] of [[2, 1], [3, 2], [4, 0]] as const) {
     test(`PC방 그림자 신전 ${place} 두 턴과 여관 회복`, async () => {

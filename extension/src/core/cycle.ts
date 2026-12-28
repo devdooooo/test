@@ -902,6 +902,11 @@ export class TurnCycle {
                 || (action === "tele" && this.danger_tele);
 
             await this._prepare_slot(action, urgent);
+            if (action === "scroll") {
+                await this._check_exp_recover("축순 사용 직전");
+            } else if (action === "talk" && this.pc_travel) {
+                await this._check_exp_recover("PC방 이동 직전");
+            }
 
             const thumb = scene_change && !this.skip_thumb && !urgent
                 ? await this.eyes.thumb()
@@ -1142,6 +1147,7 @@ export class TurnCycle {
         const oracle = pc && Boolean(await this._hit("ora_npc"));
 
         if (r.zone === "SAFE" || oracle) {
+            await this._check_exp_recover("마을 시작");
             if (oracle || !in_room(r)) {
                 await this._back(false, oracle);
             }
@@ -1284,24 +1290,17 @@ export class TurnCycle {
         this._note_level(to);
     }
 
-    private async _check_exp_recover(): Promise<void> {
-        if (typeof this.eyes.exp_recover !== "function") {
-            return;
+    private async _check_exp_recover(stage: string): Promise<void> {
+        await this._read();
+        const result = await this.eyes.exp_recover();
+        this._check_stop();
+        const state = result === true ? "감지" : result === false ? "없음" : "판독 불가";
+        this.report(`경험치 복구 표시 · ${stage} · ${state}`, "log");
+        if (result === true) {
+            throw new Finish("경험치 복구가 필요해요. 아덴 성당에서 복구한 뒤 다시 시작해 주세요");
         }
-
-        const first = (await this._read()).sequence;
-
-        if (await this.eyes.exp_recover() !== true) {
-            return;
-        }
-
-        const next = await this._pause(500);
-
-        if (next.sequence !== first
-            && await this.eyes.exp_recover() === true) {
-            throw new Finish(
-                "경험치 복구가 필요해요. 아덴 성당에서 복구한 뒤 다시 시작해 주세요"
-            );
+        if (result !== false) {
+            throw new Finish("경험치 복구 표시를 확인할 수 없어 출발을 멈췄어요. 화면을 확인해 주세요");
         }
     }
 
@@ -1527,6 +1526,7 @@ export class TurnCycle {
         this.resume_reason = null;
         this.scenes = [];
         this.deaths++;
+        this.report(`사망 확인 · 이번 실행 ${this.deaths}회 · 재개 ${this.settings.death_resume ? "켜짐" : "꺼짐"}`, "log");
 
         if (this.deaths >= 3) {
             throw new Finish("이번 실행에서 3번 죽어서 멈췄어요. 사냥터와 설정을 확인해 주세요");
@@ -1603,7 +1603,7 @@ export class TurnCycle {
                 throw new Finish("리스타트 뒤 HP를 확인하지 못했어요");
             }
 
-            await this._check_exp_recover();
+            await this._check_exp_recover("리스타트 후");
         } finally {
             this.restarting = false;
             this.death.reset();
@@ -1797,6 +1797,7 @@ export class TurnCycle {
         }
 
         if (this.settings.route === "PC") {
+            await this._check_exp_recover("PC방 출발");
             await this._pc_go();
             return;
         }
@@ -3050,7 +3051,7 @@ export class TurnCycle {
                                     await this._resume_hp();
                                 }
 
-                                await this._check_exp_recover();
+                                await this._check_exp_recover("마을 출발 준비");
 
                                 this._apply_route();
                                 this._check_place();
