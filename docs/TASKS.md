@@ -71,6 +71,6 @@ TASK-023: **사용자 지시 (2026-12-26 14:56)** · 안전장치. 긴급 정지
 
 | TASK-043 | PC 귀환 수량 판독 및 출발 확인 | DONE | CODEX | 2026-12-28 | codex/pc-home-count ec9304f · 0.6.15 게시 및 설치 폴더 갱신 |
 
-| TASK-044 | PC ATS 매니저 별도 확장 | IN_PROGRESS | CODEX | 2026-12-28 | extension 빌드, 설정, 사냥 루프, 시험 |
+| TASK-044 | PC ATS 매니저 별도 확장 | DONE | CODEX | 2026-12-28 | codex/pc-elfats 58fbe1f · 별도 폴더와 ZIP 제작 |
 
 다음에 쓸 번호: TASK-045, BUG-010
