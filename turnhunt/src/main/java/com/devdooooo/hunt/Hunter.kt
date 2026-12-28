@@ -1071,14 +1071,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         // 쓰는 키와 같은 칸에서 개수 확인 (퀵슬롯 칸이 아니면 예전처럼 F11·F12)
         val tpSlot = pr.key(Spot.TELE).slot ?: 11; val retSlot = pr.key(Spot.BER).slot ?: pr.key(Spot.RETURN).slot ?: 12
         // 셋 다 같은 탭이라 한 번에 읽음
-        val asks = buildList { if (pr.tpOn) add(tpSlot to "순간이동"); if (pr.retOn) add(retSlot to "귀환"); if (scrollSlot != null) add(scrollSlot to "축순") }
+        val asks = buildList { if (tpOn) add(tpSlot to "순간이동"); if (pr.retOn) add(retSlot to "귀환"); if (scrollSlot != null) add(scrollSlot to "축순") }
         val counts = asks.map { a -> a.second }.zip(readTab(pr.slotTab, asks)).toMap()
         // 순간이동 (F11): 마법이면 확인도 구매도 안 함
-        if (pr.tpOn) {
+        if (tpOn) {
             val tp = counts.getValue("순간이동")
-            if (pr.tpMagic) {
-                if (tp.lo > 0) warnOnce("tpMagic", "설정은 '순간이동 마법'인데 F${tpSlot} 칸에 숫자(${tp})가 보여요. 주문서라면 설정에서 '순간이동 주문서'로 바꿔 주세요")
-            } else if (!tp.known) {
+            if (!tp.known) {
                 // 아이콘은 있는데 숫자가 없음 → 0장이 아니라 못 읽었거나 마법 → 사지 않음 (Doo 12/23)
                 warnOnce("tpNoNum", "F${tpSlot} 칸에 순간이동 주문서 숫자가 안 보여서 안 샀어요. 순간이동 마법이라면 설정에서 '순간이동 마법'으로 바꿔 주세요", listOfNotNull(Vision.cropSlots()))
             } else {

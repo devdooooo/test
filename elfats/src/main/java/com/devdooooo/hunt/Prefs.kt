@@ -313,8 +313,10 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
         if (!loopOnNow) return buyLess(s)
         return arrowBuyBelow(stLess(s), arrowMin, stKeep(s), loopMinNow)
     }
+    var tpMagic: Boolean get() = b("tpMagic", false); set(v) = pb("tpMagic", v)
+
     /** 자동 구매 켜짐. 축순은 예전의 '축순이 없으면 자동 구매' 스위치도 같이 봄 */
-    fun buyOn(s: Stock) = isOn(s.buy) && (s != Stock.TELE || autoBuy)
+    fun buyOn(s: Stock) = isOn(s.buy) && (s != Stock.TELE || autoBuy) && (s != Stock.TP || !tpMagic)
     fun setBuyOn(s: Stock, v: Boolean) { setOn(s.buy, v); if (s == Stock.TELE) autoBuy = v }
 
     companion object {

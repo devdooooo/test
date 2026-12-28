@@ -1885,14 +1885,14 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         waitFor(3000) { it.ats && (it.atsTime || it.zone == Zone.COMBAT) }
         // 누르는 칸과 개수를 세는 칸이 같을 때만 개수로 확인 (다르면 화면이 바뀌었는지로만)
         val slot = p.stSlot(Stock.TP); val tab = p.tab(Spot.TELE)
-        val counted = p.stTab(Stock.TP) == tab && p.key(Spot.TELE).slot == slot
+        val counted = !p.tpMagic && p.stTab(Stock.TP) == tab && p.key(Spot.TELE).slot == slot
         openTab(tab); if (tab != 1) pause(300)
         var before = if (counted) readSlotOnce(slot).exact else null
         for (n in 1..2) {
             setStatus("${turn + 1}사이클 · ATS 확인 → 텔레포트 $n/2")
             var res = Tele.RETRY
             for (t in 1..4) {
-                val (r, cnt) = teleOnce(slot, before) { press(Spot.TELE, 900, stay = true) }
+                val (r, cnt) = teleOnce(slot, before, counted) { press(Spot.TELE, 900, stay = true) }
                 res = r; if (counted) before = cnt ?: before
                 if (r != Tele.RETRY) break   // 확인이 안 되면 누른 것으로 봄 (또 누르면 주문서만 씀)
                 DLog.i("  텔포 $n/2: 주문서도 화면도 그대로 → 다시 ($t/4)")

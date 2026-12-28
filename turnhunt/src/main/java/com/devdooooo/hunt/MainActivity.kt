@@ -251,9 +251,11 @@ class MainActivity : SettingsActivity() {
             keepNums(b, p.scrollMin, p.buyCount, 9999) { less, keep -> p.scrollMin = less; p.buyCount = keep }
             b.addView(sub("트리아 시장 최저가로 구매해요."))
         }
-        item("순간이동", p.tpOn, { p.tpOn = it }, { tele() }) { b ->
+        run {
+            val b = foldItem(c, "순간이동", "물건_순간이동", { tele() })
             val nums = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = if (p.tpMagic) android.view.View.GONE else android.view.View.VISIBLE }
             pickOne(b, listOf("주문서", "마법"), if (p.tpMagic) 1 else 0) { p.tpMagic = it == 1; nums.visibility = if (it == 1) android.view.View.GONE else android.view.View.VISIBLE }
+            toggle(nums, "자동 구매", p.tpOn) { p.tpOn = it }
             keepNums(nums, p.tpMin, p.tpKeep, BIUS_MAX) { less, keep -> p.tpMin = less; p.tpKeep = keep }
             b.addView(nums)
         }

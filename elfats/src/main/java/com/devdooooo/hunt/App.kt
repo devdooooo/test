@@ -217,7 +217,8 @@ object App : AppSpec {
         for (s in Stock.values()) {
             val arrow = s == Stock.ARROW
             addLiveBuy(
-                name = s.label,
+                name = if (s == Stock.TP) "순간이동" else s.label,
+                magic = s == Stock.TP && p.tpMagic,
                 keepMax = if (arrow) 99999 else BIUS_MAX,
                 getOn = { it.buyOn(s) },
                 setOn = { q, v -> q.setBuyOn(s, v) },

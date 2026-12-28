@@ -844,6 +844,14 @@ abstract class VisionBase {
         slotFont ?: SlotFont(PixelFont.pgm(ctx.assets.open("slotfont.pgm").use { it.readBytes() }), SlotNet(ctx.assets.open("slotnet.bin").use { it.readBytes() })).also { slotFont = it }
 
     /** 퀵슬롯 F[k] 칸의 개수 (읽는 방법은 [SlotFont]) */
+    fun teleportStock(ctx: Context, k: Int): SlotNum {
+        val count = readSlot(ctx, k)
+        if (k !in 5..12 || count.known && !count.empty) return count
+        val px = colorAt(ctx, SlotEye.X, SlotEye.Y, SlotEye.W, SlotEye.H) ?: return SlotNum.NONE
+        val seen = SlotEye.of(ctx).read(SlotEye.Rgb(SlotEye.W, SlotEye.H, px), android.os.SystemClock.uptimeMillis())[k - 5]
+        return teleportCount(count, seen)
+    }
+
     fun readSlot(ctx: Context, k: Int): SlotNum {
         if (!init(ctx)) return SlotNum.NONE
         Cuts.need(Cuts.SLOTS)

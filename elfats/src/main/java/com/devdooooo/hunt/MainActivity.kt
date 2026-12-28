@@ -495,7 +495,7 @@ class MainActivity : SettingsActivity() {
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         c.addView(list)
         var open: Stock? = Stock.values().firstOrNull { p.isOpen("물건_${it.name}", false) }
-        fun summary(st: Stock) = keepText(p.buyOn(st), p.stLess(st), p.stKeep(st))
+        fun summary(st: Stock) = if (st == Stock.TP && p.tpMagic) "마법 사용" else keepText(p.buyOn(st), p.stLess(st), p.stKeep(st))
         fun render() {
             list.removeAllViews()
             for (st in Stock.values()) {
@@ -520,6 +520,10 @@ class MainActivity : SettingsActivity() {
                     setOnClickListener { open = if (isOpen) null else st; Stock.values().forEach { p.setOpen("물건_${it.name}", it == open) }; render() }
                 })
                 if (!isOpen) continue
+                if (st == Stock.TP) {
+                    segment(box, listOf("주문서", "마법"), if (p.tpMagic) 1 else 0) { i -> p.tpMagic = i == 1; render() }
+                    if (p.tpMagic) continue
+                }
                 toggle(box, "자동 구매", p.buyOn(st)) { on -> p.setBuyOn(st, on); box.post { render() } }
                 if (st == Stock.RET) {
                     title(box, "주문서 종류")

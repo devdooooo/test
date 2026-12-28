@@ -1266,8 +1266,20 @@ abstract class HunterBase(protected val svc: TapService) {
         val end = now() + 5000
         while ((CaptureService.reading?.hp ?: 0) <= 0 && now() < end) pause(250)
         CaptureService.wantAt = realNow(); pause(first)
-        val seen = List(slots.size) { ArrayList<String>() }
-        val r = settleSlots(slots.size, 4, 500, { ms -> CaptureService.wantAt = realNow(); pause(ms) }) { i -> readSlotOnce(slots[i].first).also { seen[i] += it.toString() } }
+        val seen = List(slots.size) { ArrayList<SlotNum>() }
+        val r = settleSlots(slots.size, 4, 500, { ms -> CaptureService.wantAt = realNow(); pause(ms) }) { i ->
+            val (key, label) = slots[i]
+            val value = if (label == "순간이동" || label.startsWith(Goods.TP.label)) {
+                withContext(Dispatchers.Default) { Vision.teleportStock(svc, key) }.also { if (huntGuard != null) checkUrgent() }
+            } else readSlotOnce(key)
+            seen[i] += value
+            value
+        }.mapIndexed { i, range ->
+            val label = slots[i].second
+            if ((label == "순간이동" || label.startsWith(Goods.TP.label)) && range.hi <= 1 &&
+                seen[i].count { it.exact == range.hi } < 2
+            ) SlotNum.merge(emptyList()) else range
+        }
         for (i in slots.indices) DLog.i("  ${slots[i].second} 개수 (F${slots[i].first}): ${r[i]} (읽은 값 ${seen[i].joinToString(", ")})")
         return r
     }
@@ -1281,13 +1293,13 @@ abstract class HunterBase(protected val svc: TapService) {
 
     // ---------- 텔레포트 확인 ----------
     /** [act] 로 텔레포트를 누르고 됐는지 봄. [k] = 순간이동 주문서 칸, [before] = 누르기 전 개수. 결과 = (됐는지, 지금 개수) */
-    protected suspend fun teleOnce(k: Int, before: Int?, act: suspend () -> Unit): Pair<Tele, Int?> {
+    protected suspend fun teleOnce(k: Int, before: Int?, counted: Boolean, act: suspend () -> Unit): Pair<Tele, Int?> {
         val a = withContext(Dispatchers.Default) { Vision.scene() }
         act()
         CaptureService.wantAt = realNow(); pause(300)
         val b = withContext(Dispatchers.Default) { Vision.scene() }
         val same = if (a != null && b != null) sameness(a, b) else null
-        var n = readSlotOnce(k).exact
+        var n = if (counted) readSlotOnce(k).exact else null
         // 개수가 말이 안 되면 한 번 더 읽음
         if (before != null && (n == null || n !in before - 3..before)) { CaptureService.wantAt = realNow(); pause(300); n = readSlotOnce(k).exact }
         val r = teleResult(before, n, same)
