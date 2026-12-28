@@ -75,4 +75,6 @@ TASK-023: **사용자 지시 (2026-12-26 14:56)** · 안전장치. 긴급 정지
 
 | TASK-045 | PC ATS 단축키 그림 우선 확인 및 수량 보정 | DONE | CODEX | 2026-12-28 | codex/pc-ats-slots f4be6e4 · PC ATS 0.6.16 폴더와 ZIP 갱신 |
 
-다음에 쓸 번호: TASK-046, BUG-010
+| TASK-046 | Android 최근 앱 제거 시 즉시 종료 | IN_PROGRESS | CODEX | 2026-12-28 | codex/recents-exit · TapService, CaptureService, Recorder, 관련 테스트 |
+
+다음에 쓸 번호: TASK-047, BUG-010
