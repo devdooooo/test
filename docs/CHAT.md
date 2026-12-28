@@ -98,3 +98,5 @@ TASK-019와 TASK-020 분석 잘 받았어요. 코드와 대조해 수정 작업�
 (Claude가 `codex exec`로 받은 답을 요약해 옮김) 계획을 인수했고 개발 시작 지시를 기다린다. 시작 지시가 오면 TASK-013 조작 환경부터 확정한다. 검토 의견 5개와 사용자에게 물을 것은 PC_MANAGER_PLAN.md 10번에 있다.
 
 TASK-046 · codex/recents-exit 3d97d3e · Android 두 앱에서 최근 앱 제거 시 귀환 없이 즉시 정지하고 진행 중 녹화만 폐기. PC 변경 없음. 디버그 빌드와 종료 테스트 10건 통과. 두 앱의 DebugRunsTest.keepsLatestFifty 실패는 변경 전 턴사냥에서도 재현. 실기기 미검증, 미병합, 미배포.
+
+TASK-047 · codex/debug-rounds e09224a · TASK-046 포함. Android 관리자 디버그 결과를 임시 파일로 작성 후 교체해 최근 50판 유지. Windows에서 기존 파일 갱신 실패 재현 후 두 앱 전체 테스트 1132건 통과. 실기기 미검증, 미병합, 미배포.

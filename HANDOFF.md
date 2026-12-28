@@ -95,3 +95,5 @@
 - 사용자가 16:08에 첫 시험을 승인했다. 사용자가 불러온 폴더 `private/pc-ext/extension/dist`를 0.4.0 빌드로 바꿨다(그 폴더의 소스는 0.3.1 그대로). 이전 빌드는 `private/turn-io/dist-0.3.1`.
 
 TASK-046 · codex/recents-exit 3d97d3e · Android 두 앱에서 최근 앱 제거 시 귀환 없이 즉시 정지하고 진행 중 녹화만 폐기. PC 변경 없음. 디버그 빌드와 종료 테스트 10건 통과. 두 앱의 DebugRunsTest.keepsLatestFifty 실패는 변경 전 턴사냥에서도 재현. 실기기 미검증, 미병합, 미배포.
+
+TASK-047 · codex/debug-rounds e09224a · TASK-046 포함. Android 관리자 디버그 결과를 임시 파일로 작성 후 교체해 최근 50판 유지. Windows에서 기존 파일 갱신 실패 재현 후 두 앱 전체 테스트 1132건 통과. 실기기 미검증, 미병합, 미배포.

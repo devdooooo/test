@@ -77,6 +77,6 @@ TASK-023: **사용자 지시 (2026-12-26 14:56)** · 안전장치. 긴급 정지
 
 | TASK-046 | Android 최근 앱 제거 시 즉시 종료 | DONE | CODEX | 2026-12-28 | codex/recents-exit 3d97d3e · 종료 테스트 10건 통과, 실기기 미검증 |
 
-| TASK-047 | Android 디버그 결과 최근 50판 보관 | IN_PROGRESS | CODEX | 2026-12-28 | codex/debug-rounds · DebugRuns.kt, DebugRunsTest.kt |
+| TASK-047 | Android 디버그 결과 최근 50판 보관 | DONE | CODEX | 2026-12-28 | codex/debug-rounds e09224a · 전체 테스트 1132건 통과, 실기기 미검증 |
 
 다음에 쓸 번호: TASK-048, BUG-010
