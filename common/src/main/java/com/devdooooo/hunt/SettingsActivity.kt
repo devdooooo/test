@@ -88,6 +88,7 @@ abstract class SettingsActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        RecentExit.open(this)
         val latest = LivePanel.saveCount
         if (liveSaveCount != latest) {
             liveSaveCount = latest

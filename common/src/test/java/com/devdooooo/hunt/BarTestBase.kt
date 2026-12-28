@@ -136,6 +136,23 @@ abstract class BarTestBase {
     /** 앞 화면을 따로 도는 스레드에서 읽는 앱은 시험에서 바로 읽게 */
     protected open fun inlineFront(s: TapService) {}
 
+    @Test fun recentRemovalClosesBarAndCancelsHunt() {
+        val svc = service()
+        inlineFront(svc)
+        svc.onServiceConnected0()
+        val job = kotlinx.coroutines.Job()
+        setJob(svc.hunter, job)
+        CaptureService.active = true
+        check(svc.overlayShown)
+        RecentExit.remove(svc)
+        check(job.isCancelled && !svc.hunter.running && !CaptureService.active)
+        svc.showOverlay()
+        tick(1500)
+        check(!svc.overlayShown && !svc.canTapPurple())
+        RecentExit.open(svc)
+        check(svc.overlayShown && !svc.hunter.running)
+    }
+
     /** 화면에 맞는 줄 수, 최신순, 마지막 줄 표시 확인 */
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)   // 글자 폭을 실제로 잼
     @Test fun logTenRows() {

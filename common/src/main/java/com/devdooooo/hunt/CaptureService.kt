@@ -128,12 +128,21 @@ class CaptureService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        RecentExit.remove(this)
+        stopSelf()
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             Controller.exit(this)
             return START_NOT_STICKY
         }
         startFg()
+        if (RecentExit.closed) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
 
         val code = intent?.getIntExtra(EXTRA_CODE, Activity.RESULT_CANCELED) ?: Activity.RESULT_CANCELED
         @Suppress("DEPRECATION")
@@ -163,11 +172,12 @@ class CaptureService : Service() {
         h.post(loop)
         if (startAfterReady) {
             startAfterReady = false
-            if (!App.startOnFirstFrame) Handler(Looper.getMainLooper()).postDelayed({ Controller.start(this) }, 800)
+            if (!App.startOnFirstFrame) Handler(Looper.getMainLooper()).postDelayed({ if (!stopping) Controller.start(this) }, 800)
             // 첫 화면이 들어오면 바로 시작 (예전: 0.8초 고정). 5초 안에 안 들어와도 시작 (실행 쪽에서 화면을 못 읽으면 멈춤)
             else { val hh = Handler(Looper.getMainLooper()); val t0 = android.os.SystemClock.uptimeMillis()
             val waitFirst = object : Runnable {
                 override fun run() {
+                    if (stopping || RecentExit.closed) return
                     if (frameAt > t0 && bmp != null || android.os.SystemClock.uptimeMillis() - t0 > 5000) Controller.start(this@CaptureService)
                     else hh.postDelayed(this, 100)
                 }

@@ -46,7 +46,7 @@ object Recorder {
     private var muxing = false
     private var outW = 0; private var outH = 0
     @Volatile private var file: File? = null
-    val currentName: String? get() = file?.name
+    val currentName: String? get() = file?.name?.removeSuffix(".part")
     private var appCtx: Context? = null
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val info = MediaCodec.BufferInfo()
@@ -55,9 +55,20 @@ object Recorder {
     fun dir(ctx: Context) = File(ctx.applicationContext.filesDir, "rec").apply { mkdirs() }
     fun files(ctx: Context) = dir(ctx).listFiles { f -> f.name.endsWith(".mp4") }?.sortedByDescending { it.name } ?: emptyList()
 
-    /** 녹화 시작 요청 (다음 프레임에서 시작) */
-    fun start(ctx: Context) {
-        if (on) return
+    // 사냥 중지 요청보다 먼저 설정해 캡처 종료 시에도 저장을 막는다.
+    @Volatile private var discardRequested = false
+
+    @Synchronized fun discard() {
+        armed = false
+        if (on) {
+            discardRequested = true
+            wantStop = true
+        }
+    }
+
+    @Synchronized fun start(ctx: Context) {
+        if (on || RecentExit.closed) return
+        discardRequested = false
         appCtx = ctx.applicationContext
         wantStop = false
         on = true
@@ -105,12 +116,19 @@ object Recorder {
             cd.start()
             codec = cd
             val f = File(dir(ctx), "rec_${ff.format(Date())}.mp4")
-            file = f
-            muxer = MediaMuxer(f.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val pending = File(f.parentFile, f.name + ".part")
+            file = pending
+            muxer = MediaMuxer(pending.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
             track = -1; muxing = false
             DLog.i("🎥 녹화 시작 ${outW}x${outH} → ${f.name}")
             true
-        }.getOrElse { DLog.i("녹화 시작 실패: $it"); release(); false }
+        }.getOrElse {
+            DLog.i("녹화 시작 실패: $it")
+            val pending = file
+            release()
+            pending?.delete()
+            false
+        }
     }
 
     private fun drain(end: Boolean) {
@@ -137,31 +155,43 @@ object Recorder {
         }
     }
 
+    // 정상 종료한 녹화만 목록에 공개하고 기존 파일은 덮어쓰지 않는다.
+    internal fun publish(pending: File, save: Boolean): File? {
+        require(pending.name.endsWith(".mp4.part"))
+        val target = File(pending.parentFile, pending.name.removeSuffix(".part"))
+        if (save && pending.length() > 0 && !target.exists() && pending.renameTo(target)) return target
+        pending.delete()
+        return null
+    }
+
     private fun finish() {
         val cd = codec
-        if (cd != null) {
+        if (cd != null && !discardRequested) {
             runCatching { cd.signalEndOfInputStream(); drain(true) }
         }
-        val f = file
+        val pending = file
         val ok = muxing
         release()
-        on = false; wantStop = false
+        val f = synchronized(this) {
+            val saved = pending?.let { publish(it, ok && !discardRequested && !RecentExit.closed) }
+            on = false
+            wantStop = false
+            saved
+        }
         galleryOk = null
         if (f != null) {
-            if (ok && f.length() > 0) {
-                lastFile = f
-                DLog.i("🎥 녹화 끝 ${f.name} ${f.length() / 1024}KB")
-                appCtx?.let { c ->
-                    // 갤러리(동영상/앱 폴더)에 바로 저장
-                    Thread {
-                        val ok = toGallery(c, f)
-                        DLog.i(if (ok) "  🎥 갤러리에 저장: Movies/${App.folder}/${App.id}_${f.name}" else "  🎥 갤러리 저장 실패")
-                        galleryOk = ok
-                        onChange?.invoke()
-                        files(c).drop(KEEP).forEach { it.delete() }
-                    }.start()
-                }
-            } else f.delete()
+            lastFile = f
+            DLog.i("🎥 녹화 끝 ${f.name} ${f.length() / 1024}KB")
+            appCtx?.let { c ->
+                // 갤러리(동영상/앱 폴더)에 바로 저장
+                Thread {
+                    val ok = toGallery(c, f)
+                    DLog.i(if (ok) "  🎥 갤러리에 저장: Movies/${App.folder}/${App.id}_${f.name}" else "  🎥 갤러리 저장 실패")
+                    galleryOk = ok
+                    onChange?.invoke()
+                    files(c).drop(KEEP).forEach { it.delete() }
+                }.start()
+            }
         }
         onChange?.invoke()
     }

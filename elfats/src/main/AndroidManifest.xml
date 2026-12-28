@@ -108,6 +108,7 @@
         </service>
 
         <!-- 화면 감지 (MP·HP·존·ATS) -->
+        <service android:name=".RecentTaskService" android:exported="false" android:stopWithTask="false" />
         <service
             android:name=".CaptureService"
             android:exported="false"

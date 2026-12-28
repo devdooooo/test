@@ -38,6 +38,7 @@ class Front(svc: TapService) : PurpleFront(svc) {
     }
 
     override fun start() { svc.h.post(tick) }
+    override fun pauseChecks() { svc.h.removeCallbacks(tick) }
     override fun stop() { thread.shutdownNow() }
     override fun onEvent() = check()
 

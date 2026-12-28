@@ -78,6 +78,24 @@ abstract class TapService : AccessibilityService() {
         DLog.init(this); LiveLog.resume(this)
         ShareLog.checkKilled(this)
         Prefs(this).running = false
+        RecentExit.restore(this)
+        if (!RecentExit.closed) resumeOverlay()
+    }
+
+    internal fun suspendOverlay() {
+        purpleKeys.stop()
+        clearFound()
+        front.pauseChecks()
+        other.stop()
+        Recorder.onChange = null
+        recWasOn = false
+        recSaving = false
+        h.removeCallbacks(statusTick)
+        h.removeCallbacks(resizeOverlay)
+        h.removeCallbacks(recTick)
+    }
+
+    internal fun resumeOverlay() {
         showOverlay()
         h.post(statusTick)
         front.start()
@@ -141,7 +159,11 @@ abstract class TapService : AccessibilityService() {
         h.postDelayed(resizeOverlay, 300)
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) { front.noteEvent(event); front.onEvent() }
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (RecentExit.closed) return
+        front.noteEvent(event)
+        front.onEvent()
+    }
     override fun onInterrupt() {}
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
@@ -161,6 +183,7 @@ abstract class TapService : AccessibilityService() {
     internal fun canTapNow(): Boolean = Util.isLandscape(this) && canTapPurple()
 
     internal fun canTapPurple(): Boolean {
+        if (RecentExit.closed) return false
         if (front.blocksTap()) return false
         val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
         if (!pm.isInteractive) return false
@@ -571,6 +594,7 @@ abstract class TapService : AccessibilityService() {
     }
 
     fun showOverlay() {
+        if (RecentExit.closed) return
         if (bar != null) return
         try { buildOverlay() } catch (e: Throwable) {
             removeBar()
@@ -1001,6 +1025,7 @@ object Controller {
     @Volatile private var checkedAt = 0L
 
     fun start(ctx: Context): Boolean {
+        if (RecentExit.closed) return false
         // 인증 서버 확인 (네트워크라 백그라운드에서 → 끝나면 다시 start). 1분 안에 확인했으면 건너뜀
         if (android.os.SystemClock.uptimeMillis() - checkedAt > 60_000) {
             Notice.show(ctx, "인증 확인 중…")

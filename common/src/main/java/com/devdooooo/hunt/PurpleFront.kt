@@ -46,6 +46,7 @@ abstract class PurpleFront(protected val svc: TapService) {
 
     /** 서비스가 켜짐 / 꺼짐 */
     open fun start() {}
+    open fun pauseChecks() {}
     open fun stop() {}
     /** 앞 화면이 바뀌었다고 시스템이 알려 줌 */
     abstract fun onEvent()
