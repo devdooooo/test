@@ -327,6 +327,7 @@ export class TurnSlots {
         const values = new Map<TurnAction, SlotValue>();
         const icons = new Map<TurnAction, "home" | "scroll" | "spell">();
         let home_retry = false;
+        let spellConfirmed = false;
 
         while (this.now() < end) {
             const look = await this.options.read();
@@ -359,9 +360,14 @@ export class TurnSlots {
                 for (const action of actions) {
                     if (action === "tele" && this.settings.tele_magic) {
                         const index = Number(this.settings.tele.slice(1)) - 5;
-                        if (view.travel?.[index] === "spell" && previous?.travel?.[index] === "spell") {
-                            icons.set(action, "spell");
+                        const current = view.travel?.[index];
+                        if (current === "spell" && previous?.travel?.[index] === "spell") {
+                            spellConfirmed = true;
+                        } else if (current === "home" || current === "scroll"
+                            || view.slots[index] === "empty") {
+                            spellConfirmed = false;
                         }
+                        if (spellConfirmed) icons.set(action, "spell");
                         continue;
                     }
                     const value = slot_value(view, this.settings, action);

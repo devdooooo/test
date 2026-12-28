@@ -70,6 +70,18 @@ export function stock_range(
     }
 
     const range = view.ranges?.[index];
+    if (action === "tele") {
+        const icon = view.travel?.[index];
+        if (settings.tele_magic || icon === "spell" || icon === "home") return null;
+        const slot = view.slots[index];
+        if (!range) {
+            if (slot === "empty" && !icon) return { lo: 0, hi: 0 };
+            if (slot === 0 || slot === 1) return { lo: slot, hi: slot };
+            // 주문서 그림이 확실하고 수량 글자가 없는 경우만 한 장으로 본다.
+            // 판독 실패(null)는 구매하지 않는다. _stock에서 두 화면을 확인한다.
+            if (slot === "none" && icon === "scroll") return { lo: 1, hi: 1 };
+        }
+    }
 
     if (!range || !Number.isSafeInteger(range.lo)
         || !Number.isSafeInteger(range.hi)

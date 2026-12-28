@@ -20,7 +20,7 @@ import type { TalkRouteOptions } from "./pc_route.ts";
 import { MEDI_MP, MpReserve, can_medi, mp_count } from "./mp_reserve.ts";
 import { InnRoute, RentLimit } from "./inn_route.ts";
 import { Shop } from "./shop.ts";
-import { Supply } from "./supply.ts";
+import { Supply, stock_enabled } from "./supply.ts";
 import { UndeadHunt } from "./undead_hunt.ts";
 import {
     ResumeLimit, hunt_loop_due, place_blocked,
@@ -2773,6 +2773,10 @@ export class TurnCycle {
 
         if (route === "depleted") {
             await this._back(true);
+            if (stock_enabled(this.settings, "tele") && this.settings.tele_min > 0) {
+                this.report("순간이동 주문서 소진 · 귀환 후 자동 구매 확인", "log");
+                return "REST";
+            }
             throw new Finish(NO_TELE);
         }
 

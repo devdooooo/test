@@ -370,12 +370,11 @@ export function install_settings_view(
         const values = el("div");
         const example = hint("");
 
-        toggle(item.body, on, "자동 구매");
-        item.body.append(inner);
-
         if (on === "buy_tele") {
-            binary_choice(inner, "tele_magic", ["주문서", "마법"]);
+            binary_choice(item.body, "tele_magic", ["주문서", "마법"]);
         }
+        toggle(on === "buy_tele" ? inner : item.body, on, "자동 구매");
+        item.body.append(inner);
 
         if (on === "buy_home") {
             binary_choice(inner, "home_clan", ["귀환", "혈맹 귀환"]);
@@ -396,12 +395,11 @@ export function install_settings_view(
             const a = s[less];
             const b = s[keep];
 
-            inner.hidden = !s[on];
-            values.hidden = magic;
+            inner.hidden = on === "buy_tele" ? magic : !s[on];
 
             const message = live_buy_hint(a, b);
             example.classList.toggle("bad", Boolean(message));
-            example.textContent = message
+            example.textContent = on === "buy_tele" && !s[on] ? "자동 구매가 꺼져 있어요." : message
                 ?? `${a - 1}개 남으면 ${b - a + 1}개 구매`;
 
             const prefix = on === "buy_home" && s.home_clan ? "혈맹 귀환 " : "";
