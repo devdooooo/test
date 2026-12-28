@@ -81,4 +81,6 @@ TASK-023: **사용자 지시 (2026-12-26 14:56)** · 안전장치. 긴급 정지
 
 | TASK-048 | Android 두 앱 정식 릴리즈 | DONE | CODEX | 2026-12-28 | hunt 7f0fc7f · 턴사냥 0.114.6 및 ATS 매니저 0.68.4 배포 확인 |
 
-다음에 쓸 번호: TASK-049, BUG-010
+| TASK-049 | PC 순간이동 마법 수량 검사 제외 | IN_PROGRESS | CODEX | 2026-12-28 | codex/pc-tele-magic · turn_slots, eyes, scene_worker, 관련 검사 및 버전 |
+
+다음에 쓸 번호: TASK-050, BUG-010
