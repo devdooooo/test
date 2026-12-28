@@ -110,3 +110,5 @@ TASK-050 · codex/pc-exp-stop 54a6050 · pc-manager-v0.6.17 태그 27a9f7a 배�
 TASK-051 · codex/pc-recover-fast 3ae6942 · PC 턴사냥 0.6.18 복구 표시 후보 탐색 축소 후 원본 대조 및 대기 개선. 모의 화면 3회 1149~1243ms에서 88~115ms. 584건 통과, 7건 건너뜀. 설치 폴더 갱신, 실게임 미검증, 미배포.
 
 TASK-052 · codex/pc-tele-stock 666bc9f · PC 법사 턴사냥 0.6.19 주문서와 마법 선택 분리, 마법 확인 유지, 소진 귀환 후 자동 구매. 검사 586건 통과, 7건 건너뜀. 설치 폴더와 ZIP 98개 파일 일치. 실게임 미검증, 정식 배포 없음.
+
+TASK-053 · 순간이동 모드 우선 표시, 주문서 0장·1장 판독 및 구매 개선. codex/pc-tele-stock 666bc9f (0.6.19), codex/ats-tp 450876b (0.6.17), codex/android-tp 9c7cebb 및 검사 1766a0e, hunt 턴사냥 21b840e (0.114.7) 및 ATS 68f3c71 (0.68.5). Android 검사 1137건 통과. ZIP 2개와 APK 2개 게시 및 해시 확인. 실제 게임 미검증.
