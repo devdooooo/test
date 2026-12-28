@@ -146,7 +146,7 @@ test("서버 주소는 6시간 동안 재사용하고 인증은 매번 확인한
 
         assert.equal(parsed.origin, "https://script.google.com");
         assert.equal(parsed.searchParams.get("op"), "check");
-        assert.equal(parsed.searchParams.get("app"), "turnhunt");
+        assert.equal(parsed.searchParams.get("app"), "elfats");
         assert.equal(parsed.searchParams.get("v"), "0.4.4");
         assert.equal(parsed.searchParams.get("code"), await device_code(SEED));
 

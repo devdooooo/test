@@ -1,7 +1,5 @@
 import {
     REPORT_STORAGE,
-    UNDEAD_STORAGE,
-    read_undead,
     read_report,
     report_summary
 } from "../core/report.ts";
@@ -17,11 +15,11 @@ import {
 } from "./ui.ts";
 
 async function open_report(): Promise<void> {
-    const stored = await chrome.storage.local.get([REPORT_STORAGE, UNDEAD_STORAGE]);
+    const stored = await chrome.storage.local.get([REPORT_STORAGE]);
     const list = read_report(stored[REPORT_STORAGE]);
 
     const popup = modal("📊 사냥 기록");
-    const text = el("pre", "report-text", report_summary(list, Date.now(), read_undead(stored[UNDEAD_STORAGE])));
+    const text = el("pre", "report-text", report_summary(list, Date.now(), [], true));
 
     let armed = false;
 

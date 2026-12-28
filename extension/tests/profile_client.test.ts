@@ -43,7 +43,7 @@ test("프로필 여섯 요청의 몸통과 응답을 검사한다", async () => 
 
         const body = JSON.parse(String(init?.body));
 
-        assert.equal(body.app, "turnhunt");
+        assert.equal(body.app, "elfats");
         assert.equal(body.code, CODE);
         assert.equal(body.v, "0.4.4");
 

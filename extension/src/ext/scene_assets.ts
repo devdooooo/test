@@ -55,6 +55,11 @@ import bius_title from "../../static/reader/tpl/bius_title.pgm";
 import bius_buy from "../../static/reader/tpl/bius_buy.pgm";
 import row_tp from "../../static/reader/tpl/row_tp.pgm";
 import row_cret from "../../static/reader/tpl/row_cret.pgm";
+import talk_arrow from "../../static/reader/tpl/talk_arrow.pgm";
+import arrow_npc from "../../static/reader/tpl/arrow_npc.pgm";
+import arrow_title from "../../static/reader/tpl/arrow_title.pgm";
+import arrow_buy_btn from "../../static/reader/tpl/arrow_buy_btn.pgm";
+import row_silver from "../../static/reader/tpl/row_silver.pgm";
 import row_ret from "../../static/reader/tpl/row_ret.pgm";
 import arrow_buy_ok from "../../static/reader/tpl/arrow_buy_ok.pgm";
 import sell_btn from "../../static/reader/tpl/sell_btn.pgm";
@@ -143,6 +148,11 @@ export const SCENE_ASSETS: SceneAssets = {
     bius_buy,
     row_tp,
     row_cret,
+    talk_arrow,
+    arrow_npc,
+    arrow_title,
+    arrow_buy_btn,
+    row_silver,
     row_ret,
     arrow_buy_ok,
     sell_btn,

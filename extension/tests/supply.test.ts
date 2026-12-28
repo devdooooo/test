@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-    Supply, stock_need, stock_range
+    Supply, stock_need, stock_range, arrow_threshold
 } from "../src/core/supply.ts";
 import type { SupplyIo } from "../src/core/supply.ts";
 import type { Goods } from "../src/core/shop.ts";
@@ -28,6 +28,7 @@ function fixture() {
         } as Record<"tele" | "home" | "scroll", SlotRange>,
         uncertain: false,
         empty: false,
+        arrows: 398,
         partial: false
     };
 
@@ -63,6 +64,7 @@ function fixture() {
 
             if (s.tab === 1) {
                 ranges[7] = s.stock.home;
+                ranges[2] = { lo: s.arrows, hi: s.arrows };
             } else if (s.tab === 2) {
                 ranges[1] = s.stock.scroll;
             } else {
@@ -79,6 +81,10 @@ function fixture() {
             buy: async (goods, want) => {
                 s.calls.push({ goods, want });
 
+                if (goods === "row_silver") {
+                    if (!s.empty) s.arrows += want * 5;
+                    return { result: s.uncertain ? "UNSURE" : "OK", actual: want, mode: 0 };
+                }
                 const action = goods === "row_tp" ? "tele"
                     : goods === "shop_row" ? "scroll" : "home";
 
@@ -236,4 +242,25 @@ test("사는 도중 목표를 올려도 처음 목표까지만 더 산다", asyn
     await f.supply.run();
 
     assert.deepEqual(f.s.calls.map((item) => item.want), [90, 70]);
+});
+
+test("화살 398발이면 한 판과 5% 여유를 고려하고 구매 뒤 재고를 확인한다", async () => {
+    for (const mode of ["정상", "미확인", "재고 그대로"]) {
+        const { settings, s, supply } = fixture();
+        Object.assign(settings, { arrow: "F7", arrow_on: true, buy_arrow: true,
+            buy_scroll: false, buy_home: false, buy_tele: false });
+        assert.equal(arrow_threshold(settings), 2456);
+        s.uncertain = mode === "미확인";
+        s.empty = mode === "재고 그대로";
+        if (mode === "정상") {
+            await supply.run();
+            assert.equal(s.arrows, 9998);
+            assert.deepEqual(s.calls.map(c => c.want), [999, 921]);
+            await supply.run();
+            assert.equal(s.calls.length, 2);
+        } else {
+            await assert.rejects(supply.run(), /추가 구매/);
+            assert.equal(s.calls.length, 1);
+        }
+    }
 });

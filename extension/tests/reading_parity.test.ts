@@ -160,6 +160,8 @@ test("상점 그림을 PC 좌표에서 찾는다", () => {
     const scene = new SceneReader(assets);
 
     const positions: Partial<Record<typeof SHOP_NAMES[number], number[]>> = {
+        arrow_npc: [550, 180],
+        arrow_title: [20, 20],
         sug_scroll: [20, 110],
         filt_opt: [20, 160],
         res_row: [20, 190],

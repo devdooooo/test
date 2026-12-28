@@ -301,7 +301,7 @@ export class LicenseClient {
         url.searchParams.set("op", op);
         url.searchParams.set("code", d.code);
         url.searchParams.set("v", String(this.options.version));
-        url.searchParams.set("app", "turnhunt");
+        url.searchParams.set("app", "elfats");
 
         let result: ServerResult | null;
 

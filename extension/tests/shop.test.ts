@@ -24,6 +24,7 @@ function hit(left: number, top: number, score = 1): Hit {
 function fixture() {
     const s = {
         time: 0,
+        silver: false,
         stage: "dialog",
         keys: [] as string[],
         clicks: [] as Point[],
@@ -73,6 +74,11 @@ function fixture() {
     }
 
     async function find(name: ImageName): Promise<Hit[]> {
+        if (s.silver && s.stage === "dialog") {
+            if (name === "arrow_title") return [hit(20, 60)];
+            if (name === "arrow_buy_btn") return [hit(30, 200)];
+        }
+        if (s.silver && s.stage === "list" && name === "row_silver") return [hit(100, 130)];
         if (s.stage === "dialog") {
             if (name === "bius_title") {
                 return [hit(20, 60)];
@@ -299,4 +305,15 @@ test("판매 창의 합계를 못 읽어도 누른 줄이 있으면 판매한다
     assert.equal(await shop.sell(false), true);
     assert.equal(s.marked, 1);
     assert.equal(s.sold, 1);
+});
+
+test("시반 창과 은 화살 줄, 수량이 모두 확인돼야 구매한다", async () => {
+    for (const mode of ["정상", "다른 상점", "수량 오류"]) {
+        const { s, shop } = fixture();
+        s.silver = mode !== "다른 상점";
+        s.wrong = mode === "수량 오류";
+        const result = await shop.buy("row_silver", 99);
+        assert.equal(s.bought, mode === "정상" ? 1 : 0);
+        assert.equal(result.result, mode === "정상" ? "OK" : "RETRY");
+    }
 });

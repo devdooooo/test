@@ -252,7 +252,7 @@ export class ProfileClient {
                 ...fields,
                 op,
                 code,
-                app: "turnhunt",
+                app: "elfats",
                 v: version
             });
 

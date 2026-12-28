@@ -119,7 +119,7 @@ export class HuntRunner {
         this.check();
 
         if (this.started) {
-            throw new InputBlocked("이미 턴사냥을 하고 있습니다.");
+            throw new InputBlocked("이미 ATS 사냥을 하고 있습니다.");
         }
 
         this.started = true;
@@ -155,7 +155,7 @@ export class HuntRunner {
                     ok: false,
                     message: error instanceof InputBlocked
                         ? error.message
-                        : "턴사냥을 진행하지 못했습니다.",
+                        : "ATS 사냥을 진행하지 못했습니다.",
                     turns: 0
                 });
             }

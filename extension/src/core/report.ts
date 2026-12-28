@@ -389,7 +389,8 @@ function turn_rate(records: readonly UndeadTotal[], start: number, end: number):
 export function report_summary(
     list: readonly Turn[],
     now: number = Date.now(),
-    undead: readonly UndeadTotal[] = []
+    undead: readonly UndeadTotal[] = [],
+    elf = false
 ): string {
     const groups = report_groups(list, now);
     const { last, base, base_name, today, week, days } = groups;
@@ -408,7 +409,7 @@ export function report_summary(
                 "", "■ 주간 (최근 7일)", weekly, "", note].join("\n");
         }
         return "아직 기록이 없어요.\n"
-            + "턴사냥을 한 번 돌고 여관에 돌아오면 기록돼요.\n"
+            + "ATS 사냥을 한 번 돌고 여관에 돌아오면 기록돼요.\n"
             + "(경험치는 화면 왼쪽 아래 % 숫자를 읽어요)";
     }
 
@@ -478,5 +479,6 @@ export function report_summary(
         "레벨이 오르면 (100 - 시작%) + 끝%  예) Lv.45 90.9555% → Lv.46 10.9555% = +20.0000%"
     );
 
+    if (elf) return lines.filter(line => ![recent, hour, daily, weekly, note].includes(line)).join("\n");
     return lines.join("\n");
 }

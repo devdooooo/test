@@ -150,7 +150,7 @@ export function judge_slot(
     }
 
     const duplicate = ACTIONS.some((other) =>
-        other !== action
+        other !== action && other !== "undead"
         && !(pc && other === "scroll")
         && uses_tab(settings, other)
         && settings[other] === key
@@ -194,7 +194,7 @@ export function judge_slot(
         };
     }
 
-    if (value === "none" && (action === "scroll" || action === "home")) {
+    if (value === "none" && (action === "scroll" || action === "home" || action === "arrow")) {
         return {
             level: "warning",
             message: "개수가 안 보여요",

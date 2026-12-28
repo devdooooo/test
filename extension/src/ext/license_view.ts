@@ -178,7 +178,7 @@ export function open_license(): void {
     const share = button("코드 보내기", () => {
         if (latest) {
             return copy_text(
-                `두두 턴사냥 인증 요청\n기기코드: ${latest.code}`,
+                `두두 PC ATS 매니저 인증 요청\n기기코드: ${latest.code}`,
                 "인증 요청 글을 복사했어요"
             );
         }

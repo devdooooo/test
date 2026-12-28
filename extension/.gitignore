@@ -3,3 +3,4 @@ dist/
 *.pem
 *.crx
 dist-test/
+dist-ats/

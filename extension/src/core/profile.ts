@@ -107,10 +107,23 @@ export const PROFILE_ITEMS: readonly ProfileItem[] = [
     prof_num("move_hp", "긴급 귀환 HP", "%"),
     prof_num("mp_full", "출발 MP", "%"),
     prof_num("rest_max_min", "최대 회복 시간", "분"),
-    prof_num("tele_idle_sec", "MP 안 줄면 텔레포트", "초"),
+    prof_num("tele_idle_sec", "화살 안 줄면 텔레포트", "초"),
     prof_num("tele_max_sec", "텔레포트 최대 간격", "초"),
-    prof_switch("undead_on", "턴 언데드"),
-    prof_num("undead_gap_ms", "턴 언데드 간격", "ms"),
+    prof_switch("soul_on", "소울 후 힐 사용"),
+    prof_num("soul_hp", "소울 최소 HP", "%"),
+    prof_num("soul_sec", "기본 간격", "초"),
+    prof_num("soul_low", "MP 50% 이하 간격", "초"),
+    prof_num("soul_high", "MP 80% 이상 간격", "초"),
+    prof_num("heal_delay", "소울 후 힐 대기", "초"),
+    prof_switch("greater", "익힐 1회 (끄면 일반 힐 2회)"),
+    prof_switch("heal_on", "주기 힐 사용"),
+    prof_num("heal_hp", "힐 사용 HP 이하", "%"),
+    prof_num("heal_mp", "힐 최소 MP", "%"),
+    prof_num("heal_sec", "주기 힐 간격", "초"),
+    prof_switch("arrow_on", "화살 잔량 확인"),
+    prof_switch("buy_arrow", "은 화살 구매"),
+    prof_num("arrow_keep", "화살 보충 목표", "발"),
+    prof_num("arrow_min", "귀환 화살 잔량 이하", "발"),
     prof_switch("sell_nalppa", "날빠 판매"),
     prof_switch("sell_mamul", "마물의 기운 판매"),
     prof_num("buff_gap_ms", "세트·버프 간격", "ms"),
@@ -261,7 +274,7 @@ export function save_profile(
     const snapshot = profile_settings(settings);
 
     if (snapshot === null) {
-        throw new RangeError("턴사냥 설정을 확인해 주세요.");
+        throw new RangeError("ATS 사냥 설정을 확인해 주세요.");
     }
 
     const result = profiles.filter((p) => p.id !== slot);

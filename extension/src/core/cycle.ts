@@ -1,3 +1,4 @@
+import { ArrowGuard, ElfSkills } from "./elf.ts";
 import type { Clock, Point } from "./ports.ts";
 import { TOWNS } from "./place.ts";
 import type { Eyes, Hit, ImageName, Look, MenuLine } from "./eyes.ts";
@@ -873,6 +874,7 @@ export class TurnCycle {
     }
 
     private async _slot(action: TurnAction, after = 0): Promise<boolean> {
+        if (action === "arrow" || action === "undead") return false;
         const key = this.settings[action];
 
         if (key === NONE) {
@@ -911,6 +913,13 @@ export class TurnCycle {
 
             if (action === "tele" && !this._can_tele(r)) {
                 return false;
+            }
+
+            if (action === "soul" || action === "heal") {
+                if (r.zone !== "COMBAT" || r.town_combat || !r.ats || this._loop_due()
+                    || r.hp === null || r.mp === null || r.hp <= this.settings.hp_return
+                    || r.mp <= this.settings.mp_return
+                    || (action === "soul" && (r.hp < this.settings.soul_hp || r.mp >= 100))) return false;
             }
 
             const time = this._now();
@@ -2296,6 +2305,11 @@ export class TurnCycle {
 
         this.ready = true;
 
+        const elf = new ElfSkills(this._now());
+        const arrows = new ArrowGuard();
+        let arrow_at = -Infinity;
+        let previous_arrows: number | null = null;
+        let arrow_idle_at = this._now();
         let reserve_limit = this.settings.mp_return;
         let reserve = new MpReserve(
             reserve_limit,
@@ -2311,12 +2325,7 @@ export class TurnCycle {
         while (true) {
             try {
                 // MP가 모자라 보이면 빨리 다시 확인한다.
-                const sampleStart = this._now();
-                if (low_mp === 0 && this.eyes.ats_sample) {
-                    const mid = await this._pause(230);
-                    await this.undead.observe_ats(mid);
-                }
-                const r = await this._pause(low_mp > 0 ? 120 : Math.max(1, 500 - (this._now() - sampleStart)));
+                const r = await this._pause(low_mp > 0 ? 120 : 500);
 
                 if (r.sequence === last_sequence) {
                     continue;
@@ -2326,8 +2335,7 @@ export class TurnCycle {
                 const t = this._now();
 
                 this._status(`사냥 · MP ${r.mp ?? "?"}% HP ${r.hp ?? "?"}%`);
-                await this.undead.observe(r);
-                await this.undead.observe_ats(r);
+
 
                 if (r.hp === null || r.hp <= 3) {
                     continue;
@@ -2382,22 +2390,36 @@ export class TurnCycle {
                     return;
                 }
 
-                if (low_mp === 0 && r.mp !== null
-                    && r.ats && on_field(r)
-                    && this.settings.undead_on && this.settings.undead !== NONE) {
-                    if (await this.undead.step()) {
+                if (low_mp === 0 && r.mp !== null && r.ats && r.zone === "COMBAT" && !r.town_combat) {
+                    if (this.settings.arrow_on && t - arrow_at >= 3000) {
+                        await this._prepare_slot("arrow", true);
+                        const count = await this.slots.arrow_count();
+                        const reason = arrows.check(count, this.settings.arrow_min);
+                        if (typeof count !== "number" || count !== previous_arrows) arrow_idle_at = this._now();
+                        previous_arrows = typeof count === "number" ? count : null;
+                        arrow_at = this._now();
+                        if (reason) {
+                            if (this.settings.buy_arrow && (typeof count === "number" || count === "empty")) {
+                                this._status(reason);
+                                return;
+                            }
+                            throw new ReturnRequest("fatal", reason);
+                        }
+                        continue;
+                    }
+                    const skill = elf.next(this.settings, t, r.hp, r.mp);
+                    if (skill && await this._slot(skill)) {
+                        elf.sent(this.settings, skill, this._now());
+                        this.report(skill === "soul" ? "소울 사용" : "힐 사용", "log");
                         continue;
                     }
                 }
 
-                if (this._loop_due()) {
-                    this._status(`사냥 ${this.settings.loop_min}분 → 귀환`);
-                    return;
-                }
-
                 const idle_ms = this.settings.tele_idle_sec * 1000;
                 const max_ms = this.settings.tele_max_sec * 1000;
-                const idle = t - this.last_drop >= idle_ms && t - this.last_tele >= idle_ms;
+                const idle = this.settings.arrow_on && previous_arrows !== null
+                    && previous_arrows > this.settings.arrow_min && t - arrow_idle_at >= idle_ms
+                    && t - this.last_tele >= idle_ms;
                 const too_long = max_ms > 0 && Number.isFinite(this.last_tele)
                     && t - this.last_tele >= max_ms;
 

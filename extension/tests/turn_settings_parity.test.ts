@@ -27,23 +27,23 @@ import {
 test("새 단축키 기본값과 이름표가 맞는다", () => {
     const s = DEFAULT_TURN_SETTINGS;
 
-    assert.deepEqual(ACTIONS.slice(-5), [
-        "buff1", "buff2", "buff3", "potion", "undead"
+    assert.deepEqual(ACTIONS.slice(-8), [
+        "buff1", "buff2", "buff3", "potion", "undead", "soul", "heal", "arrow"
     ]);
 
-    assert.deepEqual(ACTIONS.slice(-5).map((id) => LABELS[id]), [
-        "버프 1", "버프 2", "버프 3", "파란물약", "턴 언데드"
+    assert.deepEqual(ACTIONS.slice(-8).map((id) => LABELS[id]), [
+        "버프 1", "버프 2", "버프 3", "파란물약", "턴 언데드", "소울", "힐 / 익힐", "화살 (수량만 확인)"
     ]);
 
     assert.deepEqual(
         [s.buff1, s.buff2, s.buff3, s.potion, s.undead],
-        [NONE, NONE, NONE, NONE, "F5"]
+        [NONE, NONE, NONE, NONE, NONE]
     );
 
     assert.equal(s.potion_tab, "F3");
     assert.equal(s.undead_tab, "F2");
 
-    for (const action of ACTIONS.slice(-5)) {
+    for (const action of ACTIONS.slice(-8)) {
         assert.equal(allowed_turn_key(action, NONE), true);
         assert.equal(allowed_turn_key(action, "F5"), true);
         assert.equal(allowed_turn_key(action, "F4"), false);
@@ -60,7 +60,7 @@ test("새 기능 기본값이 맞는다", () => {
     assert.deepEqual(BOOLEAN_SETTINGS.map((name) => s[name]), [
         false, false, true, true, false, true,
         true, true, true, true, false,
-        false, true, false, false, false
+        false, true, false, false, false, false, false, false, false, false
     ]);
 
     assert.deepEqual([

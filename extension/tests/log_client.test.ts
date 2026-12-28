@@ -32,7 +32,7 @@ function input(): LogTextInput {
 test("폰 제목 두 부분 다음에 PC 상태를 덧붙인다", () => {
     const text = build_log_text(input());
 
-    assert.ok(text.startsWith(`두두 턴사냥 PC 최근 기록 · v0.4.4 · ${CODE}\n`));
+    assert.ok(text.startsWith(`두두 PC ATS 매니저 최근 기록 · v0.4.4 · ${CODE}\n`));
 
     const events = text.indexOf("===== 활동 기록 =====");
     const logs = text.indexOf("===== 디버그 로그 (최근) =====");
@@ -88,7 +88,7 @@ test("신고 몸통은 글자 필드 다섯 개와 길이 제한을 지킨다", 
                 "app", "code", "log", "note", "v"
             ]);
 
-            assert.equal(body.app, "turnhunt");
+            assert.equal(body.app, "elfats");
             assert.equal(body.v, "0.4.4");
             assert.equal(body.code, CODE);
             assert.equal(body.note.length, 500);

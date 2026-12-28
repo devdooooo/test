@@ -47,6 +47,8 @@ export function read_hunt_settings(raw: unknown): CheckedTurnSettings {
         }
     }
 
+    // 요정은 처음에 장비 교체와 메디테이션을 사용하지 않는다.
+    if (raw == null) return check_turn_settings({ medi: "없음", set: "없음", loop_on: true });
     return check_turn_settings(raw);
 }
 
@@ -77,7 +79,7 @@ function range_message(name: keyof TurnSettings): string {
         last_level: "레벨은 0부터 200까지 입력해 주세요."
     };
 
-    return messages[name] ?? "턴사냥 설정을 확인해 주세요.";
+    return messages[name] ?? "ATS 사냥 설정을 확인해 주세요.";
 }
 
 export function validate_hunt_settings(raw: unknown): CheckedTurnSettings {
@@ -90,7 +92,7 @@ export function validate_hunt_settings(raw: unknown): CheckedTurnSettings {
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
         return {
             settings: checked.settings,
-            error: "턴사냥 설정을 확인해 주세요."
+            error: "ATS 사냥 설정을 확인해 주세요."
         };
     }
 

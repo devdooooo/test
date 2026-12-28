@@ -26,7 +26,7 @@ function item(id: string): LiveItem {
 
 test("폰 퀵 설정의 순서와 묶음을 따른다", () => {
     assert.deepEqual(Object.values(LIVE_GROUPS).map((group) => group.title), [
-        "턴사냥 보조", "사냥터", "사냥 시간", "구매", "위험", "회복", "기타"
+        "요정 ATS", "사냥터", "사냥 시간", "구매", "위험", "회복", "기타"
     ]);
 
     const items = live_items();
@@ -34,7 +34,7 @@ test("폰 퀵 설정의 순서와 묶음을 따른다", () => {
     assert.deepEqual(items.map((value) => value.id), [
         "hp_return", "hp_tele_on", "tele_hp", "tele_drop",
         "loop_on", "loop_min", "stop_on", "stop_min", "mp_return",
-        "tele_idle_sec", "tele_max_sec", "undead_on",
+        "tele_idle_sec", "tele_max_sec", "soul_hp", "heal_hp", "arrow_min",
         "route", "pc_place", "portal_place",
         "mp_full", "potion_on", "sell_nalppa",
         "buy_scroll", "scroll_min", "scroll_keep",

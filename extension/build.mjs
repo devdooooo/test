@@ -25,7 +25,7 @@ if (test_args.length === 1) {
     test_origin = new URL(match[1]).origin;
 }
 
-const output = join(root, test_origin ? "dist-test" : "dist");
+const output = join(root, test_origin ? "dist-test" : "dist-ats");
 
 const define = {
     __DUDU_TEST_ORIGIN__: JSON.stringify(test_origin)
@@ -87,5 +87,5 @@ await build({
 });
 
 console.log(test_origin
-    ? "두두 PC 매니저 시험 빌드 완료 · dist-test"
-    : "두두 PC 매니저 빌드 완료 · dist");
+    ? "두두 PC ATS 매니저 시험 빌드 완료 · dist-test"
+    : "두두 PC ATS 매니저 빌드 완료 · dist-ats");

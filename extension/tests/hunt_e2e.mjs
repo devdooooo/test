@@ -503,8 +503,8 @@ async function prepare() {
 
     await wait_for(async () => panel.evaluate(`Boolean(
         document.getElementById("hunt-start")
-        && document.querySelectorAll("#hunt-keys select").length === 26
-    )`), "턴사냥 조작 창 준비");
+        && document.querySelectorAll("#hunt-keys select").length === 32
+    )`), "ATS 사냥 조작 창 준비");
 
     await wait_state(
         (state) => state.capturing && state.video_reader
@@ -554,7 +554,7 @@ async function prepare() {
     await delay(400);
 
     await wait_for(async () => panel.evaluate(`Boolean(
-        document.querySelectorAll("#hunt-keys select").length === 26
+        document.querySelectorAll("#hunt-keys select").length === 32
         && !document.getElementById("hunt-fields").disabled
     )`), "시험 설정 다시 읽기");
 }
@@ -742,7 +742,7 @@ async function start(mode = "normal", hunt = true) {
             && value.attached
             && !value.busy
             && !value.ui.hunt_disabled,
-        "턴사냥 시작 가능",
+        "ATS 사냥 시작 가능",
         5000
     );
 
@@ -794,7 +794,7 @@ async function start(mode = "normal", hunt = true) {
 
     await wait_state(
         (value) => value.hunting && value.busy && value.attached,
-        "턴사냥 시작 응답",
+        "ATS 사냥 시작 응답",
         3000
     );
 
@@ -907,7 +907,7 @@ async function write_turn_settings(settings) {
 
     await wait_for(async () => panel.evaluate(`Boolean(
         document.readyState === "complete"
-        && document.querySelectorAll("#hunt-keys select").length === 26
+        && document.querySelectorAll("#hunt-keys select").length === 32
         && !document.getElementById("hunt-fields").disabled
     )`), "변경한 시험 설정 다시 읽기");
 }
@@ -1157,8 +1157,8 @@ async function run() {
 
         assert.equal(result.halt?.completed, true);
         assert.equal(result.ui.completed, "true");
-        assert.equal(result.ui.title, "턴사냥 완료");
-        assert.match(result.ui.message, /턴사냥 완료/);
+        assert.equal(result.ui.title, "ATS 사냥 완료");
+        assert.match(result.ui.message, /ATS 사냥 완료/);
         assert.equal(result.hunt_turns, 1);
         assert.equal(result.attached, false);
         assert.equal(value.stage, "inn");
@@ -1361,7 +1361,7 @@ async function run() {
             const reply = await command(action);
 
             assert.equal(reply.ok, false);
-            assert.match(reply.error, /턴사냥 중/);
+            assert.match(reply.error, /ATS 사냥 중/);
             assert.equal(reply.state.hunting, true);
             assert.equal(reply.state.testing, false);
         }
@@ -1543,7 +1543,7 @@ async function run() {
 
         assert.equal(result.halt?.completed, true);
         assert.equal(result.ui.completed, "true");
-        assert.equal(result.ui.title, "턴사냥 완료");
+        assert.equal(result.ui.title, "ATS 사냥 완료");
         assert.equal(result.hunt_turns, 1);
         assert.equal(result.attached, false);
         assert.equal(value.stage, "inn");
@@ -1774,7 +1774,7 @@ async function run() {
         const value = await game();
 
         assert.equal(result.halt?.completed, true);
-        assert.equal(result.ui.title, "턴사냥 완료");
+        assert.equal(result.ui.title, "ATS 사냥 완료");
         assert.equal(result.hunt_turns, 1);
         assert.equal(result.attached, false);
         assert.equal(value.stage, "inn");
@@ -2642,7 +2642,7 @@ try {
     assert.equal(passed.size, ONLY?.length ?? CASES.length);
 
     console.log(
-        `턴사냥 전체 ${passed.size}개 통과 · ${Date.now() - STARTED}ms`
+        `ATS 사냥 전체 ${passed.size}개 통과 · ${Date.now() - STARTED}ms`
     );
 } catch (error) {
     process.exitCode = 1;

@@ -28,8 +28,8 @@ test("기본 키 자리는 사용자가 정한 탭과 일치한다", () => {
         ["F2", "F6"],
         ["F2", "F8"],
         ["F2", "F11"],
-        ["F1", "F7"],
-        ["F1", "F9"],
+        ["F1", "없음"],
+        ["F1", "없음"],
         ["F2", "F10"],
         ["F1", "F12"]
     ]);
@@ -68,7 +68,7 @@ test("저장한 설정이 없으면 기본 무제한을 사용한다", () => {
 
     assert.equal(result.error, null);
     assert.equal(result.settings.turns, 0);
-    assert.deepEqual(result.settings, DEFAULT_TURN_SETTINGS);
+    assert.deepEqual(result.settings, { ...DEFAULT_TURN_SETTINGS, medi: "없음", set: "없음", loop_on: true });
 });
 
 test("기존 설정이 일부만 있어도 나머지 기본값을 유지한다", () => {

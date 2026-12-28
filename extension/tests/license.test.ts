@@ -39,7 +39,7 @@ function base64url(bytes: Uint8Array): string {
 
 test("기기코드는 앞 40비트를 5비트씩 읽는다", async () => {
     const seed = "00000000-0000-4000-8000-000000000001";
-    const text = new TextEncoder().encode(`dudu-turnhunt-pc:${seed}`);
+    const text = new TextEncoder().encode(`dudu-elfats-pc:${seed}`);
     const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", text));
     const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 

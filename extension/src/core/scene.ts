@@ -29,6 +29,7 @@ export const SHOP_NAMES = [
     "talk_tria", "shop_search", "sug_scroll", "filt_bless",
     "filt_opt", "res_row", "yes_no", "shop_row", "scroll_icon",
     "buy_btn", "buy_ok", "talk_town", "bius_title", "bius_buy",
+    "talk_arrow", "arrow_npc", "arrow_title", "arrow_buy_btn", "row_silver",
     "row_tp", "row_cret", "row_ret", "arrow_buy_ok",
     "sell_btn", "sell_row", "sell_row2", "sell_ok",
     "pc_only", "ime_ko", "yes_no2"
@@ -110,6 +111,11 @@ const SPECS: Record<ImageName, readonly [Rect, number]> = {
     scroll_icon: [DIALOG, 0.90],
     buy_btn: [{ x: 0, y: 560, width: 550, height: 140 }, 0.88],
     buy_ok: [{ x: 0, y: 900, width: 1250, height: 180 }, 0.88],
+    talk_arrow: [DIALOG, 0.88],
+    arrow_npc: [{ x: 340, y: 60, width: 900, height: 640 }, 0.82],
+    arrow_title: [{ x: 0, y: 0, width: 440, height: 120 }, 0.88],
+    arrow_buy_btn: [DIALOG, 0.88],
+    row_silver: [DIALOG, 0.90],
     talk_town: [DIALOG, 0.88],
     // 실제 PC 화면으로 확인 필요
     bius_title: [DIALOG, 0.88],

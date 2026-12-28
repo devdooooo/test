@@ -57,12 +57,6 @@ export function install_settings_view(
     const place = by_id<HTMLSelectElement>("hunt-place");
     const start = by_id<HTMLButtonElement>("hunt-start");
     const status = by_id("hunt-status");
-    const setup = by_id<HTMLButtonElement>("ats-setup");
-    setup.addEventListener("click", () => {
-        if (!setup.disabled && window.confirm("ATS 턴 설정을 시작할까요?\n버프 18칸과 공격 순차·조건을 비우고 쉴드, 아머, 헤이스트와 턴 언데드를 저장해요. 회복·기능 아이템은 유지해요.\nATS를 끄고 창을 닫은 뒤 진행하세요. 저장 뒤 조건을 직접 확인해 주세요.")) {
-            void request({ action: "ats_setup", confirmed: true });
-        }
-    });
     const sound = by_id<HTMLInputElement>("sound-enabled");
     const quick = by_id<HTMLButtonElement>("quick");
 
@@ -163,7 +157,7 @@ export function install_settings_view(
         }).catch(() => {
             save_failed = true;
             shortcuts.saved("저장 실패");
-            notice("턴사냥 설정을 저장하지 못했어요.");
+            notice("ATS 사냥 설정을 저장하지 못했어요.");
         }).finally(() => {
             writing--;
 
@@ -261,8 +255,8 @@ export function install_settings_view(
         draws.push((s) => render(s[key] ? 1 : 0));
     }
 
-    const turns = fold("목표 턴", (s) =>
-        s.turns === 0 ? "무제한" : `${s.turns}턴 후 종료`, true);
+    const turns = fold("목표 횟수", (s) =>
+        s.turns === 0 ? "무제한" : `${s.turns}회 후 종료`, true);
     num(turns, "turns", "반복 횟수 (0 = 무제한)");
 
     const areas = ["일반 · 축순", "PC방 · 오라클"];
@@ -461,16 +455,33 @@ export function install_settings_view(
     danger.append(hint("귀환 HP 이하면 텔레포트하지 않고 귀환해요."));
 
     const tele = fold("텔레포트", (s) =>
-        `MP 유지 ${s.tele_idle_sec}초 · 최대 ${s.tele_max_sec}초`
+        `화살 유지 ${s.tele_idle_sec}초 · 최대 ${s.tele_max_sec}초`
     );
 
-    num(tele, "tele_idle_sec", "MP가 줄지 않을 때 (초)");
+    num(tele, "tele_idle_sec", "화살이 줄지 않을 때 (초, 잔량 확인 시)");
     num(tele, "tele_max_sec", "최대 간격 (초, 0 = 끔)");
 
-    const undead = fold("턴 언데드", (s) => on_off(s.undead_on));
+    const elf = fold("소울 · 힐", (s) => on_off(s.soul_on || s.heal_on));
+    elf.append(hint("단축키에서 소울과 힐을 먼저 지정하세요. 익힐 사용 시 힐 칸에 익힐을 지정하세요."));
+    toggle(elf, "soul_on", "소울 후 힐 사용");
+    num(elf, "soul_hp", "소울 최소 HP", "%");
+    num(elf, "soul_sec", "기본 간격", "초");
+    num(elf, "soul_low", "MP 50% 이하 간격", "초");
+    num(elf, "soul_high", "MP 80% 이상 간격", "초");
+    num(elf, "heal_delay", "소울 후 힐 대기", "초");
+    toggle(elf, "greater", "익힐 1회 (끄면 일반 힐 2회)");
+    toggle(elf, "heal_on", "주기 힐 사용");
+    num(elf, "heal_hp", "힐 사용 HP 이하", "%");
+    num(elf, "heal_mp", "힐 최소 MP", "%");
+    num(elf, "heal_sec", "주기 힐 간격", "초");
+    const arrow_card = fold("화살", (s) => on_off(s.arrow_on));
+    arrow_card.append(hint("화살 칸은 누르지 않고 3초마다 읽어요. 부족 2회면 귀환하고 자동 구매가 꺼져 있으면 멈춰요. 판독 실패 3회면 귀환 후 멈춰요."));
+    toggle(arrow_card, "arrow_on", "화살 잔량 확인");
+    toggle(arrow_card, "buy_arrow", "하이네 시반 · 은 화살 자동 구매");
+    num(arrow_card, "arrow_keep", "보충 목표", "발");
+    arrow_card.append(hint("말하는 두루마리 즐겨찾기에 [하이네] 무기 방어구 상인을 등록하세요. 5발 단위로 구매해요."));
+    num(arrow_card, "arrow_min", "귀환 화살 잔량 이하", "발");
 
-    toggle(undead, "undead_on", "'선택받지 못한 자'에게 사용");
-    num(undead, "undead_gap_ms", "사용 간격 (1000 = 1초)");
 
     const sell = fold("자동 판매", (s) => !s.sell_nalppa
         ? "꺼짐" : s.sell_mamul ? "날빠 · 마물의 기운" : "날빠");
@@ -611,9 +622,6 @@ export function install_settings_view(
 
         const scanning = shortcuts.scanning();
 
-        setup.disabled = locked || scanning || pending > 0 || state?.state !== "running"
-            || !state.attached || !state.video_reader || state.busy || state.testing;
-        setup.hidden = hunting;
         fields.disabled = locked || scanning;
         shortcut_error = shortcuts.render(draft);
 

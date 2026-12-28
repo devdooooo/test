@@ -16,7 +16,7 @@ function element<T extends HTMLElement>(id: string): T {
     const value = document.getElementById(id);
 
     if (!value) {
-        throw new Error("턴사냥 항목을 찾지 못했습니다.");
+        throw new Error("ATS 사냥 항목을 찾지 못했습니다.");
     }
 
     return value as T;
@@ -128,7 +128,7 @@ export function install_hunt_panel(
         }).catch(() => {
             if (current === revision) {
                 shortcuts.saved("저장 실패");
-                notice.textContent = "턴사냥 설정을 저장하지 못했습니다.";
+                notice.textContent = "ATS 사냥 설정을 저장하지 못했습니다.";
             }
         });
 
@@ -157,7 +157,7 @@ export function install_hunt_panel(
             notice.textContent = checked.error;
         }
     }).catch(() => {
-        notice.textContent = "턴사냥 설정을 읽지 못해 기본값을 사용합니다.";
+        notice.textContent = "ATS 사냥 설정을 읽지 못해 기본값을 사용합니다.";
     }).finally(() => {
         ready = true;
         refresh();
@@ -199,7 +199,7 @@ export function install_hunt_panel(
                 settings: checked.settings
             });
         }).catch(() => {
-            notice.textContent = "턴사냥 설정을 저장하지 못했습니다.";
+            notice.textContent = "ATS 사냥 설정을 저장하지 못했습니다.";
         }).finally(() => {
             saving = false;
             refresh();

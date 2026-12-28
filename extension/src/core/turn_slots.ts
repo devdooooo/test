@@ -222,6 +222,16 @@ export class TurnSlots {
         const position = this.position(action);
         const label = LABELS[action];
 
+        if ((action === "soul" || action === "heal") && value !== "none") {
+            throw new SlotFailure(`${position} ${label} 마법 칸을 확인해 주세요`);
+        }
+        if (action === "arrow") {
+            if (typeof value !== "number" || value <= this.settings.arrow_min) {
+                throw new SlotFailure(`${position} 화살 수량을 확인하고 ${this.settings.arrow_min}발보다 많이 준비해 주세요`);
+            }
+            this.options.log(`${position} 화살 · ${value}발`);
+            return;
+        }
         if (action === "tele") {
             const kind = this.supply.confirm(value);
 
@@ -492,6 +502,11 @@ export class TurnSlots {
 
         await this.prepare("talk");
         await this.stable(this.settings.talk_tab, ["talk"]);
+    }
+
+    async arrow_count(): Promise<SlotValue> {
+        const view = await this.sample(SLOT_READ_MS);
+        return view ? slot_value(view, this.settings, "arrow") : null;
     }
 
     async field_start(): Promise<void> {

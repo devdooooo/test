@@ -189,7 +189,7 @@ function disconnect_reader(): void {
     }
 
     if (hunt) {
-        void stop("원본 영상 읽기 연결이 끊겨 턴사냥을 멈췄습니다.", true);
+        void stop("원본 영상 읽기 연결이 끊겨 ATS 사냥을 멈췄습니다.", true);
     }
 
     const old = page_port;
@@ -398,7 +398,7 @@ chrome.runtime.onConnect.addListener((port) => {
             slot_scan = null;
 
             if (hunt) {
-                void stop("원본 영상 연결이 끊겨 턴사냥을 멈췄습니다.", true);
+                void stop("원본 영상 연결이 끊겨 ATS 사냥을 멈췄습니다.", true);
             }
 
             // 새로고침과 정상 종료가 먼저 처리될 시간을 둔다.
@@ -540,7 +540,7 @@ function notify(message: string): void {
     void chrome.notifications.create({
         type: "basic",
         iconUrl: "icon.png",
-        title: "두두 PC 매니저",
+        title: "두두 PC ATS 매니저",
         message
     }).catch(() => {
         log("윈도우 알림을 보내지 못했습니다.");
@@ -1863,7 +1863,7 @@ function start_hunt(raw: TurnSettings): void {
     guard.assert_current(token);
 
     if (testing || hunt) {
-        throw new InputBlocked("입력 시험이나 턴사냥이 진행 중입니다.");
+        throw new InputBlocked("입력 시험이나 ATS 사냥이 진행 중입니다.");
     }
 
     if (!capturing || target_id === null
@@ -1874,7 +1874,7 @@ function start_hunt(raw: TurnSettings): void {
     const port = page_port;
 
     if (reader_mode !== "video" || !port) {
-        throw new InputBlocked("원본 영상 읽기에서만 턴사냥을 시작할 수 있습니다.");
+        throw new InputBlocked("원본 영상 읽기에서만 ATS 사냥을 시작할 수 있습니다.");
     }
 
     const checked = validate_hunt_settings(raw);
@@ -1983,9 +1983,9 @@ function start_hunt(raw: TurnSettings): void {
             }
 
             const message = result.ok
-                ? `턴사냥 완료 · ${result.turns}바퀴`
+                ? `ATS 사냥 완료 · ${result.turns}바퀴`
                     + (result.message ? ` · ${result.message}` : "")
-                : result.message || "턴사냥을 멈췄습니다.";
+                : result.message || "ATS 사냥을 멈췄습니다.";
 
             void stop(message, true, false, "auto", result.ok);
         }
@@ -1999,7 +1999,7 @@ function start_hunt(raw: TurnSettings): void {
 
     try {
         runner.start();
-        log(`턴사냥 시작 · ${checked.settings.turns}바퀴`);
+        log(`ATS 사냥 시작 · ${checked.settings.turns}바퀴`);
     } catch {
         hunt = null;
         runner.stop();
@@ -2325,7 +2325,7 @@ async function handle_panel(action: PanelAction): Promise<SlotBook | void> {
     }
 
     if (hunt) {
-        throw new InputBlocked("턴사냥 중에는 다른 입력을 사용할 수 없습니다.");
+        throw new InputBlocked("ATS 사냥 중에는 다른 입력을 사용할 수 없습니다.");
     }
 
     if (action.action === "hunt" && testing) {
@@ -2459,7 +2459,7 @@ async function handle_panel(action: PanelAction): Promise<SlotBook | void> {
         switch (action.action) {
             case "ats_setup":
                 if (action.confirmed !== true) throw new InputBlocked("설정 변경 확인이 필요합니다.");
-                return prepare_ats(token);
+                throw new InputBlocked("요정 매니저에서는 턴 설정을 지원하지 않습니다.");
             case "read_slots":
                 return read_slot_book(token);
 

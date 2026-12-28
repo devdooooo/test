@@ -176,7 +176,7 @@ export function read_license(raw: unknown): LicenseData {
 }
 
 export async function device_code(seed: string): Promise<string> {
-    const input = new TextEncoder().encode(`dudu-turnhunt-pc:${seed}`);
+    const input = new TextEncoder().encode(`dudu-elfats-pc:${seed}`);
     const digest = new Uint8Array(
         await crypto.subtle.digest("SHA-256", input)
     );

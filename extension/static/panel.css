@@ -630,10 +630,10 @@ section,
 
 /* 두두 턴사냥 공통 테마 */
 :root {
-    --accent: #1E8A4C;
-    --dark: #0E4A28;
-    --soft: #E4F3EA;
-    --bg: #F1F5F2;
+    --accent: #086C83;
+    --dark: #103754;
+    --soft: #DEF1F5;
+    --bg: #F1F6F8;
     --text: #13261B;
     --sub: #5F6F66;
     --line: #E3EBE6;

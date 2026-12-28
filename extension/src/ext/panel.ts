@@ -445,10 +445,10 @@ function install_pages(): void {
     guide.body.append(hint(
         "1. 퍼플온 리니지 클래식 게임 탭에서 확장 아이콘을 눌러요.\n"
         + "2. [연결]을 누르고 단축키 탭에서 기능마다 탭과 키를 정해요.\n"
-        + "3. 축순 기억 목록 첫 줄에 사냥터를 저장해요.\n"
-        + "4. 사냥 설정을 확인하고 [▶ 사냥 시작]을 눌러요.\n"
+        + "3. 축순은 기억 목록 첫 줄에 사냥터를 저장해요. PC방은 오라클을 선택해요.\n"
+        + "4. 소울·힐과 화살 확인은 단축키를 등록한 뒤 사냥 설정에서 켜고 [▶ 사냥 시작]을 눌러요.\n"
         + "5. 멈출 때는 [■ 정지] 또는 긴급 정지 단축키를 눌러요.\n\n"
-        + "사냥 순서\nMP 회복 → 축순 이동 → 입장 → ATS 사냥 → 여관 귀환 → 반복"
+        + "사냥 순서\n회복과 보급 → 축순 또는 오라클 → ATS 사냥 → 귀환 → 반복"
     ));
 
     install_profiles(home, () => current?.hunting === true);
@@ -541,7 +541,7 @@ function render_halt(state: PanelState): void {
     }
 
     const title = halt.completed
-        ? "턴사냥 완료"
+        ? "ATS 사냥 완료"
         : halt.kind === "emergency"
             ? "긴급 정지됨" : "자동으로 멈춤";
 
@@ -600,7 +600,7 @@ function render(state: PanelState): void {
     status.dataset.state = state.state;
 
     status.textContent = state.hunting
-        ? "턴사냥 중"
+        ? "ATS 사냥 중"
         : state.testing
             ? "입력 시험 중"
             : state.capturing && !state.attached && state.state !== "running"

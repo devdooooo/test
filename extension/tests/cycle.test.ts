@@ -1155,7 +1155,7 @@ test("게임 장면이 두 번 연속 그대로면 멈춘다", async () => {
     game.frozen = true;
     game.drain = false;
 
-    const result = await game.cycle({ tele_idle_sec: 5, tele_tab: "F1" }).run();
+    const result = await game.cycle({ tele_max_sec: 5, tele_idle_sec: 5, tele_tab: "F1" }).run();
 
     assert.equal(result.ok, false);
     assert.match(result.message, /키를 눌렀는데 화면이 바뀌지 않아 멈췄어요/);
@@ -1725,7 +1725,7 @@ test("게임 화면 정지 뒤 귀환에 성공하면 확인 문구를 남긴다
         }
     };
 
-    const result = await game.cycle({ tele_tab: "F1" }).run();
+    const result = await game.cycle({ tele_max_sec: 5, tele_tab: "F1" }).run();
 
     assert.equal(result.ok, false);
     assert.match(result.message, /화면이 바뀌지 않아/);
@@ -1963,4 +1963,25 @@ test("숫자가 바뀌는 순간 1초쯤 못 읽어도 그대로 이어 간다",
     assert.equal(result.ok, true, result.message);
     assert.equal(game.count("F12"), 0);
     assert.equal(game.count("F10"), plain.count("F10"));
+});
+
+test("요정 사냥에서 소울과 힐을 사용하고 화살이 부족하면 누르지 않고 귀환한다", async () => {
+    const game = new FakeGame();
+    game.drain = false;
+    game.inventory[3][2] = 1000;
+    game.on_tick = g => {
+        if (g.first_tele !== null && g.r.zone === "COMBAT") {
+            g.r.mp = 45;
+            if (g.clock.now() - g.first_tele >= 8500) g.inventory[3][2] = 290;
+        }
+    };
+    const result = await game.cycle({
+        soul_on: true, soul: "F5", heal: "F8", soul_low: 5,
+        arrow_on: true, arrow: "F7", arrow_tab: "F3", tele_idle_sec: 60
+    }).run();
+    assert.match(result.message, /화살.*귀환/);
+    assert.ok(game.count("F5") >= 1);
+    assert.ok(game.count("F8") >= 2);
+    assert.equal(game.inputs.filter(i => i.zone === "COMBAT" && i.name === "F7").length, 0);
+    assert.equal(game.r.zone, "SAFE");
 });

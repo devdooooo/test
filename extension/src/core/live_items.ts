@@ -18,7 +18,7 @@ import {
 } from "./hunt_loop.ts";
 
 export const LIVE_GROUPS = {
-    ASSIST: { title: "턴사냥 보조", timing: "바로" },
+    ASSIST: { title: "요정 ATS", timing: "바로" },
     PLACE: { title: "사냥터", timing: "다음 이동부터" },
     HUNT: { title: "사냥 시간", timing: "바로" },
     BUY: { title: "구매", timing: "다음 구매부터" },
@@ -233,14 +233,16 @@ export function live_items(
         live_num("mp_return", "귀환 MP", "DANGER", {
             unit: "%"
         }),
-        live_num("tele_idle_sec", "MP 안 줄면 텔레포트", "DANGER", {
+        live_num("tele_idle_sec", "화살 안 줄면 텔레포트", "DANGER", {
             unit: "초"
         }),
         live_num("tele_max_sec", "텔레포트 최대 간격", "DANGER", {
             unit: "초",
             zero_off: true
         }),
-        live_toggle("undead_on", "턴 언데드", "ASSIST"),
+        live_num("soul_hp", "소울 최소 HP", "ASSIST", { unit: "%" }),
+        live_num("heal_hp", "힐 사용 HP", "ASSIST", { unit: "%" }),
+        live_num("arrow_min", "화살 귀환 기준", "ASSIST", { unit: "발" }),
         live_pick(
             "route",
             "던전",

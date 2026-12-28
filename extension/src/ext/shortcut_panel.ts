@@ -396,6 +396,7 @@ export function install_shortcut_panel(
         const count = make("span", "shortcut-count", "—");
         const verdict = make("span", "shortcut-verdict", "아직 안 읽음");
 
+        row.hidden = action === "undead";
         row.dataset.action = action;
         name.type = "button";
         name.setAttribute("aria-pressed", "false");

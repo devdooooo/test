@@ -8,7 +8,7 @@ export type StockAction = "tele" | "home" | "scroll";
 
 export interface SupplyIo {
     settings(): TurnSettings;
-    prepare(action: StockAction): Promise<void>;
+    prepare(action: StockAction | "arrow"): Promise<void>;
     slots(): Promise<SlotView>;
     read(): Promise<Look>;
     pause(ms: number): Promise<Look>;
@@ -60,7 +60,7 @@ export function stock_need(
 export function stock_range(
     view: SlotView,
     settings: TurnSettings,
-    action: StockAction
+    action: StockAction | "arrow"
 ): SlotRange | null {
     const tab = Number(action_tab(settings, action).slice(1));
     const index = Number(settings[action].slice(1)) - 5;
@@ -82,6 +82,12 @@ export function stock_range(
 
 const ORDER: readonly StockAction[] = ["tele", "home", "scroll"];
 
+export function arrow_threshold(s: TurnSettings): number {
+    const minutes = s.loop_on ? s.loop_min : 20;
+    const expected = Math.ceil(1950 * minutes * 105 / 1900);
+    return Math.min(s.arrow_keep, s.arrow_min + expected);
+}
+
 export class Supply {
     private readonly io: SupplyIo;
     private readonly empty_after_buy = new Set<Goods>();
@@ -93,7 +99,7 @@ export class Supply {
     }
 
     private async _stock(
-        action: StockAction,
+        action: StockAction | "arrow",
         settings: TurnSettings
     ): Promise<SlotRange | null> {
         await this.io.prepare(action);
@@ -314,7 +320,37 @@ export class Supply {
             || (range.hi === 0 && this.empty_after_buy.has(goods));
     }
 
+    private async _silver(): Promise<void> {
+        const s = { ...this.io.settings() };
+        if (!s.arrow_on || !s.buy_arrow || s.arrow === NONE || s.talk === NONE) return;
+        const start = await this._stock("arrow", s);
+        if (!start || start.lo !== start.hi || start.lo < 1) {
+            throw new Error("화살 수량이 불확실해 구매하지 않았어요. 화살 칸과 잔량을 확인해 주세요.");
+        }
+        if (start.lo >= arrow_threshold(s)) return;
+        let have = start.lo;
+        // 5발 단위. 결제 결과와 재고 증가가 일치해야 다음 묶음을 산다.
+        for (let n = 0; n < 7 && have + 5 <= s.arrow_keep; n++) {
+            const units = Math.min(999, Math.floor((s.arrow_keep - have) / 5));
+            const r = await this.io.read();
+            if (r.zone !== "SAFE" || r.town_combat) throw new Error("화살 구매 전 안전존을 확인해 주세요.");
+            const result = await this.io.shop.buy("row_silver", units);
+            if (result.result !== "OK" || result.actual < 1 || result.actual > units) {
+                throw new Error("은 화살 결제를 확인하지 못해 추가 구매를 멈췄어요.");
+            }
+            await this.io.pause(600);
+            const after = await this._stock("arrow", s);
+            if (!after || after.lo !== after.hi || after.lo !== have + result.actual * 5) {
+                throw new Error("은 화살 구매 후 잔량이 맞지 않아 추가 구매를 멈췄어요.");
+            }
+            have = after.lo;
+            this.io.log(`은 화살 ${result.actual * 5}발 구매 · 잔량 ${have}발`);
+            if (result.actual !== units) break;
+        }
+    }
+
     async run(): Promise<void> {
+        await this._silver();
         for (const action of ORDER) {
             await this._buy(action);
         }

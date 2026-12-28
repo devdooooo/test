@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>두두 턴사냥</title>
+    <title>두두 PC ATS 매니저</title>
     <link rel="stylesheet" href="panel.css">
     <script type="module" src="panel.js"></script>
 </head>
@@ -12,8 +12,8 @@
         <div class="brand">
             <img class="brand-icon" src="icon.png" width="40" height="40" alt="">
             <div class="brand-text">
-                <h1 id="brand-title">두두 턴사냥</h1>
-                <p>리니지 클래식 ATS 턴사냥 · <span id="version"></span></p>
+                <h1 id="brand-title">두두 PC ATS 매니저</h1>
+                <p>리니지 클래식 요정 사냥 · <span id="version"></span></p>
             </div>
             <button id="quick" type="button" disabled>퀵 설정</button>
         </div>
@@ -42,7 +42,6 @@
             </div>
             <p id="video-message" class="hint" role="status" hidden></p>
             <div class="strip-line">
-                <button id="ats-setup" type="button" disabled>✦ ATS 턴 설정</button>
                 <p id="hunt-status" role="status">대기</p>
                 <strong id="vitals">HP — · MP —</strong>
             </div>
@@ -69,7 +68,7 @@
             <div id="tool-source">
         <section class="reading">
             <h2>화면 읽기</h2>
-            <p class="reading-scope">화면 읽기만으로는 사냥하지 않습니다. 턴사냥 시작을 눌러야 입력합니다.</p>
+            <p class="reading-scope">화면 읽기만으로는 사냥하지 않습니다. ATS 사냥 시작을 눌러야 입력합니다.</p>
             <p id="reading-warning" role="status"></p>
             <dl class="reading-values">
                 <div><dt>읽는 화면</dt><dd id="read-source">못 읽음</dd></div>
@@ -83,7 +82,7 @@
         </section>
 
         <section class="hunt" id="legacy-hunt" hidden>
-            <h2>턴사냥</h2>
+            <h2>ATS 사냥</h2>
 
             <fieldset id="hunt-fields" disabled>
                 <label class="hunt-place">

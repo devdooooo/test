@@ -90,7 +90,7 @@ export function build_log_text(input: LogTextInput): string {
         ? `${fps} fps`
         : "미확인";
 
-    let text = `두두 턴사냥 PC 최근 기록 · v${input.version} · ${input.code}\n`;
+    let text = `두두 PC ATS 매니저 최근 기록 · v${input.version} · ${input.code}\n`;
 
     if (events.trim()) {
         text += `\n===== 활동 기록 =====\n${events}\n`;
@@ -128,7 +128,7 @@ export class LogClient {
 
         try {
             const raw = await post_json(this.options.fetch, url, {
-                app: "turnhunt",
+                app: "elfats",
                 v: input.version,
                 code: input.code,
                 note: note.slice(0, 500),
