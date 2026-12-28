@@ -315,6 +315,7 @@ export class TurnSlots {
         let previous: SlotView | null = null;
 
         const values = new Map<TurnAction, SlotValue>();
+        const icons = new Map<TurnAction, "home" | "scroll" | "spell">();
         let home_retry = false;
 
         while (this.now() < end) {
@@ -333,6 +334,7 @@ export class TurnSlots {
             sequence = look.sequence;
 
             const view = await this.sample(Math.min(SLOT_READ_MS, left));
+            icons.clear();
 
             if (!view || view.tab === null) {
                 previous = null;
@@ -347,6 +349,20 @@ export class TurnSlots {
                 for (const action of actions) {
                     const value = slot_value(view, this.settings, action);
 
+                    if ((action === "home" || action === "tele") && view.travel
+                        && (value === null || value === "none")) {
+                        const i = Number(this.settings[action].slice(1)) - 5;
+                        const icon = view.travel[i];
+                        const prior = previous && slot_value(previous, this.settings, action);
+                        if (icon && icon === previous?.travel?.[i]
+                            && (prior === null || prior === "none")
+                            && (action === "home" ? icon === "home" : icon !== "home")
+                            && !(icon === "spell" && this.supply.kind === "scroll")) {
+                            icons.set(action, icon);
+                            continue;
+                        }
+                        if (action === "tele") continue;
+                    }
                     if (value !== null && previous !== null
                         && slot_value(previous, this.settings, action) === value) {
                         values.set(action, value);
@@ -370,7 +386,7 @@ export class TurnSlots {
                 if (departure && home_retry && values.get("home") === "none") {
                     values.delete("home");
                 }
-                if (values.size === actions.length) {
+                if (values.size + icons.size === actions.length) {
                     break;
                 }
 
@@ -396,6 +412,13 @@ export class TurnSlots {
         }
 
         for (const action of actions) {
+            const icon = icons.get(action);
+            if (icon) {
+                if (icon === "scroll") this.supply.confirm_scroll_icon();
+                if (icon === "spell") this.supply.confirm("none");
+                this.options.log(`${this.position(action)} ${LABELS[action]} · 수량 미확인, 아이콘 2회 확인`);
+                continue;
+            }
             this.validate(action, values.get(action) ?? null, departure);
         }
     }

@@ -744,6 +744,24 @@ test("순간이동 칸이 비어 있으면 누르지 않는다", async () => {
     assert.equal(game.count("F11"), 0);
 });
 
+test("수량 미판독 시 두 화면의 귀환과 순간이동 그림을 확인하고 빈 칸과 오등록을 차단한다", async () => {
+    for (const value of [null, "none", "empty", 0, "wrong"] as const) {
+        const game = new FakeGame();
+        game.inventory[1][7] = value === "wrong" ? null : value;
+        game.inventory[2][6] = null;
+        const slots = game.slots.bind(game);
+        game.slots = async () => {
+            const view = await slots();
+            view.travel = Array(8).fill(null);
+            if (view.tab === 1) view.travel[7] = value === "wrong" ? "spell" : "home";
+            if (view.tab === 2) view.travel[6] = "spell";
+            return view;
+        };
+        const result = await game.cycle().run();
+        assert.equal(result.ok, value === null || value === "none", result.message);
+    }
+});
+
 test("귀환 숫자가 일시적으로 사라지면 탭을 다시 선택한 뒤 두 화면에서 확인한다", async () => {
     const game = new FakeGame();
     game.inventory[1][7] = "none";

@@ -20,6 +20,7 @@ import {
     run_work
 } from "./scene_work.ts";
 import { SlotIconReader } from "./slot_icon_reader.ts";
+import { travel_icon } from "../core/travel_icon.ts";
 import { UndeadModel } from "./undead_model.ts";
 import { undead_glow } from "../core/undead_rate.ts";
 
@@ -303,6 +304,7 @@ export class SceneWorker {
         const result: SlotView = {
             tab,
             slots: [],
+            travel: [],
             ranges: []
         };
 
@@ -313,6 +315,7 @@ export class SceneWorker {
                 ? { value: null, range: null }
                 : this.screen.slot_detail(crop, i + 5);
 
+            result.travel!.push(tab === null ? null : travel_icon(crop, i));
             result.slots.push(detail.value);
             result.ranges!.push(detail.range);
 

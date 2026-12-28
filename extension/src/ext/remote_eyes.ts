@@ -187,8 +187,10 @@ function list<T>(
 
 export function valid_slot_view(value: unknown): value is SlotView {
     if (!record(value)
-        || !fields(value, Object.hasOwn(value, "ranges")
-            ? ["tab", "slots", "ranges"] : ["tab", "slots"])
+        || !fields(value, ["tab", "slots", ...["ranges", "travel"].filter(k => Object.hasOwn(value, k))])
+        || (Object.hasOwn(value, "travel") && (!Array.isArray(value.travel)
+            || value.travel.length !== 8 || !Array.from(value.travel).every(k =>
+                k === null || (value.tab !== null && ["home", "scroll", "spell"].includes(k)))))
         || (Object.hasOwn(value, "ranges")
             && (!Array.isArray(value.ranges) || value.ranges.length !== 8))
         || !(value.tab === null || integer(value.tab, 1, 3))
@@ -536,6 +538,7 @@ export class RemoteEyes implements Eyes {
                     slots: Array.from<SlotValue>(value.slots)
                 };
 
+                if (value.travel) result.travel = [...value.travel];
                 if (value.ranges) {
                     result.ranges = value.ranges.map((range) =>
                         range ? { lo: range.lo, hi: range.hi } : null);

@@ -41,6 +41,10 @@ export class TeleSupply {
         return this.kind_value;
     }
 
+    confirm_scroll_icon(): void {
+        this.kind_value = "scroll";
+    }
+
     cast(at: number): void {
         this.cast_at = at;
         this.empty_count = 0;

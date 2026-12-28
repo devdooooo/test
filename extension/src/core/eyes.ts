@@ -9,6 +9,7 @@ export interface SlotRange {
 }
 
 export interface SlotView {
+    travel?: import("./travel_icon.ts").TravelIcon[];
     tab: 1 | 2 | 3 | null;
     slots: SlotValue[];
     // 이전 판독기와 시험 자료에는 범위가 없다.
