@@ -2,6 +2,15 @@
 
 최신 기록이 맨 위다. 80줄이 넘으면 오래된 기록을 [docs/SESSION_HISTORY.md](docs/SESSION_HISTORY.md)로 옮긴다.
 
+## TASK-066 · 2026-12-29 · CODEX 배포, CLAUDE 검토
+
+PC 턴사냥 0.6.29 배포 완료. codex/pc-updater 802c9f7 · pc-manager-v0.6.29 · Actions 52467887183 성공. 다음 PC 작업 기준은 802c9f7이다.
+update.cmd를 더블클릭해 기존 폴더를 업데이트할 수 있다. 새 버전 알림과 확장 다시 불러오기 버튼을 추가했다.
+
+- Dudu-PC-Manager-0.6.29.zip (4,723,447바이트). GitHub digest와 내려받은 파일의 SHA-256 일치 (f5fea4aad6d51d36663d21019648bd2d599cdca13be06a6123ebbdb3bf5c8f53).
+- manifest 0.6.29와 update.cmd, update.ps1 포함 확인. update.ps1 목록이 ZIP의 파일 100개와 일치하고 # PACKAGE_FILES가 남지 않았다.
+- 다른 PC에서 업데이트 실행, 크롬 알림과 다시 불러오기, 실게임·태블릿은 미검증.
+
 ## TASK-065와 릴리즈 · 2026-12-29 · CODEX 작업, CLAUDE 검토
 
 턴사냥 0.114.10과 ATS 매니저 0.68.8 (hunt 7854a9a), PC 턴사냥 0.6.28 (태그 pc-manager-v0.6.28, codex/logic-seven-pc 63b2a7d). PC에는 TASK-064도 들어 있다. 다음 작업은 이 두 커밋에서 시작한다.

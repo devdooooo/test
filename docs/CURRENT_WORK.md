@@ -1,8 +1,10 @@
 # 현재 작업
 
-마지막 갱신: 2026-12-27 (KST) · CLAUDE
+마지막 갱신: 2026-12-29 (KST) · CODEX
 
 ## 한눈에
+
+- **TASK-066 완료** PC 턴사냥 0.6.29 배포 완료. codex/pc-updater 802c9f7 · pc-manager-v0.6.29 · Actions 52467887183 성공. ZIP 크기와 SHA-256, manifest 0.6.29, 업데이트 파일 2개와 목록 100개 일치 확인. 다른 PC에서 업데이트 실행, 크롬 알림과 다시 불러오기, 실게임·태블릿은 미검증.
 
 - **진행 중: TASK-024 폰 앱과 같은 기능·화면** (사용자 지시 2026-12-27 00:21). 브랜치 `codex/app-parity`, 0.5.2(화면 두 개 중 고르기, 가짜 게임 시험 완료). 사용자 크롬에는 0.5.1 설치, 사용자 직접 시험 대기, 로컬 사본 `linmanage/private/pc-parity`. 질문과 답은 `linmanage/private/parity-io`.
 - **TASK-009 턴사냥 한 사이클** (사용자 지시 2026-12-26 15:20). 0.4.4에서 마무리. PC방 한 바퀴는 실제 게임에서 완료 확인, 방 대여와 그림자 신전은 미검증(HANDOFF.md 17:55). 다음 지시 대기. `codex/turn-cycle` `923092a`, 로컬 사본 `linmanage/private/pc-turn`.
