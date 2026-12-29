@@ -62,6 +62,15 @@ class ProfileTest {
         check(cfg.getBoolean("admin", false) && cfg.getInt("overlayX", 0) == 7)
     }
 
+    @Test fun oldReturnHp() {
+        cfg.edit().putInt("hpReturn2", 95).commit()
+        val p = Prefs(ctx)
+        assertEquals(80, p.hpReturn)
+        p.hpReturn = 35
+        check(Profile.apply(ctx, JSONObject().put("hpReturn", 81), null))
+        assertEquals(80, p.hpReturn)
+    }
+
     @Test fun othersKeepMyButtonsAndUndoIsExact() {
         val p = Prefs(ctx)
         val s = Spot.values().first { it.isAction }

@@ -3,6 +3,16 @@ package com.devdooooo.hunt
 /** 사냥터 입장에 실패함 → 귀환한 뒤 [EntryTries] 규칙대로 */
 class EntryFail(val msg: String) : Exception(msg)
 
+internal suspend fun enterHunt(pcRoom: Boolean, moving: Boolean, pcGo: suspend () -> Boolean,
+    teleport: suspend () -> Unit, enter: suspend () -> Unit) {
+    if (pcRoom) {
+        if (!pcGo()) throw EntryFail("PC방 사냥터에 도착하지 못했어요")
+    } else {
+        if (moving) teleport()
+        enter()
+    }
+}
+
 /** 입장에 실패하고 마을에 돌아온 뒤 할 일 */
 enum class EntryNext { AGAIN, REST, STOP }
 

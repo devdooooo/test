@@ -6,6 +6,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EntryRulesTest {
+    @Test fun pcLandingNeverFallsThroughToPortal() = kotlinx.coroutines.runBlocking {
+        val calls = mutableListOf<String>()
+        suspend fun run(pc: Boolean, moving: Boolean) = enterHunt(pc, moving,
+            { calls.add("pc"); false }, { calls.add("move") }, { calls.add("portal") })
+        check(runCatching { run(true, true) }.exceptionOrNull() is EntryFail)
+        check(calls == listOf("pc"))
+        run(false, false)
+        run(false, true)
+        check(calls == listOf("pc", "portal", "move", "portal"))
+    }
+
     @Test fun threeFailsRestThenThreeMoreStop() {
         val t = EntryTries()
         assertEquals(
