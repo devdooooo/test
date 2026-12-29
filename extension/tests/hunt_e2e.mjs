@@ -1223,23 +1223,22 @@ async function run() {
     });
 
     await run_case("c", async () => {
-        await combat();
-
+        // 재개 설정은 꺼 두고 모의 게임에서 리스타트 클릭만 허용한다.
+        await start("resume");
+        await wait_hunting("사망 전 사냥 시작");
         const at = await trigger("death");
-        const result = await stopped(12000);
+        const result = await stopped(55000);
         const value = await game();
 
         assert.equal(result.halt?.kind, "auto");
         assert.notEqual(result.halt?.completed, true);
         assert.equal(result.ui.title, "자동으로 멈춤");
         assert.match(result.ui.message, /사망|죽|부활/);
-
-        // 사망 화면을 읽기 전 0.25초 안에 이미 나가던 키는 막을 수 없다.
-        assert.equal(
-            downs(value).filter((item) => item.at > at + 250).length,
-            0,
-            "사망창 뒤 입력이 전달되었습니다."
-        );
+        assert.equal(value.restart_clicks, 1);
+        assert.equal(value.stage, "town");
+        const after = downs(value).filter((item) => item.at > at + 250);
+        assert.ok(after.every((item) => item.type === "mousedown" && item.stage === "death"));
+        assert.ok(after.length <= 1);
 
         await no_more_inputs();
     });
