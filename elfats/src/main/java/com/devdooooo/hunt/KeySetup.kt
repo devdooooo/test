@@ -126,7 +126,7 @@ class KeySetup(private val svc: TapService) {
     fun close() {
         val r = root ?: return
         root = null
-        svc.h.removeCallbacks(shoot); scanning = 0
+        svc.h.removeCallbacks(shoot); scanning = 0; wantTab = 0; tabMsg = ""
         runCatching { wm.removeView(r) }
         svc.setBarHidden(false)
         if (!svc.hunter.running) openGameTab(1, r)   // 평소처럼 F1 탭으로
@@ -134,7 +134,7 @@ class KeySetup(private val svc: TapService) {
     }
 
     private fun go(n: Int) {
-        at = n; warned = false
+        at = n; warned = false; tabMsg = ""; wantTab = 0
         if (n >= KeyItem.values().size) { fixing = false; showList(); return }
         pick = KeyItem.values()[n].saved(Prefs(svc))
         showItem()
@@ -189,6 +189,7 @@ class KeySetup(private val svc: TapService) {
 
     /** F1~F3 탭을 차례로 열어 들어 있는 것을 봄 → 전체 목록 */
     private fun scan() {
+        refound = false
         val col = column()
         col.addView(text("지금 키가 맞는지 보고 있어요", 23f, Color.WHITE, bold = true))
         col.addView(text("퀵슬롯 F1~F3 탭을 차례로 열어 볼게요.", 16f, SOFT), gap(8))
@@ -198,7 +199,7 @@ class KeySetup(private val svc: TapService) {
     private fun scanTab(t: Int) {
         scanning = t
         if (t > 3) { scanned(); return }
-        openGameTab(t, root)
+        pressTab(t, root)
         scanLook(t, 3, 700)
     }
     private fun scanLook(t: Int, tries: Int, wait: Long) {
@@ -213,6 +214,7 @@ class KeySetup(private val svc: TapService) {
                     val again = KeyItem.values().any { i -> i.saved(p).let { c -> !c.off && c.tab == t && c.slot != null && boards[t]!![c.slot].let { it.empty && !it.surelyEmpty } } }
                     if (again && tries > 1) scanLook(t, tries - 1, 1100) else scanTab(t + 1)
                 } else if (tries > 1) scanLook(t, tries - 1, 500)
+                else if (b != null && !refound) { refound = true; refind { if (isOpen && scanning == t) scanTab(t) } }
                 else { DLog.i("[키설정] F$t 탭을 못 봄 (보이는 탭 ${b?.tab ?: "모름"})"); scanTab(t + 1) }
             }
         }, wait)
@@ -253,6 +255,7 @@ class KeySetup(private val svc: TapService) {
             warned && pick.slot == null && !pick.off -> "단축키를 골라 주세요." to WARN
             clash != null && mark == null -> "'$clash'${withMark(clash)} 겹치는 칸이에요. 다시 골라 주세요." to BAD
             mark != null -> mark.why to if (mark.bad) BAD else WARN
+            tabMsg.isNotEmpty() -> tabMsg to WARN
             !changed && done.isNotEmpty() -> "✓ $done" to GOOD
             changed && item.often && !pick.off && pick.tab != 1 -> "자주 쓰니 F1 탭에 두면 더 빨라요." to TIP
             item.spot != null && p.key(item.spot).let { it != Key.NONE && it.slot == null } -> "현재 설정: ${p.key(item.spot).label}" to SOFT
@@ -282,10 +285,12 @@ class KeySetup(private val svc: TapService) {
         shown = mark?.toString()
         shootSoon(0)
     }
+    /** 게임 탭을 못 열었을 때의 안내 (다시 고르거나 넘어가면 지움) */
+    private var tabMsg = ""
     /** 화면에 보여 준 표시 (다시 읽어서 달라졌을 때만 새로 그림) */
     private var shown: String? = null
 
-    private fun choose(c: SlotPick) { pick = c; warned = false; done = ""; showItem() }
+    private fun choose(c: SlotPick) { pick = c; warned = false; done = ""; tabMsg = ""; showItem() }
 
     private fun save(item: KeyItem) {
         val p = Prefs(svc)
@@ -358,16 +363,72 @@ class KeySetup(private val svc: TapService) {
     }
 
     // ---------- 게임의 퀵슬롯 ----------
-    /** 게임의 퀵슬롯 탭을 열어 줌 (버튼 자리를 모르거나 팝업이 가리면 안 누름) */
-    private fun openGameTab(t: Int, over: View?) {
-        val (fx, fy) = Prefs(svc).keyPos(fKey(t)) ?: return
+    /** 지금 열려고 하는 게임 탭 (0 = 없음). 그 사이 다른 탭을 고르면 앞의 확인은 그만둠 */
+    private var wantTab = 0
+    /** 탭을 차례로 보는 동안 버튼 자리를 이미 한 번 다시 찾음 */
+    private var refound = false
+    /** 퍼플 버튼 자리를 지금 화면에서 다시 읽음 (시험에서 바꿔 넣음) */
+    internal var locate: () -> Map<Key, Hit> = { svc.locateTabButtons() }
+
+    /** 저장된 자리의 F[t] 버튼을 누름. 자리를 모르거나 팝업이 가리면 안 누르고 false */
+    private fun pressTab(t: Int, over: View?): Boolean {
+        val (fx, fy) = Prefs(svc).keyPos(fKey(t)) ?: return false
         val scr = Util.screenSize(svc); val x = fx * scr.x; val y = fy * scr.y
-        if (root != null && over != null) {
-            val at = IntArray(2); over.getLocationOnScreen(at)
-            if (Rect(at[0], at[1], at[0] + over.width, at[1] + over.height).contains(x.toInt(), y.toInt())) return
-        }
+        if (root != null && over != null && inside(over, x, y)) return false
         svc.tap(x, y)
         shootSoon(600)
+        return true
+    }
+    private fun inside(v: View, x: Float, y: Float): Boolean {
+        val at = IntArray(2); v.getLocationOnScreen(at)
+        return Rect(at[0], at[1], at[0] + v.width, at[1] + v.height).contains(x.toInt(), y.toInt())
+    }
+
+    /**
+     * 게임의 퀵슬롯 탭을 열고, 화면이 보이면 정말 열렸는지 확인함.
+     * 안 열렸으면 버튼 자리를 다시 찾아 한 번 더 누르고, 그래도 안 되면 알려 줌 (F1~F3 을 골라도 게임 탭이 그대로 — Doo 12/29)
+     */
+    private fun openGameTab(t: Int, over: View?) {
+        val pressed = pressTab(t, over)
+        if (over == null || root !== over) return   // 닫는 중에는 누르기만
+        wantTab = t
+        if (pressed) checkTab(t, over, 2) { again(t, over) } else again(t, over)
+    }
+    private fun again(t: Int, over: View) = refind {
+        if (root !== over || wantTab != t) return@refind
+        if (pressTab(t, over)) checkTab(t, over, 2) { tabFailed(t, "게임의 F$t 탭이 안 열렸어요. 퍼플의 F$t 버튼을 직접 눌러 주세요.") }
+        else if (Prefs(svc).keyPos(fKey(t)) == null) tabFailed(t, "퍼플의 F$t 버튼을 못 찾았어요. [종료] 후 [키찾기]를 눌러 주세요.")
+        else tabFailed(t, "이 창이 퍼플의 F$t 버튼을 가려서 못 눌렀어요.")
+    }
+    /** F[t] 탭이 열렸는지 봄. 다른 탭이 분명히 보일 때만 [fail] (화면을 못 읽으면 넘어감) */
+    private fun checkTab(t: Int, over: View, tries: Int, fail: () -> Unit) {
+        if (!canLook()) return
+        CaptureService.wantAt = SystemClock.uptimeMillis() + 350
+        svc.h.postDelayed({
+            if (root === over && wantTab == t && canLook()) read { b ->
+                if (root !== over || wantTab != t) return@read
+                if (b == null || b.tab == t) wantTab = 0
+                else if (tries > 1) checkTab(t, over, tries - 1, fail)
+                else fail()
+            }
+        }, 700)
+    }
+    private fun tabFailed(t: Int, msg: String) {
+        DLog.i("[키설정] F$t 탭 못 엶: $msg")
+        wantTab = 0
+        if (at < KeyItem.values().size && slotViews.isNotEmpty()) { tabMsg = msg; showItem() }
+    }
+    /** 퍼플 버튼 자리를 다시 읽어 저장. 이 창 안에서 찾은 것(창의 F1~F12 글자)은 버림 */
+    private fun refind(then: () -> Unit) = background {
+        val found = runCatching(locate).getOrDefault(emptyMap())
+        svc.h.post {
+            val r = root ?: return@post
+            val scr = Util.screenSize(svc)
+            val good = found.filterValues { !inside(r, it.x, it.y) }
+            if (good.isNotEmpty()) Prefs(svc).saveKeyPos(good.mapValues { (_, hh) -> hh.x / scr.x to hh.y / scr.y })
+            DLog.i("[키설정] 퍼플 버튼 자리 다시 찾음: " + good.entries.joinToString(" ") { (k, hh) -> "%s@(%.0f,%.0f)".format(k.label, hh.x, hh.y) })
+            then()
+        }
     }
 
     private val shoot = Runnable {

@@ -71,6 +71,7 @@ class KeySetupTest {
     private fun walk(size: String = "") {
         val s = Robolectric.buildService(App.service).create().get()
         val k = KeySetup(s); val p = Prefs(s)
+        p.saveKeyPos((1..3).associate { fKey(it) to (0.9f to 0.5f) })
         k.open(); seen("축순  (1 / 12)"); seen("현재 설정: F2 탭 F11"); picture("${size}1_축순")
         check(texts().none { it == "안 씀" }) { "축순은 꼭 필요" }
         // 이미 쓰는 칸 → 알려 주고, 한 번 더 눌러야 저장
@@ -151,6 +152,54 @@ class KeySetupTest {
         game[1] = "RED ARROW HEAL GREATER SOUL FEATHER TP RET"
         tap("고치기 귀환 주문서"); idle(2500); check(texts().none { it.contains("빈 칸") }) { "${texts()}" }; tap("건너뛰기")
         seen("설정 완료"); tap("완료"); check(!k.isOpen)
+    }
+
+    // ---------- 게임 탭이 정말 열렸는지 (Doo 12/29) ----------
+    /** 게임의 F1~F3 버튼이 [real] 자리에 있는 화면. 그 자리를 눌러야만 탭이 바뀜 */
+    private fun moved(real: Float, stored: Float?, found: Boolean): KeySetup {
+        val s = Robolectric.buildService(App.service).create().get(); val p = Prefs(s)
+        s.front.packages = { listOf("com.ncsoft.community") }
+        (1..3).forEach { app.getSharedPreferences("cfg", 0).edit().remove("kx_F$it").remove("ky_F$it").commit() }
+        if (stored != null) p.saveKeyPos((1..3).associate { fKey(it) to (0.9f + it / 100f to stored) })
+        val scr = Util.screenSize(s); var tab = 2
+        val sh = org.robolectric.Shadows.shadowOf(s as android.accessibilityservice.AccessibilityService)
+        return KeySetup(s).apply {
+            canLook = { true }; background = { it() }
+            locate = { if (found) (1..3).associate { fKey(it) to Hit((0.9f + it / 100f) * scr.x, real * scr.y, 1.0) } else emptyMap() }
+            look = {
+                for (g in sh.gesturesDispatched) {
+                    val b = android.graphics.RectF(); g.description().getStroke(0).path.computeBounds(b, true)
+                    if (Math.abs(b.top / scr.y - real) < 0.02f) tab = Math.round(b.left * 100 / scr.x) - 90
+                }
+                board(tab, good.getValue(tab))
+            }
+        }
+    }
+
+    /** 퍼플 버튼을 옮긴 뒤: 자리를 다시 찾아 눌러서 F3 탭이 열리고, 새 자리를 저장함 */
+    @Test fun movedButtonsAreFoundAgain() {
+        for (stored in listOf(0.2f, null)) {
+            val k = moved(0.6f, stored, true); val p = Prefs(app)
+            k.open(); tap("건너뛰기"); idle(5000); tap("F3"); idle(5000)
+            check(k.look()!!.tab == 3) { "F3 탭이 안 열림 (저장된 자리 $stored)" }
+            check(Math.abs(p.keyPos(Key.F3)!!.second - 0.6f) < 0.01f) { "${p.keyPos(Key.F3)}" }
+            check(texts().none { it.contains("안 열렸어요") || it.contains("못 찾았어요") }) { "${texts()}" }
+            tap("종료")
+        }
+    }
+
+    /** 자리를 다시 못 찾으면 조용히 넘어가지 않고 알려 줌. 다시 고르면 안내가 지워짐 */
+    @Test fun tellsWhenTabDoesNotOpen() {
+        val k = moved(0.6f, 0.2f, false); k.open(); tap("건너뛰기"); idle(5000)
+        tap("F3"); idle(8000); seen("게임의 F3 탭이 안 열렸어요")
+        tap("F1"); check(texts().none { it.contains("F3 탭이 안 열렸어요") }); tap("종료")
+        val n = moved(0.6f, null, false); n.open(); tap("건너뛰기"); idle(5000)
+        tap("F3"); idle(8000); seen("퍼플의 F3 버튼을 못 찾았어요"); tap("종료")
+    }
+
+    /** 처음 차례로 볼 때도 옮긴 버튼을 다시 찾아 세 탭을 모두 봄 */
+    @Test fun scanFindsMovedButtons() {
+        val k = moved(0.6f, 0.2f, true); k.open(); idle(15000); seen("키가 모두 맞아요!"); tap("완료")
     }
 
     /** 항목마다 그림이 있음 (사전 아이콘 64×64) */

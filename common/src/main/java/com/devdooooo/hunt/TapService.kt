@@ -915,6 +915,17 @@ abstract class TapService : AccessibilityService() {
         }, 500)
     }
 
+    /**
+     * 지금 화면의 퍼플 버튼 자리 (화면 스레드에서 부르지 않음). 퍼플이 이름으로 알려 준 자리가 먼저이고,
+     * F1~F3 을 이름으로 못 읽었을 때만 그 셋을 그림으로 찾음
+     */
+    internal fun locateTabButtons(): Map<Key, Hit> {
+        val named = runCatching { kotlinx.coroutines.runBlocking { purpleKeys.named() } }.getOrDefault(emptyMap())
+        val tabs = (1..3).map { fKey(it) }
+        if (tabs.all { it in named } || !CaptureService.active) return named
+        return runCatching { Vision.locateKeys(this) }.getOrDefault(emptyMap()).filterKeys { it in tabs } + named
+    }
+
     // ---------- 녹화 (관리자) ----------
     private var recWasOn = false
     private var recSaving = false
