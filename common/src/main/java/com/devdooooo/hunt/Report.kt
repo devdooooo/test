@@ -33,17 +33,63 @@ object Report {
         fun text() = (if (level != null) "Lv.$level " else "") + "%.4f%%".format(pct)
     }
 
-    data class Turn(val end: Long, val turnMs: Long, val huntMs: Long, val gain: Double, val from: Exp? = null, val to: Exp? = null)
+    data class Turn(val end: Long, val turnMs: Long, val huntMs: Long, val gain: Double, val from: Exp? = null, val to: Exp? = null,
+        /** 하루 합계로 줄인 줄이면 합친 판 수, 자세한 줄이면 0 */
+        val days: Int = 0) {
+        val n get() = days.coerceAtLeast(1)
+    }
 
-    data class Undead(val end: Long, val tries: Int, val hit: Int, val miss: Int, val up: Int, val same: Int, val cooldown: Boolean = false)
+    data class Undead(val end: Long, val tries: Int, val hit: Int, val miss: Int, val up: Int, val same: Int, val cooldown: Boolean = false, val day: Boolean = false)
 
     private fun file(ctx: Context) = File(ctx.applicationContext.filesDir, "report.jsonl")
 
+    /** 한 판씩 자세히 남기는 개수. 더 오래된 판은 하루 합계 한 줄로 줄임 → 일간·주간·월간 합계는 그대로 */
+    internal const val KEEP = 100
+
+    private fun <T> compact(list: List<T>, rolled: (T) -> Boolean, key: (T) -> Any, merge: (T, T) -> T, mark: (T) -> T): List<T> {
+        var extra = list.count { !rolled(it) } - KEEP
+        if (extra <= 0) return list
+        val days = LinkedHashMap<Any, T>(); val recent = ArrayList<T>()
+        for (row in list) {
+            if (!rolled(row) && extra <= 0) { recent += row; continue }
+            if (!rolled(row)) extra--
+            val k = key(row); val next = if (rolled(row)) row else mark(row)
+            days[k] = days[k]?.let { merge(it, next) } ?: next
+        }
+        return days.values + recent
+    }
+
+    internal fun compactTurns(list: List<Turn>) = compact(list.sortedBy { it.end }, { it.days > 0 }, { dayStart(it.end) }, { a, b ->
+        Turn(b.end, a.turnMs + b.turnMs, a.huntMs + b.huntMs, a.gain + b.gain, a.from, b.to, a.n + b.n)
+    }, { it.copy(days = 1) }).sortedBy { it.end }
+
+    internal fun compactUndeads(list: List<Undead>) = compact(list.sortedBy { it.end }, { it.day }, { dayStart(it.end) to it.cooldown }, { a, b ->
+        Undead(maxOf(a.end, b.end), a.tries + b.tries, a.hit + b.hit, a.miss + b.miss, a.up + b.up, a.same + b.same, a.cooldown, true)
+    }, { it.copy(day = true) }).sortedBy { it.end }
+
+    private fun line(u: Undead) = JSONObject().put("undead", 1).put("end", u.end).put("tries", u.tries).put("cooldown", u.cooldown)
+        .put("hit", u.hit).put("miss", u.miss).put("up", u.up).put("same", u.same).apply { if (u.day) put("day", true) }.toString()
+
+    private fun line(t: Turn) = JSONObject().put("end", t.end).put("turnMs", t.turnMs).put("huntMs", t.huntMs).put("gain", t.gain).apply {
+        t.from?.let { e -> e.level?.let { put("lv0", it) }; put("exp0", e.pct) }
+        t.to?.let { e -> e.level?.let { put("lv1", it) }; put("exp1", e.pct) }
+        if (t.days > 0) put("days", t.days)
+    }.toString()
+
+    /** 줄일 것이 있을 때만 새 파일에 다 쓴 뒤 바꿈 (쓰다가 꺼져도 옛 기록이 남음) */
+    private fun trim(ctx: Context) {
+        val turns = all(ctx); val undeads = undeads(ctx)
+        val t2 = compactTurns(turns); val u2 = compactUndeads(undeads)
+        if (t2.size == turns.size && u2.size == undeads.size && turns.count { it.days == 0 } <= KEEP && undeads.count { !it.day } <= KEEP) return
+        val f = file(ctx); val tmp = File(f.path + ".tmp")
+        tmp.writeText((t2.map { it.end to line(it) } + u2.map { it.end to line(it) }).sortedBy { it.first }.joinToString("") { it.second + "\n" })
+        java.nio.file.Files.move(tmp.toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    }
+
     fun addUndead(ctx: Context, u: Undead) {
         runCatching {
-            val o = JSONObject().put("undead", 1).put("end", u.end).put("tries", u.tries).put("cooldown", u.cooldown)
-                .put("hit", u.hit).put("miss", u.miss).put("up", u.up).put("same", u.same)
-            file(ctx).appendText(o.toString() + "\n")
+            file(ctx).appendText(line(u) + "\n")
+            trim(ctx)
         }
     }
 
@@ -53,7 +99,7 @@ object Report {
                 val o = JSONObject(l)
                 if (o.optInt("undead") != 1) null
                 else Undead(o.getLong("end"), o.getInt("tries"), o.getInt("hit"),
-                    o.getInt("miss"), o.getInt("up"), o.getInt("same"), o.optBoolean("cooldown", false))
+                    o.getInt("miss"), o.getInt("up"), o.getInt("same"), o.optBoolean("cooldown", false), o.optBoolean("day", false))
             }.getOrNull()
         }
     }.getOrDefault(emptyList())
@@ -83,10 +129,8 @@ object Report {
 
     fun add(ctx: Context, t: Turn) {
         runCatching {
-            val o = JSONObject().put("end", t.end).put("turnMs", t.turnMs).put("huntMs", t.huntMs).put("gain", t.gain)
-            t.from?.let { e -> e.level?.let { o.put("lv0", it) }; o.put("exp0", e.pct) }
-            t.to?.let { e -> e.level?.let { o.put("lv1", it) }; o.put("exp1", e.pct) }
-            file(ctx).appendText(o.toString() + "\n")
+            file(ctx).appendText(line(t) + "\n")
+            trim(ctx)
         }
     }
 
@@ -95,7 +139,7 @@ object Report {
 
     fun all(ctx: Context): List<Turn> = runCatching {
         file(ctx).readLines().mapNotNull { l ->
-            runCatching { JSONObject(l).let { Turn(it.getLong("end"), it.getLong("turnMs"), it.getLong("huntMs"), it.getDouble("gain"), exp(it, "lv0", "exp0"), exp(it, "lv1", "exp1")) } }.getOrNull()
+            runCatching { JSONObject(l).let { Turn(it.getLong("end"), it.getLong("turnMs"), it.getLong("huntMs"), it.getDouble("gain"), exp(it, "lv0", "exp0"), exp(it, "lv1", "exp1"), it.optInt("days", 0)) } }.getOrNull()
         }
     }.getOrDefault(emptyList())
 
@@ -179,9 +223,9 @@ object Report {
         last.to?.let { sb.append("■ 지금  ${it.text()}\n\n") }
         sb.append("■ 1회당\n").append(rate(last.end - last.turnMs, last.end))
         val base = if (today.isNotEmpty()) today else week
-        sb.append("  평균 ${pct(base.sumOf { it.gain } / base.size)}  (${if (today.isNotEmpty()) "오늘" else "7일"} ${base.size}회)\n")
+        sb.append("  평균 ${pct(base.sumOf { it.gain } / base.sumOf { it.n })}  (${if (today.isNotEmpty()) "오늘" else "7일"} ${base.sumOf { it.n }}회)\n")
         sb.append("  최근 ${pct(last.gain)}${span(last.from, last.to).let { if (it.isEmpty()) "" else " ($it)" }} · 사냥 ${dur(last.huntMs)} + 회복 ${dur((last.turnMs - last.huntMs).coerceAtLeast(0))}\n")
-        sb.append("  평균 사냥 ${dur(base.sumOf { it.huntMs } / base.size)} · ${App.unit} 전체 ${dur(base.sumOf { it.turnMs } / base.size)}\n\n")
+        sb.append("  평균 사냥 ${dur(base.sumOf { it.huntMs } / base.sumOf { it.n })} · ${App.unit} 전체 ${dur(base.sumOf { it.turnMs } / base.sumOf { it.n })}\n\n")
 
         sb.append("■ 시간당 (회복 시간 포함)\n").append(rate(now - 3600000L))
         if (today.isNotEmpty()) sb.append("  오늘 ${pct(perHour(today))}\n")
@@ -192,18 +236,18 @@ object Report {
 
         if (cooldown.isEmpty() && undead.isNotEmpty()) sb.append("이전 방식 기록\n").append(undead)
         sb.append("■ 일간 (오늘 ${df.format(Date(now))})\n").append(rate(today0))
-        sb.append("  ${pct(today.sumOf { it.gain })} · ${today.size}회 · ${dur(today.sumOf { it.turnMs })}\n")
+        sb.append("  ${pct(today.sumOf { it.gain })} · ${today.sumOf { it.n }}회 · ${dur(today.sumOf { it.turnMs })}\n")
         if (today.isNotEmpty()) span(today.first().from, today.last().to).takeIf { it.isNotEmpty() }?.let { sb.append("  $it\n") }
         sb.append("\n")
 
         sb.append("■ 주간 (최근 7일)\n").append(rate(week0))
-        sb.append("  합계 ${pct(week.sumOf { it.gain })} · ${week.size}회 · ${dur(week.sumOf { it.turnMs })}\n")
+        sb.append("  합계 ${pct(week.sumOf { it.gain })} · ${week.sumOf { it.n }}회 · ${dur(week.sumOf { it.turnMs })}\n")
         for (d in 0..6) {
             val s = today0 - d * 86_400_000L
             val e = s + 86_400_000L
             val dl = list.filter { it.end in s until e }
             if (dl.isEmpty()) continue
-            sb.append("  ${df.format(Date(s))}  ${pct(dl.sumOf { it.gain })} · ${dl.size}회 · ${dur(dl.sumOf { it.turnMs })}\n")
+            sb.append("  ${df.format(Date(s))}  ${pct(dl.sumOf { it.gain })} · ${dl.sumOf { it.n }}회 · ${dur(dl.sumOf { it.turnMs })}\n")
             span(dl.first().from, dl.last().to).takeIf { it.isNotEmpty() }?.let { sb.append("      $it\n") }
         }
         if (App.monthlyReport) {
@@ -212,14 +256,14 @@ object Report {
             val month = list.filter { it.end >= month0 }
             val mf = SimpleDateFormat("M월", Locale.KOREA)
             sb.append("\n■ 월간 (${mf.format(Date(now))})\n")
-            sb.append("  합계 ${pct(month.sumOf { it.gain })} · ${month.size}회 · ${dur(month.sumOf { it.turnMs })}\n")
+            sb.append("  합계 ${pct(month.sumOf { it.gain })} · ${month.sumOf { it.n }}회 · ${dur(month.sumOf { it.turnMs })}\n")
             if (month.isNotEmpty()) sb.append("  시간당 ${pct(perHour(month))} · 하루 평균 ${pct(month.sumOf { it.gain } / (((today0 - month0) / 86_400_000L) + 1))}\n")
             for (w in 0..3) {
                 val e = today0 + 86_400_000L - w * 7 * 86_400_000L
                 val s0 = e - 7 * 86_400_000L
                 val wl = list.filter { it.end in s0 until e }
                 if (wl.isEmpty()) continue
-                sb.append("  ${df.format(Date(s0))}~${df.format(Date(e - 1))}  ${pct(wl.sumOf { it.gain })} · ${wl.size}회\n")
+                sb.append("  ${df.format(Date(s0))}~${df.format(Date(e - 1))}  ${pct(wl.sumOf { it.gain })} · ${wl.sumOf { it.n }}회\n")
             }
             App.activityCounts(ctx, today0)?.let { t ->
                 sb.append("\n■ 활동 횟수\n  오늘  $t\n  7일  ${App.activityCounts(ctx, week0)}\n  이번 달  ${App.activityCounts(ctx, month0)}\n")

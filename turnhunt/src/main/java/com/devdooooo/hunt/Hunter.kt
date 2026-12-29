@@ -803,6 +803,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                         val e0 = expStart
                         val e1 = if (e0 != null) readExpStable() else null
                         val g = if (e0 != null && e1 != null) Report.gain(e0, e1) else null   // 줄었으면 판독 실수 → 기록 안 함
+                        RoundLog.turn(svc, turn, now() - turnStartAt, (huntEndAt - huntStartAt).coerceAtLeast(0), g, e0, e1)
                         if (e1 != null) checkExpLoss(e1, died = false)
                         if (e0 != null && e1 != null && g != null) {
                             val turnMs = now() - turnStartAt; val huntMs = (huntEndAt - huntStartAt).coerceAtLeast(0)

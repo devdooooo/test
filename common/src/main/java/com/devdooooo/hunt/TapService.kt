@@ -76,7 +76,10 @@ abstract class TapService : AccessibilityService() {
     override fun onServiceConnected() {
         instance = this
         DLog.init(this); LiveLog.resume(this)
-        ShareLog.checkKilled(this)
+        val killed = ShareLog.checkKilled(this)
+        ScreenShape.log(this, "앱 켜짐")
+        // 사냥 중에 앱이 통째로 꺼졌으면 다시 켜졌을 때라도 이유를 알려 줌
+        if (Prefs(this).running) stopAlert("앱이 갑자기 꺼져서 사냥이 멈췄어요 (이유: ${killed ?: "확인 못 함"})")
         Prefs(this).running = false
         RecentExit.restore(this)
         if (!RecentExit.closed) resumeOverlay()
@@ -103,6 +106,7 @@ abstract class TapService : AccessibilityService() {
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        if (Prefs(this).running) stopAlert("접근성이 꺼져서 사냥이 멈췄어요")
         hunter.stop()
         hideOverlay()
         instance = null
@@ -154,6 +158,7 @@ abstract class TapService : AccessibilityService() {
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        ScreenShape.log(this, "바뀜", onlyChange = true)
         live.beginResize()
         h.removeCallbacks(resizeOverlay)
         h.postDelayed(resizeOverlay, 300)
@@ -437,13 +442,23 @@ abstract class TapService : AccessibilityService() {
         val p = Prefs(this)
         p.running = false
         p.lastStop = msg
+        RoundLog.stop(this, msg, done)
         if (!done && !msg.startsWith("🔑")) LiveLog.fail(this, "멈춤: $msg")
         refreshPlay()
         updateStatusText("${if (done) "완료" else "정지"}: $msg")
-        alert(if (done) "${App.hunt} 완료" else "${App.hunt} 정지", msg)
+        if (done) alert("${App.hunt} 완료", msg) else alert("${App.hunt} 정지 · ${StopWhy.of(msg).title}", StopWhy.notice(msg))
         if (msg.startsWith("🔑")) startActivity(Intent(this, LicenseActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         // 굳은 공유를 남겨 두면 ▶ 를 다시 눌러도 굳은 화면을 봄 → 끄고, 다음 ▶ 때 허용 창을 다시 띄움
         if (CaptureService.broken) CaptureService.end(this, "굳은 공유 정리")
+    }
+
+    /** 사냥 코드가 알릴 틈 없이 멈춘 경우 (앱이 꺼짐, 접근성 꺼짐) */
+    private fun stopAlert(msg: String) {
+        val p = Prefs(this)
+        p.running = false; p.lastStop = msg
+        DLog.i("■ 정지: $msg")
+        RoundLog.stop(this, msg, false)
+        runCatching { alert("${App.hunt} 정지 · ${StopWhy.of(msg).title}", StopWhy.notice(msg)) }
     }
 
     fun alert(title: String, msg: String) {
@@ -1019,9 +1034,6 @@ abstract class TapService : AccessibilityService() {
 
 /** 실행 / 정지 / 종료 — 앱 화면, 플로팅 바, 볼륨키, 알림에서 공통으로 사용 */
 object Controller {
-    /** 와이파이가 아닐 때 '그래도 시작?'을 물어본 시각 (8초 안에 ▶ 다시 누르면 시작) */
-    private var wifiAskedAt = 0L
-
     @Volatile private var checkedAt = 0L
 
     fun start(ctx: Context): Boolean {
@@ -1053,17 +1065,13 @@ object Controller {
             Notice.show(ctx, "먼저 정해 주세요: " + miss.joinToString(", "), long = true)
             return false
         }
+        ScreenShape.log(ctx, "사냥 시작")
         if (!Util.isLandscape(ctx)) {
             Notice.show(ctx, "퍼플 게임 화면(가로)에서 실행해 주세요")
             return false
         }
-        // 와이파이가 아니면 막지는 않고 한 번만 물어봄 → 8초 안에 ▶ 를 다시 누르면 그대로 시작
-        if (!Net.onWifi(ctx) && android.os.SystemClock.uptimeMillis() - wifiAskedAt > 8000) {
-            wifiAskedAt = android.os.SystemClock.uptimeMillis()
-            Notice.show(ctx, "📶 지금 와이파이가 아니에요. 인터넷이 느리면 화면을 잘못 읽을 수 있어요.\n그래도 시작하려면 ▶ 를 한 번 더 눌러 주세요.", long = true)
-            return false
-        }
-        wifiAskedAt = 0L
+        // 와이파이는 선택 (Doo 12/29): 묻지 않고 바로 시작하고, 나중에 원인을 찾을 수 있게 기록만 남김
+        DLog.i("📶 와이파이 ${if (Net.onWifi(ctx)) "연결됨" else "아님"}")
         CaptureService.endIfBroken(ctx)
         // 화면 캡처가 없으면 녹화 허용 창 → 허용되면 자동 시작
         if (!CaptureService.active) {

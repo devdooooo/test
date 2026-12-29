@@ -126,7 +126,7 @@ abstract class SettingsActivity : Activity() {
         if (a11y) lines += if (TapService.instance?.overlayShown == true) barShownText() else barHiddenText
         val miss = p.missing()
         lines += if (miss.isEmpty()) "✓ 버튼 설정 완료" else "✗ 버튼 설정 필요: " + miss.joinToString(", ")
-        if (p.lastStop.isNotEmpty()) lines += "마지막 정지: ${p.lastStop}"
+        if (p.lastStop.isNotEmpty()) lines += "마지막 정지: ${StopWhy.notice(p.lastStop).takeIf { !p.lastStop.contains("완료") } ?: p.lastStop}"
         statusText.text = lines.joinToString("\n")
         statusText.setTextColor(if (a11y && miss.isEmpty()) OK else DANGER)
 
@@ -1266,7 +1266,7 @@ abstract class SettingsActivity : Activity() {
 
         // ---- 와이파이 안내 (맨 위, 늘 한 번) ----
         val wifi = card("")
-        wifi.addView(sub("📶 안정적인 와이파이에서 사용해 주세요.\n인터넷이 느리면 화면이 흐려져 잘못 누를 수 있어요.\n공유기와 가까운 곳에서, 이름 뒤에 5G 가 붙은 와이파이로 연결하면 좋아요 (폰의 5G 데이터와는 달라요)."))
+        wifi.addView(sub("📶 와이파이는 선택이에요. 안정적인 와이파이면 더 좋아요.\n인터넷이 느리면 화면이 흐려져 잘못 누를 수 있어요.\n공유기와 가까운 곳에서, 이름 뒤에 5G 가 붙은 와이파이로 연결하면 좋아요 (폰의 5G 데이터와는 달라요)."))
 
         val stCard = card("상태")
         statusText = sub("")

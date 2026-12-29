@@ -84,11 +84,11 @@ object ShareLog {
         }, 2000)
     }
 
-    /** 지난번에 끝 기록 없이 앱이 꺼졌으면(강제 종료·업데이트·메모리 부족) 그 이유를 적음 */
-    fun checkKilled(ctx: Context) {
+    /** 지난번에 끝 기록 없이 앱이 꺼졌으면(강제 종료·업데이트·메모리 부족) 그 이유를 적고 돌려줌 */
+    fun checkKilled(ctx: Context): String? {
         val s = sp(ctx)
         val on = s.getLong("on", 0L)
-        if (on == 0L || CaptureService.active) return
+        if (on == 0L || CaptureService.active) return null
         s.edit().remove("on").apply()
         val why = if (Build.VERSION.SDK_INT >= 30) runCatching {
             ctx.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 3)
@@ -102,6 +102,7 @@ object ShareLog {
                 }
         }.getOrNull() else null
         DLog.i("📡 지난 화면 공유는 앱이 통째로 꺼지면서 끊김 · 시작 ${DLog.stamp(on)} · 마지막 동작 ${DLog.stamp(s.getLong("alive", on))} · 이유 ${why ?: "모름"}")
+        return why?.substringBefore(" · ")
     }
 
     internal fun exitText(reason: Int) = when (reason) {

@@ -21,7 +21,10 @@ import java.util.concurrent.Executors
  * 설정 화면에서 [다운로드] (Download/앱 폴더) 또는 [Claude에게 보내기] (공유)
  */
 object DLog {
-    private const val MAX_BYTES = 1_500_000L
+    /** 원본 로그는 최근 50판만. 한 판이 끝나지 않고 아주 길어질 때만 크기로 자름 */
+    internal const val RAW_ROUNDS = 50
+    private const val ROUND_MARK = "──── 판 끝"
+    private const val MAX_BYTES = 12_000_000L
     private const val MAX_SHOTS = 12
     private val io = Executors.newSingleThreadExecutor()
     private val tf = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.KOREA)
@@ -73,17 +76,52 @@ object DLog {
 
     fun recentSteps(): List<String> = synchronized(steps) { steps.toList() }
 
+    /** [from] 바이트부터 뒤만 남김 (첫 줄 끝까지 버림). 메모리에 올리지 않고 옮겨 적음 */
+    private fun cutFront(f: File, from: Long) {
+        val tmp = File(f.path + ".tmp")
+        java.io.RandomAccessFile(f, "r").use { raf ->
+            raf.seek(from)
+            java.io.BufferedInputStream(java.io.FileInputStream(raf.fd)).use { input ->
+                while (true) { val b = input.read(); if (b < 0 || b == '\n'.code) break }
+                tmp.outputStream().use { out -> out.write("…(앞부분 생략)\n".toByteArray()); input.copyTo(out) }
+            }
+        }
+        if (!tmp.renameTo(f)) { tmp.copyTo(f, overwrite = true); tmp.delete() }
+    }
+
+    /** 한 판 끝 표시. 표시가 50개를 넘으면 오래된 판을 버림 */
+    fun roundEnd(n: Int) {
+        i("$ROUND_MARK ${n}판")
+        io.execute {
+            runCatching {
+                val f = logFile()?.takeIf { it.exists() } ?: return@runCatching
+                var count = 0
+                f.forEachLine { if (ROUND_MARK in it) count++ }
+                var drop = count - RAW_ROUNDS
+                if (drop <= 0) return@runCatching
+                val tmp = File(f.path + ".tmp")
+                tmp.bufferedWriter().use { out ->
+                    f.forEachLine { line ->
+                        if (drop > 0) { if (ROUND_MARK in line) drop-- } else { out.write(line); out.write("\n") }
+                    }
+                }
+                if (!tmp.renameTo(f)) { tmp.copyTo(f, overwrite = true); tmp.delete() }
+            }
+        }
+    }
+
+    private const val SUMMARY = "summary.jsonl"
+
+    /** 요약 로그 한 줄. 기록 켜기와 상관없이 쌓고, [기록 지우기]로도 지우지 않음 */
+    fun summary(line: String) = io.execute { runCatching { dir?.let { File(it, SUMMARY).appendText(line + "\n") } } }
+
     fun i(msg: String) {
         if (!enabled) return
         val line = "${tf.format(Date())} $msg\n"
         io.execute {
             runCatching {
                 val f = logFile() ?: return@runCatching
-                if (f.length() > MAX_BYTES) {
-                    // 오래된 앞부분 절반을 버림
-                    val keep = f.readText().takeLast((MAX_BYTES / 2).toInt())
-                    f.writeText("…(앞부분 생략)\n" + keep.substringAfter('\n'))
-                }
+                if (f.length() > MAX_BYTES) cutFront(f, f.length() - MAX_BYTES / 2)   // 오래된 앞부분 절반을 버림
                 f.appendText(line)
             }
         }
@@ -132,7 +170,7 @@ object DLog {
 
     fun files(): List<File> {
         val d = dir ?: return emptyList()
-        val txt = listOfNotNull(logFile()?.takeIf { it.exists() })
+        val txt = listOfNotNull(logFile(), dir?.let { File(it, SUMMARY) }).filter { it.exists() }
         val jpg = d.listFiles { f -> f.name.endsWith(".jpg") }?.sortedByDescending { it.name } ?: emptyList()
         return txt + jpg
     }
@@ -144,7 +182,7 @@ object DLog {
     }
 
     fun clear() {
-        io.execute { dir?.listFiles()?.forEach { it.delete() } }
+        io.execute { dir?.listFiles()?.forEach { if (it.name != SUMMARY) it.delete() } }
     }
 
     /** [from]~[to] (System.currentTimeMillis) 사이의 디버그 로그 줄 */
@@ -177,8 +215,8 @@ object DLog {
         val stamp = ff.format(Date())
         var n = 0
         for (f in files()) {
-            val outName = if (f.name == "log.txt") "${App.id}_log_$stamp.txt" else f.name
-            val mime = if (f.name.endsWith(".txt")) "text/plain" else "image/jpeg"
+            val outName = when (f.name) { "log.txt" -> "${App.id}_log_$stamp.txt"; SUMMARY -> "${App.id}_summary_$stamp.jsonl"; else -> f.name }
+            val mime = if (f.name.endsWith(".jpg")) "image/jpeg" else "text/plain"
             runCatching {
                 if (Build.VERSION.SDK_INT >= 29) {
                     val cv = ContentValues().apply {
@@ -201,7 +239,7 @@ object DLog {
 
     /** 공유 화면 (Claude 앱 등으로 보내기): 로그 + 최근 화면 6장 */
     fun share(ctx: Context) {
-        val fs = files().let { all -> all.filter { it.name.endsWith(".txt") } + all.filter { it.name.endsWith(".jpg") }.take(6) }
+        val fs = files().let { all -> all.filter { !it.name.endsWith(".jpg") } + all.filter { it.name.endsWith(".jpg") }.take(6) }
         if (fs.isEmpty()) return
         val uris = ArrayList(fs.map { FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", it) })
         val i = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
