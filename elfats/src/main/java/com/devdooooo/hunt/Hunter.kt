@@ -1006,6 +1006,11 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             // 세이프티존을 못 찾음 → 말하는 두루마리로 말하는 섬 여관 → 바로 평소 순서대로 시작 (Doo 12/22)
             Zone.UNKNOWN -> { innThenStart(); fromInn = true; Phase.REST }
         }
+        if (phase == Phase.ENTER && p.pcRoom) {
+            resumeHunt = false
+            goTown(urgent = trouble?.urgent == true)
+            phase = Phase.REST
+        }
         trouble?.let { t ->
             if (phase == Phase.HUNT || phase == Phase.ENTER) {
                 resumeHunt = false
@@ -1061,9 +1066,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 Phase.GO, Phase.ENTER -> {
                     guardOn = true; guardHp = -1; lowHits = 0
                     try {
-                        val inside = phase == Phase.GO && p.pcRoom && pcGo()
-                        if (phase == Phase.GO && !p.pcRoom) teleport()
-                        if (!inside) enter()
+                        if (p.pcRoom) {
+                            if (!pcGo()) throw EntryFail("PC방 사냥터에 도착하지 못했어요")
+                        } else {
+                            if (phase == Phase.GO) teleport()
+                            enter()
+                        }
                         mark(Func.ENTER, true, "사냥터 입장")
                         entryTries.reset()
                         EventLog.add(svc, EventLog.Kind.ENTER, "사냥터 입장 (${turn + 1}번째 사이클${if (p.pcRoom) " · PC방" else ""})")
@@ -1712,7 +1720,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             arrive(4000) { it.zone != Zone.SAFE }   // 내린 자리 화면이 자리 잡을 때까지 (예전 1.2초 고정)
             if (enteredByAts()) return true
             if (waitFor(6000) { it.zone == Zone.COMBAT || (it.ats && (it.atsTime || it.zone == Zone.UNKNOWN)) }) return true
-            return false   // 노멀존 등에 내림 → 원래 입장 과정(일그러짐)으로
+            return false   // 노멀존 등에 내림 → 귀환 후 PC방 이동 재시도
         }
         throw Stop("PC방 오라클로 이동이 안 돼요${if (why.isEmpty()) "" else " ($why)"}. " +
             if (why.startsWith("오라클을 못 찾")) "말하는 섬 여관에 도착한 자리에서 [위치] › 입장·사냥의 '오라클' 마커를 맞춰 주세요"

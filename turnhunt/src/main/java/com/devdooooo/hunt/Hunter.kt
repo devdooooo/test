@@ -662,6 +662,11 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             // 존을 못 찾으면 멈추지 않고 (Doo 12/22): ATS 중이면 이어서 사냥, 아니면 말하는 섬 여관 방에서 시작
             Zone.UNKNOWN -> if (here.ats) Phase.HUNT else { if (!inRoom()) startAtInn(); Phase.REST }
         }
+        if (phase == Phase.ENTER && p.pcRoom) {
+            goBack(urgent = trouble?.urgent == true)
+            startRecover()
+            phase = Phase.REST
+        }
         trouble?.let { t ->
             if (phase == Phase.HUNT || phase == Phase.ENTER) {
                 goBack(urgent = t.urgent)
@@ -704,9 +709,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 Phase.GO, Phase.ENTER -> {
                     guardOn = true; guardHp = -1; lowHits = 0
                     try {
-                        val inside = phase == Phase.GO && p.pcRoom && pcGo()
-                        if (phase == Phase.GO && !p.pcRoom) teleport()
-                        if (!inside) enter()
+                        if (p.pcRoom) {
+                            if (!pcGo()) throw EntryFail("PC방 사냥터에 도착하지 못했어요")
+                        } else {
+                            if (phase == Phase.GO) teleport()
+                            enter()
+                        }
                         mark(Func.ENTER, true, "사냥터 입장")
                         entryTries.reset()
                         Phase.HUNT
@@ -1466,7 +1474,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             pause(1200)   // [시간 필요] 던전에 내린 직후 ATS를 누르면 씹힘 (enteredByAts가 남은시간 글자로 다시 확인)
             if (enteredByAts()) return true
             if (waitFor(6000) { it.zone == Zone.COMBAT || (it.ats && (it.atsTime || it.zone == Zone.UNKNOWN)) }) return true
-            return false   // 노멀존 등에 내림 → 원래 입장 과정(일그러짐)으로
+            return false   // 노멀존 등에 내림 → 귀환 후 PC방 이동 재시도
         }
         throw Stop("PC방 오라클로 이동이 안 돼요${if (why.isEmpty()) "" else " ($why)"}. 여관 앞 오라클이 보이는지, PC방 혜택이 켜져 있는지 확인해 주세요")
     }
