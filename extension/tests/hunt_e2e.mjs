@@ -1165,6 +1165,17 @@ async function run() {
         assert.equal(result.attached, false);
         assert.equal(value.stage, "inn");
         assert.equal(value.mp, 100);
+
+        // 한 판 요약 한 줄, 마침 한 줄, 원본 로그가 저장된다.
+        const saved = await worker.evaluate(`chrome.storage.local.get(null).then((all) => ({
+            rows: Object.keys(all).filter((key) => key.startsWith("round_log:"))
+                .flatMap((key) => all[key]),
+            raw: all.raw_rounds ?? []
+        }))`);
+        const rows = saved.rows.map((row) => JSON.parse(row)).slice(-2);
+        assert.deepEqual(rows.map((row) => row.kind), ["turn", "done"]);
+        assert.ok(saved.raw.length >= 1 && saved.raw.length <= 50);
+        assert.ok(saved.raw.some((round) => round.lines.length > 3));
         assert.ok(value.recovered_at >= at);
 
         ordered(value.history.map((item) => item.name), [

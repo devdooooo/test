@@ -1,6 +1,7 @@
 export const REPORT_STORAGE = "turn_report";
 export const UNDEAD_STORAGE = "undead_report";
-export const REPORT_MAX = 5000;
+// 한 판씩 자세히 남기는 개수. 더 오래된 판은 하루 합계 한 줄로 줄인다.
+export const REPORT_MAX = 500;
 
 export interface Exp {
     level: number | null;
@@ -14,6 +15,8 @@ export interface Turn {
     gain: number;
     from?: Exp | null;
     to?: Exp | null;
+    /** 하루 합계로 줄인 줄에만 있다. 합친 판 수 */
+    count?: number;
 }
 
 export interface ReportTotals {
@@ -118,8 +121,47 @@ function read_turn(raw: unknown): Turn | null {
         hunt_ms,
         gain: raw.gain,
         from,
-        to
+        to,
+        ...(valid_ms(raw.count) && raw.count > 0 ? { count: raw.count } : {})
     };
+}
+
+// 최근 REPORT_MAX개는 그대로 두고, 나머지는 같은 날끼리 합친다.
+// 일간·주간 합계는 줄이기 전과 같다.
+function compact<T extends { end: number }>(
+    list: T[],
+    rolled: (row: T) => boolean,
+    key: (row: T) => string,
+    merge: (a: T, b: T) => T,
+    mark: (row: T) => T
+): T[] {
+    const extra = list.filter((row) => !rolled(row)).length - REPORT_MAX;
+
+    if (extra <= 0) {
+        return list;
+    }
+
+    const days = new Map<string, T>();
+    const recent: T[] = [];
+    let left = extra;
+
+    for (const row of list) {
+        if (!rolled(row) && left <= 0) {
+            recent.push(row);
+            continue;
+        }
+
+        if (!rolled(row)) {
+            left -= 1;
+        }
+
+        const id = key(row);
+        const old = days.get(id);
+        const next = rolled(row) ? row : mark(row);
+        days.set(id, old ? merge(old, next) : next);
+    }
+
+    return [...days.values(), ...recent].sort((a, b) => a.end - b.end);
 }
 
 export function read_report(raw: unknown): Turn[] {
@@ -137,7 +179,21 @@ export function read_report(raw: unknown): Turn[] {
         }
     }
 
-    return list.sort((a, b) => a.end - b.end).slice(-REPORT_MAX);
+    return compact(
+        list.sort((a, b) => a.end - b.end),
+        (row) => row.count !== undefined,
+        (row) => String(day_start(row.end)),
+        (a, b) => ({
+            end: b.end,
+            turn_ms: a.turn_ms + b.turn_ms,
+            hunt_ms: a.hunt_ms + b.hunt_ms,
+            gain: a.gain + b.gain,
+            from: a.from ?? null,
+            to: b.to ?? null,
+            count: (a.count ?? 1) + (b.count ?? 1)
+        }),
+        (row) => ({ ...row, count: 1 })
+    );
 }
 
 export function add_report(
@@ -310,14 +366,14 @@ export function report_totals(list: readonly Turn[]): ReportTotals {
     let gain = 0;
     let turn_ms = 0;
     let hunt_ms = 0;
+    let count = 0;
 
     for (const turn of list) {
+        count += turn.count ?? 1;
         gain += turn.gain;
         turn_ms += turn.turn_ms;
         hunt_ms += turn.hunt_ms;
     }
-
-    const count = list.length;
 
     return {
         count,
@@ -330,7 +386,7 @@ export function report_totals(list: readonly Turn[]): ReportTotals {
         per_hour: turn_ms > 0 ? gain * 3_600_000 / turn_ms : 0,
         hunt_per_hour: hunt_ms > 0 ? gain * 3_600_000 / hunt_ms : 0,
         from: list[0]?.from ?? null,
-        to: list[count - 1]?.to ?? null
+        to: list[list.length - 1]?.to ?? null
     };
 }
 
@@ -387,6 +443,8 @@ export interface UndeadTotal {
     cooldown?: boolean;
     auto?: number;
     flashes?: number;
+    /** 하루 합계로 줄인 줄 */
+    day?: boolean;
     end: number;
     tries: number;
     hit: number;
@@ -397,10 +455,30 @@ export interface UndeadTotal {
 
 export function read_undead(raw: unknown): UndeadTotal[] {
     if (!Array.isArray(raw)) return [];
-    return raw.slice(-REPORT_MAX).filter((r): r is UndeadTotal =>
+    const list = raw.filter((r): r is UndeadTotal =>
         is_record(r) && valid_ms(r.end) && valid_ms(r.tries) && r.tries > 0
         && valid_ms(r.hit) && valid_ms(r.miss) && r.hit + r.miss <= r.tries
         && valid_ms(r.up) && valid_ms(r.same) && r.up + r.same <= r.tries);
+
+    return compact(
+        list,
+        (row) => row.day === true,
+        (row) => `${day_start(row.end)}:${row.cooldown === true}`,
+        (a, b) => ({
+            ...a,
+            end: Math.max(a.end, b.end),
+            tries: a.tries + b.tries,
+            hit: a.hit + b.hit,
+            miss: a.miss + b.miss,
+            up: a.up + b.up,
+            same: a.same + b.same,
+            ...(a.auto !== undefined || b.auto !== undefined
+                ? { auto: (a.auto ?? 0) + (b.auto ?? 0) } : {}),
+            ...(a.flashes !== undefined || b.flashes !== undefined
+                ? { flashes: (a.flashes ?? 0) + (b.flashes ?? 0) } : {})
+        }),
+        (row) => ({ ...row, day: true })
+    );
 }
 
 function turn_rate(records: readonly UndeadTotal[], start: number, end: number): string {

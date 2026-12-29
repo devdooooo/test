@@ -10,6 +10,7 @@ import {
     exp_vote,
     pct,
     read_report,
+    read_undead,
     report_duration,
     report_groups,
     report_log_line,
@@ -229,23 +230,52 @@ test("깨진 기록은 건너뛰고 폰 기록 이름도 읽는다", () => {
     assert.deepEqual(read_report("잘못된 값"), []);
 });
 
-test("최신 5000줄만 남기고 원본을 바꾸지 않는다", () => {
-    const rows = Array.from(
-        { length: REPORT_MAX + 2 },
-        (_, index) => turn(index + 1)
-    ).reverse();
+test("최근 500판만 자세히 남기고 나머지는 하루 합계로 줄인다", () => {
+    assert.equal(REPORT_MAX, 500);
 
+    const now = new Date(2026, 11, 29, 23, 0).getTime();
+    const day = 86_400_000;
+
+    // 사흘 전부터 한 판씩, 오래된 날에 700판을 둔다.
+    const rows = [
+        ...Array.from({ length: 700 }, (_, i) => turn(now - 3 * day + i * 1000, 0.01)),
+        ...Array.from({ length: 300 }, (_, i) => turn(now - day + i * 1000, 0.02))
+    ].reverse();
+
+    const before = report_totals([...rows].reverse());
     const kept = read_report(rows);
+    const detail = kept.filter((row) => row.count === undefined);
 
-    assert.equal(kept.length, 5000);
-    assert.equal(kept[0]?.end, 3);
-    assert.equal(kept[4999]?.end, 5002);
-    assert.equal(rows[0]?.end, 5002);
+    assert.equal(detail.length, 500);
+    assert.equal(kept.length, 501);
+    assert.equal(kept[0]?.count, 500);
+    assert.equal(rows.length, 1000);
 
-    const added = add_report(kept, turn(5003));
+    const groups = report_groups(kept, now);
+    assert.equal(groups.week.count, 1000);
+    assert.ok(Math.abs(groups.week.gain - before.gain) < 1e-9);
+    assert.equal(groups.week.turn_ms, before.turn_ms);
+    assert.deepEqual(groups.days.map((d) => d.count), [300, 700]);
 
-    assert.equal(added.length, 5000);
-    assert.equal(added[0]?.end, 4);
-    assert.equal(added[4999]?.end, 5003);
-    assert.equal(kept[0]?.end, 3);
+    // 저장했다 다시 읽고 더해도 하루에 한 줄만 남는다.
+    let list = kept;
+
+    for (let i = 0; i < 5; i++) {
+        list = add_report(JSON.parse(JSON.stringify(list)) as Turn[], turn(now + i, 0.02));
+    }
+
+    assert.equal(list.length, 501);
+    assert.equal(list[0]?.count, 505);
+    assert.equal(report_totals(list).count, 1005);
+});
+
+test("턴 언데드 기록도 오래된 것은 하루 합계로 줄인다", () => {
+    const base = new Date(2026, 11, 28, 12).getTime();
+    const row = { tries: 4, hit: 2, miss: 1, up: 2, same: 1, cooldown: true };
+    const rows = Array.from({ length: 600 }, (_, i) => ({ ...row, end: base + i }));
+    const kept = read_undead(read_undead(rows));
+
+    assert.equal(kept.length, 501);
+    assert.equal(kept.reduce((sum, r) => sum + r.tries, 0), 2400);
+    assert.equal(kept[0]?.hit, 200);
 });

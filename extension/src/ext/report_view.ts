@@ -5,6 +5,7 @@ import {
     read_report,
     report_summary
 } from "../core/report.ts";
+import { raw_log_text, summary_text } from "./round_store.ts";
 import {
     button,
     by_id,
@@ -76,6 +77,22 @@ function open_problem(): void {
     note.focus();
 }
 
+async function save_file(name: string, read: () => Promise<string>): Promise<void> {
+    const text = await read();
+
+    if (!text) {
+        notice("아직 저장된 로그가 없어요");
+        return;
+    }
+
+    const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+    const link = el("a");
+    link.href = url;
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 export function install_reports(): void {
     const page = by_id("reports");
     const report = card(page, "사냥 기록", true);
@@ -95,6 +112,18 @@ export function install_reports(): void {
     problem.body.append(
         hint("최근 기록(글자)만 관리자에게 보내요. 화면·영상은 보내지 않고, 7일 뒤 지워져요."),
         send_problem
+    );
+
+    const log = card(page, "로그 저장", true);
+    const summary = button("요약 로그 저장", () => save_file("dudu_summary.jsonl", summary_text));
+    const raw = button("원본 로그 저장", () => save_file("dudu_raw_log.txt", raw_log_text));
+
+    summary.id = "summary-save";
+    raw.id = "raw-save";
+    log.body.append(
+        hint("요약 로그는 한 판에 한 줄씩 계속 보관해요.\n원본 로그는 최근 50판만 보관해요."),
+        summary,
+        raw
     );
 
     page.append(by_id("copy-card"), by_id("admin-card"));

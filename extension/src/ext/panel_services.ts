@@ -7,7 +7,6 @@ import { InputBlocked } from "../core/guard.ts";
 import {
     REPORT_STORAGE,
     UNDEAD_STORAGE,
-    REPORT_MAX,
     read_undead,
     add_report,
     read_report
@@ -135,7 +134,7 @@ export function save_report(turn: Turn | UndeadTotal | null): Promise<void> {
             const stored = await chrome.storage.local.get(UNDEAD_STORAGE);
             const list = read_undead(stored[UNDEAD_STORAGE]);
             list.push(turn);
-            await chrome.storage.local.set({ [UNDEAD_STORAGE]: list.slice(-REPORT_MAX) });
+            await chrome.storage.local.set({ [UNDEAD_STORAGE]: read_undead(list) });
             return;
         }
 

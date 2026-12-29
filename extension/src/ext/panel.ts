@@ -1,5 +1,6 @@
 import { KEYS } from "../core/keys.ts";
 import { halt_beeps } from "../core/halt_sound.ts";
+import { stop_why } from "../core/stop_why.ts";
 import type { SoundState } from "../core/halt_sound.ts";
 import { place_label } from "../core/place.ts";
 import type { Amount } from "../core/font.ts";
@@ -568,6 +569,9 @@ function render_halt(state: PanelState): void {
         box.dataset.kind = halt.kind;
         text("halt-title", title);
         text("halt-reason", halt.reason);
+        const why = halt.kind === "auto" && !halt.completed ? stop_why(halt.reason) : null;
+        text("halt-why", why ? `원인: ${why.title}\n할 일: ${why.todo}` : "");
+        element("halt-why").hidden = why === null;
         text("halt-time", time);
         element<HTMLTimeElement>("halt-time").dateTime = date.toISOString();
         text("halt-guide", guide);

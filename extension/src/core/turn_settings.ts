@@ -152,7 +152,7 @@ export const DEFAULT_TURN_SETTINGS: Readonly<TurnSettings> = Object.freeze({
     tele_drop: 10,
     tele_idle_sec: 5,
     tele_max_sec: 0,
-    rest_max_min: 15,
+    rest_max_min: 10,
     turns: 0
 });
 

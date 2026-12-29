@@ -1,3 +1,6 @@
+import { RAW_LINES, stop_line, turn_line } from "../core/round_log.ts";
+import { stop_notice, stop_why } from "../core/stop_why.ts";
+import { save_round } from "./round_store.ts";
 import {
     contain_rect,
     FOCUS_POINT,
@@ -152,6 +155,8 @@ let operation = 0;
 let open_panel_task: Promise<void> | null = null;
 let offscreen_task: Promise<void> | null = null;
 const logs: LogEntry[] = [];
+// 지금 판의 원본 로그. 판이 끝나거나 멈추면 저장한다.
+let round_lines: string[] = [];
 let reading: ReadingReport | null = null;
 const reading_history: ReadingReport[] = [];
 
@@ -468,9 +473,26 @@ async function crop_image(name: string, ratio: Point): Promise<StoredImage> {
 function log(message: string): void {
     logs.push({ at: Date.now(), message });
 
+    if (hunt) {
+        round_lines.push(`${new Date().toISOString()} ${message}`);
+
+        if (round_lines.length > RAW_LINES) {
+            round_lines.splice(0, round_lines.length - RAW_LINES);
+        }
+    }
+
     if (logs.length > 300) {
         logs.splice(0, logs.length - 300);
     }
+}
+
+function end_round(at: number, turn: number, line: string): void {
+    const lines = round_lines;
+    round_lines = [];
+
+    void save_round(at, line, { at, turn, lines }).catch(() => {
+        logs.push({ at: Date.now(), message: "판별 로그를 저장하지 못했어요." });
+    });
 }
 
 function error_text(error: unknown): string {
@@ -536,12 +558,13 @@ function panel_state(): PanelState {
     };
 }
 
-function notify(message: string): void {
+function notify(message: string, title = "두두 PC 매니저", stay = false): void {
     void chrome.notifications.create({
         type: "basic",
         iconUrl: "icon.png",
-        title: "두두 PC 매니저",
-        message
+        title,
+        message,
+        requireInteraction: stay
     }).catch(() => {
         log("윈도우 알림을 보내지 못했습니다.");
     });
@@ -638,11 +661,15 @@ async function open_panel(): Promise<void> {
             return;
         }
 
+        // 크롬 창을 다 덮으면 게임 화면이 멈출 수 있어, 창이 넉넉할 때만 넓게 연다.
+        const browser = await chrome.windows.getLastFocused().catch(() => null);
+        const wide = (browser?.width ?? 0) >= 1240 && (browser?.height ?? 0) >= 700;
+
         const popup = await chrome.windows.create({
             url,
             type: "popup",
-            width: 440,
-            height: 850,
+            width: wide ? 1000 : 440,
+            height: wide ? 780 : 850,
             focused: true
         });
 
@@ -1233,12 +1260,20 @@ async function stop(
     const was_running = guard.state === "running";
     const active_hunt = hunt;
 
+    if (active_hunt) {
+        // 판별 로그의 마지막 줄에 멈춘 이유를 남긴다.
+        log(message);
+    }
+
     guard.stop();
     hunt = null;
     slot_scan?.stop();
     slot_scan = null;
 
     if (active_hunt) {
+        const at = Date.now();
+        end_round(at, hunt_turns, stop_line(at, version, hunt_turns, message, completed));
+        void chrome.storage.session.remove("hunting");
         active_hunt.stop();
         hunt_status = message;
     }
@@ -1271,10 +1306,19 @@ async function stop(
         return;
     }
 
-    log(message);
+    if (!active_hunt) {
+        log(message);
+    }
 
     if (alert) {
-        notify(message);
+        if (completed) {
+            notify(message, "턴사냥 완료");
+        } else if (was_running) {
+            // 놓치지 않게 사용자가 닫을 때까지 남긴다.
+            notify(stop_notice(message), `멈춤 · ${stop_why(message).title}`, true);
+        } else {
+            notify(message);
+        }
     }
 
     const old_session = session;
@@ -1901,6 +1945,9 @@ function start_hunt(raw: TurnSettings): void {
 
                 hunt_turns = turn;
 
+                const at = Date.now();
+                end_round(at, turn, turn_line(at, version, turn, report ?? null));
+
                 void license.turn().then((ok) => {
                     if (!ok) {
                         log("이번 턴의 인증 서버 확인에 실패했어요.");
@@ -1992,6 +2039,7 @@ function start_hunt(raw: TurnSettings): void {
     });
 
     hunt = runner;
+    round_lines = [];
     hunt_turns = 0;
     hunt_status = "첫 사냥 화면을 기다리고 있습니다.";
     halt = null;
@@ -1999,6 +2047,7 @@ function start_hunt(raw: TurnSettings): void {
 
     try {
         runner.start();
+        void chrome.storage.session.set({ hunting: true });
         log(`턴사냥 시작 · ${checked.settings.turns}바퀴`);
     } catch {
         hunt = null;
@@ -2714,8 +2763,19 @@ async function recover(): Promise<void> {
         last_result = stored.last_result as TestResult;
     }
 
-    const previous = await chrome.storage.session.get("debugger_tab");
+    const previous = await chrome.storage.session.get(["debugger_tab", "hunting"]);
     const id = previous.debugger_tab;
+
+    // 사냥 중에 크롬이 확장 프로그램을 껐다 켜면 아무 말 없이 멈춘 것처럼 보인다.
+    if (previous.hunting === true) {
+        await chrome.storage.session.remove("hunting");
+
+        const message = "크롬이 확장 프로그램을 다시 시작해서 사냥이 멈췄어요. 화면 연결을 다시 해 주세요.";
+
+        show_halt("auto", message);
+        log(message);
+        notify(stop_notice(message), `멈춤 · ${stop_why(message).title}`, true);
+    }
 
     if (typeof id === "number") {
         await disable_focus(id);
