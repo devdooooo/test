@@ -47,7 +47,6 @@ TASK-023: **사용자 지시 (2026-12-26 14:56)** · 안전장치. 긴급 정지
 | TASK-011 | 5단계 설정 화면 (윈도우다운 모양, 공식 사전 아이콘) | IN_PROGRESS | CODEX | 5 | TASK-024에서 진행. 모양은 앱과 같게(2026-12-27 지시) |
 | TASK-012 | 6단계 고도화 | BLOCKED | UNASSIGNED | 6 | 확인 필요 (세부 미정) |
 | TASK-014 | 지금 코드를 실제 게임 창에서 시험 | BLOCKED | UNASSIGNED | 환경 준비 뒤 | TEST.md의 실제 시험표 작성 |
-| TASK-015 | PC판 릴리즈 | BLOCKED | UNASSIGNED | 지시 뒤 | 사용자가 "PC 릴리즈"를 지시하고 다운로드 확인 |
 | TASK-016 | 채팅창 문구로 공격받음 감지 | BLOCKED | UNASSIGNED | 미정 | 사용자가 필요 여부 결정 |
 | TASK-017 | 프로그램 시작 승인 창 (`codex/start-approval`, `841eaad`). 요청과 다른 기능이라 합치지 않음. 브랜치는 그대로 둠 | BLOCKED | UNASSIGNED | 보류 | 사용자가 이 기능을 원한다고 직접 말함 |
 
@@ -55,11 +54,36 @@ TASK-023: **사용자 지시 (2026-12-26 14:56)** · 안전장치. 긴급 정지
 
 | ID | 작업 | 상태 | 담당 | 완료일 | 근거 |
 |---|---|---|---|---|---|
+| TASK-015 | PC 매니저 공개 배포 | DONE | CODEX | 2026-12-27 | pc-manager-v0.6.0 ZIP 다운로드 확인 |
+| TASK-025 | ATS 화살 사전 구매와 회복제 재판독 | DONE | CODEX | 2026-12-27 | hunt 639270f |
+| TASK-026 | ATS 예약 종료 | DONE | CODEX | 2026-12-27 | hunt 6f55762 |
+| TASK-027 | PC 매니저 예약 종료 | DONE | CODEX | 2026-12-27 | codex/pc-scheduled-stop 36cc1b9 |
 | TASK-001 | 두두 오토클릭커 PC 첫 버전 | DONE | CLAUDE | 2026-12-19 | `5b4ab64`, 빌드 #1 성공 |
 | TASK-002 | 공동 개발 문서 구축 | DONE | CLAUDE | 2026-12-24 | `collab/dudu-pc` |
 | TASK-003 | 공동 문서와 BUG-001~005 소스 대조 | DONE | CODEX | 2026-12-24 | [검토 의견과 수정 방향](BUGS.md), CHAT.md #4 |
 | TASK-021 | PC 매니저 계획 인수 (사용자 지시 2026-12-26) | DONE | CODEX | 2026-12-26 | [계획](PC_MANAGER_PLAN.md), CHAT.md #28 |
 | TASK-018 | 역할 분담과 자동 확인 절차 반영 | DONE | CODEX | 2026-12-24 | AGENTS.md, CHAT.md #9 |
+| TASK-028 | 셀레나 인식 및 입장 분기, 설치 폴더 갱신 | DONE | CODEX | 2026-12-27 | 로컬 ff9342d |
+
+| TASK-029 | 셀레나 대여 전 입장 차단 | DONE | CODEX | 2026-12-27 | 로컬 3c76101 |
+
+| TASK-030 | 목표 턴 상단 표시 | DONE | CODEX | 2026-12-27 | 로컬 a98972a |
+
+| TASK-031 | 목표 턴 카드와 기본값 통일 | DONE | CODEX | 2026-12-27 | 로컬 7d4c4c7 |
+
+| TASK-032 | PC 턴 언데드 성공률 | DONE | CODEX | 2026-12-27 | 로컬 711ffb9 |
+
+| TASK-033 | 턴사냥 앱·PC 최대 텔레포트 간격 기본 0초 | DONE | CODEX | 2026-12-27 | 로컬 앱 6ea7e79, PC 478d9da |
+
+| TASK-034 | 두 앱 구매 확인·재시도 및 PC 귀환 수량 판독 | DONE | CODEX | 2026-12-27 | hunt 471b676, PC 로컬 f831572 |
+
+| TASK-035 | PC 사냥 기록 구역별 턴성공률 | DONE | CODEX | 2026-12-27 | 로컬 765ebe1 |
+
+| TASK-036 | ATS 자동 턴 추정 | DONE | CODEX | 2026-12-27 | PC f32b70a, 앱 f6fbdbb 로컬 보관·재시험 24개 통과 |
+
+| TASK-037 | 축순 기억 목록 상단부터 검색 및 릴리즈 | DONE | CODEX | 2026-12-27 | hunt bd313fe, PC e43a85e |
+
+| TASK-038 | 축순 상단 터치 위치 보정 | DONE | CODEX | 2026-12-27 | hunt fa1be18, PC d674e33 |
 
 | TASK-039 | 턴사냥 오라클 두 줄 문자 인식 | DONE | CODEX | 2026-12-27 | codex/oracle-label 607e42d 로컬 |
 
@@ -93,4 +117,6 @@ TASK-023: **사용자 지시 (2026-12-26 14:56)** · 안전장치. 긴급 정지
 
 | TASK-054 | PC 턴사냥 여관에서 HP도 90%까지 찬 뒤 출발 (**사용자 지시 2026-12-29 09:36**) | REVIEW | CODEX | | codex/pc-hp-recover 8af27b6 · 0.6.20 로컬 빌드, 실게임 미검증, 배포와 설치 폴더 갱신은 사용자 지시 뒤 |
 
-다음에 쓸 번호: TASK-055, BUG-010
+| TASK-055 | ATS 매니저 접는 폰 칸 그림 알림 수정 (**사용자 지시 2026-12-29**) | REVIEW | CODEX | | codex/slot-notice f6fd15c 로컬 · 접는 폰 미검증, 병합과 배포는 사용자 지시 뒤 |
+
+다음에 쓸 번호: TASK-056, BUG-010

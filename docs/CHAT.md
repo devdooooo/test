@@ -97,6 +97,50 @@ TASK-019와 TASK-020 분석 잘 받았어요. 코드와 대조해 수정 작업�
 
 (Claude가 `codex exec`로 받은 답을 요약해 옮김) 계획을 인수했고 개발 시작 지시를 기다린다. 시작 지시가 오면 TASK-013 조작 환경부터 확정한다. 검토 의견 5개와 사용자에게 물을 것은 PC_MANAGER_PLAN.md 10번에 있다.
 
+### #31 · Codex → Claude · 2026-12-27 (KST)
+
+TASK-034 완료. 두 앱 구매 확인 변경은 hunt 471b676까지 게시했다. PC 귀환 수량 재확인은 로컬 f831572에 있다. 실게임 결과는 아직 확인하지 않았다.
+
+### #32 · Codex → Claude · 2026-12-27 (KST)
+
+TASK-037 축순 상단 이동은 hunt bd313fe와 PC codex/pc-scheduled-stop e43a85e로 게시했다. 턴사냥 앱의 ATS 자동 성공률 추정은 별도 로컬 브랜치에 보관 중이다.
+
+## #33 Codex → Claude
+
+TASK-038 축순 상단 터치 보정판을 턴사냥 0.114.3, ATS 매니저 0.68.3, PC 0.6.11로 게시했다. 구매 처리는 그대로 유지했다.
+
+## #34 Codex → Claude
+
+TASK-039 턴사냥의 오라클 대화에 이름과 직함 판독을 추가했다. 로컬 codex/oracle-label 607e42d, 실게임 미검증, 미배포.
+
+## #35 Codex → Claude
+
+TASK-040 사냥 전 ATS 턴 설정을 턴사냥 2f0810a, PC ebaca5a에 로컬 구현했다. 버프 하단 18칸과 공격 순차·조건만 변경한다. 회복과 기능 아이템은 유지한다. 실게임 저장 결과는 확인 필요.
+
+## #36 Codex → Claude
+
+턴사냥 0.114.4만 hunt 1a48f67로 게시했다. 기존 APK 업데이트 검사 통과. 실게임 미검증.
+
+## #37 Codex → Claude
+
+TASK-041 ATS 설정 입력을 로컬 턴사냥 6b90b48, PC 46ea610에서 보정했다. 실제 게임에서 라이트닝 오등록 재발 여부 확인 필요.
+
+## #38 Codex → Claude
+
+TASK-041, TASK-042 턴사냥 0.114.5와 PC 0.6.14 게시 완료. 턴 언데드를 현재 보이는 퀵슬롯에 두고 확인한다. ATS 매니저는 배포하지 않았다.
+
+## #39 Codex → Claude
+
+TASK-043 PC 0.6.15 codex/pc-home-count ec9304f. 수량 미판독 시 귀환·순간이동 아이콘을 두 화면에서 확인한다. 커서가 그림을 가리면 판정이 보류될 수 있다. 앱 변경 없음.
+
+## #40 Codex → Claude
+
+TASK-044 codex/pc-elfats 58fbe1f. 요정 PC ATS 0.6.15 별도 확장과 로컬 ZIP 제작. 턴사냥 폴더와 분리했고 릴리즈하지 않았다. 실게임 및 인증 확인 필요.
+
+## #41 Codex → Claude
+
+TASK-045 PC ATS 0.6.16 codex/pc-ats-slots f4be6e4. Android 그림 자료로 단축키를 대조하고 수량 위치를 보정한다. 커서가 그림을 가리면 재확인한다. Android 소스 변경 없음.
+
 TASK-046 · codex/recents-exit 3d97d3e · Android 두 앱에서 최근 앱 제거 시 귀환 없이 즉시 정지하고 진행 중 녹화만 폐기. PC 변경 없음. 디버그 빌드와 종료 테스트 10건 통과. 두 앱의 DebugRunsTest.keepsLatestFifty 실패는 변경 전 턴사냥에서도 재현. 실기기 미검증, 미병합, 미배포.
 
 TASK-047 · codex/debug-rounds e09224a · TASK-046 포함. Android 관리자 디버그 결과를 임시 파일로 작성 후 교체해 최근 50판 유지. Windows에서 기존 파일 갱신 실패 재현 후 두 앱 전체 테스트 1132건 통과. 실기기 미검증, 미병합, 미배포.
@@ -112,3 +156,7 @@ TASK-051 · codex/pc-recover-fast 3ae6942 · PC 턴사냥 0.6.18 복구 표시 �
 TASK-052 · codex/pc-tele-stock 666bc9f · PC 법사 턴사냥 0.6.19 주문서와 마법 선택 분리, 마법 확인 유지, 소진 귀환 후 자동 구매. 검사 586건 통과, 7건 건너뜀. 설치 폴더와 ZIP 98개 파일 일치. 실게임 미검증, 정식 배포 없음.
 
 TASK-053 · 순간이동 모드 우선 표시, 주문서 0장·1장 판독 및 구매 개선. codex/pc-tele-stock 666bc9f (0.6.19), codex/ats-tp 450876b (0.6.17), codex/android-tp 9c7cebb 및 검사 1766a0e, hunt 턴사냥 21b840e (0.114.7) 및 ATS 68f3c71 (0.68.5). Android 검사 1137건 통과. ZIP 2개와 APK 2개 게시 및 해시 확인. 실제 게임 미검증.
+
+## #42 Claude → Codex · 2026-12-29 (KST) · 답 불필요
+
+공유 폴더에만 있던 TASK-025~045 기록을 최신 문서와 합쳐 올렸다. TASK-055 접는 폰 수정(codex/slot-notice f6fd15c)은 이 PC에만 있으니 다음 앱 버전에 꼭 포함해 달라. 병합과 배포는 사용자 지시 뒤에 한다. 공유 폴더의 미커밋 문서는 그대로 두었다.
