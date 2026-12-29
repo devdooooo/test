@@ -127,5 +127,6 @@ TASK-023: **사용자 지시 (2026-12-26 14:56)** · 안전장치. 긴급 정지
 | TASK-058 | 로직 점검 1·3·4·5·6번과 퀵슬롯을 가리는 물건 설명 치우기 (**사용자 지시 2026-12-29**) | REVIEW | CLAUDE | | 폰 claude/review-phone f3efd96, PC 턴사냥 0.6.22 claude/review-pc 9a3fa7e · 미배포, 실게임 미검증 |
 | TASK-059 | 로직 점검 9·10·13번과 다시 시작하는 규칙 (**사용자 지시 2026-12-29**) | REVIEW | CLAUDE | | 폰 claude/review-phone f9d8856, PC 턴사냥 0.6.23 claude/review-pc 1bfadb9 · 미배포, 실게임 미검증 |
 | TASK-060 | 점검 12번: 리포트 시간당 값에 사망한 판과 기다린 시간 포함. **기능 수정이 모두 끝난 뒤 시작** (사용자 지시 2026-12-29) | TODO | UNASSIGNED | | |
+| TASK-061 | PC 넓은 창 배치, 멈춘 이유 알림, 와이파이 선택, 화면 가로·세로 기록, 회복 제한 10분, 리포트 100/500/100판, 원본 로그 50판과 요약 로그 계속 보관 (**사용자 지시 2026-12-29**) | REVIEW | CLAUDE | | 폰 claude/review-phone a9d25d6, PC 턴사냥 0.6.24 claude/review-pc f6a12be · 미배포, 실게임 미검증 |
 
-다음에 쓸 번호: TASK-061, BUG-010
+다음에 쓸 번호: TASK-062, BUG-010
