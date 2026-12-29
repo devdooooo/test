@@ -40,6 +40,10 @@ class BuyTest {
             }
         }
         val stuck get() = "축순" in emptyAfterBuy
+        /** 비우스 대화가 안 열려 못 사는 경우. 멈춘 이유 또는 null */
+        fun bius(have: Int): Stop? = runBlocking {
+            try { buyAllAtBius(listOf(BiusItem(100, Goods.RET, have, 100 - have, 1, 12))); null } catch (e: Stop) { e }
+        }
     }
     private fun shop(bag: Int?, vararg r: Int) = Shop(Robolectric.buildService(App.service).create().get(), bag, r.toList())
 
@@ -57,7 +61,13 @@ class BuyTest {
         shop(19, -2).let { assertEquals(true, it.go(19, 100)); assertEquals(listOf(81), it.asked) }
         shop(null, -2).let { assertEquals(true, it.go(19, 100)); assertEquals(1, it.asked.size) }
         shop(null, 81).let { assertEquals(true, it.go(19, 100)); assertEquals(1, it.asked.size) }
-        // 사고 나서도 칸이 비어 있으면 더 안 사고 기억해 둠
-        shop(0, 0).let { it.go(0, 100); assertEquals(1, it.asked.size); assertEquals(true, it.stuck) }
+        // 0개에서 샀는데도 칸이 비어 있으면 더 안 사고 실패로 알림 → 부른 쪽이 멈춤 (Doo 12/29)
+        shop(0, 0).let { assertEquals(false, it.go(0, 100)); assertEquals(1, it.asked.size); assertEquals(true, it.stuck) }
+    }
+
+    /** 0개인데 못 사면 멈추고, 남은 게 있으면 이번 구매만 건너뜀 (Doo 12/29) */
+    @Test fun biusFailureStopsOnlyFromZero() {
+        shop(0).bius(0).let { assertEquals(true, it?.fatal); assertEquals(true, it?.msg?.contains("0개인데 사지 못해")) }
+        assertEquals(null, shop(5).bius(5))
     }
 }

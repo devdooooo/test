@@ -2144,6 +2144,11 @@ abstract class HunterBase(protected val svc: TapService) {
                 return true
             }
             val cur = countAfterBuy(label, have, read)
+            // 0개에서 샀는데 그대로 빈 칸 → 못 산 것 (부른 쪽이 알리고 멈춤, Doo 12/29)
+            if (have == 0 && ((cur == null && label in emptyAfterBuy) || cur == 0)) {
+                mark(Func.BUY, false, "$label · 산 뒤에도 0개")
+                return false
+            }
             if (cur == null) {
                 mark(Func.BUY, null, "$label · 개수 확인 못 함")
                 return true
@@ -2299,6 +2304,8 @@ abstract class HunterBase(protected val svc: TapService) {
                 mark(Func.BUY, null, "${it.goods.label} · 개수 확인 못 함")
             }
         }
+        // 하나도 없는데 못 샀으면 없는 채로 사냥하지 않음 (Doo 12/29)
+        failedItems.firstOrNull { i -> !i.pressed && i.have == 0 && i.keep != null && i.slot != null }?.let { stillEmpty(it.goods.label, false) }
         val check = list.filter { i -> i.pressed && i.keep != null && i.slot != null }
         if (check.isEmpty()) return
         pause(check.maxOf { i -> slotWait(i.have) })
@@ -2310,6 +2317,7 @@ abstract class HunterBase(protected val svc: TapService) {
         check.filter { i -> notYet(i.have, got.getValue(i)) }.let { l -> if (l.isNotEmpty()) { pause(1500); readAll(l) } }
         for (it in check) {
             val cur = afterBuy(it.goods.label, got.getValue(it))
+            if (it.have == 0 && (got.getValue(it).empty || cur == 0)) stillEmpty(it.goods.label, true)
             val failed = failedItems.any { item -> item === it }
             if (failed && cur != null && it.have != null && cur > it.have) {
                 recordBiusSuccess(it.goods.label)
@@ -2343,6 +2351,13 @@ abstract class HunterBase(protected val svc: TapService) {
                 )
             }
         }
+    }
+
+    /** 0개에서 사도 개수가 늘지 않음 → 알리고 멈춤 */
+    protected suspend fun stillEmpty(name: String, paid: Boolean): Nothing {
+        closeWindows()
+        throw Stop(if (paid) "$name · 샀는데 개수가 늘지 않아 마을에서 멈췄어요. 아데나와 키설정 칸을 확인해 주세요"
+            else "$name · 0개인데 사지 못해 마을에서 멈췄어요. 아데나를 확인해 주세요", fatal = true)
     }
 
     /** 마지막으로 개수를 못 맞췄을 때의 구매 목록 */

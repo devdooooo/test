@@ -103,12 +103,11 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         return homeTap(choice)
     }
 
-    /** 30초 동안 계속 오류 → ATS 끄고 말하는 두루마리로 말하는 섬 여관 → 매크로 종료 */
+    /** 30초 동안 계속 오류 → 말하는 두루마리로 말하는 섬 여관 → 매크로 종료 */
     private suspend fun safeExit(msg: String) {
         DLog.i("⛔ 30초 동안 오류가 계속됨 → 말하는 두루마리 › 여관 › 종료"); DLog.shot("safe_exit", force = true)
         val moved = runCatching { goingHome {
             setStatus("30초 동안 오류 → 말하는 섬 여관으로 이동")
-            if (CaptureService.reading?.ats == true) { press(Spot.ATS, 0); waitFor(4000) { !it.ats } }
             val from = placeNow()
             val inn = openTalk("TALK_INN", required = false)
             if (inn == null) false
@@ -670,6 +669,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 phase = Phase.REST
             }
         }
+        if (trouble == null && phase == Phase.HUNT && fieldRestock()) phase = Phase.REST
         while (true) {
             debugRoundStart()
             if (p.debugNow) check.off(Func.SOUL)
@@ -776,7 +776,6 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                         val w = withBarHidden { withContext(Dispatchers.Default) { Vision.readWeight() } }
                         DLog.i("  무게 ${w ?: "?"}% (${Vision.last["WEIGHT"]})")
                         if (w != null && w >= 50) {
-                            if (read().ats) { setStatus("ATS 끄기"); press(Spot.ATS, 0); waitFor(4000) { !it.ats } }
                             sellNalppa(); sold = true
                         }
                     }
@@ -1134,6 +1133,33 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             }
         }
         if (scrollNeed > 0) buyScrollsOrStop(scroll?.exact, scrollNeed, must = scroll?.empty == true)
+    }
+
+    /**
+     * 사냥터에서 시작했는데 귀환 주문서가 0개 → 말하는 두루마리로 오렌 비우스에서 사고 여관부터 (Doo 12/29).
+     * 자동 구매나 말하는 두루마리를 안 쓰거나, HP가 낮으면 false (평소처럼 사냥 관리가 처리)
+     */
+    private suspend fun fieldRestock(): Boolean {
+        val pr = p
+        val slot = pr.key(Spot.BER).slot ?: pr.key(Spot.RETURN).slot ?: return false
+        if (!pr.retOn || pr.retMin <= 0 || pr.key(Spot.TALK_SCROLL) == Key.NONE) return false
+        if (read().hp <= pr.hpReturn) return false
+        repeat(2) { if (!readSlotAgain(slot, "귀환").empty) return false }
+        DLog.i("  사냥터에서 시작 · 귀환 주문서 0개 → 오렌에서 구매")
+        if (!goingHome { openBius("귀환 주문서 구매") }) {
+            closeWindows()
+            goBack(urgent = true)
+            throw Stop("귀환 주문서가 없는데 오렌에서 사지 못해 여관으로 피하고 멈췄어요. 말하는 두루마리를 확인해 주세요", fatal = true)
+        }
+        nearBius = true
+        try {
+            val goods = if (pr.retClan) Goods.CRET else Goods.RET
+            goingHome { buyAllAtBius(listOf(BiusItem(pr.retKeep, goods, 0, pr.retKeep.coerceAtMost(BIUS_MAX), pr.slotTab, slot))) }
+        } finally { nearBius = false }
+        closeWindows()
+        goBack(fromTown = true)
+        startRecover()
+        return true
     }
 
     /** 말하는 두루마리 › [오렌] 텔레포터 → 잡화상 비우스 대화창이 열리면 true. [nearBius]면 이동은 건너뜀 (날빠 판매·주문서 구매 같이 씀) */
@@ -2080,7 +2106,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
 
     private suspend fun goInnByScrollBody() {
         // 사냥터에서도 말하는 두루마리로 바로 (귀환 주문서 안 씀)
-        if (read().ats) { press(Spot.ATS, 0); waitFor(4000) { !it.ats } }
+        // ATS는 두루마리로 이동하면 저절로 꺼짐 (Doo 12/29)
         setStatus("여관열쇠 없음 → 말하는 두루마리 → 말하는 섬 여관")
         val from = placeNow()
         val inn = openTalk("TALK_INN") ?: throw Stop("말하는 두루마리 목록에서 '말하는 섬 › 여관'을 못 찾았어요")

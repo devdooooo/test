@@ -145,13 +145,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         return pressBer("노멀존 3초")
     }
 
-    /** 30초 동안 계속 오류 → ATS 끄고 말하는 두루마리로 말하는 섬 여관 → 매크로 종료 */
+    /** 30초 동안 계속 오류 → 말하는 두루마리로 말하는 섬 여관 → 매크로 종료 */
     private suspend fun safeExit(msg: String) {
         DLog.i("⛔ 30초 동안 오류가 계속됨 → 말하는 두루마리 › 여관 › 종료"); DLog.shot("safe_exit", force = true)
         EventLog.add(svc, EventLog.Kind.FAIL, "30초 동안 오류 → 말하는 섬 여관으로 피신 후 종료 ($msg)")
         val moved = runCatching { goingHome {
             setStatus("30초 동안 오류 → 말하는 섬 여관으로 이동")
-            if (CaptureService.reading?.ats == true) { press(Spot.ATS, 300); waitFor(3000) { !it.ats } }
             val from = placeNow()
             if (!openTalk("TALK_INN")) false
             else if (!click(Spot.TALK_INN, 1500, 300, fallback = false)) false
@@ -417,13 +416,11 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         return if (ok) "귀환 후 마을 도착 확인" else null
     }
 
-    /** ATS 끄기 → 말하는 두루마리 › [오렌]. 한 번만 해 보고 안 되면 false */
+    /** 말하는 두루마리 › [오렌] (ATS는 이동하면 저절로 꺼짐). 한 번만 해 보고 안 되면 false */
     private suspend fun orenForStop(why: String): Boolean = try {
         goingHome {
             setStatus("$why · 말하는 두루마리 → 오렌")
             if (invOpen) closeInv()
-            press(Spot.ATS, 300)
-            waitFor(3000) { !it.ats }
             val from = placeNow()
             val moved = openTalk("TALK_TOWN") && click(Spot.TALK_TOWN, 1500, 300, fallback = false) &&
                 arriveTown(Place.OREN, from)
@@ -1016,6 +1013,13 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 phase = Phase.REST
             }
         }
+        // 귀환 주문서 없이 사냥터에서 시작 → 오렌부터 가서 마을 준비에서 삼 (Doo 12/29)
+        if (trouble == null && phase == Phase.HUNT && noReturnScroll()) {
+            resumeHunt = false
+            EventLog.add(svc, EventLog.Kind.INFO, "시작: 사냥터인데 귀환 주문서 0개 → 오렌에서 구매")
+            goTown()
+            phase = Phase.REST
+        }
         while (true) {
             phase = when (phase) {
                 Phase.REST -> {
@@ -1402,6 +1406,16 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             (if (earth) "어스 받음" else "어스 못 봄") + (if (kicked) " · 강퇴됨 → 출발" else " · ${pr.partyWaitSec}초 동안 강퇴 안 됨 → 그냥 출발"))
     }
 
+    /** 귀환 주문서 자동 구매를 쓰는데 두 번 읽어도 0개. HP가 낮으면 평소 위험 귀환이 먼저라 false */
+    private suspend fun noReturnScroll(): Boolean {
+        val pr = p
+        if (!pr.townOn || !pr.buyOn(Stock.RET) || pr.townBuyLess(Stock.RET) <= 0) return false
+        if (read().hp <= pr.hpReturn) return false
+        val none = readStock(Stock.RET).empty && readStock(Stock.RET).empty
+        openTab(1)
+        return none
+    }
+
     /** 방금 두루마리로 오렌 텔레포터에 도착했는지 (비우스 좌표가 맞는 자리) */
     private var atOren = false
 
@@ -1427,7 +1441,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     private suspend fun goTownBody(urgent: Boolean) {
         atOren = false
         if (urgent) homeFirst()
-        if (read().ats) { setStatus("ATS 끄기"); press(Spot.ATS, 300); waitFor(3000) { !it.ats } }
+        // ATS는 두루마리로 이동하면 저절로 꺼짐 (Doo 12/29)
         repeat(3) { n ->
             setStatus("말하는 두루마리 → 화살 사는 마을 (${n + 1}/3)")
             // 목록에 마을 줄이 보일 때까지(최대 3번) → 이미지로 누름. 이미지를 못 찾으면 마커 위치(예전과 같음)
@@ -2779,15 +2793,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 }
                 return
             }
-            if (h.known && !h.empty) {
-                setBlockedAfterBuy(label, false)
-            } else if (h.empty && blockedAfterBuy(label)) {
-                needs[st] = 0
-                val msg = emptySlotText(label)
-                noteFail(msg)
-                Notice.show(svc, msg, long = true)
-                return
-            }
+            // 지난 실행에서 사도 빈 칸이었어도 다시 한 번 삼. 또 안 늘면 알리고 멈춤 (Doo 12/29)
+            if (h.known) setBlockedAfterBuy(label, false)
             // 못 읽은 걸 0개로 보지 않음 (Doo 12/23). 진짜 0개면 칸이 비어 있어서 구분됨
             if (n == null) {
                 unsure += st
@@ -3263,11 +3270,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 arrowKnown?.let { left = keep - it }
                 break
             }
-            if (buys == 0 && !unsure) break
+            if (buys == 0 && !unsure) { if (have.empty) stillEmpty("화살", false); break }
             // 산 뒤 지금 개수를 다시 읽음. 못 읽으면 더 사지 않음 (두 번 사지 않게)
             checked = true
             val cur = countAfterBuy("화살", have.exact) { readStock(Stock.ARROW) }
             arrowKnown = cur
+            if (have.empty && (cur == 0 || "화살" in emptyAfterBuy)) stillEmpty("화살", true)
             if (cur == null) { left = 0; break }
             left = keep - cur
             if (unsure && cur <= have.hi + boughtUnits * per) break
