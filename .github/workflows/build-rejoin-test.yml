@@ -6,7 +6,7 @@ on:
     branches: [claude/rejoin-test]
 
 permissions:
-  contents: write   # 시험 APK 를 rejoin-test-apk 브랜치에 올림
+  contents: write   # 시험 APK 를 rejoin-test-apk2 브랜치에 올림
 
 jobs:
   build:
@@ -42,12 +42,12 @@ jobs:
           python3 tools/check_update.py released/TurnHunt.apk TurnHunt.apk | tee check.txt || true
           ls -l released/TurnHunt.apk TurnHunt.apk
           ! grep "^✗" check.txt | grep -v "빌드 번호"
-      - name: Put APK on rejoin-test-apk branch
+      - name: Put APK on rejoin-test-apk2 branch
         run: |
           mkdir out && cp TurnHunt.apk out/TurnHunt-test.apk && cd out
           sha256sum TurnHunt-test.apk > sha256.txt
-          git init -q -b rejoin-test-apk
+          git init -q -b rejoin-test-apk2
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add . && git commit -qm "시험 APK ${{ github.sha }}"
-          git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" rejoin-test-apk
+          git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" rejoin-test-apk2
