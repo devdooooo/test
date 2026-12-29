@@ -484,6 +484,12 @@ function install_game(templates, token, size) {
                 mark("hp_low");
                 break;
 
+            case "hp_only":
+                state.hp = 10;
+                state.mp = 100;
+                mark("hp_only_low");
+                break;
+
             case "death":
                 state.hp = 0;
                 state.ats = false;
@@ -537,6 +543,19 @@ function install_game(templates, token, size) {
 
             fill(x - 14, y - 19, 29, 25, "#957744");
             fill(x - 8, y - 15, 14, 16, "#dbc78c");
+
+            // 마법은 수량 대신 아이콘으로 확인하므로 travel_icon.ts의 밝기 특징대로 그린다.
+            if (i === 6 && state.slot === 2 && state.mode === "spell") {
+                const spell = "43221223222243223555432242236bec99523237efd35fe3325dfe318ffc339ff71217fb34dfe122215246ff91222275385d31222211431712222222";
+
+                for (let j = 0; j < spell.length; j++) {
+                    const light = parseInt(spell[j], 16) * 17;
+                    fill(1284 + j % 12 * 5, 948 + Math.floor(j / 12) * 5, 5, 5,
+                        `rgb(${light}, ${light}, ${light})`);
+                }
+
+                continue;
+            }
 
             let value = null;
 
@@ -996,7 +1015,8 @@ function install_game(templates, token, size) {
             paste("pc_only", 253, 1021);
         }
 
-        if (state.potion_mode) {
+        // 버프 줄이 기억 목록의 스크롤바를 덮지 않게 한다.
+        if (state.potion_mode && state.stage !== "book") {
             draw_potion();
         }
 
@@ -1041,6 +1061,8 @@ function install_game(templates, token, size) {
             zone: state.zone,
             stage: state.stage,
             tab: state.slot,
+            hp: state.hp,
+            mp: state.mp,
             ...extra
         };
 
@@ -1050,6 +1072,43 @@ function install_game(templates, token, size) {
 
     function return_inn() {
         state.ats = false;
+
+        // 비상 귀환 후 MP는 그대로 두고 HP만 약 5초 동안 회복한다.
+        if (state.mode === "hp_only" && state.trigger_at > 0) {
+            state.hp = 10;
+            state.mp = 100;
+            state.hp_ready_at = 0;
+            change("inn", "SAFE");
+
+            const current = state;
+            const arrived_at = Date.now();
+
+            const timer = setInterval(() => {
+                if (state !== current || state.stage !== "inn") {
+                    clearInterval(timer);
+                    return;
+                }
+
+                const elapsed = Date.now() - arrived_at;
+                state.hp = Math.min(100, 10 + Math.floor(elapsed * 90 / 5000));
+
+                if (state.hp >= 90 && !state.hp_ready_at) {
+                    state.hp_ready_at = Date.now();
+                    mark("hp_ready");
+                }
+
+                if (state.hp >= 100) {
+                    clearInterval(timer);
+                    state.recovered_at = Date.now();
+                    mark("hp_recovered");
+                }
+
+                draw();
+            }, 100);
+
+            return;
+        }
+
         state.mp = 20;
         state.hp = 100;
 

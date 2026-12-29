@@ -1460,6 +1460,330 @@ test("마을 안 전투존이면 귀환을 한 번 더 누른다", async () => {
     assert.equal(game.r.town_combat, false);
 });
 
+test("HP 10%와 MP 100%이면 물약과 메디테이션 없이 HP 90%까지 기다린다", async () => {
+    const game = new FakeGame();
+    game.r.hp = 10;
+    game.r.mp = 100;
+    let ready_at = -1;
+    let potion_reads = 0;
+
+    Object.defineProperty(game, "blue_potion", {
+        value: async () => {
+            potion_reads++;
+            return "OFF";
+        }
+    });
+
+    const cycle = game.cycle({
+        potion_on: true,
+        potion: "F5",
+        potion_tab: "F3",
+        mp_full: 100
+    });
+
+    game.on_tick = (g) => {
+        if (g.count("F6") > 0) {
+            return;
+        }
+
+        if (g.clock.now() >= 10_000) {
+            if (ready_at < 0) {
+                ready_at = g.clock.now();
+            }
+
+            g.r.hp = 90;
+        } else if (g.clock.now() >= 5000) {
+            g.r.hp = 89;
+        }
+    };
+
+    game.on_input = (g, name) => {
+        if (name === "F6") {
+            assert.equal(g.r.hp, 90);
+            assert.ok(ready_at >= 0);
+            assert.ok(g.clock.now() - ready_at >= 1000);
+            cycle.stop();
+        }
+    };
+
+    const result = await cycle.run();
+
+    assert.match(result.message, /정지/);
+    assert.equal(game.count("F6"), 1);
+    assert.equal(game.count("F7"), 0);
+    assert.equal(game.count("F5"), 0);
+    assert.equal(game.count("F9"), 0);
+    assert.equal(potion_reads, 0);
+    assert.ok(game.reports.some((line) => line.includes("HP 회복 10% / 90%")));
+    assert.ok(game.reports.some((line) => line.includes("HP 회복 89% / 90%")));
+});
+
+test("포탈 입장에 실패하고 HP가 낮으면 여관에서 회복한 뒤 다시 출발한다", async () => {
+    const game = new FakeGame();
+    game.portal_available = false;
+    let hurt = false;
+    let safe_at = -1;
+    const cycle = game.cycle();
+
+    game.on_tick = (g) => {
+        if (hurt && g.r.zone === "SAFE") {
+            if (safe_at < 0) {
+                safe_at = g.clock.now();
+            }
+
+            // 가짜 여관은 도착하면 HP를 채우므로 15초 동안 낮게 둔다.
+            g.r.hp = g.clock.now() - safe_at >= 15_000 ? 95 : 60;
+        }
+    };
+
+    game.on_input = (g, name) => {
+        // 귀환 주문서를 쓴 뒤에 맞은 것으로 둔다. 그 전에 맞으면 이동 중 피격으로 처리된다.
+        if (name === "F12" && !hurt) {
+            hurt = true;
+        }
+
+        if (name === "F6" && hurt) {
+            assert.equal(g.r.hp, 95);
+            cycle.stop();
+        }
+    };
+
+    const result = await cycle.run();
+
+    assert.match(result.message, /정지/);
+    assert.equal(hurt, true);
+    assert.equal(game.count("F6"), 2);
+    assert.ok(game.reports.some((line) => line.includes("HP 회복 60% / 90%")));
+});
+
+test("HP 89%에서 회복 제한 시간이 지나면 출발하지 않는다", async () => {
+    const game = new FakeGame();
+    game.r.hp = 89;
+    game.r.mp = 100;
+
+    const result = await game.cycle({ rest_max_min: 1 }).run();
+
+    assert.equal(result.ok, false);
+    assert.equal(result.message, "HP가 1분 안에 90%까지 차지 않았어요");
+    assert.ok(game.clock.now() >= 60_000);
+    assert.equal(game.count("F6"), 0);
+    assert.equal(game.count("F7"), 0);
+    assert.equal(game.count("F9"), 0);
+});
+
+test("HP와 MP가 모두 낮으면 둘 다 회복한 뒤 출발한다", async () => {
+    for (const hp_first of [true, false]) {
+        const game = new FakeGame();
+        game.r.hp = 10;
+        game.r.mp = 20;
+        game.recover = false;
+        const cycle = game.cycle({ mp_full: 100 });
+
+        game.on_tick = (g) => {
+            if (g.clock.now() >= (hp_first ? 5000 : 10_000)) {
+                g.r.hp = 90;
+            }
+
+            if (g.clock.now() >= (hp_first ? 10_000 : 5000)) {
+                g.r.mp = 100;
+            }
+        };
+
+        game.on_input = (g, name) => {
+            if (name === "F6") {
+                assert.equal(g.r.hp, 90);
+                assert.equal(g.r.mp, 100);
+                assert.ok(g.clock.now() >= 10_000);
+                cycle.stop();
+            }
+        };
+
+        const result = await cycle.run();
+
+        assert.match(result.message, /정지/);
+        assert.equal(game.count("F6"), 1);
+        assert.equal(game.count("F7"), 1);
+        assert.equal(game.equipment, 1);
+    }
+});
+
+test("HP만 기다리다가 MP가 떨어지면 MP 회복을 시작한다", async () => {
+    const game = new FakeGame();
+    game.r.hp = 10;
+    let dropped = false;
+    const cycle = game.cycle({ mp_full: 100 });
+
+    game.on_tick = (g) => {
+        if (!dropped && g.clock.now() >= 6000) {
+            dropped = true;
+            g.r.mp = 20;
+        }
+
+        if (g.clock.now() >= 12_000) {
+            g.r.hp = 90;
+        }
+    };
+
+    game.on_input = (g, name) => {
+        if (name === "F7") {
+            assert.equal(dropped, true);
+            assert.equal(g.r.mp, 20);
+        }
+
+        if (name === "F6") {
+            assert.equal(g.r.hp, 90);
+            assert.equal(g.r.mp, 100);
+            cycle.stop();
+        }
+    };
+
+    const result = await cycle.run();
+
+    assert.match(result.message, /정지/);
+    assert.equal(game.count("F6"), 1);
+    assert.equal(game.count("F7"), 1);
+    assert.equal(game.count("F9"), 2);
+});
+
+test("MP가 목표보다 4% 낮게 멈춰도 HP를 기다리는 동안 재시전하지 않는다", async () => {
+    const game = new FakeGame();
+    game.r.hp = 40;
+    game.r.mp = 20;
+    game.recover = false;
+    const cycle = game.cycle({ mp_full: 100, rest_max_min: 2 });
+
+    game.on_tick = (g) => {
+        if (g.count("F7") > 0) {
+            g.r.mp = 96;
+        }
+
+        if (g.clock.now() >= 105_000) {
+            g.r.hp = 90;
+        }
+    };
+
+    game.on_input = (g, name) => {
+        if (name === "F6") {
+            assert.equal(g.r.hp, 90);
+            assert.equal(g.r.mp, 96);
+            cycle.stop();
+        }
+    };
+
+    const result = await cycle.run();
+
+    assert.match(result.message, /정지/);
+    assert.equal(game.count("F6"), 1);
+    assert.equal(game.count("F7"), 1);
+    assert.ok(game.reports.some((line) => line.includes("HP 회복 40% / 90%")));
+});
+
+test("마지막 턴은 HP 10%여도 MP 회복과 세트 복귀 뒤 끝낸다", async () => {
+    const game = new FakeGame();
+
+    game.on_tick = (g) => {
+        if (g.count("F10") > 0 && g.r.zone === "SAFE") {
+            g.r.hp = 10;
+        }
+    };
+
+    const result = await game.cycle({ turns: 1, rest_max_min: 1 }).run();
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.turns, 1);
+    assert.equal(game.r.hp, 10);
+    assert.equal(game.r.mp, 100);
+    assert.equal(game.equipment, 1);
+    assert.equal(game.count("F6"), 1);
+    assert.equal(game.count("F7"), 1);
+    assert.ok(game.clock.now() < 60_000);
+});
+
+test("회복 중 HP를 계속 못 읽으면 출발하지 않는다", async () => {
+    const game = new FakeGame();
+    game.r.hp = 10;
+
+    game.on_tick = (g) => {
+        if (g.reports.some((line) => line.includes("HP 회복 10%"))) {
+            g.r.hp = null;
+        }
+    };
+
+    const result = await game.cycle({ rest_max_min: 1 }).run();
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /HP/);
+    assert.equal(game.count("F6"), 0);
+    assert.equal(game.count("F7"), 0);
+});
+
+test("HP 회복 중 정지하면 추가 입력 없이 멈춘다", async () => {
+    const game = new FakeGame();
+    game.r.hp = 10;
+    const cycle = game.cycle();
+    let stopped_count = -1;
+
+    game.on_tick = (g) => {
+        if (stopped_count < 0
+            && g.reports.some((line) => line.includes("HP 회복 10%"))) {
+            stopped_count = g.inputs.length;
+            cycle.stop();
+        }
+    };
+
+    const result = await cycle.run();
+
+    assert.match(result.message, /정지/);
+    assert.ok(stopped_count >= 0);
+    assert.equal(game.inputs.length, stopped_count);
+    assert.equal(game.count("F6"), 0);
+});
+
+test("HP 회복 중 제한 시간을 바꾸면 새 설정을 적용한다", async () => {
+    const game = new FakeGame();
+    game.r.hp = 40;
+    const cycle = game.cycle({ rest_max_min: 2 });
+    let updated = false;
+
+    game.on_tick = (g) => {
+        if (!updated && g.clock.now() >= 10_000) {
+            updated = true;
+            cycle.update({ rest_max_min: 1 });
+        }
+    };
+
+    const result = await cycle.run();
+
+    assert.equal(updated, true);
+    assert.equal(result.message, "HP가 1분 안에 90%까지 차지 않았어요");
+    assert.ok(game.clock.now() >= 60_000);
+    assert.ok(game.clock.now() < 70_000);
+    assert.equal(game.count("F6"), 0);
+});
+
+test("HP 회복 중 예약 종료 시각이 되면 출발하지 않는다", async () => {
+    const game = new FakeGame();
+    game.r.hp = 10;
+    const cycle = game.cycle();
+    let scheduled = false;
+    const stop_at = Date.now() - 1000;
+
+    game.on_tick = (g) => {
+        if (!scheduled && g.reports.some((line) => line.includes("HP 회복 10%"))) {
+            scheduled = true;
+            cycle.update({ stop_on: true, stop_at });
+        }
+    };
+
+    const result = await cycle.run();
+
+    assert.equal(scheduled, true);
+    assert.equal(result.scheduled_at, stop_at);
+    assert.match(result.message, /예약/);
+    assert.equal(game.count("F6"), 0);
+    assert.equal(game.count("F7"), 0);
+});
+
 // 폰과 같이 여관에 도착하면 한 턴으로 세고, 회복이 안 되면 멈춘다.
 test("MP가 끝까지 차지 않으면 다음 턴으로 가지 않고 멈춘다", async () => {
     const game = new FakeGame();
