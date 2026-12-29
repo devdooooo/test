@@ -1105,13 +1105,14 @@ class Hunter(svc: TapService) : HunterBase(svc) {
 
     /**
      * 출발 전 회복: 세이프티존 확인 → 소울·힐을 번갈아 HP·MP를 목표까지 → 마을 준비 (Doo 12/24, 순서는 [Refill]).
-     * 시간 안에 못 채우면 기록하고 그대로 진행. 그때 HP가 귀환 기준 이하면 출발하지 않고 멈춤
+     * 시간 안에 못 채우면 HP [DEPART_HP]%까지만 더 기다렸다가(모두 합쳐 최소 10분) 출발, 그래도 모자라면 멈춤.
+     * 옵션을 꺼도 HP [DEPART_HP]%는 기다림 (소울·힐은 안 씀)
      */
     private suspend fun refill() {
         val pr = p
         val checking = trouble != null
         val drain = pr.comboDrain
-        if (!drain && !checking && !pr.refillOn) return
+        if (!drain && !checking && !pr.refillOn) { waitDepartHp(10); return }
         val minutes = when {
             drain -> 10
             checking -> maxOf(pr.refillMin, 10)
@@ -1122,24 +1123,33 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             if (drain) throw Stop("만피·만엠을 채우지 못해 마을에서 멈췄어요 ($reason · HP ${r?.hp ?: "?"}% · MP ${r?.mp ?: "?"}%)", fatal = true)
             throw Stop("HP·MP가 회복되지 않았어요 (HP ${r?.hp ?: "?"}% · MP ${r?.mp ?: "?"}%)")
         }
-        val hpGoal = if (drain) 100 else pr.refillHp.coerceIn(0, 100)
+        val hpGoal = if (drain) 100 else pr.refillHp.coerceIn(DEPART_HP, 100)
         val mpGoal = if (drain) 99 else pr.refillMp.coerceIn(0, 100)
         if (!waitFor(3000) { it.zone == Zone.SAFE && it.hp > 0 }) {
             if (drain) failed("세이프티존을 확인하지 못했어요")
             EventLog.add(svc, EventLog.Kind.FAIL, "출발 전 회복 건너뜀 · 세이프티존을 확인하지 못함")
             if (checking) failed()
+            waitDepartHp(10)
             return
         }
         val soulOn = pr.uses(Spot.SOUL)
         val healSpot = if (pr.isOn(Spot.HEAL)) Spot.HEAL else Spot.GHEAL
         val healOn = pr.uses(healSpot)   // 소울이 켜져 있으면 힐 옵션이 꺼져 있어도 세트로 씀
-        val plan = if (drain) Refill(soulOn, healOn, hpGoal, mpGoal, finish = true)
+        var plan = if (drain) Refill(soulOn, healOn, hpGoal, mpGoal, finish = true)
             else Refill(soulOn, healOn, hpGoal, mpGoal)
         val t0 = now(); val end = t0 + minutes * 60_000L
+        val lastEnd = if (drain) end else maxOf(end, t0 + 10 * 60_000L)
+        var hpOnly = false
         val first = read()
         var last: Reading? = null; var fulls = 0; var out = 0; var souls = 0; var heals = 0; var seenAt = t0; var lastAt = 0L
         var why = "${minutes}분이 지남"
-        while (now() < end) {
+        while (now() < lastEnd) {
+            if (!hpOnly && now() >= end) {
+                // 정한 시간이 지남 → MP는 그만 기다리고 힐로 HP만 채움
+                hpOnly = true
+                fulls = 0
+                plan = Refill(false, healOn, DEPART_HP, 0)
+            }
             CaptureService.wantAt = realNow()
             val r = CaptureService.reading
             // 화면이 가만히 있으면 새 판독이 안 옴 → 1초 지나면 같은 판독도 씀
@@ -1158,13 +1168,14 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             // 한 번 흔들린 판독으로 출발하지 않게 두 번 이어서 확인
             if (plan.full(r.hp, r.mp)) {
                 if (++fulls >= 2) {
+                    if (hpOnly) break
                     if (souls + heals > 0) EventLog.add(svc, EventLog.Kind.MP, "출발 전 회복 끝 · HP ${first.hp}→${r.hp}% · MP ${first.mp}→${r.mp}% (${(now() - t0) / 1000}초, 소울 ${souls}번 · 힐 ${heals}번)")
                     return
                 }
                 pause(POLL); continue
             }
             fulls = 0
-            setStatus("마을 · 출발 전 회복 · HP ${r.hp}/$hpGoal% · MP ${r.mp}/$mpGoal%")
+            setStatus("마을 · 출발 전 회복 · HP ${r.hp}/${if (hpOnly) DEPART_HP else hpGoal}% · MP ${r.mp}/$mpGoal%")
             val act = plan.next(r.hp, r.mp)
             plan.gaveUp?.let { EventLog.add(svc, EventLog.Kind.FAIL, "출발 전 회복: ${if (it == Refill.Act.SOUL) "소울" else "힐"}을 ${Refill.MISS}번 눌러도 그대로 → 자연 회복을 기다림 (키·MP 확인)") }
             when (act) {
@@ -1177,7 +1188,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         EventLog.add(svc, EventLog.Kind.INFO, "출발 전 회복을 다 못 채움 ($why) · HP ${r?.hp}% · MP ${r?.mp}% (소울 ${souls}번 · 힐 ${heals}번)")
         if (drain) failed(why)
         if (checking && (r == null || !inTown(r) || !refillEnough(r.hp, r.mp, hpGoal, mpGoal))) failed()
-        if (r != null && r.hp in 1..pr.hpReturn) throw Stop("HP가 ${r.hp}%에서 더 회복되지 않아 출발하지 않고 마을에서 멈췄어요. 힐 키와 MP를 확인해 주세요", fatal = true)
+        if (r == null || r.hp < DEPART_HP) throw Stop("HP가 ${r?.hp ?: "?"}%라서 출발하지 않고 마을에서 멈췄어요 ($DEPART_HP% 이상이어야 출발). 힐 키와 MP를 확인해 주세요", fatal = true)
     }
 
     /** 디버프로 귀환함 → 디버프가 풀릴 때까지 마을에서 기다림 (풀리면 마을 준비부터) */

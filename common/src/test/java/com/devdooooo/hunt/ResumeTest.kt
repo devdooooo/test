@@ -126,6 +126,22 @@ class ResumeTest {
         assertFalse(limit.full(2L))
     }
 
+    @Test fun departNeedsTwoReadingsOf90() {
+        fun r(hp: Int) = Reading(Zone.SAFE, 100, hp, false)
+        val d = DepartHp()
+        assertFalse(d.feed(null, 0))
+        assertFalse(d.feed(r(89), 100))
+        assertFalse(d.feed(r(90), 200))
+        assertFalse(d.feed(r(0), 300))
+        val same = r(90)
+        assertFalse(d.feed(same, 400))
+        assertFalse(d.feed(same, 900))
+        assertTrue(d.feed(same, 1400))
+        val e = DepartHp()
+        assertFalse(e.feed(r(95), 0))
+        assertTrue(e.feed(r(90), 200))
+    }
+
     @Test fun refillAllowsBarError() {
         assertTrue(refillEnough(95, 85, 100, 90))
         assertFalse(refillEnough(94, 90, 100, 90))
@@ -133,9 +149,9 @@ class ResumeTest {
     }
 
     @Test fun hpGoal() {
-        assertEquals(80, resumeHpGoal(0))
-        assertEquals(80, resumeHpGoal(70))
-        assertEquals(81, resumeHpGoal(71))
+        assertEquals(90, resumeHpGoal(0))
+        assertEquals(90, resumeHpGoal(70))
+        assertEquals(91, resumeHpGoal(81))
         assertEquals(90, resumeHpGoal(80))
         assertEquals(95, resumeHpGoal(85))
         assertEquals(95, resumeHpGoal(95))

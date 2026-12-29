@@ -677,7 +677,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                         if (turn == 0 && !License.canRun(svc)) throw Stop("🔑 ${License.statusText(svc)}")
                         resumeStart(needKeys()) { locateKeys() }
                         rest()
-                        if (trouble != null) restHp()
+                        restHp()
                         checkExpRecover("마을")   // 버프창에 경험치 복구 표시가 있으면 사냥 안 가고 멈춤 (Doo 12/23)
                         // MP 회복 → 순간이동·귀환 주문서(오렌 비우스)·축순(트리아 시장) 확인·구매 → 버프 → 축순
                         supply()
@@ -726,6 +726,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                                 else "입장이 3번 연속 안 돼서 귀환을 시도하고 멈췄어요. 캐릭터 위치를 확인해 주세요"
                                 throw Stop(msg, fatal = true)
                             }
+                            healForRetry()
                             Phase.GO
                         }
                     } catch (d: Danger) {
@@ -898,20 +899,21 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         }
     }
 
+    /** HP가 [DEPART_HP]% 이상이어야 출발. 문제로 돌아온 뒤에는 귀환 HP에 맞춰 더 높을 수 있음 */
     private suspend fun restHp() {
         val pr = p
-        val goal = resumeHpGoal(pr.hpReturn)
-        val minutes = pr.restMaxMin
-        val end = now() + minutes * 60_000L
-        var fulls = 0
-        while (now() < end) {
-            val hp = CaptureService.reading?.hp
-            setStatus("턴 ${turn + 1} · HP 회복 ${hp ?: "?"}% / $goal%")
-            fulls = if (hp != null && hp >= goal) fulls + 1 else 0
-            if (fulls >= 2) return
-            pause(1000)
-        }
-        throw Stop("HP가 ${minutes}분 안에 $goal%까지 회복되지 않았어요")
+        waitDepartHp(pr.restMaxMin, if (trouble != null) resumeHpGoal(pr.hpReturn) else DEPART_HP)
+    }
+
+    /** 입장에 실패하고 다시 가기 전: HP가 모자라면 여관방에서 채움 */
+    private suspend fun healForRetry() {
+        CaptureService.wantAt = realNow()
+        pause(300)
+        val hp = read().hp
+        if (hp >= DEPART_HP) return
+        DLog.i("  HP $hp% → 여관에서 회복한 뒤 다시 입장")
+        if (!inRoom()) goBack(fromTown = true)
+        restHp()
     }
 
     // ---------- 여관에서 파란물약 (Doo 12/24). 사냥터에서는 게임 ATS가 스스로 먹음 ----------
@@ -1427,6 +1429,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             portalFails++
             quickReturn("포탈 실패 ${portalFails}/3")
             if (portalFails >= 3) throw Stop("🌀 입장에 3번 실패해서 마을로 귀환하고 멈췄어요. ${why ?: "포탈 주변·이미지를 확인해 주세요"}", fatal = true)
+            healForRetry()
             setStatus("턴 ${turn + 1} · 귀환 → 축순으로 다시 (${portalFails + 1}/3)")
             teleport()
             guardOn = true; guardHp = -1

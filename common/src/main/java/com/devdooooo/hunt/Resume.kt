@@ -24,4 +24,26 @@ class Trouble(val why: String, val urgent: Boolean = false, val at: Long = 0L) :
 /** 시간이 다 됐을 때 회복된 것으로 볼지. 가득 차도 바 끝이 몇 % 낮게 읽히는 화면이 있어 5%까지 봐줌 */
 fun refillEnough(hp: Int, mp: Int, hpGoal: Int, mpGoal: Int) = hp >= hpGoal - 5 && mp >= mpGoal - 5
 
-fun resumeHpGoal(hpReturn: Int) = maxOf(80, hpReturn + 10).coerceAtMost(95)
+/** 사냥터로 떠나거나 돌아가려면 HP가 이만큼(%)은 차 있어야 함 (Doo 12/29) */
+const val DEPART_HP = 90
+
+fun resumeHpGoal(hpReturn: Int) = maxOf(DEPART_HP, hpReturn + 10).coerceAtMost(95)
+
+/** HP가 [goal]% 이상인 판독이 두 번 이어졌는지. 화면이 그대로면 새 판독이 안 와서 1초 지난 같은 판독도 셈 */
+class DepartHp(private val goal: Int = DEPART_HP) {
+    private var last: Reading? = null
+    private var lastAt = 0L
+    private var count = 0
+
+    fun feed(r: Reading?, t: Long): Boolean {
+        if (r == null || r.hp < goal) {
+            count = 0
+            last = null
+            return false
+        }
+        if (r === last && t - lastAt < 1000) return false
+        last = r
+        lastAt = t
+        return ++count >= 2
+    }
+}

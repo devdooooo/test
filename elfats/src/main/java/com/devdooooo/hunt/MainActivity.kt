@@ -239,10 +239,10 @@ class MainActivity : SettingsActivity() {
         toggle(back, "다른 기기가 접속하면 1분 뒤 다시 접속", p.rejoinOn) { p.rejoinOn = it }
         resumeRows(back)
 
-        val refill = fold("출발 전 회복") { if (!p.refillOn) "꺼짐" else "HP ${p.refillHp}% · MP ${p.refillMp}% 이상이면 출발" }
+        val refill = fold("출발 전 회복") { if (!p.refillOn) "꺼짐 · HP ${DEPART_HP}% 이상이면 출발" else "HP ${p.refillHp}% · MP ${p.refillMp}% 이상이면 출발" }
         toggle(refill, "출발 전 회복", p.refillOn) { p.refillOn = it }
-        refill.addView(sub("마을에 도착하면 소울과 힐을 번갈아 써서 채운 뒤 준비를 시작해요.\n소울이 꺼져 있으면 MP는 저절로 차기를 기다려요."))
-        num(refill, "HP (% 이상)", p.refillHp) { p.refillHp = it.coerceIn(0, 100) }
+        refill.addView(sub("마을에 도착하면 소울과 힐을 번갈아 써서 채운 뒤 준비를 시작해요.\n소울이 꺼져 있으면 MP는 저절로 차기를 기다려요.\nHP는 꺼 두어도 ${DEPART_HP}% 이상이어야 출발해요."))
+        num(refill, "HP (% 이상)", p.refillHp) { p.refillHp = it.coerceIn(DEPART_HP, 100) }
         num(refill, "MP (% 이상)", p.refillMp) { p.refillMp = it.coerceIn(0, 100) }
         num(refill, "최대 대기 (분)", p.refillMin) { p.refillMin = it.coerceIn(1, 30) }
 

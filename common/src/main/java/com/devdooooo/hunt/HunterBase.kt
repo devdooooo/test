@@ -1186,6 +1186,20 @@ abstract class HunterBase(protected val svc: TapService) {
         setStatus("점검 끝 → 사냥 재개")
     }
 
+    /** HP가 [goal]% 이상이 될 때까지 기다림. [minutes]분이 지나면 출발하지 않고 멈춤 */
+    protected suspend fun waitDepartHp(minutes: Int, goal: Int = DEPART_HP) {
+        val end = now() + minutes * 60_000L
+        val ready = DepartHp(goal)
+        while (now() < end) {
+            CaptureService.wantAt = realNow()
+            val r = CaptureService.reading
+            if (ready.feed(r, now())) return
+            setStatus("출발 전 HP 회복 ${r?.hp ?: "?"}% / $goal%")
+            pause(300)
+        }
+        throw Stop("HP가 ${minutes}분 안에 $goal%까지 차지 않아 출발하지 않고 멈췄어요 (HP ${CaptureService.reading?.hp ?: "?"}%)", fatal = true)
+    }
+
     // ---------- 도우미 ----------
     protected suspend fun read(): Reading {
         val end = now() + 3000
