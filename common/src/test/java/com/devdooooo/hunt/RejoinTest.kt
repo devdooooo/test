@@ -254,6 +254,11 @@ class RejoinTest {
             none.visit(empty); none.visit(empty)
             assertEquals(msg, fatal { none.visit(empty) }.msg)
         }
+        // 목록 맨 위 카드도 누른다
+        val first = RejoinScan()
+        val high = named(0, true, name.copy(y = 13))
+        first.visit(high); first.visit(high)
+        assertEquals(Hit(77f, 88f), first.visit(high)?.hit)
         // 잘려 보여 누를 곳이 없으면 누르지 않는다
         val cut = RejoinScan()
         val part = named(0, true, name.copy(press = null))
@@ -262,13 +267,16 @@ class RejoinTest {
     }
 
     @Test fun cardAroundName() {
-        fun b(l: Int, t: Int, r: Int, b: Int) = RejoinName.Box(l, t, r, b)
+        fun b(l: Int, t: Int, r: Int, b: Int, click: Boolean = false) = RejoinName.Box(l, t, r, b, click)
         val list = b(0, 170, 2800, 1530)
         val text = b(1016, 585, 1160, 625)
-        val card = b(920, 580, 1880, 1320)
+        val card = b(920, 580, 1880, 1320, true)
         assertEquals(card, RejoinName.cardBox(text, listOf(b(1016, 580, 1300, 660), card, list), list))
         assertEquals(null, RejoinName.cardBox(text, listOf(b(1016, 580, 1300, 660), list), list))
-        assertEquals(null, RejoinName.cardBox(text, listOf(b(920, 580, 1880, 1530)), list))
+        assertEquals(null, RejoinName.cardBox(text, listOf(b(920, 580, 1880, 1530, true)), list))
+        // 태블릿에서 본 맨 위 카드: 바깥 칸은 목록 끝에 붙어 있고 카드는 안쪽에 있다
+        val top = b(920, 196, 1880, 973, true)
+        assertEquals(top, RejoinName.cardBox(b(1016, 220, 1128, 264), listOf(b(920, 196, 1880, 324), top, b(0, 172, 2800, 1005)), b(0, 172, 2800, 1534)))
         assertEquals("가나8층", RejoinName.norm(" 가나 8층\n"))
     }
 

@@ -1,6 +1,7 @@
 package com.devdooooo.hunt
 
 import android.graphics.Bitmap
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.EditText
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -48,6 +49,27 @@ class RejoinNameTest {
         all(c).filterIsInstance<EditText>().single().setText(secret)
         assertEquals(secret, RejoinName.get(a))
         RejoinName.set(a, "")
+    }
+
+    /** 태블릿 퍼플 목록에서 잰 칸 위치 그대로 (12/29) */
+    @Test fun findsCardFromNameNode() {
+        fun node(l: Int, t: Int, r: Int, b: Int, parent: AccessibilityNodeInfo? = null, text: String? = null, click: Boolean = false, scroll: Boolean = false): AccessibilityNodeInfo {
+            val n = AccessibilityNodeInfo.obtain()
+            n.setBoundsInScreen(android.graphics.Rect(l, t, r, b)); n.text = text; n.isClickable = click; n.isScrollable = scroll; n.isVisibleToUser = true
+            if (parent != null) org.robolectric.Shadows.shadowOf(parent).addChild(n)
+            return n
+        }
+        val list = node(0, 172, 2800, 1534, scroll = true)
+        fun card(itemTop: Int, itemBottom: Int, top: Int, bottom: Int, name: String): AccessibilityNodeInfo {
+            val play = node(920, top, 1880, bottom, node(0, itemTop, 2800, itemBottom, list), click = true)
+            return node(1016, top + 24, 1157, top + 68, node(920, top, 1880, top + 128, play), name)
+        }
+        val first = card(172, 1005, 196, 973, "다른이름"); val second = card(1007, 1534, 1039, 1534, secret)
+        val cut = RejoinName.pick(listOf(first, second), secret)
+        check(cut.readable); assertEquals(null, cut.cards.single().hit)
+        assertEquals(RejoinPlan.Hit(1400f, 584f), RejoinName.pick(listOf(first, second), "다른이름").cards.single().hit)
+        check(RejoinName.pick(listOf(first), secret).let { it.readable && it.cards.isEmpty() })
+        check(!RejoinName.pick(emptyList(), secret).readable)
     }
 
     @Test fun noPictureWhileNamesAreVisible() {

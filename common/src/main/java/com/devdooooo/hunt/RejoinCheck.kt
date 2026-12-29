@@ -121,7 +121,9 @@ class RejoinScan {
         }
         val best = found.first()
         val hit = page.cards.singleOrNull { it.copy(y = it.y + offset).same(best) && it.score >= 0.85 }
-        if (hit?.hit != null && hit.x in 1 until page.width && hit.y in page.height / 7 until page.height * 9 / 10 &&
+        // 이름으로 찾은 카드는 잘리지 않았을 때만 누를 곳이 있다. 맨 위 카드도 누른다
+        if (hit?.hit != null && hit.x in 1 until page.width &&
+            (hit.named || hit.y in page.height / 7 until page.height * 9 / 10) &&
             page.cards.none { it !== hit && hit.score - it.score < 0.15 - 1e-9 }) return hit
         if (offset <= 0 || shift == 0 && returning) incomplete()
         returning = true
