@@ -91,4 +91,6 @@ TASK-023: **사용자 지시 (2026-12-26 14:56)** · 안전장치. 긴급 정지
 
 | TASK-053 | 순간이동 설정과 재고 보완 및 네 제품 배포 | DONE | CODEX | 2026-12-29 | 666bc9f, 450876b, 9c7cebb · 네 제품 배포 및 해시 확인, 실기기 미검증 |
 
-다음에 쓸 번호: TASK-054, BUG-010
+| TASK-054 | PC 턴사냥 여관에서 HP도 90%까지 찬 뒤 출발 (**사용자 지시 2026-12-29 09:36**, 브랜치 `codex/pc-hp-recover`, 수정 예정 `extension/src/core/cycle.ts`와 시험). 코드 Codex, 검토와 시험 Claude. 릴리즈는 지시 전까지 하지 않음 | IN_PROGRESS | CODEX | | |
+
+다음에 쓸 번호: TASK-055, BUG-010
