@@ -291,11 +291,7 @@ object RejoinEye {
         }
     }
 
-    private suspend fun page(ctx: Context, screen: Mat, slots: Mat, name: String): RejoinPage {
-        if (name.isNotEmpty()) {
-            val found = RejoinName.find(ctx as TapService, name)
-            return RejoinPage(rows(screen), found.cards, screen.cols(), screen.rows(), true, found.readable)
-        }
+    private suspend fun page(ctx: Context, full: Mat, screen: Mat, slots: Mat, name: String): RejoinPage {
         val density = Util.densityDpi(ctx) / 160.0
         val cards = mutableListOf<RejoinCard>()
         val coroutine = currentCoroutineContext()
@@ -330,7 +326,11 @@ object RejoinEye {
                 }
             }
         }
-        return RejoinPage(rows(screen), cards, screen.cols(), screen.rows())
+        if (name.isEmpty()) return RejoinPage(rows(screen), cards, screen.cols(), screen.rows())
+        coroutine.ensureActive()
+        val names = RejoinName.spots(full, RejoinName.inks(ctx, name), (7 * density).roundToInt())
+        return RejoinPage(rows(screen), RejoinName.cards(names, cards, density, screen.rows() / 2),
+            screen.cols(), screen.rows(), named = true)
     }
 
     private fun rows(screen: Mat): ByteArray {
@@ -371,7 +371,7 @@ object RejoinEye {
                 if (game) return RejoinPlan.Look(game = true)
 
                 if (slots == null) return RejoinPlan.Look()
-                val page = page(ctx, half, slots, name)
+                val page = page(ctx, it, half, slots, name)
                 if (!listExpected && page.cards.isEmpty()) return RejoinPlan.Look()
                 return RejoinPlan.Look(list = true, page = page)
             }
