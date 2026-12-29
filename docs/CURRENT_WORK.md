@@ -11,7 +11,7 @@
 - 바탕: TASK-022 크롬 확장 첫 버전 (사용자 지시 2026-12-26 13:17). 범위는 [PC_MANAGER_PLAN.md](PC_MANAGER_PLAN.md) 13절. 코드는 `codex/chrome-ext` 브랜치의 `extension/`, 로컬 사본은 `linmanage/private/pc-ext`.
 - TASK-022 결과: 실제 퍼플온에서 화면 받기와 F2 입력을 확인했다. 크롬이 다른 창에 완전히 가렸을 때도 됐다. 숫자와 고칠 것 2개는 계획 문서 13-1절. 코드 `codex/chrome-ext` `f9d6094`.
 - 다음: TASK-009 실제 시험(하기 전에 사용자 확인). 최소화 시험은 남아 있다.
-- Codex 혼자 이어서 할 수 있는 일: `extension/`의 코드, 버그 수정, `npm run check`. 실제 화면 시험, 업로드, 합치기, 릴리즈는 Claude와 사용자를 기다린다.
+- Codex 혼자 이어서 할 수 있는 일: `extension/`의 코드, 버그 수정, `npm run check`, 업로드. 릴리즈와 그에 필요한 합치기는 사용자가 지시하면 Codex가 한다(2026-12-29 사용자 지시). 실제 화면 시험은 Claude와 사용자를 기다린다.
 - 아래 "보류" 내용은 파이썬 첫 버전(`dudu-pc`)에 대한 것이다.
 
 - **2026-12-26 사용자 지시로 PC 매니저 계획을 Codex에 인계했다 (TASK-021).** 먼저 [PC_MANAGER_PLAN.md](PC_MANAGER_PLAN.md)를 읽는다.
