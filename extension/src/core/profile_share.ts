@@ -176,7 +176,7 @@ export function to_shared(settings: TurnSettings): SharedSettings {
         const value = settings[rule.field];
 
         if (valid_integer(value, rule.min, rule.max)) {
-            shared[rule.id] = value;
+            shared[rule.id] = rule.field === "hp_return" ? Math.min(value, 80) : value;
         }
     }
 

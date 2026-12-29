@@ -16,6 +16,12 @@ import {
     save_profile
 } from "../src/core/profile.ts";
 
+test("옛 프로필의 귀환 HP만 80으로 제한한다", () => {
+    const old = { ...DEFAULT_TURN_SETTINGS, hp_return: 95 };
+    assert.equal(apply_profile(DEFAULT_TURN_SETTINGS, old).hp_return, 80);
+    assert.throws(() => apply_profile(DEFAULT_TURN_SETTINGS, { ...old, hp_return: 96 }));
+});
+
 test("프로필과 되돌리기 저장 이름이 다르다", () => {
     assert.equal(PROFILE_STORAGE, "turn_profiles");
     assert.equal(UNDO_STORAGE, "turn_profile_undo");

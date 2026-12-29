@@ -56,6 +56,12 @@ test("폰 저장 이름과 정수 형식을 사용한다", () => {
     }
 });
 
+test("옛 귀환 HP 공유 값은 80으로 제한한다", () => {
+    for (const hpReturn of [81, 95]) {
+        assert.equal(from_shared({ ...DEFAULT_TURN_SETTINGS }, { hpReturn }).settings.hp_return, 80);
+    }
+});
+
 test("범위 밖 값과 모르는 이름은 기존 설정을 바꾸지 않는다", () => {
     const now = { ...DEFAULT_TURN_SETTINGS };
     const original = { ...now };

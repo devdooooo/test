@@ -180,7 +180,11 @@ function profile_settings(raw: unknown): TurnSettings | null {
             return null;
         }
 
-        if (raw[name] !== checked.settings[name]) {
+        // 예전 귀환 HP만 상한 변경을 허용하고 다른 손상 값은 계속 거른다.
+        const value = raw[name];
+        if (name === "hp_return" && typeof value === "number"
+            && Number.isInteger(value) && value >= 81 && value <= 95) continue;
+        if (value !== checked.settings[name]) {
             return null;
         }
     }
