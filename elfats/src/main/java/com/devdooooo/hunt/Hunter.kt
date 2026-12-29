@@ -585,27 +585,40 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     }
 
                     val looks = group.associate { it.first to ArrayList<SlotLook>() }
+                    val counted = HashSet<KeyItem>()
+                    var sawBoard = false
                     var previous: Board? = null
                     for (attempt in 1..3) {
                         CaptureService.wantAt = realNow()
                         pause(if (attempt == 1) 120L else 600L)
                         val board = withContext(Dispatchers.Default) { Vision.board(svc) }
-                        if (board == null || board.tab != tab) continue
+                        if (board != null) sawBoard = true
+                        val tabMatches = when {
+                            board != null -> board.tab == tab
+                            !inCombat -> true
+                            else -> withContext(Dispatchers.Default) { Vision.slotTab(svc) == tab }
+                        }
 
-                        val current = board.after(previous)
-                        previous = current
+                        val current = board?.takeIf { it.tab == tab }?.after(previous)
+                        if (current != null) previous = current
                         for ((item, pick) in group) {
                             val slot = pick.slot ?: continue
                             val num = readSlotOnce(slot)
-                            looks.getValue(item).add(SlotLook(current[slot], num))
+                            if (!tabMatches) continue
+                            if (num.exact != null && !num.empty) counted += item
+                            if (current != null) {
+                                looks.getValue(item).add(SlotLook(current[slot], num))
+                            }
                         }
+                        // 그림을 한 번이라도 봤으면 개수만으로 끝내지 않아요.
                         if (group.all { (item, _) ->
-                                judgeSlot(item, looks.getValue(item)) == SlotState.OK
+                                (!sawBoard && item in counted) ||
+                                    judgeSlot(item, looks.getValue(item)) == SlotState.OK
                             }) break
                     }
 
                     for ((item, pick) in group) {
-                        results += SlotResult(item, pick, looks.getValue(item))
+                        results += SlotResult(item, pick, looks.getValue(item), item in counted)
                     }
                 }
             } finally {
@@ -623,9 +636,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         DLog.i("칸 그림 확인: ${summary.joinToString(" · ").ifEmpty { "대상 없음" }}")
 
         try {
-            val issues = results.filter { it.state != SlotState.OK }
+            val issues = results.filter { it.notify }
             if (issues.isEmpty()) {
-                if (results.isNotEmpty() && skipped.isEmpty()) {
+                if (results.isNotEmpty() && skipped.isEmpty() &&
+                    results.all { it.state == SlotState.OK }) {
                     EventLog.add(svc, EventLog.Kind.INFO, "시작 전 칸 그림 확인 ✓")
                 }
                 return

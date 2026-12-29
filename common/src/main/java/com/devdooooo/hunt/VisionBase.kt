@@ -936,8 +936,41 @@ abstract class VisionBase {
     /** 복사해 둔 화면에서 기준 좌표 ([cx],[cy]) 부터 [w]×[h] 의 색 (R, G, B 순서) */
     protected fun colorAt(ctx: Context, cx: Float, cy: Float, w: Int, h: Int): FloatArray? {
         if (!init(ctx)) return null
-        val px = rgba(bitmapPiece { lm -> intArrayOf(Math.round(lm.x(cx)), Math.round(lm.y(cy)), Math.round(w * lm.s), Math.round(h * lm.s)) } ?: return null, w, h)
+        val piece = colorPiece { lm ->
+            intArrayOf(
+                Math.round(lm.x(cx)), Math.round(lm.y(cy)),
+                Math.round(w * lm.s), Math.round(h * lm.s)
+            )
+        } ?: return null
+        val px = rgba(piece, w, h)
         return FloatArray(w * h * 3) { (px[it / 3 * 4 + it % 3].toInt() and 255).toFloat() }
+    }
+
+    /** 화면 밖으로 조금 넘으면 가장자리 색을 복사해 크기를 맞춰요. */
+    private fun colorPiece(box: (Layout.M) -> IntArray): Mat? {
+        val part: android.graphics.Bitmap
+        val fit: EdgeFit
+        CaptureService.wantAt = android.os.SystemClock.uptimeMillis()
+        synchronized(CaptureService.lock) {
+            val b = CaptureService.bmp ?: return null
+            val at = box(Layout.of(CaptureService.bmpW, b.height))
+            if (at[2] < 8 || at[3] < 8) return null
+            fit = edgeFit(at, CaptureService.bmpW.coerceAtMost(b.width), b.height)
+                ?: return null
+            part = android.graphics.Bitmap.createBitmap(b, fit.x, fit.y, fit.w, fit.h)
+        }
+        val piece = bitmapMat(part) ?: return null
+        if (fit.left == 0 && fit.top == 0 && fit.right == 0 && fit.bottom == 0) {
+            return piece
+        }
+        return piece.releasing { src ->
+            Mat().producing { dst ->
+                Core.copyMakeBorder(
+                    src, dst, fit.top, fit.bottom, fit.left, fit.right,
+                    Core.BORDER_REPLICATE
+                )
+            }
+        }
     }
 
     /** 복사해 둔 화면 전체에서 한 조각 (RGBA) */

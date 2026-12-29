@@ -32,3 +32,39 @@ object Layout {
     /** 가로 화면 기준 (긴 쪽 = 가로) */
     fun ofScreen(w: Int, h: Int) = of(max(w, h), min(w, h))
 }
+
+/** 화면 안에서 자를 범위와 가장자리에 덧댈 크기예요. */
+data class EdgeFit(
+    val x: Int,
+    val y: Int,
+    val w: Int,
+    val h: Int,
+    val left: Int,
+    val top: Int,
+    val right: Int,
+    val bottom: Int
+)
+
+/** 가로와 세로가 각각 2% 이하로 넘을 때만 맞춰요. */
+fun edgeFit(at: IntArray, imgW: Int, imgH: Int): EdgeFit? {
+    if (at.size != 4 || imgW <= 0 || imgH <= 0) return null
+    val (x, y, w, h) = at
+    if (w <= 0 || h <= 0) return null
+
+    val left = (-x.toLong()).coerceAtLeast(0L)
+    val top = (-y.toLong()).coerceAtLeast(0L)
+    val right = (x.toLong() + w - imgW).coerceAtLeast(0L)
+    val bottom = (y.toLong() + h - imgH).coerceAtLeast(0L)
+    if ((left + right) * 50 > w || (top + bottom) * 50 > h) return null
+
+    return EdgeFit(
+        x.coerceAtLeast(0),
+        y.coerceAtLeast(0),
+        w - (left + right).toInt(),
+        h - (top + bottom).toInt(),
+        left.toInt(),
+        top.toInt(),
+        right.toInt(),
+        bottom.toInt()
+    )
+}

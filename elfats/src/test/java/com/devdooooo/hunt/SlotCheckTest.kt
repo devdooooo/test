@@ -159,6 +159,29 @@ class SlotCheckTest {
         )
     }
 
+    @org.junit.Test
+    fun countedUnsureDoesNotNotify() {
+        org.junit.Assert.assertFalse(SlotState.UNSURE.shouldNotify(true))
+        org.junit.Assert.assertTrue(SlotState.UNSURE.shouldNotify(false))
+    }
+
+    @org.junit.Test
+    fun countedDoesNotHideWrongOrEmpty() {
+        for (counted in listOf(false, true)) {
+            org.junit.Assert.assertTrue(SlotState.WRONG.shouldNotify(counted))
+            org.junit.Assert.assertTrue(SlotState.EMPTY.shouldNotify(counted))
+            org.junit.Assert.assertFalse(SlotState.OK.shouldNotify(counted))
+        }
+    }
+
+    @org.junit.Test
+    fun missingBoardStaysUnsure() {
+        val state = judgeSlot(KeyItem.ARROW, emptyList())
+        org.junit.Assert.assertEquals(SlotState.UNSURE, state)
+        org.junit.Assert.assertFalse(state.shouldNotify(true))
+        org.junit.Assert.assertTrue(state.shouldNotify(false))
+    }
+
     private fun file(path: String) =
         listOf(File("src/$path"), File("elfats/src/$path")).first { it.exists() }
 

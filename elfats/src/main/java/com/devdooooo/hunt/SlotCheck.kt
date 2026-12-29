@@ -49,8 +49,17 @@ fun judgeSlot(item: KeyItem, looks: List<SlotLook>): SlotState {
     return SlotState.UNSURE
 }
 
-class SlotResult(val item: KeyItem, val pick: SlotPick, val looks: List<SlotLook>) {
+fun SlotState.shouldNotify(counted: Boolean): Boolean =
+    this != SlotState.OK && !(this == SlotState.UNSURE && counted)
+
+class SlotResult(
+    val item: KeyItem,
+    val pick: SlotPick,
+    val looks: List<SlotLook>,
+    val counted: Boolean = false
+) {
     val state = judgeSlot(item, looks)
+    val notify: Boolean = state.shouldNotify(counted)
 
     fun message(): String {
         val name = item.label
@@ -73,12 +82,13 @@ class SlotResult(val item: KeyItem, val pick: SlotPick, val looks: List<SlotLook
 
     fun summary(): String {
         val seen = looks.lastOrNull()?.seen
-        return "${item.label} $pick $state (${seen ?: "확인 못 함"})"
+        return "${item.label} $pick $state (${seen ?: "확인 못 함"})" +
+            if (counted) " · 개수 읽힘" else ""
     }
 }
 
 fun slotMessage(results: List<SlotResult>): String {
-    val issues = results.filter { it.state != SlotState.OK }
+    val issues = results.filter { it.notify }
     if (issues.isEmpty()) return ""
     val lines = issues.map { it.message() }.toMutableList()
     if (issues.any { it.state == SlotState.WRONG }) {
