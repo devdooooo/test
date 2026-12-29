@@ -1,6 +1,6 @@
 package com.devdooooo.hunt
 
-/** 두두 턴사냥 — 공통 코드에 넘기는 값 (설명은 AppSpec) */
+/** 두두 턴사냥: 공통 코드에 넘기는 값 (설명은 AppSpec) */
 object App : AppSpec {
     override val id = "turnhunt"
     override val service = com.devdooooo.turnhunt.TapService::class.java
