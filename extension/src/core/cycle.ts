@@ -673,7 +673,7 @@ export class TurnCycle {
     }
 
     // 모든 입력과 기다림이 이 확인을 거친다.
-    private async _read(): Promise<Look> {
+    private async _read(on_unread?: () => void): Promise<Look> {
         while (true) {
             const r = await this._screen();
             this._check_stop();
@@ -730,6 +730,7 @@ export class TurnCycle {
             if (!this.restarting && (this.death_menu
                 || ((r.hp === 0 || r.hp === null)
                     && (!this.homing || this.inn_travel)))) {
+                on_unread?.();
                 await this.clock.wait(50);
                 continue;
             }
@@ -1908,16 +1909,38 @@ export class TurnCycle {
 
         // 장비와 버프 적용 후 최초 출발과 재출발 모두 현재 HP를 확인한다.
         const end = this._now() + this.settings.rest_max_min * 60_000;
-        let departure = await this._read();
-        while (departure.hp === null || departure.hp < REST_HP) {
-            if (departure.zone !== "SAFE") {
-                throw new ReturnRequest("fatal", "출발 전 HP 부족");
+        let sequence = -1;
+        let outside = 0;
+        let since = 0;
+        const reset = () => { outside = 0; };
+
+        while (true) {
+            const r = await this._read(reset);
+            const now = this._now();
+            const safe = r.zone_seen && r.zone === "SAFE" && !r.town_combat;
+            if (safe && r.hp !== null && r.hp >= REST_HP) {
+                break;
             }
-            if (this._now() >= end) {
-                throw new Finish(`출발 전 HP가 ${REST_HP}%까지 회복되지 않았어요`);
+
+            // StrayNormal과 같이 새 화면 3장과 최소 600ms를 확인한다.
+            if (r.sequence !== sequence) {
+                sequence = r.sequence;
+                if (r.zone_seen && (r.zone === "NORMAL" || r.zone === "COMBAT")) {
+                    if (outside++ === 0) since = now;
+                    if (outside >= 3 && now - since >= 600) {
+                        throw new ReturnRequest("fatal", "출발 전 안전존을 벗어났어요");
+                    }
+                } else {
+                    reset();
+                }
             }
-            this._status(`출발 전 HP 회복 ${departure.hp ?? "?"}% / ${REST_HP}%`);
-            departure = await this._pause(1000);
+            if (now >= end) {
+                throw new Finish(safe ? "출발 전 HP가 " + REST_HP + "%까지 회복되지 않았어요"
+                    : "출발 전 안전존을 확인하지 못했어요");
+            }
+            this._status(safe ? "출발 전 HP 회복 " + r.hp + "% / " + REST_HP + "%"
+                : "출발 전 안전존 확인");
+            await this.clock.wait(50);
         }
 
         if (this.resume_reason !== null) {
