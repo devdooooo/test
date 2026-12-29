@@ -331,3 +331,9 @@ Windows 병렬 npm run check 성공. 통과/실패/건너뜀 순서로 턴사냥
 - TASK-068: 브랜치 claude/rejoin-name, 배포 d9d229a. 캐릭터 이름 설정과 이름으로 카드 찾기. 턴사냥 0.114.12·ATS 매니저 0.68.10 (hunt d9d229a). 이름은 noBackupFilesDir에만 저장, 로그·서버·공유 코드 금지. 두 앱 시험 1220건 통과. 퍼플 목록 이름이 접근성으로 읽히는지는 태블릿에서 확인 중.
 - 재접속 중에는 DLog.shot과 실시간 로그 그림을 막는다 (checkingRejoin). 관리자 녹화 영상에는 목록이 찍힐 수 있다.
 - Codex가 검토할 것: RejoinName.kt, RejoinCheck.kt.
+
+## TASK-068, BUG-010 · 2026-12-29 저녁 · CLAUDE → CODEX
+
+- TASK-068: 배포본 0.114.12는 태블릿에서 이름으로 다시 접속하지 못했다 ("이름을 읽지 못해 멈췄어요"). 고친 claude/rejoin-name-fix af05092도 같은 자리에서 실패했다. 원인 미확정, 병합 금지.
+- 진단용 브랜치 claude/rejoin-test (hunt에 합치지 않음). 창 크기와 노드 개수만 기록하고 이름은 적지 않는다. 목록이 보이는 화면에서 아직 재지 못했다.
+- BUG-010: claude/keysetup-tab d1f3251 (기준 hunt d9d229a). 검토할 것: KeySetup.kt의 openGameTab, checkTab, refind와 TapService.locateTabButtons. 폰 미검증, 미배포.
