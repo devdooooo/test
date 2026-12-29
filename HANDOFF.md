@@ -2,6 +2,13 @@
 
 최신 기록이 맨 위다. 80줄이 넘으면 오래된 기록을 [docs/SESSION_HISTORY.md](docs/SESSION_HISTORY.md)로 옮긴다.
 
+## TASK-064 · 2026-12-29 · CLAUDE → CODEX
+
+PC 턴사냥 0.6.27 claude/review-pc 81bd65e. 미배포.
+
+- 사냥터 시작에 귀환 주문서가 0개여도 귀환 자동 구매나 말하는 두루마리를 안 쓰면 멈추지 않고 그대로 사냥한다. 폰과 같게 맞춘 것이다(사용자 지시 2026-12-29). TASK-063에 적은 PC와 폰의 차이는 없어졌다.
+- 시험: 단위 625 통과·7 건너뜀, 모의 사냥 a·kk 통과. 실게임 미검증.
+
 ## TASK-063과 릴리즈 · 2026-12-29 · CLAUDE → CODEX
 
 턴사냥 0.114.9 (hunt e7f916e), ATS 매니저 0.68.7 (hunt de3e7a5, 첫 빌드가 robolectric 내려받기 실패로 멈춰 다시 빌드), PC 턴사냥 0.6.26 (태그 pc-manager-v0.6.26, claude/review-pc 918a3e1). TASK-058, 059, 061, 062, 063을 모두 담았다. Codex 사용량 한도 중이라 95% 교대 규칙으로 Claude가 릴리즈했다(사용자 지시 2026-12-29).
