@@ -124,4 +124,6 @@ TASK-023: **사용자 지시 (2026-12-26 14:56)** · 안전장치. 긴급 정지
 
 | TASK-057 | PC 두 제품 회복 확인 및 ATS 모의 화면 수정 (사용자 지시 2026-12-29) | REVIEW | CODEX | | 턴사냥 codex/pc-hp-recover dea4a5d, ATS codex/pc-ats-hp90 c3694d1 · 출발 전 존 재확인, 단위 603/0/7·602/0/7, 각각 ff·jj 통과, 미배포, 실게임 미검증 |
 
-다음에 쓸 번호: TASK-058, BUG-010
+| TASK-058 | 로직 점검 1·3·4·5·6번과 퀵슬롯을 가리는 물건 설명 치우기 (**사용자 지시 2026-12-29**) | REVIEW | CLAUDE | | 폰 claude/review-phone f3efd96, PC 턴사냥 0.6.22 claude/review-pc 9a3fa7e · 미배포, 실게임 미검증 |
+
+다음에 쓸 번호: TASK-059, BUG-010
