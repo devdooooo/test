@@ -12,7 +12,24 @@ class RejoinTest {
     private val hit = Hit(100f, 200f)
     private val popup = Look(popup = hit)
     private val use = Look(use = hit)
-    private val card = Look(card = hit, list = true)
+    private val pixels = kotlin.random.Random(67).nextBytes(200 * RejoinPage.WIDTH)
+
+    private fun page(offset: Int, vararg cards: RejoinCard) = RejoinPage(
+        pixels.copyOfRange(offset * RejoinPage.WIDTH, (offset + 100) * RejoinPage.WIDTH),
+        cards.toList(), 200, 100
+    )
+
+    private val target = RejoinCard(0.97, 50, 55, 40)
+    private val card = Look(list = true, page = page(0, target))
+
+    private fun choose(plan: RejoinPlan, t: Long) {
+        assertEquals(Act.SCROLL, plan.next(card, t))
+        assertEquals(-1, plan.direction)
+        assertEquals(Act.SCROLL, plan.next(card, t + 300))
+        assertEquals(1, plan.direction)
+        assertEquals(Act.CARD, plan.next(card, t + 600))
+        assertEquals(Hit(100f, 110f), plan.chosen)
+    }
     private val list = Look(list = true)
     private val game = Look(game = true)
     private val pip = Look(pip = true)
@@ -40,11 +57,11 @@ class RejoinTest {
     @Test
     fun actionOrder() {
         val plan = RejoinPlan()
-        val all = Look(game = true, pip = true, popup = hit, use = hit, card = hit)
+        val all = Look(game = true, pip = true, popup = hit, use = hit, page = card.page)
         assertEquals(Act.BIG, plan.next(all, 60_000L))
         assertEquals(Act.OK, plan.next(all.copy(pip = false), 61_000L))
-        assertEquals(Act.USE, plan.next(Look(use = hit, card = hit), 62_000L))
-        assertEquals(Act.CARD, plan.next(card, 63_000L))
+        assertEquals(Act.USE, plan.next(Look(use = hit, page = card.page), 62_000L))
+        choose(plan, 63_000L)
         assertEquals(Act.WAIT, plan.next(game, 64_000L))
         assertEquals(Act.WAIT, plan.next(game, 65_000L))
         assertEquals(Act.DONE, plan.next(game, 66_000L))
@@ -64,28 +81,23 @@ class RejoinTest {
     @Test
     fun popupReturnsAfterCard() {
         val plan = RejoinPlan()
-        assertEquals(Act.CARD, plan.next(card, 60_000L))
+        choose(plan, 60_000L)
         assertEquals(Act.WAIT, plan.next(use, 61_000L))
         assertEquals(Act.WAIT, plan.next(pip, 62_000L))
         assertEquals(Act.OK, plan.next(popup, 63_000L))
         assertEquals(Act.WAIT, plan.next(popup, 64_000L))
         assertEquals(Act.WAIT, plan.next(card, 67_999L))
-        assertEquals(Act.CARD, plan.next(card, 68_000L))
+        choose(plan, 68_600L)
     }
 
     @Test
-    fun scrollSixTimes() {
+    fun singleCardAndIncompleteScan() {
+        choose(RejoinPlan(), 60_000L)
         val plan = RejoinPlan()
-        assertEquals(Act.WAIT, plan.next(list, 60_000L))
-        for (n in 1..6) {
-            val t = 60_000L + n * 5_000L
-            assertEquals(Act.WAIT, plan.next(list, t - 1L))
-            assertEquals(Act.SCROLL, plan.next(list, t))
-            assertEquals(n, plan.scrollCount)
-        }
-        assertEquals(Act.WAIT, plan.next(list, 95_000L))
-        assertEquals(Act.WAIT, plan.next(list, 120_000L))
-        assertEquals(6, plan.scrollCount)
+        assertEquals(Act.SCROLL, plan.next(card, 60_000L))
+        assertEquals(Act.SCROLL, plan.next(card, 61_000L))
+        assertEquals(Act.FAIL, plan.next(card, 150_000L))
+        assertEquals(null, plan.chosen)
     }
 
     @Test
@@ -97,13 +109,13 @@ class RejoinTest {
     }
 
     @Test
-    fun scrollTimerRestartsAfterButton() {
+    fun missingPageCannotConfirmEnd() {
         val plan = RejoinPlan()
         assertEquals(Act.WAIT, plan.next(list, 60_000L))
         assertEquals(Act.USE, plan.next(use, 64_000L))
         assertEquals(Act.WAIT, plan.next(list, 65_000L))
         assertEquals(Act.WAIT, plan.next(list, 69_999L))
-        assertEquals(Act.SCROLL, plan.next(list, 70_000L))
+        assertEquals(Act.WAIT, plan.next(list, 70_000L))
     }
 
     @Test
@@ -164,5 +176,75 @@ class RejoinTest {
         assertFalse(limit.take(1_800_999L))
         assertTrue(limit.take(1_801_000L))
         assertTrue(limit.take(3_700_000L))
+    }
+
+    private fun fatal(block: () -> Unit): Stop {
+        val e = runCatching(block).exceptionOrNull() as Stop
+        assertTrue(e.fatal)
+        return e
+    }
+
+    @Test fun similarOffscreenAndInsufficientMargin() {
+        for (score in listOf(0.85, 0.84)) {
+            val scan = RejoinScan()
+            val top = page(0, target)
+            val end = page(40, target.copy(x = 150, score = score))
+            for (p in listOf(top, top, end)) assertEquals(null, scan.visit(p))
+            assertTrue(fatal { scan.visit(end) }.msg.contains("여러 개"))
+        }
+    }
+
+    @Test fun lastCardAndDuplicateAfterScroll() {
+        val scan = RejoinScan()
+        val weak = target.copy(score = 0.79)
+        val top = page(0, weak)
+        val end = page(30, weak.copy(y = 25), target)
+        for (p in listOf(end, top, top, end)) assertEquals(null, scan.visit(p))
+        assertEquals(target, scan.visit(end))
+        assertEquals(2, scan.count)
+    }
+
+    @Test fun returnToEarlierCardAndRejectSkippedRows() {
+        val top = page(0, target)
+        val end = page(40)
+        val scan = RejoinScan()
+        for (p in listOf(top, top, end, end)) assertEquals(null, scan.visit(p))
+        assertEquals(target, scan.visit(top))
+        val lost = RejoinScan()
+        lost.visit(top)
+        lost.visit(top)
+        fatal { lost.visit(page(80)) }
+    }
+
+    @Test fun lateThumbnailRescansThenStops() {
+        val skipped = Look(list = true, page = page(80))
+        val plan = RejoinPlan()
+        plan.next(card, 60_000L)
+        plan.next(card, 61_000L)
+        assertEquals(1, plan.direction)
+        assertEquals(Act.SCROLL, plan.next(skipped, 62_000L))
+        assertEquals(-1, plan.direction)
+        choose(plan, 63_000L)
+
+        val empty = Look(list = true, page = page(0))
+        val missing = RejoinPlan()
+        var t = 60_000L
+        fatal { repeat(20) { missing.next(empty, t); t += 500L } }
+        assertEquals(null, missing.chosen)
+    }
+
+    @Test fun experienceAndDeathBoundaries() {
+        fun check(old: Double, level: Int, now: Double, score: Double = 0.91) =
+            RejoinCheck.compare(Report.Exp(40, old), Report.Exp(level, now), score)
+        assertEquals(true, check(5.0, 40, 5.12))
+        assertEquals(true, check(99.0, 41, 1.0))
+        assertEquals(true, check(2.0, 39, 97.0))
+        assertEquals(false, check(5.0, 41, 5.0))
+        assertEquals(false, check(5.0, 40, 7.1))
+        assertEquals(true, check(5.0, 40, 5.0, 0.838))
+        assertEquals(false, check(5.0, 40, 5.0, 0.7))
+        fatal { RejoinCheck.baseline(null) }
+        fatal { RejoinCheck.baseline(Report.Exp(null, 1.0)) }
+        assertEquals(RejoinCheck.UNKNOWN, fatal { RejoinCheck.requireMatch(null) }.msg)
     }
 }

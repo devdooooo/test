@@ -185,7 +185,10 @@ abstract class TapService : AccessibilityService() {
 
     // ---------- 터치 ----------
     /** 터치해도 되는 상태: 퍼플이 떠 있고, 가로 화면이고, 화면이 켜져 있고, 잠금이 풀려 있음 */
-    internal fun canTapNow(): Boolean = Util.isLandscape(this) && canTapPurple()
+    /** 다시 접속한 캐릭터를 확인할 때까지 게임 입력을 막음. 사냥이 끝나면 풀림 */
+    @Volatile internal var checkingRejoin = false
+
+    internal fun canTapNow(): Boolean = !checkingRejoin && Util.isLandscape(this) && canTapPurple()
 
     internal fun canTapPurple(): Boolean {
         if (RecentExit.closed) return false
@@ -213,14 +216,22 @@ abstract class TapService : AccessibilityService() {
         purpleGesture(x, y, x, y, 60L)
     }
 
-    internal fun swipePurple(x1: Float, y1: Float, x2: Float, y2: Float) {
-        purpleGesture(x1, y1, x2, y2, 300L)
+    internal suspend fun swipePurple(x1: Float, y1: Float, x2: Float, y2: Float): Boolean {
+        val result = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        try {
+            purpleGesture(x1, y1, x2, y2, 1_200L, result)
+            return kotlinx.coroutines.withTimeoutOrNull(2_500L) { result.await() } == true
+        } finally {
+            result.cancel()
+        }
     }
 
-    private fun purpleGesture(x1: Float, y1: Float, x2: Float, y2: Float, ms: Long) {
+    private fun purpleGesture(x1: Float, y1: Float, x2: Float, y2: Float, ms: Long,
+        result: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
+    ) {
         if (!canTapPurple()) return
         live.gesture(x1, y1, x2, y2) {
-            if (!canTapPurple()) return@gesture
+            if (!canTapPurple() || result?.isActive == false) return@gesture
             val path = Path().apply {
                 moveTo(x1, y1)
                 if (x1 != x2 || y1 != y2) lineTo(x2, y2)
@@ -228,7 +239,11 @@ abstract class TapService : AccessibilityService() {
             val gesture = GestureDescription.Builder()
                 .addStroke(GestureDescription.StrokeDescription(path, 0, ms))
                 .build()
-            dispatchGesture(gesture, null, null)
+            val callback = if (result == null) null else object : GestureResultCallback() {
+                override fun onCompleted(g: GestureDescription) { result.complete(true) }
+                override fun onCancelled(g: GestureDescription) { result.complete(false) }
+            }
+            if (!dispatchGesture(gesture, callback, null)) result?.complete(false)
         }
     }
 
@@ -375,7 +390,7 @@ abstract class TapService : AccessibilityService() {
     }
 
     /** 키보드 닫기 (뒤로) */
-    fun hideKeyboard() { if (!front.blocksBack()) performGlobalAction(GLOBAL_ACTION_BACK) }
+    fun hideKeyboard() { if (!checkingRejoin && !front.blocksBack()) performGlobalAction(GLOBAL_ACTION_BACK) }
 
     /** 끌기 (목록 넘기기) */
     fun swipe(x1: Float, y1: Float, x2: Float, y2: Float, ms: Long = 450) {

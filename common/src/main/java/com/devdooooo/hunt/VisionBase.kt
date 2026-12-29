@@ -987,6 +987,23 @@ abstract class VisionBase {
     }
 
     /** 화면 왼쪽 아래 'LEV:56  45.2323%' 읽기 → 레벨 + 경험치 %. 레벨만 못 읽으면 level = null */
+    internal fun rejoinExp(ctx: Context, frame: Mat): Report.Exp? {
+        val lm = Layout.of(frame.cols(), frame.rows())
+        val x = Math.round(lm.x(470f))
+        val y = Math.round(lm.y(860f))
+        val w = Math.round(250 * lm.s)
+        val h = Math.round(42 * lm.s)
+        if (x < 0 || y < 0 || w < 8 || h < 8 || x + w > frame.cols() || y + h > frame.rows()) return null
+        val px = frame.submat(y, y + h, x, x + w).releasing { rgba(it, 250, 42) }
+        return rejoinDigits(font(ctx), pixelGray(px, 250, 42))
+    }
+
+    internal fun rejoinDigits(font: PixelFont, g: PixelFont.Gray): Report.Exp? {
+        // 어두운 안내창에서도 정규화한 글자 모양은 같을 수 있다.
+        if (g.v.count { it >= 180f } < 12) return null
+        return font.exp(g)?.takeIf { it.level != null }
+    }
+
     fun readExp(ctx: Context): Report.Exp? {
         if (!init(ctx)) return null
         val g = grayAt(470f, 860f, 250, 42) ?: return null

@@ -21,8 +21,8 @@ class RejoinPlan {
         val pip: Boolean = false,
         val popup: Hit? = null,
         val use: Hit? = null,
-        val card: Hit? = null,
-        val list: Boolean = false
+        val list: Boolean = false,
+        val page: RejoinPage? = null
     )
 
     enum class Act { BIG, OK, USE, CARD, SCROLL, WAIT, DONE, FAIL }
@@ -30,8 +30,12 @@ class RejoinPlan {
     private val last = mutableMapOf<Act, Long>()
     private var gameSince = -1L
     private var gameCount = 0
-    private var emptySince = -1L
+    private var scan = RejoinScan()
+    val direction get() = scan.direction
+    var chosen: Hit? = null
+        private set
     private var cardUntil = -1L
+    private var rescans = 0
 
     var scrollCount = 0
         private set
@@ -39,7 +43,7 @@ class RejoinPlan {
     fun interrupted() {
         gameSince = -1L
         gameCount = 0
-        emptySince = -1L
+        scan = RejoinScan()
     }
 
     private fun press(act: Act, t: Long): Act {
@@ -55,20 +59,20 @@ class RejoinPlan {
         if (t >= 150_000L) return Act.FAIL
 
         val game = look.game && !look.pip && look.popup == null &&
-            look.use == null && look.card == null && !look.list
+            look.use == null && !look.list
 
         if (game) {
             if (gameSince < 0L) gameSince = t
             gameCount++
-            emptySince = -1L
+            scan = RejoinScan()
             if (gameCount >= 3 && t - gameSince >= 2_000L) return Act.DONE
         } else {
             gameSince = -1L
             gameCount = 0
         }
 
-        if (look.pip || look.popup != null || look.use != null || look.card != null) {
-            emptySince = -1L
+        if (look.pip || look.popup != null || look.use != null) {
+            scan = RejoinScan()
         }
 
         if (t < 60_000L) {
@@ -82,20 +86,26 @@ class RejoinPlan {
         if (look.pip) return press(Act.BIG, t)
         if (look.popup != null) return press(Act.OK, t)
         if (look.use != null) return press(Act.USE, t)
-        if (look.card != null) return press(Act.CARD, t)
         if (game) return Act.WAIT
 
-        if (!look.list) {
-            emptySince = -1L
-            return Act.WAIT
+        val page = look.page ?: return Act.WAIT
+        val card = try {
+            scan.visit(page)
+        } catch (e: Stop) {
+            DLog.i("재접속 후보 ${scan.count}개 최고 ${scan.score} · ${e.msg}")
+            // 카드 그림이 늦게 바뀌는 중일 수 있어 처음부터 다시 센다. 전체 제한 시간은 그대로다.
+            if (e.msg != RejoinCheck.INCOMPLETE && e.msg != RejoinCheck.MISSING || ++rescans > 3) throw e
+            scan = RejoinScan()
+            scan.visit(page)
         }
-
-        if (emptySince < 0L) emptySince = t
-        if (scrollCount >= 6 || t - emptySince < 5_000L) return Act.WAIT
-
-        emptySince = t
-        scrollCount++
-        return Act.SCROLL
+        if (card == null) {
+            scrollCount++
+            return Act.SCROLL
+        }
+        DLog.i("재접속 후보 ${scan.count}개 선택 점수 ${card.score}")
+        chosen = Hit(card.x * 2f, card.y * 2f)
+        scan = RejoinScan()
+        return press(Act.CARD, t)
     }
 }
 
@@ -132,34 +142,33 @@ object RejoinEye {
             )
     }
 
-    private data class Card(
-        val score: Double,
-        val x: Double,
-        val y: Double,
-        val w: Int,
-        val h: Int,
-        val preview: Double
-    )
 
-    private fun gray(ctx: Context): Mat? {
-        Vision.init(ctx)
+    private inline fun <T> frame(ctx: Context, read: (Mat) -> T): T? {
+        if (!Vision.init(ctx)) return null
         return Mat().releasing { rgba ->
-            synchronized(CaptureService.lock) {
+            val width = synchronized(CaptureService.lock) {
                 val bmp = CaptureService.bmp ?: return null
                 val width = CaptureService.bmpW
                 if (bmp.isRecycled || width <= 0 || width > bmp.width) return null
                 Utils.bitmapToMat(bmp, rgba)
-                val result = Mat()
-                try {
-                    rgba.submat(0, rgba.rows(), 0, width).releasing {
-                        Imgproc.cvtColor(it, result, Imgproc.COLOR_RGBA2GRAY)
-                    }
-                    result
-                } catch (e: Throwable) {
-                    result.release()
-                    throw e
-                }
+                width
             }
+            rgba.submat(0, rgba.rows(), 0, width).releasing { read(it) }
+        }
+    }
+
+    private fun gray(ctx: Context): Mat? = frame(ctx) { rgba ->
+        Mat().producing { Imgproc.cvtColor(rgba, it, Imgproc.COLOR_RGBA2GRAY) }
+    }
+
+    // 안내창, 글자와 단축칸을 같은 캡처에서 판독한다.
+    fun character(ctx: Context, reference: Mat? = null): Pair<Report.Exp, Double?>? = frame(ctx) { rgba ->
+        val exp = Vision.rejoinExp(ctx, rgba) ?: return@frame null
+        Mat().releasing { gray ->
+            Imgproc.cvtColor(rgba, gray, Imgproc.COLOR_RGBA2GRAY)
+            val dialog = resized(gray, gray.cols() / 2, gray.rows() / 2) { popup(ctx, it, true) }
+            if (dialog != null) return@frame null
+            exp to reference?.let { similarity(gray, it) }
         }
     }
 
@@ -242,19 +251,21 @@ object RejoinEye {
 
     fun slots(ctx: Context): Mat? {
         val frame = gray(ctx) ?: return null
-        return frame.releasing {
-            if (it.cols() <= it.rows()) return null
-            val m = Layout.of(it.cols(), it.rows())
-            val gw = 1440.0 * m.s
-            val gh = 1080.0 * m.s
-            val x1 = (m.gx + gw * 0.792).roundToInt()
-            val x2 = (m.gx + gw * 0.986).roundToInt()
-            val y1 = (m.gy + gh * 0.796).roundToInt()
-            val y2 = (m.gy + gh * 0.944).roundToInt()
-            if (x1 < 0 || y1 < 0 || x2 > it.cols() || y2 > it.rows()) return null
-            if (x2 <= x1 || y2 <= y1) return null
-            it.submat(y1, y2, x1, x2).releasing { part -> part.clone() }
-        }
+        return frame.releasing { cropSlots(it) }
+    }
+
+    private fun cropSlots(it: Mat): Mat? {
+        if (it.cols() <= it.rows()) return null
+        val m = Layout.of(it.cols(), it.rows())
+        val gw = 1440.0 * m.s
+        val gh = 1080.0 * m.s
+        val x1 = (m.gx + gw * 0.792).roundToInt()
+        val x2 = (m.gx + gw * 0.986).roundToInt()
+        val y1 = (m.gy + gh * 0.796).roundToInt()
+        val y2 = (m.gy + gh * 0.944).roundToInt()
+        if (x1 < 0 || y1 < 0 || x2 > it.cols() || y2 > it.rows()) return null
+        if (x2 <= x1 || y2 <= y1) return null
+        return it.submat(y1, y2, x1, x2).releasing { part -> part.clone() }
     }
 
     fun big(ctx: Context, box: Rect): RejoinPlan.Hit? {
@@ -268,14 +279,21 @@ object RejoinEye {
         }
     }
 
-    private suspend fun bestCard(
-        ctx: Context,
-        screen: Mat,
-        slots: Mat,
-        exclude: Card?
-    ): Card? {
+    private fun similarity(gray: Mat, slots: Mat): Double? {
+        val current = cropSlots(gray) ?: return null
+        return current.releasing { part ->
+            resized(part, slots.cols(), slots.rows()) { large ->
+                Mat().releasing { result ->
+                    Imgproc.matchTemplate(large, slots, result, Imgproc.TM_CCOEFF_NORMED)
+                    Core.minMaxLoc(result).maxVal
+                }
+            }
+        }
+    }
+
+    private suspend fun page(ctx: Context, screen: Mat, slots: Mat): RejoinPage {
         val density = Util.densityDpi(ctx) / 160.0
-        var best: Card? = null
+        val cards = mutableListOf<RejoinCard>()
         val coroutine = currentCoroutineContext()
         Mat().releasing { result ->
             for (dp in 220..400 step 4) {
@@ -286,40 +304,38 @@ object RejoinEye {
                 if (w !in 2..screen.cols() || h !in 2..screen.rows()) continue
                 resized(slots, w, h) { target ->
                     Imgproc.matchTemplate(screen, target, result, Imgproc.TM_CCOEFF_NORMED)
-                    if (exclude != null) {
-                        // 모든 배율에서 같은 단축칸을 제외
-                        val cx = exclude.x + (exclude.w - w) / 2.0
-                        val cy = exclude.y + (exclude.h - h) / 2.0
-                        val x1 = (cx - exclude.w / 2.0).roundToInt().coerceIn(0, result.cols())
-                        val x2 = ((cx + exclude.w / 2.0).roundToInt() + 1).coerceIn(0, result.cols())
-                        val y1 = (cy - exclude.h / 2.0).roundToInt().coerceIn(0, result.rows())
-                        val y2 = ((cy + exclude.h / 2.0).roundToInt() + 1).coerceIn(0, result.rows())
-                        if (x2 > x1 && y2 > y1) {
-                            result.submat(y1, y2, x1, x2).releasing {
-                                it.setTo(Scalar(-1.0))
-                            }
-                        }
-                    }
-                    val peak = Core.minMaxLoc(result)
-                    if (peak.maxVal > (best?.score ?: -1.0)) {
-                        best = Card(peak.maxVal, peak.maxLoc.x, peak.maxLoc.y, w, h, preview)
+                    while (true) {
+                        coroutine.ensureActive()
+                        val peak = Core.minMaxLoc(result)
+                        // 0.70 미만은 합격점과 항상 0.15 이상 차이 난다.
+                        if (peak.maxVal < 0.70) break
+                        val x = peak.maxLoc.x.toInt()
+                        val y = peak.maxLoc.y.toInt()
+                        val card = RejoinCard(peak.maxVal,
+                            (x - 0.292 * preview).roundToInt(),
+                            (y - 0.296 * preview * 0.75).roundToInt(), preview.roundToInt())
+                        val i = cards.indexOfFirst { it.same(card) }
+                        if (i < 0) cards.add(card)
+                        else if (cards[i].score < card.score) cards[i] = card
+                        val y1 = maxOf(0, y - h / 2)
+                        val y2 = minOf(result.rows(), y + h / 2 + 1)
+                        val x1 = maxOf(0, x - w / 2)
+                        val x2 = minOf(result.cols(), x + w / 2 + 1)
+                        result.submat(y1, y2, x1, x2).releasing { it.setTo(Scalar(-1.0)) }
                     }
                 }
             }
         }
-        return best
-    }
-
-    private suspend fun card(ctx: Context, screen: Mat, slots: Mat): RejoinPlan.Hit? {
-        val best = bestCard(ctx, screen, slots, null) ?: return null
-        if (best.score < MIN_SCORE) return null
-        val second = bestCard(ctx, screen, slots, best)
-        if (second != null && best.score - second.score < 0.15) return null
-
-        val x = best.x - (0.792 - 0.5) * best.preview
-        val y = best.y - (0.796 - 0.5) * best.preview * 0.75
-        if (x < 0.0 || y < 0.0 || x >= screen.cols() || y >= screen.rows()) return null
-        return RejoinPlan.Hit((x * 2).toFloat(), (y * 2).toFloat())
+        val top = screen.rows() / 6
+        val bottom = screen.rows() * 9 / 10
+        val left = screen.cols() / 12
+        val right = screen.cols() * 11 / 12
+        val rows = screen.submat(top, bottom, left, right).releasing { area ->
+            resized(area, RejoinPage.WIDTH, area.rows()) { small ->
+                ByteArray(small.rows() * small.cols()).also { small.get(0, 0, it) }
+            }
+        }
+        return RejoinPage(rows, cards, screen.cols(), screen.rows())
     }
 
     suspend fun look(
@@ -346,8 +362,10 @@ object RejoinEye {
                 if (use != null) return RejoinPlan.Look(use = use)
                 if (game) return RejoinPlan.Look(game = true)
 
-                val hit = slots?.let { part -> card(ctx, half, part) }
-                RejoinPlan.Look(card = hit, list = listExpected || hit != null)
+                if (slots == null) return RejoinPlan.Look()
+                val page = page(ctx, half, slots)
+                if (!listExpected && page.cards.isEmpty()) return RejoinPlan.Look()
+                return RejoinPlan.Look(list = true, page = page)
             }
         }
     }

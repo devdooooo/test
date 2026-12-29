@@ -188,6 +188,9 @@ class LiveWindowTest {
         hunting(s); screen(80); ready(s); bar().performClick(); tick(50); check(shown())
         val sh = Shadows.shadowOf(s as android.accessibilityservice.AccessibilityService); fun n() = sh.gesturesDispatched.size
         check(s.canTapNow())
+        s.checkingRejoin = true
+        check(!s.canTapNow()) { "캐릭터 확인 중에는 게임 입력을 막아야 해요" }
+        s.checkingRejoin = false
         val scr = Util.screenSize(s); val m = Layout.of(scr.x, scr.y); val n0 = n()
         s.tap(m.x(1800f), m.y(950f)); check(n() == n0 + 1 && shown()) { "창 밖인데 늦거나 숨음" }
         s.tap(m.x(800f), m.y(400f)); check(n() == n0 + 1 && !shown()); tick(100); check(n() == n0 + 2 && !shown())

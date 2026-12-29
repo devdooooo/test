@@ -307,7 +307,7 @@ abstract class HunterBase(protected val svc: TapService) {
             RejoinEye.look(svc, slots, searchList, listExpected)
         }
     internal var rejoinTap: (Float, Float) -> Unit = { x, y -> svc.tapPurple(x, y) }
-    internal var rejoinSwipe: (Float, Float, Float, Float) -> Unit =
+    internal var rejoinSwipe: suspend (Float, Float, Float, Float) -> Boolean =
         { x1, y1, x2, y2 -> svc.swipePurple(x1, y1, x2, y2) }
 
     protected open fun afterRejoin() {}
@@ -364,6 +364,51 @@ abstract class HunterBase(protected val svc: TapService) {
         return false
     }
 
+    private var rejoinBefore: Report.Exp? = null
+    private var sampleAt = Long.MIN_VALUE
+
+    private suspend fun rememberCharacter() {
+        val at = realNow()
+        if (at < sampleAt) return
+        sampleAt = at + 1_000L
+        if (!p.rejoinOn || CaptureService.bmp == null) return
+        sampleAt = at + if (rejoinBefore == null) 1_000L else 10_000L
+        CaptureService.wantAt = at
+        val value = withContext(Dispatchers.Default) {
+            RejoinEye.character(svc)?.first
+        }
+        if (value != null && !rejoinBlocked() && rejoinPip() == null) {
+            if (rejoinBefore == null) DLog.i("재접속 기준 레벨·경험치 판독 완료")
+            rejoinBefore = value
+        }
+    }
+
+    private suspend fun verifyCharacter(before: Report.Exp, slots: org.opencv.core.Mat?, until: Long) {
+        var seq = CaptureService.seq
+        var different = false
+        while (realNow() < until) {
+            requireRejoinCapture()
+            CaptureService.wantAt = realNow()
+            if (!rejoinBlocked() && rejoinPip() == null && seq != CaptureService.seq && slots != null) {
+                seq = CaptureService.seq
+                val match = withContext(Dispatchers.Default) {
+                    val (exp, score) = RejoinEye.character(svc, slots) ?: return@withContext null
+                    val same = RejoinCheck.compare(before, exp, score)
+                    DLog.i("재접속 레벨·경험치 ${before.level}/${before.pct} → ${exp.level}/${exp.pct} 단축칸 $score 일치 $same")
+                    same
+                }
+                if (match != null && realNow() < until && !rejoinBlocked() && rejoinPip() == null) {
+                    if (match) return
+                    // 접속 직후에는 화면이 흐릴 수 있어 제한 시간까지 다시 비교한다.
+                    different = true
+                }
+            }
+            delay(100L)
+        }
+        DLog.i("재접속 비교 시간 끝 · 다른 값 읽음 $different")
+        RejoinCheck.requireMatch(if (different) false else null)
+    }
+
     protected suspend fun checkOtherDevice() {
         if (outOfGame() || ReportActivity.covering()) {
             deviceSuspected = false
@@ -373,6 +418,7 @@ abstract class HunterBase(protected val svc: TapService) {
         val suspect = reading == null || reading.hp <= 3 ||
             (CaptureService.frameAt > 0L && CaptureService.idleMs() > 3_000L)
         if (!suspect) {
+            rememberCharacter()
             deviceSuspected = false
             return
         }
@@ -403,13 +449,16 @@ abstract class HunterBase(protected val svc: TapService) {
                 fatal = true
             )
         }
+        svc.checkingRejoin = true
+        val before = RejoinCheck.baseline(rejoinBefore)
         if (!rejoinLimit.take(realNow())) {
             throw Stop("📱 30분 안에 5번 다시 접속해서 멈췄어요.", fatal = true)
         }
-        runRejoin()
+        runRejoin(before)
+        svc.checkingRejoin = false
     }
 
-    private suspend fun runRejoin() {
+    private suspend fun runRejoin(before: Report.Exp) {
         val started = realNow()
         val original = status
         val plan = RejoinPlan()
@@ -422,7 +471,6 @@ abstract class HunterBase(protected val svc: TapService) {
         var cardAt = -10_000L
 
         try {
-            DLog.shot("other_device", force = true)
             noteFail("📱 다른 기기에서 퍼플온 이용 중. 1분 뒤 다시 접속합니다.")
 
             while (true) {
@@ -482,7 +530,7 @@ abstract class HunterBase(protected val svc: TapService) {
                 // 카드 선택 후에는 사망 화면도 게임으로 인정
                 if (cardAt >= 0L && t - cardAt >= 5_000L &&
                     look.popup == null && look.use == null &&
-                    look.card == null && !look.pip
+                    look.page?.cards.isNullOrEmpty() && !look.pip
                 ) {
                     val reading = CaptureService.reading
                     if (reading != null && reading.zone != Zone.UNKNOWN && reading.zoneSeen) {
@@ -509,7 +557,7 @@ abstract class HunterBase(protected val svc: TapService) {
                         }
                     }
                     RejoinPlan.Act.CARD -> {
-                        if (rejoinPip() == null && pressRejoin(requireNotNull(look.card))) {
+                        if (rejoinPip() == null && pressRejoin(requireNotNull(plan.chosen))) {
                             cardAt = t
                             listExpected = false
                         }
@@ -518,14 +566,20 @@ abstract class HunterBase(protected val svc: TapService) {
                         if (!rejoinBlocked() && rejoinPip() == null) {
                             val screen = Util.screenSize(svc)
                             val x = screen.x * 0.5f
-                            val top = screen.y * 0.30f
-                            val bottom = screen.y * 0.75f
-                            if (plan.scrollCount <= 3) {
-                                rejoinSwipe(x, bottom, x, top)
-                            } else {
-                                rejoinSwipe(x, top, x, bottom)
+                            val dy = screen.y * 0.115f * plan.direction
+                            val mid = screen.y * 0.54f
+                            if (!rejoinSwipe(x, mid + dy, x, mid - dy)) {
+                                throw Stop("목록을 넘기지 못해 멈췄어요.", fatal = true)
                             }
-                        }
+                            delay(350L)
+                            // 목록 끝에서는 화면이 그대로라 새 캡처가 없을 수 있다. 남은 시간을 다시 써서 새 캡처를 받는다.
+                            val seq = CaptureService.seq
+                            val until = realNow() + 700L
+                            CaptureService.wantAt = realNow()
+                            val left = 150L - (elapsed + realNow() - tick) / 1_000L
+                            setStatus("📱 다시 접속 중 ${maxOf(0L, left)}초 남음")
+                            while (seq == CaptureService.seq && realNow() < until) delay(50L)
+                        } else plan.interrupted()
                     }
                     RejoinPlan.Act.WAIT -> {
                         if (cardAt >= 0L && t - cardAt >= 8_000L && !look.game) {
@@ -538,6 +592,7 @@ abstract class HunterBase(protected val svc: TapService) {
                             delay(500L)
                             continue
                         }
+                        verifyCharacter(before, slots, realNow() + 10_000L)
                         DLog.i("  📱 퍼플온 다시 접속 완료")
                         setStatus(original)
                         resetHp()
@@ -1173,6 +1228,9 @@ abstract class HunterBase(protected val svc: TapService) {
     }
 
     protected fun resetResume() {
+        rejoinBefore = null
+        sampleAt = Long.MIN_VALUE
+        svc.checkingRejoin = false
         clearTrouble()
         resumeLimit.clear()
     }

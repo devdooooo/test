@@ -320,7 +320,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             val prefs = p
             runWithStopTimer({ prefs.stopAt }, hunt = ::runSession, finish = ::finishScheduledStop)
         }.also { running ->
-            running.invokeOnCompletion { debugRoundInterrupted() }
+            running.invokeOnCompletion { svc.checkingRejoin = false; debugRoundInterrupted() }
         }
     }
 

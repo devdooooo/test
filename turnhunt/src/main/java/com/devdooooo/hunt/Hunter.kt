@@ -418,7 +418,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 if (guardedDelay(3000)) return@launch
             }
         }.also { running ->
-            running.invokeOnCompletion { debugRoundInterrupted() }
+            running.invokeOnCompletion { svc.checkingRejoin = false; debugRoundInterrupted() }
         }
     }
 
