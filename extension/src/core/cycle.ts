@@ -1212,15 +1212,7 @@ export class TurnCycle {
         this.ready = false;
 
         await this._shopping(async () => {
-            if ((await this._read()).ats) {
-                this._status("오렌 이동 전 ATS 끄기");
-                await this._slot("ats");
-
-                if (!await this._wait_for(4000, (r) => !r.ats, 150)) {
-                    throw new ReturnRequest("slot", "귀환 주문서가 없고 ATS도 꺼지지 않아요");
-                }
-            }
-
+            // ATS는 두루마리로 이동하면 저절로 꺼진다.
             await this._escape_before_talk();
 
             // 못 가면 여관열쇠로 빠져나온 뒤 알리고 멈춘다.
@@ -1544,15 +1536,6 @@ export class TurnCycle {
 
         // 판매 이동 동안에도 HP 귀환 감시는 유지한다.
         this.ready = false;
-
-        if ((await this._read()).ats) {
-            await this._slot("ats");
-
-            if (!await this._wait_for(4000, (r) => !r.ats, 150)) {
-                this.report("ATS를 끄지 못해 판매를 건너뛰어요", "log");
-                return;
-            }
-        }
 
         await this._shopping(async () => {
             if (!await this.shop.sell(this.settings.sell_mamul)) {
@@ -2800,7 +2783,7 @@ export class TurnCycle {
             return;
         }
 
-        // 일반 사냥 순간이동과 달리 ATS를 끈 뒤 위험에서 한 번 벗어난다.
+        // 두루마리 목록을 여는 동안 맞지 않게 위험에서 한 번 벗어난다.
         await this._prepare_slot("tele", true);
 
         const latest = await this._read();
@@ -2830,15 +2813,6 @@ export class TurnCycle {
         this.inn_travel = true;
 
         try {
-            if ((await this._read()).ats) {
-                this._status("여관 이동 전 ATS 끄기");
-                await this._slot("ats");
-
-                if (!await this._wait_for(4000, (r) => !r.ats, 150)) {
-                    throw new Finish("ATS를 끄지 못해 여관 이동을 멈췄어요");
-                }
-            }
-
             if (!safe) {
                 await this._escape_before_talk();
             }

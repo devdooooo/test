@@ -1182,7 +1182,7 @@ test("사냥터에서 시작했는데 귀환 주문서가 없으면 오렌에서
     assert.deepEqual(wants, [20]);
 
     const names = game.names();
-    assert.ok(names.indexOf("Alt+G") < names.indexOf("OREN"), "ATS를 먼저 끈다");
+    assert.equal(names.slice(0, names.indexOf("OREN")).includes("Alt+G"), false, "ATS는 끄지 않는다");
     assert.ok(names.indexOf("OREN") < names.indexOf("F10"));
     assert.equal(names.slice(0, names.indexOf("OREN")).includes("F12"), false);
 });

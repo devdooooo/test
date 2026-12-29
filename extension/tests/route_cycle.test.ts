@@ -506,7 +506,7 @@ for (const urgent of [false, true]) {
         });
 }
 
-test("귀환 주문서도 실패하면 ATS를 끄고 두루마리로 이동한다", async () => {
+test("귀환 주문서도 실패하면 ATS를 끄지 않고 두루마리로 이동한다", async () => {
     const { s, cycle } = fixture();
 
     s.key = false;
@@ -519,11 +519,11 @@ test("귀환 주문서도 실패하면 ATS를 끄고 두루마리로 이동한�
     assert.equal(s.paid, 1);
 
     const home = s.keys.findLastIndex((item) => item.name === "F12");
-    const off = s.keys.findLastIndex((item) => item.name === "Alt+G");
     const tele = s.keys.findLastIndex((item) => item.name === "F11");
     const talk = s.keys.findLastIndex((item) => item.name === "F8");
 
-    assert.ok(home >= 0 && off > home && tele > off && talk > tele);
+    assert.ok(home >= 0 && tele > home && talk > tele);
+    assert.equal(s.keys.slice(home, talk).some((item) => item.name === "Alt+G"), false);
 });
 
 test("마을에서 여관열쇠가 빈 칸으로 시작해도 방을 빌려 한 바퀴 돈다", async () => {

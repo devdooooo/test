@@ -1864,10 +1864,11 @@ async function run() {
         assert.deepEqual(value.buy_qty, [20]);
         assert.equal(value.home_remaining, 20);
         assert.equal(keys(value, "F12").length, 0);
+        assert.equal(value.history.some((item) => item.name === "ats_off"), false);
         assert.deepEqual(value.unexpected, []);
 
         ordered(value.history.map((item) => item.name), [
-            "combat", "ats_off", "talk_key", "talk_town", "oren",
+            "combat", "talk_key", "talk_town", "oren",
             "bius_click", "buy_missed", "buy_ok", "inn_key", "combat", "ats_on"
         ]);
     });

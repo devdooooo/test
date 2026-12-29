@@ -1746,6 +1746,7 @@ function install_game(templates, token, size) {
             if (state.mode !== "market"
                 && state.shop_mode && inside("talk_town", x, y)) {
                 mark("talk_town");
+                state.ats = false;
                 change("oren", "SAFE");
                 return;
             }
@@ -1756,6 +1757,7 @@ function install_game(templates, token, size) {
             }
 
             mark("talk_click");
+            state.ats = false;
             change(state.pc ? "oracle" : "outside",
                 state.pc ? "COMBAT" : "SAFE");
             return;
