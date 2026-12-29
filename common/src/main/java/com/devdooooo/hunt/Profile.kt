@@ -32,7 +32,7 @@ fun profNum(prop: KMutableProperty1<Prefs, Int>, label: String, range: IntRange,
 fun commonProfileItems(talkMin: Int) = listOf(
     profSwitch(Prefs::huntLoopOn, "시간마다 귀환"),
     profNum(Prefs::huntLoopMin, "귀환 간격", 1..600, "분"),
-    profNum(Prefs::hpReturn, "귀환 HP", 0..95, "%"),
+    profNum(Prefs::hpReturn, "귀환 HP", 0..80, "%"),
     profSwitch(Prefs::hpTele, "HP 낮으면 텔레포트"),
     profNum(Prefs::hpTelePct, "텔레포트 HP", 1..95, "%"),
     profNum(Prefs::teleHpDrop, "HP 급감", 0..100, "%"),
@@ -112,7 +112,8 @@ object Profile {
     }
 
     private fun accepted(p: Prefs, data: JSONObject) = App.profileItems.mapNotNull { item ->
-        val v = integer(data.opt(item.id), item.range) ?: return@mapNotNull null
+        val v = (if (item.id == "hpReturn") integer(data.opt(item.id), 0..95)?.coerceAtMost(80)
+            else integer(data.opt(item.id), item.range)) ?: return@mapNotNull null
         if (item.allowed(p, v)) item to v else null
     }
 

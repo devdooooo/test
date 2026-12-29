@@ -95,7 +95,7 @@ class MainActivity : SettingsActivity() {
         toggle(back, "시간마다 귀환해서 다시 준비", p.huntLoopOn) { p.huntLoopOn = it }
         num(back, "사냥 시간 (분)", p.huntLoopMin) { p.huntLoopMin = it.coerceIn(1, 600) }
         num(back, "귀환 MP (% 이하)", p.mpReturn) { p.mpReturn = it.coerceIn(0, 90) }
-        num(back, "귀환 HP (% 이하)", p.hpReturn) { p.hpReturn = it.coerceIn(0, 95) }
+        num(back, "귀환 HP (% 이하)", p.hpReturn) { p.hpReturn = it.coerceIn(0, 80) }
         num(back, "오렌 설벽 귀환 HP (% 이하)", p.berHp) { p.berHp = it.coerceIn(10, 99) }
         num(back, "출발 MP (% 이상)", p.mpFull) { p.mpFull = it.coerceIn(50, 100) }
         num(back, "MP·HP 회복 제한 시간 (분)", p.restMaxMin) { p.restMaxMin = it.coerceIn(1, 120) }

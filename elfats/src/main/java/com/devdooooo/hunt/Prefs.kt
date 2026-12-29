@@ -336,7 +336,7 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
     /** HP가 이 % 이하면 바로 귀환. 기본 35 (Doo 12/25), 직접 바꾼 값은 그대로 */
     override val deathKey get() = "deathResume2"
     override val deathDefault get() = false
-    var hpReturn: Int get() = i("hpReturn2", 35); set(v) = pi("hpReturn2", v)
+    var hpReturn: Int get() = i("hpReturn2", 35).coerceAtMost(80); set(v) = pi("hpReturn2", v.coerceAtMost(80))
     /** 말하는 두루마리로 여관 도착까지 대기(ms) */
     var talkWait: Int get() = i("talkWait", 1500); set(v) = pi("talkWait", v)
 

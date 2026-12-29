@@ -162,7 +162,7 @@ fun MutableList<LiveItem>.huntTimeItems() {
 }
 
 fun commonLiveItems() = listOf(
-    liveNum("귀환 HP", 0, 95, unit = "%",
+    liveNum("귀환 HP", 0, 80, unit = "%",
         get = { it.hpReturn }, set = { p, v -> p.hpReturn = v }),
     liveToggle("HP 낮으면 텔레포트",
         get = { it.hpTele }, set = { p, v -> p.hpTele = v }),
