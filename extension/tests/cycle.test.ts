@@ -2465,3 +2465,47 @@ test("사냥 세트 복귀로 HP 비율이 낮아지면 출발을 보류한다",
     assert.equal(departure_hp, 90);
     assert.equal(game.count("F6"), 1);
 });
+
+test("출발 전 판독 실패와 이전 SAFE 값은 건너뛰고 마을에서 출발한다", async () => {
+    const game = new FakeGame();
+    const cycle = game.cycle();
+    cycle["slots"].departure = async () => {};
+    game.r.place = null;
+    game.r.hp = null;
+    game.r.zone = "UNKNOWN";
+    game.r.zone_seen = false;
+    const start = game.clock.now();
+    game.on_tick = (g) => {
+        g.r.hp = 90;
+        g.r.zone = "SAFE";
+        g.r.zone_seen = g.clock.now() - start >= 500;
+    };
+    cycle["_slot"] = async () => { throw new Error("출발 확인"); };
+    await assert.rejects(cycle["_go"](), /출발 확인/);
+    assert.ok(game.clock.now() - start >= 500);
+});
+
+test("출발 전 비안전존은 서로 다른 화면에서 연속 확인 후 귀환한다", async () => {
+    const game = new FakeGame();
+    const cycle = game.cycle();
+    cycle["slots"].departure = async () => {};
+    game.r.zone = "COMBAT";
+    game.r.hp = 82;
+    const start = game.clock.now();
+    game.on_tick = (g) => {
+        const t = g.clock.now() - start;
+        g.r.zone_seen = t !== 500;
+    };
+    await assert.rejects(cycle["_go"](), { route: "fatal", message: "출발 전 안전존을 벗어났어요" });
+    assert.ok(game.clock.now() - start >= 1100);
+    assert.equal(game.count("F6"), 0);
+});
+
+test("출발 전 HP를 계속 읽지 못하면 종료한다", async () => {
+    const game = new FakeGame();
+    game.r.hp = null;
+    const cycle = game.cycle();
+    cycle["slots"].departure = async () => {};
+    await assert.rejects(cycle["_go"](), /HP를 계속 읽지 못했어요/);
+    assert.equal(game.count("F6"), 0);
+});
