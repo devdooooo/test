@@ -73,6 +73,7 @@ const CASES = [
     ["r", "PC방 그림자 신전 2층으로 한 바퀴 완료"],
     ["s", "PC방 그림자 신전 심연에서 예상 못 한 층 창이면 정지"],
     ["u", "비우스 귀환 주문서 16개 구매"],
+    ["kk", "사냥터에서 귀환 주문서 없이 시작하면 오렌에서 사고 다시 사냥"],
     ["v", "구매 합계 불일치 시 결제 없이 사냥"],
     ["w", "무게 50% 이상이면 날빠 두 줄만 판매"],
     ["x", "사망 뒤 재시작과 사냥 재개"],
@@ -1841,6 +1842,34 @@ async function run() {
 
         check_inputs(value);
         await no_more_inputs(500);
+    });
+
+    await new_case("kk", {
+        buy_home: true,
+        home_min: 5,
+        home_keep: 20,
+        home_clan: false,
+        talk_wait_ms: 1000
+    }, async () => {
+        await start("field_buy");
+
+        const value = await wait_game(
+            (item) => item.stage === "combat" && item.ats && item.buy_clicks > 0,
+            "귀환 주문서를 산 뒤 사냥 시작",
+            38000
+        );
+        await stop_if_running();
+
+        assert.equal(value.buy_clicks, 1);
+        assert.deepEqual(value.buy_qty, [20]);
+        assert.equal(value.home_remaining, 20);
+        assert.equal(keys(value, "F12").length, 0);
+        assert.deepEqual(value.unexpected, []);
+
+        ordered(value.history.map((item) => item.name), [
+            "combat", "ats_off", "talk_key", "talk_town", "oren",
+            "bius_click", "buy_missed", "buy_ok", "inn_key", "combat", "ats_on"
+        ]);
     });
 
     for (const [id, mode] of [["u", "buy"], ["v", "buy_wrong"]]) {

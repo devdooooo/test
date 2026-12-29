@@ -32,6 +32,9 @@ function fixture() {
         wrong: false,
         tenfold: false,
         unsure: false,
+        /** 안 눌린 것으로 칠 구매 클릭 수 */
+        missed: 0,
+        buy_clicks: 0,
         no_total: false,
         stop: false,
         stop_after_digit: false,
@@ -169,9 +172,19 @@ function fixture() {
             } else if (s.stage === "dialog" && p.y === 273) {
                 s.stage = "sell";
             } else if (s.stage === "list" && p.y === 633) {
+                s.buy_clicks++;
+
+                if (s.missed > 0) {
+                    s.missed--;
+                    return;
+                }
+
                 s.bought++;
 
-                if (!s.unsure) {
+                if (s.unsure) {
+                    // 결제돼서 합계는 지워졌는데 창만 남은 경우
+                    s.quantity = "";
+                } else {
                     s.stage = "closed";
                 }
             } else if (s.stage === "sell" && p.x === 384) {
@@ -241,6 +254,27 @@ test("Buy 뒤 결과를 모르면 같은 물건을 다시 사지 않는다", asy
     assert.equal((await shop.buy("row_ret", 100)).result, "UNSURE");
     assert.equal((await shop.buy("row_ret", 100)).result, "UNSURE");
     assert.equal(s.bought, 1);
+});
+
+test("구매가 안 눌려 창이 그대로면 한 번 더 누른다", async () => {
+    for (const no_total of [false, true]) {
+        const { s, shop } = fixture();
+        s.missed = 1;
+        s.no_total = no_total;
+
+        assert.equal((await shop.buy("row_ret", 100)).result, "OK");
+        assert.equal(s.buy_clicks, 2);
+        assert.equal(s.bought, 1);
+    }
+});
+
+test("두 번 눌러도 창이 그대로면 더 누르지 않고 결과 모름으로 끝낸다", async () => {
+    const { s, shop } = fixture();
+    s.missed = 9;
+
+    assert.equal((await shop.buy("row_ret", 100)).result, "UNSURE");
+    assert.equal(s.buy_clicks, 2);
+    assert.equal(s.bought, 0);
 });
 
 test("개수 입력 도중 긴급 정지하면 다음 숫자와 구매를 보내지 않는다", async () => {

@@ -211,6 +211,19 @@ export class Supply {
             : "축순 구매에 실패하고 여관 이동도 확인하지 못했어요. 캐릭터 위치를 확인해 주세요");
     }
 
+    /** 0개에서 샀는데 개수가 늘지 않았다. 없는 채로 사냥하지 않도록 알리고 멈춘다. */
+    private async _still_empty(action: StockAction, paid = true): Promise<never> {
+        if (action === "scroll") {
+            return this._failed_scroll();
+        }
+
+        throw new Error(
+            (paid ? `${LABELS[action]} 주문서를 샀는데 개수가 늘지 않아 마을에서 멈췄어요.`
+                : `${LABELS[action]} 주문서가 0개인데 사지 못해 마을에서 멈췄어요.`)
+            + (paid ? " 아데나와 단축키 칸을 확인해 주세요" : " 아데나를 확인해 주세요")
+        );
+    }
+
     private async _buy(action: StockAction): Promise<void> {
         // 한 물건을 사는 동안에는 그 물건의 기준과 목표를 고정한다.
         const settings = { ...this.io.settings() };
@@ -238,15 +251,25 @@ export class Supply {
         }
 
         if (this.uncertain_or_empty(goods, range)) {
-            if (action === "scroll" && range.hi === 0) {
-                await this._failed_scroll();
+            if (range.hi === 0) {
+                await this._still_empty(action);
             }
 
             return;
         }
 
         this.io.status(`${LABELS[action]} ${need}개 구매`);
-        const result = await this.io.shop.buy(goods, need);
+        let result = await this.io.shop.buy(goods, need);
+
+        // 하나도 없을 때는 결제하지 못했으면 한 번 더 해 본다. 축순은 바로 여관으로 피한다.
+        if (result.result === "RETRY" && range.hi === 0 && action !== "scroll") {
+            this.io.log(`${LABELS[action]} 구매를 못 해 한 번 더 해요`);
+            result = await this.io.shop.buy(goods, need);
+
+            if (result.result === "RETRY") {
+                await this._still_empty(action, false);
+            }
+        }
 
         if (result.result === "RETRY") {
             if (action === "scroll") {
@@ -278,9 +301,8 @@ export class Supply {
         if (result.result === "UNSURE") {
             this.io.log(`${LABELS[action]} 구매 결과를 몰라 다시 사지 않아요`);
 
-            if (action === "scroll" && range.hi === 0
-                && this.empty_after_buy.has(goods)) {
-                await this._failed_scroll();
+            if (range.hi === 0 && this.empty_after_buy.has(goods)) {
+                await this._still_empty(action);
             }
 
             return;
@@ -301,9 +323,8 @@ export class Supply {
                 this.io.log(`${LABELS[action]} 구매 뒤 개수가 늘지 않아 다시 사지 않아요`);
             }
 
-            if (action === "scroll" && range.hi === 0
-                && this.empty_after_buy.has(goods)) {
-                await this._failed_scroll();
+            if (range.hi === 0 && this.empty_after_buy.has(goods)) {
+                await this._still_empty(action);
             }
 
             return;
@@ -348,6 +369,12 @@ export class Supply {
         for (const action of ORDER) {
             await this._buy(action);
         }
+    }
+
+    /** 한 물건만 사고 남은 개수를 돌려준다. 개수를 못 읽으면 null */
+    async restock(action: StockAction): Promise<number | null> {
+        await this._buy(action);
+        return (await this._stock(action, { ...this.io.settings() }))?.hi ?? null;
     }
 
     async check_resume(): Promise<void> {

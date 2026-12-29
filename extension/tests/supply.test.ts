@@ -199,20 +199,6 @@ test("구매 결과를 모르면 다음 보급에도 중복 구매하지 않는�
     assert.equal(s.calls.length, 1);
 });
 
-test("구매 뒤에도 빈 칸이면 반복 구매하지 않는다", async () => {
-    const { settings, s, supply } = fixture();
-
-    settings.buy_scroll = false;
-    settings.buy_tele = false;
-    s.stock.home = { lo: 0, hi: 0 };
-    s.empty = true;
-
-    await supply.run();
-    await supply.run();
-
-    assert.equal(s.calls.length, 1);
-});
-
 test("재고 증가가 확인된 뒤 부족한 개수만 한 번 더 산다", async () => {
     const { settings, s, supply } = fixture();
 
@@ -300,4 +286,34 @@ test("커서를 치워도 개수를 못 읽으면 사지 않는다", async () =>
 
     assert.equal(clears, 1);
     assert.equal(s.calls.length, 0);
+});
+
+test("순간이동과 귀환이 0개인데 사도 늘지 않으면 한 번만 사고 알린 뒤 멈춘다", async () => {
+    for (const action of ["tele", "home"] as const) {
+        const { settings, s, supply } = fixture();
+
+        settings.buy_tele = action === "tele";
+        settings.buy_home = action === "home";
+        settings.buy_scroll = false;
+        s.stock[action] = { lo: 0, hi: 0 };
+        s.empty = true;
+
+        await assert.rejects(supply.run(), /샀는데 개수가 늘지 않아 마을에서 멈췄어요/);
+        assert.equal(s.calls.length, 1);
+    }
+});
+
+test("0개인데 결제하지 못하면 한 번 더 해 보고 멈춘다", async () => {
+    const { settings, s, io, supply } = fixture();
+    let tries = 0;
+
+    settings.buy_tele = settings.buy_scroll = false;
+    s.stock.home = { lo: 0, hi: 0 };
+    io.shop.buy = async () => {
+        tries++;
+        return { result: "RETRY", actual: 0, mode: null };
+    };
+
+    await assert.rejects(supply.run(), /0개인데 사지 못해/);
+    assert.equal(tries, 2);
 });

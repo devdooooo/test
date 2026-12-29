@@ -296,13 +296,14 @@ function install_game(templates, token, size) {
                 : mode === "two_tele" ? 2 : 14,
             scroll_remaining: mode === "pc_empty" ? 0
                 : mode === "market" ? 3 : 28,
-            shop_mode: ["buy", "buy_wrong", "sell", "market"].includes(mode),
+            shop_mode: ["buy", "buy_wrong", "sell", "market", "field_buy"].includes(mode),
             market_ime: false,
             market_query: "",
             market_focused: false,
             market_result_clicks: 0,
             leaked_letters: 0,
-            home_remaining: ["buy", "buy_wrong"].includes(mode) ? 4 : 7,
+            home_remaining: mode === "field_buy" ? 0
+                : ["buy", "buy_wrong"].includes(mode) ? 4 : 7,
             price: 132,
             shop_scrolled: false,
             shop_selected: false,
@@ -336,6 +337,12 @@ function install_game(templates, token, size) {
 
         if (mode === "town_rent") {
             state.stage = "outside";
+        }
+
+        if (mode === "field_buy") {
+            state.stage = "combat";
+            state.zone = "COMBAT";
+            state.ats = true;
         }
 
         mark(state.stage);
@@ -1660,6 +1667,14 @@ function install_game(templates, token, size) {
                 state.shop_total = 0;
                 mark("buy_icon");
                 draw();
+                return;
+            }
+
+            // 첫 구매 클릭이 안 먹은 경우를 흉내 낸다.
+            if (state.mode === "field_buy" && !state.buy_missed
+                && inside("arrow_buy_ok", x, y)) {
+                state.buy_missed = true;
+                mark("buy_missed");
                 return;
             }
 

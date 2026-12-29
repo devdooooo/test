@@ -819,16 +819,22 @@ test("채팅창을 눌러도 칸을 못 읽으면 반복하지 않고 멈춘다"
 });
 
 test("순간이동 칸이 비어 있으면 누르지 않는다", async () => {
-    const game = new FakeGame();
+    // 자동 구매가 켜져 있으면 사 보고, 못 사면 출발하지 않는다.
+    for (const [buy_tele, reason] of [
+        [false, /F2 탭 F11.*비어 있어요/],
+        [true, /순간이동 주문서가 0개인데 사지 못해/]
+    ] as const) {
+        const game = new FakeGame();
 
-    game.inventory[2][6] = "empty";
+        game.inventory[2][6] = "empty";
 
-    const result = await game.cycle().run();
+        const result = await game.cycle({ buy_tele }).run();
 
-    assert.equal(result.ok, false);
-    assert.match(result.message, /F2 탭 F11.*비어 있어요/);
-    assert.equal(game.count("F6"), 0);
-    assert.equal(game.count("F11"), 0);
+        assert.equal(result.ok, false);
+        assert.match(result.message, reason);
+        assert.equal(game.count("F6"), 0);
+        assert.equal(game.count("F11"), 0);
+    }
 });
 
 test("수량 미판독 시 두 화면의 귀환과 순간이동 그림을 확인하고 빈 칸과 오등록을 차단한다", async () => {
@@ -1130,13 +1136,87 @@ test("귀환한 뒤 경험치가 줄어 있으면 마을에서 멈춘다", async
     }
 });
 
-test("사냥터에서 시작했는데 귀환 칸이 비어 있으면 아무 키도 쓰지 않고 알린다", async () => {
+/** 상점 화면 대신 이동과 구매 결과만 흉내 낸다. */
+function field_shop(game: FakeGame, settings: Partial<TurnSettings>, oren: boolean, bought: number) {
+    game.field();
+    game.inventory[1][7] = "empty";
+    const slots = game.slots.bind(game);
+    game.slots = async () => {
+        const view = await slots();
+        return {
+            ...view,
+            ranges: view.slots.map((n) => n === "empty" ? { lo: 0, hi: 0 }
+                : typeof n === "number" ? { lo: n, hi: n } : null)
+        };
+    };
+
+    const cycle = game.cycle({ buy_scroll: false, buy_tele: false, ...settings });
+    const wants: number[] = [];
+    const shop = (cycle as unknown as { shop: {
+        to_oren(): Promise<boolean>;
+        buy(goods: string, want: number): Promise<object>;
+    } }).shop;
+
+    shop.to_oren = async () => {
+        game.inputs.push({ name: "OREN", at: game.clock.now() } as InputRecord);
+        if (oren) game.safe(false);
+        return oren;
+    };
+    shop.buy = async (_goods, want) => {
+        assert.equal(game.r.zone, "SAFE");
+        wants.push(want);
+        if (bought > 0) game.inventory[1][7] = bought;
+        return { result: "OK", actual: want, mode: 0 };
+    };
+
+    return { cycle, wants };
+}
+
+test("사냥터에서 시작했는데 귀환 주문서가 없으면 오렌에서 사고 이어서 사냥한다", async () => {
+    const game = new FakeGame();
+    const { cycle, wants } = field_shop(game, {}, true, 20);
+    const result = await cycle.run();
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.turns, 1);
+    assert.deepEqual(wants, [20]);
+
+    const names = game.names();
+    assert.ok(names.indexOf("Alt+G") < names.indexOf("OREN"), "ATS를 먼저 끈다");
+    assert.ok(names.indexOf("OREN") < names.indexOf("F10"));
+    assert.equal(names.slice(0, names.indexOf("OREN")).includes("F12"), false);
+});
+
+test("귀환 주문서를 샀는데도 칸이 비어 있으면 더 사지 않고 마을에서 알린다", async () => {
+    const game = new FakeGame();
+    const { cycle, wants } = field_shop(game, {}, true, 0);
+    const result = await cycle.run();
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /귀환 주문서를 샀는데 개수가 늘지 않아 마을에서 멈췄어요.*단축키/);
+    assert.equal(wants.length, 1);
+    assert.equal(game.r.zone, "SAFE");
+});
+
+test("오렌에 가지 못하면 여관열쇠로 피한 뒤 알린다", async () => {
+    const game = new FakeGame();
+    const { cycle, wants } = field_shop(game, {}, false, 20);
+    const result = await cycle.run();
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /오렌에 가지 못했어요\. 귀환하고 멈췄어요/);
+    assert.deepEqual(wants, []);
+    assert.equal(game.count("F10"), 1);
+    assert.equal(game.r.zone, "SAFE");
+});
+
+test("귀환 주문서 자동 구매가 꺼져 있으면 아무 키도 쓰지 않고 알린다", async () => {
     const game = new FakeGame();
     game.r.zone = "COMBAT";
     game.r.place = null;
     game.inventory[1][7] = "empty";
 
-    const result = await game.cycle().run();
+    const result = await game.cycle({ buy_home: false }).run();
 
     assert.equal(result.ok, false);
     assert.match(result.message, /F12.*귀환 주문서가 없어.*단축키 설정/);

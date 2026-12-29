@@ -269,6 +269,14 @@ export class Shop {
         return this._travel("talk_inn", "TALK");
     }
 
+    /** 말하는 두루마리로 오렌 텔레포터 앞까지 간다. 도착을 확인했을 때만 true */
+    async to_oren(): Promise<boolean> {
+        this.near_bius = false;
+        this.io.status("말하는 두루마리 → 오렌 텔레포터");
+        this.near_bius = await this._travel("talk_town", "OREN");
+        return this.near_bius;
+    }
+
     private async _open_bius(): Promise<boolean> {
         if (await this._hit("bius_title")) {
             this.near_bius = (await this.io.read()).place === "OREN";
@@ -718,6 +726,35 @@ export class Shop {
         return got;
     }
 
+    /**
+     * 구매를 눌렀는데 창이 그대로면 안 눌린 것이다. 다시 누를 단추를 돌려준다.
+     * 합계가 바뀌었으면 이미 샀을 수 있어 누르지 않는다.
+     * 시장 창은 산 뒤에도 남을 수 있어 합계가 그대로인 것을 읽었을 때만 누른다.
+     */
+    private async _not_pressed(
+        button: "buy_btn" | "arrow_buy_ok",
+        market: boolean,
+        before: number | null
+    ): Promise<Hit | null> {
+        const now = await this._twice(
+            () => this.io.eyes.buy_total(), 4, 200
+        );
+
+        if (now === null || before === null) {
+            if (market) {
+                return null;
+            }
+        } else if (now !== before) {
+            return null;
+        }
+
+        if (market && await this._hit("buy_ok")) {
+            return null;
+        }
+
+        return this._hit(button);
+    }
+
     async buy(goods: Goods, want: number, attempts = 3): Promise<BuyResult> {
         const market = goods === "shop_row";
         const max = market ? 9999 : 999;
@@ -791,11 +828,25 @@ export class Shop {
 
             // 응답을 잃어도 같은 물건을 다시 결제하지 않는다.
             this.uncertain.add(goods);
-            await this.io.click(buy);
-
-            const ok = market
+            const total = await this._twice(
+                () => this.io.eyes.buy_total(), 3, 150
+            );
+            const paid = async () => market
                 ? Boolean(await this._hit("buy_ok", 6000))
                 : await this._gone("arrow_buy_ok", 3000);
+
+            await this.io.click(buy);
+            let ok = await paid();
+
+            if (!ok) {
+                const again = await this._not_pressed(button, market, total);
+
+                if (again) {
+                    this.io.log(`${ROWS[goods].label} 구매 창이 그대로예요 → 구매를 한 번 더 눌러요`);
+                    await this.io.click(again);
+                    ok = await paid();
+                }
+            }
 
             if (!ok) {
                 await this.close();

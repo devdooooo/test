@@ -1161,17 +1161,7 @@ export class TurnCycle {
         const oracle = pc && Boolean(await this._hit("ora_npc"));
 
         if (r.zone === "SAFE" || oracle) {
-            await this._check_exp_recover("마을 시작");
-            if (oracle || !in_room(r)) {
-                await this._back(false, oracle);
-            }
-
-            if (this.settings.set !== NONE) {
-                await this._prepare_slot("set");
-                this.equipment = await this._read_set();
-            }
-
-            return "REST";
+            return this._town_start(oracle || !in_room(r), oracle);
         }
 
         if (r.zone === "NORMAL") {
@@ -1184,7 +1174,7 @@ export class TurnCycle {
             await this.slots.field_start();
         } catch (error) {
             if (error instanceof HomeEmpty) {
-                throw new Finish(error.message);
+                return this._field_restock(error.message);
             }
 
             if (error instanceof SlotFailure) {
@@ -1195,6 +1185,60 @@ export class TurnCycle {
         }
 
         return "HUNT";
+    }
+
+    private async _town_start(to_inn: boolean, oracle = false): Promise<Phase> {
+        await this._check_exp_recover("마을 시작");
+
+        if (to_inn) {
+            await this._back(false, oracle);
+        }
+
+        if (this.settings.set !== NONE) {
+            await this._prepare_slot("set");
+            this.equipment = await this._read_set();
+        }
+
+        return "REST";
+    }
+
+    /** 사냥터에서 시작했는데 귀환 주문서가 없다 → 말하는 두루마리로 오렌에 가서 사고 여관부터 시작한다. */
+    private async _field_restock(why: string): Promise<Phase> {
+        if (!stock_enabled(this.settings, "home") || this.settings.home_min === 0) {
+            throw new Finish(why);
+        }
+
+        this.report("귀환 주문서 없음 → 말하는 두루마리로 오렌에 가서 구매", "log");
+        this.ready = false;
+
+        await this._shopping(async () => {
+            if ((await this._read()).ats) {
+                this._status("오렌 이동 전 ATS 끄기");
+                await this._slot("ats");
+
+                if (!await this._wait_for(4000, (r) => !r.ats, 150)) {
+                    throw new ReturnRequest("slot", "귀환 주문서가 없고 ATS도 꺼지지 않아요");
+                }
+            }
+
+            await this._escape_before_talk();
+
+            // 못 가면 여관열쇠로 빠져나온 뒤 알리고 멈춘다.
+            if (!await this.shop.to_oren()) {
+                throw new ReturnRequest(
+                    "slot",
+                    "귀환 주문서가 없는데 말하는 두루마리로 오렌에 가지 못했어요"
+                );
+            }
+
+            this._end_guard();
+
+            // 샀는데도 개수가 늘지 않으면 여기서 알리고 멈춘다.
+            const count = await this.supply.restock("home");
+            this.report(`귀환 주문서 ${count ?? "?"}개 · 여관에서 준비한 뒤 출발`, "log");
+        });
+
+        return this._town_start(true);
     }
 
     private async _exp(): Promise<Exp | null> {
