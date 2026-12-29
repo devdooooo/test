@@ -1503,7 +1503,10 @@ export class TurnCycle {
     }
 
     private async _buffs(): Promise<void> {
-        for (const action of ["buff1", "buff2", "buff3"] as const) {
+        const buffs = ["buff1", "buff2", "buff3"] as const;
+        if (!buffs.some(action => this.settings[action] !== NONE)) return;
+        await this._depart_hp();
+        for (const action of buffs) {
             if (this.settings[action] === NONE) {
                 continue;
             }
@@ -1617,14 +1620,7 @@ export class TurnCycle {
         this.deaths++;
         this.report(`사망 확인 · 이번 실행 ${this.deaths}회 · 재개 ${this.settings.death_resume ? "켜짐" : "꺼짐"}`, "log");
 
-        if (this.deaths >= 3) {
-            throw new Finish("이번 실행에서 3번 죽어서 멈췄어요. 사냥터와 설정을 확인해 주세요");
-        }
-
-        if (!this.settings.death_resume) {
-            throw new Finish("캐릭터가 죽었어요. 게임 화면을 확인해 주세요");
-        }
-
+        const stop = this.deaths >= 3 || !this.settings.death_resume;
         this.restarting = true;
 
         try {
@@ -1680,6 +1676,21 @@ export class TurnCycle {
                         break;
                     }
                 }
+            }
+
+            if (stop) {
+                let sequence = -1;
+                let seen = 0;
+                const town = gone && await this._wait_for(30000, (r) => {
+                    if (r.sequence === sequence) return false;
+                    sequence = r.sequence;
+                    seen = r.zone_seen && r.zone === "SAFE" && !r.town_combat
+                        && r.hp !== null && r.hp > 0 ? seen + 1 : 0;
+                    return seen >= 2;
+                }, 300);
+                const reason = this.deaths >= 3 ? "이번 실행에서 3번 죽었어요." : "캐릭터가 죽었어요.";
+                throw new Finish(reason + (town ? " 마을로 돌아온 뒤 멈췄어요."
+                    : " 마을로 돌아왔는지 확인하지 못했어요. 게임 화면을 확인해 주세요."));
             }
 
             if (!gone) {
@@ -1954,27 +1965,7 @@ export class TurnCycle {
         return null;
     }
 
-    private async _go(): Promise<void> {
-        this._check_place();
-        this._status("출발 전 키 자리와 주문서 확인");
-
-        try {
-            await this.slots.departure();
-        } catch (error) {
-            if (error instanceof SlotFailure) {
-                const look = this.eyes.look();
-
-                if (look && look.zone !== "SAFE") {
-                    throw new ReturnRequest("slot", error.message);
-                }
-
-                throw new Finish(error.message);
-            }
-
-            throw error;
-        }
-
-        // 장비와 버프 적용 후 최초 출발과 재출발 모두 현재 HP를 확인한다.
+    private async _depart_hp(): Promise<void> {
         const end = this._now() + this.settings.rest_max_min * 60_000;
         let sequence = -1;
         let outside = 0;
@@ -2009,6 +2000,29 @@ export class TurnCycle {
                 : "출발 전 안전존 확인");
             await this.clock.wait(50);
         }
+    }
+
+    private async _go(): Promise<void> {
+        this._check_place();
+        this._status("출발 전 키 자리와 주문서 확인");
+
+        try {
+            await this.slots.departure();
+        } catch (error) {
+            if (error instanceof SlotFailure) {
+                const look = this.eyes.look();
+
+                if (look && look.zone !== "SAFE") {
+                    throw new ReturnRequest("slot", error.message);
+                }
+
+                throw new Finish(error.message);
+            }
+
+            throw error;
+        }
+
+        await this._depart_hp();
 
         if (this.resume_reason !== null) {
             this.resume_limit.add(this.clock.now());

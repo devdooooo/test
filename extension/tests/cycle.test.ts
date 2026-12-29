@@ -1385,19 +1385,37 @@ test("복구 판독 시간이 지나면 검사 위치를 알리고 축순 입력
     assert.equal(game.count("F6"), 0);
 });
 
-test("처음부터 사망이면 입력이 없다", async () => {
+test("처음부터 사망이면 리스타트 뒤 마을을 확인한다", async () => {
     const game = new FakeGame();
     game.r.hp = 0;
     game.death = true;
-
+    game.click = async () => {
+        game.death = false;
+        game.r.hp = 50;
+        game.r.zone = "SAFE";
+    };
     const result = await game.cycle().run();
-
     assert.equal(result.ok, false);
-    assert.match(result.message, /죽었어요/);
+    assert.match(result.message, /마을로 돌아온 뒤/);
     assert.deepEqual(game.names(), []);
 });
 
-test("사냥 중 사망창이 뜬 뒤에는 입력이 없다", async () => {
+test("재개가 켜져도 세 번째 사망은 마을 확인 후 멈춘다", async () => {
+    const game = new FakeGame();
+    game.r.hp = 0;
+    game.death = true;
+    const cycle = game.cycle({ death_resume: true });
+    cycle["deaths"] = 2;
+    game.click = async (point) => {
+        assert.deepEqual(point, { x: 300, y: 200 });
+        game.death = false;
+        game.r.hp = 50;
+        game.r.zone = "SAFE";
+    };
+    await assert.rejects(cycle["_restart"](), /3번 죽었어요.*마을로 돌아온 뒤/);
+});
+
+test("사냥 중 사망창이 계속되면 마을 미확인을 알린다", async () => {
     const game = new FakeGame();
     let count = -1;
 
@@ -1412,8 +1430,8 @@ test("사냥 중 사망창이 뜬 뒤에는 입력이 없다", async () => {
     const result = await game.cycle().run();
 
     assert.equal(result.ok, false);
-    assert.match(result.message, /죽었어요/);
-    assert.equal(game.inputs.length, count);
+    assert.match(result.message, /마을로 돌아왔는지 확인하지 못했어요/);
+    assert.deepEqual(game.names().slice(count), Array(3).fill("클릭(300,200)×1"));
 });
 
 test("열쇠도 안 되고 말하는 섬에도 못 가면 안전존에서 멈춘다", async () => {
@@ -2191,7 +2209,7 @@ test("귀환 중 HP를 못 읽어도 귀환 키를 늦추지 않는다", async (
     assert.ok(home.at - inn.at < 6000);
 });
 
-test("귀환 중에도 사망창이 보이면 추가 입력을 막는다", async () => {
+test("귀환 중 사망하면 확인된 리스타트만 누른다", async () => {
     const game = new FakeGame();
     game.inn_available = false;
     let count = -1;
@@ -2207,8 +2225,8 @@ test("귀환 중에도 사망창이 보이면 추가 입력을 막는다", async
     const result = await game.cycle().run();
 
     assert.equal(result.ok, false);
-    assert.match(result.message, /죽었어요/);
-    assert.equal(game.inputs.length, count);
+    assert.match(result.message, /마을로 돌아왔는지 확인하지 못했어요/);
+    assert.deepEqual(game.names().slice(count), Array(3).fill("클릭(300,200)×1"));
     assert.equal(game.count("F12"), 0);
 });
 
@@ -2685,6 +2703,24 @@ test("출발 전 비안전존은 서로 다른 화면에서 연속 확인 후 �
     await assert.rejects(cycle["_go"](), { route: "fatal", message: "출발 전 안전존을 벗어났어요" });
     assert.ok(game.clock.now() - start >= 1100);
     assert.equal(game.count("F6"), 0);
+});
+
+test("버프 전과 버프 후 출발 직전에 각각 HP를 회복한다", async () => {
+    const game = new FakeGame();
+    const cycle = game.cycle({ buff1: "F8" });
+    let hits = 0;
+    game.r.hp = 70;
+    game.on_tick = (g) => { g.r.hp = 90; };
+    cycle["slots"].departure = async () => {};
+    cycle["_slot"] = async () => {
+        assert.equal(game.r.hp, 90);
+        if (++hits === 2) throw new Error("출발 확인");
+        game.r.hp = 60;
+    };
+    await cycle["_buffs"]();
+    assert.equal(hits, 1);
+    await assert.rejects(cycle["_go"](), /출발 확인/);
+    assert.equal(hits, 2);
 });
 
 test("출발 전 HP를 계속 읽지 못하면 종료한다", async () => {
