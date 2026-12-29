@@ -3,6 +3,20 @@ package com.devdooooo.hunt
 import kotlin.math.abs
 import kotlin.math.sqrt
 
+internal class EmptyTeleport {
+    private var last = 0L
+    private var pending = false
+
+    fun feed(at: Long, empty: Boolean): Boolean {
+        if (!empty || at <= 0L) pending = false
+        if (at <= last) return false
+        last = at
+        val confirmed = pending && empty
+        pending = empty
+        return confirmed
+    }
+}
+
 /**
  * 퀵슬롯 개수 한 번 읽은 것. 못 읽은 자리를 빼고 이어 붙이지 않음 (예전: 9122 → 100, 234 → 34 로 틀림. 12/23 신고 기록).
  *  - text: 읽은 글. '*' = 숫자는 있는데 무슨 숫자인지 모름, 맨 앞 '?' = 숫자일 수도 아이콘 무늬일 수도 있음

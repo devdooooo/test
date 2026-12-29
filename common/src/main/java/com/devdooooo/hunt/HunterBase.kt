@@ -1318,6 +1318,18 @@ abstract class HunterBase(protected val svc: TapService) {
     protected val TAB_GAP = 120L
 
     // ---------- 퀵슬롯 개수 ----------
+    internal suspend fun teleportGone(track: EmptyTeleport, r: Reading, tab: Int, slot: Int?): Boolean {
+        if (slot == null || r.hp <= p.hpReturn) return track.feed(r.at, false)
+        checkUrgent()
+        val empty = withContext(Dispatchers.Default) {
+            CaptureService.reading === r && Vision.slotTab(svc) == tab &&
+                Vision.teleportStock(svc, slot).empty && CaptureService.reading === r &&
+                CaptureService.frameAt == r.at
+        }
+        checkUrgent()
+        return track.feed(r.at, empty)
+    }
+
     protected open suspend fun readSlotOnce(k: Int): SlotNum {
         val result = withContext(Dispatchers.Default) { Vision.readSlot(svc, k) }
         if (huntGuard != null) checkUrgent()
@@ -1889,6 +1901,12 @@ abstract class HunterBase(protected val svc: TapService) {
         var price: Int? = null
         /** Buy 를 눌렀음 → 다시 사지 않고, 퀵슬롯 개수로 확인함 */
         var pressed = false
+    }
+
+    protected fun checkBiusArrivalFailure(items: List<BiusItem>) {
+        items.firstOrNull { it.have == 0 }?.let {
+            throw Stop("${it.goods.label} 0개 · 비우스 이동 실패로 마을에서 멈췄어요", fatal = true)
+        }
     }
 
     /** 한 번 사 본 결과: OK = 삼, RETRY = 사지 않음 (창을 닫고 처음부터 다시), UNSURE = Buy 는 눌렀는데 결과를 모름 (또 사면 안 됨) */

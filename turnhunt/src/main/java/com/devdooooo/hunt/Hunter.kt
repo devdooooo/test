@@ -711,12 +711,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 Phase.GO, Phase.ENTER -> {
                     guardOn = true; guardHp = -1; lowHits = 0
                     try {
-                        if (p.pcRoom) {
-                            if (!pcGo()) throw EntryFail("PC방 사냥터에 도착하지 못했어요")
-                        } else {
-                            if (phase == Phase.GO) teleport()
-                            enter()
-                        }
+                        enterHunt(p.pcRoom, phase == Phase.GO, { pcGo() }, { teleport() }, { enter() })
                         mark(Func.ENTER, true, "사냥터 입장")
                         entryTries.reset()
                         Phase.HUNT
@@ -1112,11 +1107,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         // 순간이동 (F11): 마법이면 확인도 구매도 안 함
         if (tpOn) {
             val tp = counts.getValue("순간이동")
+            if (tp.empty && Goods.TP.label in emptyAfterBuy) stillEmpty(Goods.TP.label, true)
             if (!tp.known) {
                 // 아이콘은 있는데 숫자가 없음 → 0장이 아니라 못 읽었거나 마법 → 사지 않음 (Doo 12/23)
                 warnOnce("tpNoNum", "F${tpSlot} 칸에 순간이동 주문서 숫자가 안 보여서 안 샀어요. 순간이동 마법이라면 설정에서 '순간이동 마법'으로 바꿔 주세요", listOfNotNull(Vision.cropSlots()))
             } else {
-                val n = buyNeed(Goods.TP.label, tpSlot, tp, pr.tpMin, pr.tpKeep)
+                val n = buyNeed(Goods.TP.label, tpSlot, tp, pr.tpMin.coerceAtLeast(1), pr.tpKeep)
                 if (n > 0) items += BiusItem(pr.tpKeep, Goods.TP, tp.exact, n.coerceAtMost(BIUS_MAX), pr.slotTab, tpSlot)
             }
         }
@@ -1133,9 +1129,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             setStatus("턴 ${turn + 1} · 주문서 구매 (${items.joinToString(" · ") { it.goods.label }})")
             if (!openBius("주문서 구매")) {
                 closeWindows()
-                items.firstOrNull { it.have == 0 }?.let {
-                    throw Stop("${it.goods.label} 0개 · 비우스 이동 실패로 마을에서 멈췄어요", fatal = true)
-                }
+                checkBiusArrivalFailure(items)
                 noteFail("주문서 구매 실패 · 비우스 이동 실패 → 이번 구매 건너뜀")
             } else {
                 nearBius = true
@@ -1846,6 +1840,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         // 위험 감시는 맨 처음부터 (ATS 켜기·세트 바꾸기 중에도 귀환). 텔레포트는 사냥 준비가 끝난 뒤부터
         val pr = p
         val teleOn = pr.isOn(Spot.TELE)
+        val emptyTeleport = EmptyTeleport()
         var ready = false; var lastTele = 0L
         fun onField(r: Reading) = r.zone == Zone.COMBAT || (r.ats && r.atsTime) || r.zone == Zone.UNKNOWN
         fun makeGuard(danger: DangerTele) = HuntGuard(pr.hpReturn, 2, danger, minMs = 120L) {
@@ -1936,6 +1931,13 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             }
 
             // HP 위험 → 귀환, HP·공격 알림 → 텔레포트는 여기까지 오기 전에 HuntGuard 가 함 (맨 아래 catch)
+            val tpSlot = pr.key(Spot.TELE).slot?.takeIf {
+                inAts && teleOn && !pr.tpMagic && pr.tpOn
+            }
+            if (teleportGone(emptyTeleport, r, pr.slotTab, tpSlot)) {
+                setStatus("순간이동 주문서 0개 → 귀환 후 구매")
+                return
+            }
             if (r.mp <= pr.mpReturn) { if (++lowMp >= 3) { setStatus("MP 부족 → 귀환"); return } } else lowMp = 0
 
             // 에틴(상대가 데려온 방해 몬스터)이 보이면 텔레포트

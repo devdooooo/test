@@ -1066,12 +1066,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 Phase.GO, Phase.ENTER -> {
                     guardOn = true; guardHp = -1; lowHits = 0
                     try {
-                        if (p.pcRoom) {
-                            if (!pcGo()) throw EntryFail("PC방 사냥터에 도착하지 못했어요")
-                        } else {
-                            if (phase == Phase.GO) teleport()
-                            enter()
-                        }
+                        enterHunt(p.pcRoom, phase == Phase.GO, { pcGo() }, { teleport() }, { enter() })
                         mark(Func.ENTER, true, "사냥터 입장")
                         entryTries.reset()
                         EventLog.add(svc, EventLog.Kind.ENTER, "사냥터 입장 (${turn + 1}번째 사이클${if (p.pcRoom) " · PC방" else ""})")
@@ -2105,6 +2100,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         // 위험 감시는 맨 처음부터 (ATS 켜기·경험치 읽기 중에도 귀환). 텔레포트는 사냥 준비가 끝난 뒤부터
         val pr = p
         val teleOn = pr.isOn(Spot.TELE)
+        val emptyTeleport = EmptyTeleport()
         var ready = false; var lastTele = 0L; var dangers = 0
         fun onField(r: Reading) = r.zone == Zone.COMBAT || (r.ats && r.atsTime) || r.zone == Zone.UNKNOWN
         fun makeGuard(danger: DangerTele) = HuntGuard(pr.hpReturn, 2, danger, minMs = 120L) {
@@ -2295,6 +2291,15 @@ class Hunter(svc: TapService) : HunterBase(svc) {
 
             // ---- 귀환 조건 (귀환 후 마을 준비부터 다시) ----
             // HP 위험 → 귀환, HP·공격 알림 → 텔레포트는 여기까지 오기 전에 HuntGuard 가 함 (맨 아래 catch)
+            val tpSlot = pr.key(Spot.TELE).slot?.takeIf {
+                inAts && teleOn && !pr.tpMagic && pr.buyOn(Stock.TP) &&
+                    pr.stTab(Stock.TP) == pr.tab(Spot.TELE) && it == pr.stSlot(Stock.TP)
+            }
+            if (teleportGone(emptyTeleport, r, pr.tab(Spot.TELE), tpSlot)) {
+                backReason = "순간이동 주문서 0개"
+                setStatus("순간이동 주문서 0개 → 귀환 후 구매")
+                return
+            }
             // 에틴(상대가 데려온 방해 몬스터)이 보이면 텔레포트
             val seen = ettin.check(now(), lastTele, teleOn && r.ats && inAts, now() - lastTele >= 1500)
             if (seen != null) {
@@ -2787,7 +2792,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val counts = readStocks(asks, crops)
         fun check(st: Stock) {
             val h = counts.getValue(st)
-            val below = pr.townBuyLess(st)
+            val below = if (st == Stock.TP) pr.townBuyLess(st).coerceAtLeast(1) else pr.townBuyLess(st)
             if (st == Stock.ARROW) DLog.i("  화살 마을 구매 기준 ${below}발 미만 · 보유 $h · 목표 ${pr.keepNow(st)}발")
             val n = buyCount(h, below - 1, pr.keepNow(st))
             val label = buyName(st)

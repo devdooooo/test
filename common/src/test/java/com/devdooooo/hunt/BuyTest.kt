@@ -41,6 +41,11 @@ class BuyTest {
         }
         val stuck get() = "축순" in emptyAfterBuy
         /** 비우스 대화가 안 열려 못 사는 경우. 멈춘 이유 또는 null */
+        fun arrival(tp: Int?, ret: Int?): Stop? = try {
+            checkBiusArrivalFailure(listOf(BiusItem(100, Goods.TP, tp, 10), BiusItem(100, Goods.RET, ret, 10)))
+            null
+        } catch (e: Stop) { e }
+
         fun bius(have: Int): Stop? = runBlocking {
             try { buyAllAtBius(listOf(BiusItem(100, Goods.RET, have, 100 - have, 1, 12))); null } catch (e: Stop) { e }
         }
@@ -66,6 +71,14 @@ class BuyTest {
     }
 
     /** 0개인데 못 사면 멈추고, 남은 게 있으면 이번 구매만 건너뜀 (Doo 12/29) */
+    @Test fun biusArrivalRequiresKnownZero() {
+        val s = shop(1)
+        check(s.arrival(0, 1)?.fatal == true)
+        check(s.arrival(1, 0)?.fatal == true)
+        check(s.arrival(1, 1) == null)
+        check(s.arrival(null, null) == null)
+    }
+
     @Test fun biusFailureStopsOnlyFromZero() {
         shop(0).bius(0).let { assertEquals(true, it?.fatal); assertEquals(true, it?.msg?.contains("0개인데 사지 못해")) }
         assertEquals(null, shop(5).bius(5))

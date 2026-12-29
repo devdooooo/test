@@ -14,6 +14,15 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w1040dp-h480dp-land-xxhdpi")
 class BuyRulesTest {
+    @Test fun emptyTeleportNeedsTwoFreshFrames() {
+        val track = EmptyTeleport()
+        check(!track.feed(1, true))
+        check(!track.feed(1, true))
+        check(!track.feed(2, false))
+        check(!track.feed(3, true))
+        check(track.feed(4, true))
+    }
+
     @Test fun savedFourThenTenfoldThenNinety() {
         val tried = mutableSetOf<Int>()
         val modes = mutableListOf<Int>()
