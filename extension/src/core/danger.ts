@@ -11,6 +11,10 @@ export interface Urgent {
     since: number;
 }
 
+const REARM = 10;
+const FALL = 3;
+const AGAIN_MS = 1500;
+
 export class DangerTele {
     private readonly hp_pct: number;
     private readonly drop_pct: number;
@@ -23,6 +27,10 @@ export class DangerTele {
     private drop_at = 0;
     private previous: HpRead | null = null;
     private fired_hp = -1;
+    private fired_at = 0;
+    private fall: HpRead[] = [];
+    private fall_hits = 0;
+    private fall_at = 0;
     private since_value = 0;
 
     constructor(hp_pct: number, drop_pct: number, min_ms = 120) {
@@ -35,7 +43,34 @@ export class DangerTele {
         return this.since_value;
     }
 
+    private clear_fall(): void {
+        this.fall = [];
+        this.fall_hits = 0;
+        this.fall_at = 0;
+    }
+
+    /** 이동한 뒤에도 HP가 이어서 줄었는지. 폰 DangerTele.kt와 같은 규칙 */
+    private fall_top(t: number, hp: number, below: boolean, can: boolean): number {
+        if (this.fired_hp < 0 || !below) {
+            this.clear_fall();
+            return hp;
+        }
+
+        // 이동하기 전에 맞은 값은 비교하지 않는다.
+        if (t - this.fired_at < 500) {
+            return hp;
+        }
+
+        const span = can ? 3000 : 1000;
+
+        this.fall.push({ at: t, hp });
+        this.fall = this.fall.filter((sample) => t - sample.at <= span);
+
+        return Math.max(...this.fall.map((sample) => sample.hp));
+    }
+
     reset_samples(): void {
+        this.clear_fall();
         this.history = [];
         this.low = 0;
         this.low_at = 0;
@@ -64,10 +99,15 @@ export class DangerTele {
 
         if (this.min_ms > 0 && gap > 500) {
             this.drop_hits = 0;
+            this.fall_hits = 0;
         }
 
-        if (this.min_ms > 0 && gap > 5000) {
-            this.low = 0;
+        if (gap > 5000) {
+            this.clear_fall();
+
+            if (this.min_ms > 0) {
+                this.low = 0;
+            }
         }
 
         this.previous = { at: t, hp };
@@ -90,11 +130,24 @@ export class DangerTele {
         }
 
         if (this.fired_hp >= 0
-            && (hp > Math.min(this.hp_pct + 10, 99) || hp <= this.fired_hp - 10)) {
+            && (hp > Math.min(this.hp_pct + REARM, 99) || hp <= this.fired_hp - REARM)) {
             this.fired_hp = -1;
         }
 
         const below = this.hp_pct > 0 && hp <= this.hp_pct;
+
+        const fall_top = this.fall_top(t, hp, below, can);
+        const falling = fall_top - hp >= FALL;
+
+        if (falling) {
+            if (this.fall_hits === 0) {
+                this.fall_at = t;
+            }
+
+            this.fall_hits++;
+        } else {
+            this.fall_hits = 0;
+        }
 
         if (below) {
             if (this.low === 0) {
@@ -132,15 +185,21 @@ export class DangerTele {
             && (after_gap || (this.low >= 2 && t - this.low_at >= this.min_ms))) {
             this.since_value = after_gap ? t : this.low_at;
             why = `HP ${hp}% (기준 ${this.hp_pct}%)`;
+        } else if (falling && this.fall_hits >= 2
+            && t - this.fall_at >= this.min_ms && t - this.fired_at >= AGAIN_MS) {
+            this.since_value = this.fall_at;
+            why = `HP ${hp}% (기준 ${this.hp_pct}%) · 텔레포트 뒤에도 ${fall_top}% → ${hp}%`;
         } else {
             return null;
         }
 
         this.history = [];
         this.drop_hits = 0;
+        this.clear_fall();
 
         if (below) {
             this.fired_hp = hp;
+            this.fired_at = t;
         }
 
         return why;

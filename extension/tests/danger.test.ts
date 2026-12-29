@@ -126,3 +126,51 @@ test("위험 표본을 초기화하면 이전 판독을 이어 세지 않는다"
     guard.reset_samples();
     assert.equal(guard.check_hp(300, 30, true), null);
 });
+
+function fired(hp = 60): DangerTele {
+    const danger = new DangerTele(65, 0);
+
+    danger.feed(0, hp, true);
+    assert.ok(danger.feed(120, hp, true));
+    return danger;
+}
+
+test("순간이동 뒤에도 HP가 이어서 줄면 1.5초 뒤 다시 이동한다", () => {
+    const danger = fired();
+    let again: number | null = null;
+
+    for (let t = 200; t <= 2600 && again === null; t += 100) {
+        const why = danger.feed(120 + t, 60 - Math.floor(t / 400), true);
+
+        if (why !== null) {
+            again = t;
+            assert.match(why, /텔레포트 뒤에도/);
+        }
+    }
+
+    assert.ok(again !== null && again >= 1500 && again <= 2500);
+});
+
+test("순간이동 뒤 HP가 그대로거나 조금 흔들리면 다시 이동하지 않는다", () => {
+    const steady = fired();
+    const shaking = fired();
+
+    for (let n = 1; n <= 60; n++) {
+        assert.equal(steady.feed(120 + n * 100, 60, true), null);
+        assert.equal(shaking.feed(120 + n * 100, 60 - n % 3, true), null);
+    }
+});
+
+test("이동하기 전에 맞은 값과 한 번 튄 값으로는 다시 이동하지 않는다", () => {
+    const before = fired();
+
+    for (let n = 1; n <= 40; n++) {
+        assert.equal(before.feed(120 + n * 100, n < 5 ? 60 - n : 55, true), null);
+    }
+
+    const spike = fired();
+
+    for (let n = 1; n <= 40; n++) {
+        assert.equal(spike.feed(120 + n * 100, n === 20 ? 54 : 60, true), null);
+    }
+});

@@ -24,8 +24,17 @@ const CONFIRM_MS = 1000;
 const COUNT_MS = 3000;
 const RECENT_MS = 1000;
 const SLOT_READ_MS = 250;
+const CLEAR_MS = 400;
 
-export class SlotFailure extends Error {}
+export class SlotFailure extends Error {
+    /** 다른 물건이나 빈 칸이 아니라 칸을 읽지 못한 실패 */
+    readonly unread: boolean;
+
+    constructor(message: string, unread = false) {
+        super(message);
+        this.unread = unread;
+    }
+}
 
 export interface TurnSlotsOptions {
     eyes: Eyes;
@@ -36,6 +45,8 @@ export interface TurnSlotsOptions {
     key(name: string): Promise<void>;
     check(): void;
     log(message: string): void;
+    /** 채팅창을 눌러 마우스 커서를 퀵슬롯에서 치운다 */
+    clear?(): Promise<void>;
 }
 
 function tab_number(tab: TurnTab): 1 | 2 | 3 {
@@ -154,7 +165,39 @@ export class TurnSlots {
         }
     }
 
+    /** 커서가 퀵슬롯 위에 있으면 물건 설명이 칸을 가린다. 커서를 치우고 다시 확인해도 되면 true */
+    private async clear_cursor(error: unknown, safe: boolean): Promise<boolean> {
+        if (!(error instanceof SlotFailure) || !error.unread || !this.options.clear) {
+            return false;
+        }
+
+        if (safe) {
+            const look = await this.options.read();
+
+            if (look.zone !== "SAFE" || look.town_combat) {
+                return false;
+            }
+        }
+
+        this.options.log("퀵슬롯을 못 읽음 → 채팅창을 눌러 커서를 치우고 다시 확인");
+        await this.options.clear();
+        await this.options.pause(CLEAR_MS);
+        return true;
+    }
+
     private async select(tab: TurnTab, urgent: boolean): Promise<void> {
+        try {
+            await this.select_once(tab, urgent);
+        } catch (error) {
+            if (urgent || !await this.clear_cursor(error, false)) {
+                throw error;
+            }
+
+            await this.select_once(tab, false);
+        }
+    }
+
+    private async select_once(tab: TurnTab, urgent: boolean): Promise<void> {
         if (urgent && this.recent(tab)) {
             return;
         }
@@ -207,7 +250,7 @@ export class TurnSlots {
             } while (this.now() <= end);
 
             if (!wrong) {
-                throw new SlotFailure(`${tab} 탭을 확인하지 못했어요`);
+                throw new SlotFailure(`${tab} 탭을 확인하지 못했어요`, true);
             }
         }
 
@@ -244,7 +287,8 @@ export class TurnSlots {
 
             if (value === null) {
                 throw new SlotFailure(
-                    `${position}에서 순간이동 칸을 읽지 못했어요. 키 자리를 확인해 주세요`
+                    `${position}에서 순간이동 칸을 읽지 못했어요. 키 자리를 확인해 주세요`,
+                    true
                 );
             }
 
@@ -255,7 +299,7 @@ export class TurnSlots {
             }
 
             if (value === 0 || value === "none") {
-                throw new SlotFailure(NO_TELE);
+                throw new SlotFailure(NO_TELE, value === "none");
             }
 
             return;
@@ -285,7 +329,8 @@ export class TurnSlots {
 
             if (value === null) {
                 throw new SlotFailure(
-                    `${position}에서 말하는 두루마리 칸을 읽지 못했어요`
+                    `${position}에서 말하는 두루마리 칸을 읽지 못했어요`,
+                    true
                 );
             }
 
@@ -301,7 +346,8 @@ export class TurnSlots {
         if (count_required(action)) {
             if (typeof value !== "number" || value < 1) {
                 throw new SlotFailure(
-                    `${position}에서 ${label} 개수를 못 찾았어요. 키 자리를 확인해 주세요`
+                    `${position}에서 ${label} 개수를 못 찾았어요. 키 자리를 확인해 주세요`,
+                    value === null || value === "none"
                 );
             }
 
@@ -319,6 +365,23 @@ export class TurnSlots {
         tab: TurnTab,
         actions: readonly TurnAction[],
         departure = false
+    ): Promise<void> {
+        try {
+            await this.stable_once(tab, actions, departure);
+        } catch (error) {
+            if (!await this.clear_cursor(error, departure)) {
+                throw error;
+            }
+
+            await this.select_once(tab, false);
+            await this.stable_once(tab, actions, departure);
+        }
+    }
+
+    private async stable_once(
+        tab: TurnTab,
+        actions: readonly TurnAction[],
+        departure: boolean
     ): Promise<void> {
         const end = this.now() + COUNT_MS;
         let sequence = -1;
@@ -438,7 +501,7 @@ export class TurnSlots {
             const icon = icons.get(action);
             if (action === "tele" && this.settings.tele_magic) {
                 if (icon !== "spell") {
-                    throw new SlotFailure(`${this.position(action)}에서 순간이동 마법 아이콘을 확인하지 못했어요. 단축키와 마법 설정을 확인해 주세요`);
+                    throw new SlotFailure(`${this.position(action)}에서 순간이동 마법 아이콘을 확인하지 못했어요. 단축키와 마법 설정을 확인해 주세요`, true);
                 }
                 this.supply.confirm("none");
                 this.options.log(TELE_SPELL_LOG);

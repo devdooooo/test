@@ -56,6 +56,9 @@ function hit(x: number, y: number, yellow = true): Hit {
 }
 
 class FakeGame implements Eyes, Hands {
+    /** 채팅창을 눌러 커서를 치운 횟수 */
+    cursor_clears = 0;
+    on_clear?: (game: FakeGame) => void;
     readonly shop_qty = extra_eyes.shop_qty;
     readonly unit_price = extra_eyes.unit_price;
     readonly buy_total = extra_eyes.buy_total;
@@ -374,6 +377,13 @@ class FakeGame implements Eyes, Hands {
     }
 
     async click(point: Point, times: 1 | 2 = 1): Promise<void> {
+        if (point.x === 943 && point.y === 1005) {
+            this.cursor_clears++;
+            this.on_clear?.(this);
+            this.advance();
+            return;
+        }
+
         const name = `클릭(${point.x},${point.y})×${times}`;
 
         this._record(name);
@@ -777,6 +787,34 @@ test("순간이동 칸을 3초 동안 못 읽으면 출발하지 않는다", asy
     assert.equal(game.reports.some((line) =>
         line.includes("마법(개수 없음)")
     ), false);
+});
+
+test("물건 설명이 칸을 가리면 채팅창을 눌러 치운 뒤 다시 읽고 출발한다", async () => {
+    for (const [tab, index] of [[2, 6], [2, 1], [1, 7]] as const) {
+        const game = new FakeGame();
+        const count = game.inventory[tab][index]!;
+
+        game.inventory[tab][index] = null;
+        game.on_clear = (g) => {
+            g.inventory[tab][index] = count;
+        };
+
+        const result = await game.cycle().run();
+
+        assert.equal(result.ok, true, result.message);
+        assert.ok(game.cursor_clears > 0);
+    }
+});
+
+test("채팅창을 눌러도 칸을 못 읽으면 반복하지 않고 멈춘다", async () => {
+    const game = new FakeGame();
+
+    game.inventory[2][6] = null;
+    const result = await game.cycle({ buy_tele: false, buy_home: false, buy_scroll: false }).run();
+
+    assert.equal(result.ok, false);
+    assert.equal(game.cursor_clears, 1);
+    assert.equal(game.count("F6"), 0);
 });
 
 test("순간이동 칸이 비어 있으면 누르지 않는다", async () => {

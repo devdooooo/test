@@ -1,4 +1,5 @@
 import type { Clock, Point } from "./ports.ts";
+import { CHAT_POINT } from "./geometry.ts";
 import { TOWNS } from "./place.ts";
 import type { Eyes, Hit, ImageName, Look, MenuLine } from "./eyes.ts";
 import { InputBlocked } from "./guard.ts";
@@ -246,7 +247,8 @@ export class TurnCycle {
             pause: (ms) => this._pause(ms),
             key: (name) => this._key(name),
             check: () => this._check_stop(),
-            log: (message) => this.report(message, "log")
+            log: (message) => this.report(message, "log"),
+            clear: () => this._click(CHAT_POINT)
         });
 
         this.shop = new Shop({
@@ -271,6 +273,7 @@ export class TurnCycle {
             pause: (ms) => this._pause(ms),
             status: (message) => this._status(message),
             log: (message) => this.report(message, "log"),
+            clear: () => this._click(CHAT_POINT),
             shop: this.shop
         });
 

@@ -199,6 +199,10 @@ function fixture(settings: Partial<TurnSettings> = {}) {
     }
 
     async function click(p: Point): Promise<void> {
+        if (p.x === 943 && p.y === 1005) {
+            return;
+        }
+
         if (s.stage === "list") {
             assert.deepEqual(p, { x: 97, y: 186 });
 

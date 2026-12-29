@@ -261,3 +261,43 @@ test("사는 도중 목표를 올려도 처음 목표까지만 더 산다", asyn
 
     assert.deepEqual(f.s.calls.map((item) => item.want), [90, 70]);
 });
+
+test("개수를 못 읽으면 커서를 한 번 치우고 다시 읽어 부족한 만큼만 산다", async () => {
+    const { settings, s, io, supply } = fixture();
+    const slots = io.slots;
+    let hidden = true;
+    let clears = 0;
+
+    settings.buy_tele = settings.buy_scroll = false;
+    settings.home_min = 5;
+    settings.home_keep = 20;
+    io.slots = async () => {
+        const view = await slots();
+        return hidden ? { ...view, slots: Array(8).fill(null), ranges: Array(8).fill(null) } : view;
+    };
+    io.clear = async () => {
+        clears++;
+        hidden = false;
+    };
+
+    await supply.run();
+
+    assert.equal(clears, 1);
+    assert.deepEqual(s.calls.map((call) => call.want), [17]);
+});
+
+test("커서를 치워도 개수를 못 읽으면 사지 않는다", async () => {
+    const { settings, s, io, supply } = fixture();
+    let clears = 0;
+
+    settings.buy_tele = settings.buy_scroll = false;
+    io.slots = async () => ({ tab: s.tab, slots: Array(8).fill(null), ranges: Array(8).fill(null) });
+    io.clear = async () => {
+        clears++;
+    };
+
+    await supply.run();
+
+    assert.equal(clears, 1);
+    assert.equal(s.calls.length, 0);
+});

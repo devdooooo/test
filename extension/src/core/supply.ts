@@ -14,6 +14,8 @@ export interface SupplyIo {
     pause(ms: number): Promise<Look>;
     status(message: string): void;
     log(message: string): void;
+    /** 채팅창을 눌러 마우스 커서를 퀵슬롯에서 치운다 */
+    clear?(): Promise<void>;
     shop: Pick<Shop, "buy" | "refuge">;
 }
 
@@ -105,6 +107,22 @@ export class Supply {
     }
 
     private async _stock(
+        action: StockAction,
+        settings: TurnSettings
+    ): Promise<SlotRange | null> {
+        const range = await this._read_stock(action, settings);
+
+        if (range || !this.io.clear) {
+            return range;
+        }
+
+        // 커서가 퀵슬롯 위에 있으면 물건 설명이 개수를 가린다.
+        this.io.log(`${LABELS[action]} 개수를 못 읽음 → 채팅창을 눌러 커서를 치우고 다시 확인`);
+        await this.io.clear();
+        return this._read_stock(action, settings);
+    }
+
+    private async _read_stock(
         action: StockAction,
         settings: TurnSettings
     ): Promise<SlotRange | null> {

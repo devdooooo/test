@@ -452,7 +452,7 @@ export function install_settings_view(
     num(danger, "tele_hp", "텔레포트 HP (% 이하)");
 
     danger.append(hint(
-        "한 번 이동한 뒤에는 HP가 10% 넘게 회복하거나 10% 더 줄면 다시 이동해요."
+        "한 번 이동한 뒤에는 HP가 10% 넘게 회복하거나 10% 더 줄면 다시 이동해요. 이동하고 1.5초가 지나도 HP가 3% 넘게 이어서 줄면 한 번 더 이동해요."
     ));
 
     num(danger, "tele_drop", "1초 안에 HP가 줄면 텔레포트\n(%, 0 = 끔)");

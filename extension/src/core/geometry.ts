@@ -17,6 +17,12 @@ export const FOCUS_POINT: Point = {
     y: 0.931
 };
 
+// 누르면 커서만 옮겨지는 채팅 기록 자리. 게임 화면(1440x1080) 좌표
+export const CHAT_POINT: Point = {
+    x: Math.round(FOCUS_POINT.x * GAME_SOURCE.width),
+    y: Math.round(FOCUS_POINT.y * GAME_SOURCE.height)
+};
+
 export function valid_size(size: Size): boolean {
     return Number.isFinite(size.width)
         && Number.isFinite(size.height)
