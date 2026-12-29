@@ -22,6 +22,7 @@ import kotlin.math.abs
  *                  → (이미 빌렸으면 그대로) → 셀레나 → '방 또는 홀로 들어간다'
  */
 class Hunter(svc: TapService) : HunterBase(svc) {
+    override val deathToTown get() = true
     override val safeZeroMs get() = 30_000L
     override val stopOnBiusFailures = true
     override val dialogTpls = super.dialogTpls + "SHADOW_HDR"
@@ -689,6 +690,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                         // MP 회복 → 순간이동·귀환 주문서(오렌 비우스)·축순(트리아 시장) 확인·구매 → 버프 → 축순
                         supply()
                         if (trouble != null) checkResumeStocks()
+                        healBeforeGo()
                         buffs()
                         licJob?.join(); licJob = null
                         if (!License.canRun(svc)) throw Stop("🔑 ${License.statusText(svc)}")
@@ -1129,8 +1131,13 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val scrollNeed = if (scroll == null || scrollSlot == null) 0 else buyNeed("축순", scrollSlot, scroll, pr.scrollMin, pr.buyCount)
         if (items.isNotEmpty()) {
             setStatus("턴 ${turn + 1} · 주문서 구매 (${items.joinToString(" · ") { it.goods.label }})")
-            if (!openBius("주문서 구매")) { noteFail("주문서 구매 실패 · 비우스 이동 실패 → 이번 구매 건너뜀"); closeWindows() }
-            else {
+            if (!openBius("주문서 구매")) {
+                closeWindows()
+                items.firstOrNull { it.have == 0 }?.let {
+                    throw Stop("${it.goods.label} 0개 · 비우스 이동 실패로 마을에서 멈췄어요", fatal = true)
+                }
+                noteFail("주문서 구매 실패 · 비우스 이동 실패 → 이번 구매 건너뜀")
+            } else {
                 nearBius = true
                 try {
                     buyAllAtBius(items)
