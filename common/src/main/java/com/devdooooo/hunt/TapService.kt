@@ -83,7 +83,6 @@ abstract class TapService : AccessibilityService() {
         Prefs(this).running = false
         RecentExit.restore(this)
         if (!RecentExit.closed) resumeOverlay()
-        RejoinDiag.start(this)
     }
 
     internal fun suspendOverlay() {
