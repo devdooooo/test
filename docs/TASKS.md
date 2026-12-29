@@ -119,9 +119,9 @@ TASK-023: **사용자 지시 (2026-12-26 14:56)** · 안전장치. 긴급 정지
 
 | TASK-055 | ATS 매니저 접는 폰 칸 그림 알림 수정 (**사용자 지시 2026-12-29**) | REVIEW | CODEX | | f6fd15c · hunt 397e62b에 포함, 배포 완료, 실기 미검증 |
 
-| TASK-056 | 폰 두 앱과 PC ATS도 HP 90% 이상일 때만 출발 (**사용자 지시 2026-12-29**) | REVIEW | CLAUDE | | 폰 5d47f7b · hunt 397e62b에 포함, 배포 완료, 실기 미검증. PC ATS는 로컬 claude/hp90-pc-ats 2b3652e, 미배포. 실게임 미검증 |
+| TASK-056 | 폰 두 앱과 PC ATS도 HP 90% 이상일 때만 출발 (**사용자 지시 2026-12-29**) | REVIEW | CLAUDE | | 폰 5d47f7b · hunt 397e62b에 포함, 배포 완료, 실기 미검증. PC ATS는 codex/pc-ats-hp90 e4b1e84 (2b3652e 포함), 미배포. 실게임 미검증 |
 
 
-| TASK-057 | PC 두 제품 회복 확인 및 ATS 모의 화면 수정 (사용자 지시 2026-12-29) | IN_PROGRESS | CODEX | | extension/src/core/cycle.ts, tests, 버전 파일, HANDOFF.md, docs/TASKS.md, docs/CHAT.md |
+| TASK-057 | PC 두 제품 회복 확인 및 ATS 모의 화면 수정 (사용자 지시 2026-12-29) | REVIEW | CODEX | | 턴사냥 codex/pc-hp-recover 5bfc468, ATS codex/pc-ats-hp90 e4b1e84 · 자동 시험 통과, 미배포, 실게임 미검증 |
 
 다음에 쓸 번호: TASK-058, BUG-010
