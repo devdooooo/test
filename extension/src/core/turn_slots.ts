@@ -535,6 +535,10 @@ export class TurnSlots {
                 continue;
             }
 
+            if (action === "home" && !this.settings.buy_home) {
+                this.options.log("귀환 자동 구매 꺼짐 · 귀환 수량 점검 생략");
+                continue;
+            }
             const tab = action_tab(this.settings, action);
             const group = groups.get(tab) ?? [];
 

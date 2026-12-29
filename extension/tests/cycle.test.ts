@@ -1224,6 +1224,18 @@ test("귀환 주문서 자동 구매가 꺼져 있으면 사러 가지 않고 �
     assert.equal(game.r.zone, "SAFE");
 });
 
+test("귀환 자동 구매를 끄면 마을과 사냥터에서 빈 귀환 칸으로 두 턴 출발한다", async () => {
+    for (const zone of ["SAFE", "COMBAT"] as const) {
+        const game = new FakeGame();
+        game.r.zone = zone;
+        if (zone === "COMBAT") game.r.place = null;
+        game.inventory[1][7] = "empty";
+        const result = await game.cycle({ buy_home: false, turns: 2 }).run();
+        assert.equal(result.ok, true, result.message);
+        assert.equal(result.turns, 2);
+    }
+});
+
 test("새 이용 시간 초과 문구가 뜨면 귀환한다", async () => {
     const game = new FakeGame();
     game.expired = true;
