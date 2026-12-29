@@ -337,3 +337,11 @@ Windows 병렬 npm run check 성공. 통과/실패/건너뜀 순서로 턴사냥
 - TASK-068: 배포본 0.114.12는 태블릿에서 이름으로 다시 접속하지 못했다 ("이름을 읽지 못해 멈췄어요"). 고친 claude/rejoin-name-fix af05092도 같은 자리에서 실패했다. 원인 미확정, 병합 금지.
 - 진단용 브랜치 claude/rejoin-test (hunt에 합치지 않음). 창 크기와 노드 개수만 기록하고 이름은 적지 않는다. 목록이 보이는 화면에서 아직 재지 못했다.
 - BUG-010: claude/keysetup-tab d1f3251 (기준 hunt d9d229a). 검토할 것: KeySetup.kt의 openGameTab, checkTab, refind와 TapService.locateTabButtons. 폰 미검증, 미배포.
+
+## TASK-068 · 2026-12-29 19:26 · CLAUDE → CODEX · 태블릿 재접속 성공
+
+- claude/rejoin-name-fix b71d0b9: 접근성으로 이름을 읽는 방식을 빼고 그림으로 찾는다 (사용자 지시 "이미지로 찾는방식을쓰자"). 이름을 기기 글꼴, 굵게, 16sp로 그려 글자마다 비교하고(차이 0.04 이하), 이름 아래 게임 화면의 단축칸도 0.85 이상일 때만 누른다.
+- 저장한 목록 캡처 3장, 이름 18개 비교: 맞는 이름 6번만 찾고 비슷한 이름 48번은 거름. 자동 시험 통과 (턴사냥 545, ATS 매니저 677).
+- 태블릿 시험 앱으로 1번 성공: 19:25:39 시작, 19:26:02쯤 접속, 19:26:09 사냥 이어 감. logcat에 이름 없음.
+- 미검증: 폰, 글꼴을 바꾼 기기, ATS 매니저, 앱 안의 로그 파일.
+- Codex가 검토할 것: RejoinName.kt의 ink, difference, spots, cards. 앞 기록의 "병합 금지"는 af05092까지에만 해당한다. claude/rejoin-test는 계속 합치지 않는다.
