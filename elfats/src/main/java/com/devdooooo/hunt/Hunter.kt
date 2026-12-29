@@ -11,6 +11,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 
 /** 일반 모드 입장 실패 → 헤매지 않고 바로 귀환 */
@@ -30,6 +31,14 @@ internal fun sameIcon(a: Hit, b: Hit) = kotlin.math.abs(a.x - b.x) <= 8 && kotli
  *   [멈춤]  ATS 꺼짐·사냥 시간 → 말하는 섬 여관 → 'ATS 시간 확인' 알림
  *   [사망]  HP 0 + 리스타트 창 → Restart → 15분 대기 → 처음부터
  */
+/** 시간이 다 돼서 오렌으로 가는 데 쓰는 최대 시간. 넘으면 귀환 주문서 */
+private const val OREN_STOP_MS = 30_000L
+/** 무기 수리를 다시 해 보는 횟수 */
+private const val REPAIR_TRIES = 3
+
+/** 남은 손상도 [left]가 귀환 기준 [limit]보다 작아야 수리된 것. 못 읽었으면(null) 아님 */
+internal fun repaired(left: Int?, limit: Int) = left != null && left < limit
+
 class Hunter(svc: TapService) : HunterBase(svc) {
     override fun noteQty(failed: Boolean, msg: String) =
         EventLog.add(svc, if (failed) EventLog.Kind.FAIL else EventLog.Kind.INFO, msg + if (failed) " → 취소하고 다른 방식으로" else "")
@@ -107,6 +116,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         throw Stop("창고에서 축순을 못 꺼냈어요. 창고와 축순 칸을 확인해 주세요", fatal = true)
 
     private enum class Phase { REST, GO, ENTER, HUNT, BACK }
+
+    override val deathToTown get() = true
 
     /** 체험 사이클 서버 기록 (백그라운드) */
     private var licJob: Job? = null
@@ -295,6 +306,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     fun start() {
         if (running) return
         resetResume()
+        huntCarryMs = 0L
+        huntLoopBack = false
         runCounted = false
         slotsChecked = false
         turn = 0
@@ -368,20 +381,58 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         guardOn = false
         huntGuard = null
         svc.live.clear()
+        val place = townForStop("예약 종료")
+        if (p.stopAt == at) p.scheduleStop(false)
+        val msg = if (place != null) "예약 종료 · $place"
+            else "예약 귀환 실패 · 5회 시도 후에도 마을을 확인하지 못했어요. 캐릭터 위치와 귀환 주문서를 확인하세요."
+        svc.onHuntEnded(msg, place != null)
+    }
+
+    /**
+     * 시간이 다 돼서 멈추기 전 (Doo 12/29): 마을이면 그대로, ATS가 켜져 있으면 말하는 두루마리로 오렌, 실패하면 귀환 주문서.
+     * 결과 = 어디서 멈추는지, 마을을 확인하지 못했으면 null
+     */
+    private suspend fun townForStop(why: String): String? {
+        val from = realNow()
+        while (CaptureService.active && realNow() - from < 2000 && (CaptureService.reading?.at ?: 0L) <= from) {
+            CaptureService.wantAt = realNow()
+            delay(100)
+        }
+        when (stopMove(CaptureService.reading, from)) {
+            StopMove.STAY -> return "마을에서 멈췄어요"
+            StopMove.OREN -> {
+                if (withTimeoutOrNull(OREN_STOP_MS) { orenForStop(why) } == true) return "오렌으로 이동하고 멈췄어요"
+                DLog.i("$why · 말하는 두루마리로 오렌에 못 감 → 귀환 주문서")
+            }
+            StopMove.HOME -> {}
+        }
         val tab = p.stTab(Stock.RET)
         val slot = p.stSlot(Stock.RET)
         val ok = returnForStop(::realNow, { delay(it) }, { attempt ->
-            setStatus("예약 종료 · 귀환 확인 ($attempt/$RETURN_TRIES)")
-            DLog.i("예약 종료 · 귀환 $attempt/$RETURN_TRIES · F$tab 탭 F$slot")
+            setStatus("$why · 귀환 확인 ($attempt/$RETURN_TRIES)")
+            DLog.i("$why · 귀환 $attempt/$RETURN_TRIES · F$tab 탭 F$slot")
             scheduledReturn(tab, slot)
         }, { sent ->
             CaptureService.active && CaptureService.reading?.confirmedTownAfter(sent) == true
         })
-        if (p.stopAt == at) p.scheduleStop(false)
-        val msg = if (ok) "예약 종료 · 귀환 후 마을 도착 확인"
-            else "예약 귀환 실패 · 5회 시도 후에도 마을을 확인하지 못했어요. 캐릭터 위치와 귀환 주문서를 확인하세요."
-        svc.onHuntEnded(msg, ok)
+        return if (ok) "귀환 후 마을 도착 확인" else null
     }
+
+    /** ATS 끄기 → 말하는 두루마리 › [오렌]. 한 번만 해 보고 안 되면 false */
+    private suspend fun orenForStop(why: String): Boolean = try {
+        goingHome {
+            setStatus("$why · 말하는 두루마리 → 오렌")
+            if (invOpen) closeInv()
+            press(Spot.ATS, 300)
+            waitFor(3000) { !it.ats }
+            val from = placeNow()
+            val moved = openTalk("TALK_TOWN") && click(Spot.TALK_TOWN, 1500, 300, fallback = false) &&
+                arriveTown(Place.OREN, from)
+            if (!moved) closeWindows()
+            moved
+        }
+    } catch (e: CancellationException) { throw e
+    } catch (e: Exception) { DLog.i("  오렌 이동 중 오류: $e"); false }
 
     /** 기존 사냥 대기 함수는 부활·피신을 다시 시작할 수 있어 종료 중에는 사용하지 않는다. */
     private suspend fun scheduledReturn(tab: Int, slot: Int): Boolean {
@@ -528,6 +579,13 @@ class Hunter(svc: TapService) : HunterBase(svc) {
 
     /** 탭을 연 뒤 최대 3번 판독. 다른 탭이 보이면 한 번만 다시 누름 */
     private suspend fun openTabSure(tab: Int, settleMs: Long = 700): TabCheck {
+        val check = openTabCheck(tab, settleMs)
+        if (check != TabCheck.UNKNOWN) return check
+        clearCursor("F$tab 탭")
+        return openTabCheck(tab, settleMs)
+    }
+
+    private suspend fun openTabCheck(tab: Int, settleMs: Long): TabCheck {
         CaptureService.wantAt = realNow()
         openTab(tab, settleMs)
         var wrongTab: Int? = null
@@ -589,6 +647,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     var sawBoard = false
                     var previous: Board? = null
                     for (attempt in 1..3) {
+                        // 물건 설명이 칸을 가려 다른 그림으로 보일 수 있음
+                        if (attempt == 2) clearCursor("F$tab 탭 칸 그림")
                         CaptureService.wantAt = realNow()
                         pause(if (attempt == 1) 120L else 600L)
                         val board = withContext(Dispatchers.Default) { Vision.board(svc) }
@@ -685,6 +745,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             val seen = ArrayList<String>()
             val r = settleArrow(4, 500, { ms -> CaptureService.wantAt = realNow(); pause(ms) }) { readSlotOnce(k).also { seen += it.toString() } }
             DLog.i("  $what 개수 (F$k): $r (읽은 값 ${seen.joinToString(", ")})")
+            if (!r.known) clearCursor("$what 개수")   // 다음 확인 때 다시 읽음
             r
         }
 
@@ -991,6 +1052,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                         checkExpRecover("마을")   // 버프창에 경험치 복구 표시가 있으면 사냥 안 가고 멈춤 (Doo 12/23)
                         licJob?.join(); licJob = null
                         if (!License.canRun(svc)) throw Stop("🔑 ${License.statusText(svc)}")
+                        healBeforeGo()
                         resumeDone()
                     }
                     Phase.GO
@@ -1109,6 +1171,14 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         goTown(urgent = true)
     }
 
+    /** 수리·구매·어스를 하는 동안 맞았을 수 있음 → 출발 직전에 HP를 다시 보고, 모자라면 소울·힐로 채움 */
+    private suspend fun healBeforeGo() {
+        if (departHpNow()) return
+        DLog.i("  출발 직전 HP ${CaptureService.reading?.hp ?: "?"}% → 회복한 뒤 출발")
+        refill()
+        waitDepartHp(10)
+    }
+
     // ---------- 마을: 정리(판매·구매) + 어스 → 바로 출발 (버프는 ATS 안에서 하니까 안 씀) ----------
     private suspend fun restTown() {
         // 무기 손상 → 숫돌(손상도만큼) 사서 수리부터, 손상도가 없어지면 재정비(판매·구매) 시작
@@ -1221,15 +1291,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     }
 
     /** ATS 꺼짐·사냥 시간: ATS 끄기 → 말하는 두루마리 › 말하는 섬 여관 → 멈추고 알림 */
-    private suspend fun innAndStop(why: String): Nothing {
-        huntGuard = null   // 이미 여관으로 피하는 중 → 끊지 않음
-        val msg = "$why · ATS 시간을 확인해주세요"
-        DLog.i("⛔ $msg → 말하는 섬 여관"); DLog.shot("inn_stop", force = true)
-        EventLog.add(svc, EventLog.Kind.FAIL, "$msg (말하는 섬 여관으로 이동 후 멈춤)")
-        runCatching { if (read().ats) { setStatus("ATS 끄기"); press(Spot.ATS, 300); waitFor(3000) { !it.ats } } }
-            .onFailure { if (it is CancellationException) throw it; DLog.i("  ATS 끄기 오류: $it") }
-        val moved = moveToInn(recheck = false) == Inn.MOVED
-        throw Stop(if (moved) "⏰ $msg (말하는 섬 여관으로 이동했어요)" else "⏰ $msg (여관 이동 실패. 캐릭터 위치를 확인해 주세요)", fatal = true)
+    /** 정한 사냥 시간이 지남 → 마을로 옮기고 알림 후 종료 */
+    private suspend fun timeStop(why: String): Nothing {
+        huntGuard = null   // 이미 마을로 피하는 중 → 끊지 않음
+        DLog.i("⏰ $why → 마을에서 종료"); DLog.shot("time_stop", force = true)
+        val place = townForStop(why)
+        throw Stop("⏰ $why · " + (place ?: "마을로 이동하지 못했어요. 캐릭터 위치를 확인해 주세요"), done = place != null, fatal = true)
     }
 
     private enum class Inn { MOVED, FAILED, ATS_ON }
@@ -2292,7 +2359,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             val huntNow = now()
             val stopMin = pr.huntMaxMin.coerceIn(0, 600)
             if (huntStopDue(stopMin, huntCarryMs, huntStartAt, huntNow)) {
-                innAndStop("사냥 ${stopMin}분이 지났어요")
+                timeStop("사냥 ${stopMin}분이 지났어요")
             }
 
             // 소울 뒤 힐이 끝나면 원래 귀환 단계로 돌아가서 다시 준비
@@ -2418,6 +2485,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     /** 수리할 손상도 (사냥 중 확인한 값, 0 = 없음) · 이번 마을에서 숫돌을 샀는지 */
     private var dmgNeed = 0
     private var whetBought = false
+    /** 마지막으로 본 무기에 손상도 글자는 있었지만 숫자를 못 읽음 */
+    private var dmgUnread = false
 
     private fun whetItem(n: Int = dmgNeed.coerceIn(1, 14)): BiusItem? =
         if (dmgNeed > 0 && !whetBought && n > 0) BiusItem(null, Goods.WHET, null, n.coerceIn(1, 14)) else null
@@ -2528,6 +2597,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             d = withContext(Dispatchers.Default) { Vision.readDamage(svc) }
             if (Vision.last["DMG"]?.startsWith("글자 없음") == false) label = true
         }
+        dmgUnread = d == null && label
         DLog.i("  무기 손상도 ${d ?: if (label) "숫자를 못 읽음" else "글자 없음 = 손상 없음"} — ${Vision.last["DMG"]}")
         if (d == null && label) DLog.shot("dmg_noread")
         return d
@@ -2568,7 +2638,23 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         return r
     }
 
+    /** 수리될 때까지 [REPAIR_TRIES]번. 그래도 안 되면 출발하지 않고 마을에서 멈춤 */
     private suspend fun repairTrip() {
+        if (p.key(Spot.WHET) == Key.NONE)
+            throw Stop("무기가 손상됐는데 숫돌 키가 '안 씀'이라 수리하지 못하고 마을에서 멈췄어요. 숫돌 칸을 정하거나 무기 손상 확인을 꺼 주세요", fatal = true)
+        val limit = p.dmgMin.coerceIn(1, 99)
+        for (n in 1..REPAIR_TRIES) {
+            buyWhet()
+            val left = repairWeapon(dmgNeed)
+            whetBought = false
+            if (repaired(left, limit)) { dmgNeed = 0; return }
+            if (left != null) dmgNeed = left
+            EventLog.add(svc, EventLog.Kind.FAIL, "무기 수리 확인 실패 ($n/$REPAIR_TRIES) · 손상도 ${left ?: "못 읽음"}")
+        }
+        throw Stop("무기를 ${REPAIR_TRIES}번 수리해도 손상이 남아 마을에서 멈췄어요 (손상도 $dmgNeed). 숫돌과 인벤토리를 확인해 주세요", fatal = true)
+    }
+
+    private suspend fun buyWhet() {
         if (!whetBought) {
             // 필요한 숫돌 = 손상도(최대 14) − 이미 가진 숫돌 → 모자란 만큼만 삼
             val want = dmgNeed.coerceIn(1, WHET_MAX)
@@ -2583,22 +2669,20 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 atOren = false
             }
         }
-        repairWeapon(dmgNeed)
-        dmgNeed = 0; whetBought = false
     }
 
     /**
      * 숫돌로 수리: 인벤토리 열기 → 맨 위 → 무기 손상도 → [F2 → F12(숫돌) → 무기 누름 → 손상도 확인]을 손상도가 없어질 때까지.
      * 숫돌을 쓴 뒤 무기 설명에 '손상도' 글자가 없으면 = 손상 없음.
+     * 결과 = 남은 손상도, 확인하지 못했으면 null
      */
-    private suspend fun repairWeapon(want: Int) {
+    private suspend fun repairWeapon(want: Int): Int? {
         setStatus("숫돌로 무기 수리 (손상도 $want)")
-        if (p.key(Spot.WHET) == Key.NONE) { EventLog.add(svc, EventLog.Kind.FAIL, "숫돌 수리: 숫돌 키가 '안 씀'이에요 (설정 › 숫돌)"); return }
-        if (!openInv()) { EventLog.add(svc, EventLog.Kind.FAIL, "숫돌 수리 실패 · 인벤토리가 안 열림"); return }
+        if (!openInv()) { EventLog.add(svc, EventLog.Kind.FAIL, "숫돌 수리 실패 · 인벤토리가 안 열림"); return null }
         var cur = readWeaponDamage() ?: want
         val start = cur
         var tries = 0
-        var noLabel = 0
+        var unread = 0
         while (cur > 0 && tries < want + 5) {
             tries++
             setStatus("숫돌로 무기 수리 · 손상도 $cur (${tries}번째)")
@@ -2615,15 +2699,22 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             while (d == null && now() < dEnd) { d = withContext(Dispatchers.Default) { Vision.readDamage(svc) }; if (d == null) pause(POLL) }
             if (d == null) d = readWeaponDamage()
             DLog.i("  숫돌 ${tries}번째 → 손상도 ${d ?: "글자 없음"}")
-            if (d == null) { if (++noLabel >= 1) { cur = 0; break } else continue }   // '손상도' 글자가 없으면 손상 없음
-            noLabel = 0
+            // '손상도' 글자가 없으면 손상 없음. 글자는 있는데 숫자를 못 읽으면 수리된 것으로 치지 않음
+            if (d == null) {
+                if (!dmgUnread) { cur = 0; unread = 0; break }
+                if (++unread >= 2) break
+                continue
+            }
+            unread = 0
             if (d >= cur && tries >= 3) { DLog.shot("whet_nochange"); break }
             cur = d
         }
         tabReset()
         closeInv()
+        if (unread > 0) { EventLog.add(svc, EventLog.Kind.FAIL, "숫돌 수리: 남은 손상도를 못 읽음"); return null }
         if (cur < start) EventLog.add(svc, EventLog.Kind.INFO, "숫돌 수리: 손상도 $start → $cur (숫돌 ${tries}개)")
         else EventLog.add(svc, EventLog.Kind.FAIL, "숫돌 수리가 안 됨 (손상도 $start 그대로) · 숫돌 쓰는 순서를 녹화해 주세요")
+        return cur
     }
 
     /**

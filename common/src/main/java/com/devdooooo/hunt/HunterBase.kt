@@ -18,6 +18,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 class Stop(val msg: String, val done: Boolean = false, val fatal: Boolean = false) : Exception(msg)
 
+/** 누르면 커서만 옮겨지는 채팅 기록 자리 (기준 좌표). PC판의 채팅 자리와 같은 곳 */
+internal const val CHAT_X = 1393f
+internal const val CHAT_Y = 1005f
+
 /** 오렌 설벽에서 맞아서 피신해야 함 */
 class Danger(val hp: Int) : Exception("HP $hp%")
 
@@ -1200,6 +1204,23 @@ abstract class HunterBase(protected val svc: TapService) {
         throw Stop("HP가 ${minutes}분 안에 $goal%까지 차지 않아 출발하지 않고 멈췄어요 (HP ${CaptureService.reading?.hp ?: "?"}%)", fatal = true)
     }
 
+    /** 지금 HP가 [goal]% 이상인지 새 화면 두 장으로 확인. 모자라거나 [ms] 안에 확인 못 하면 false */
+    protected suspend fun departHpNow(goal: Int = DEPART_HP, ms: Long = 3000): Boolean {
+        val ready = DepartHp(goal)
+        var last: Reading? = null
+        var low = 0
+        val end = now() + ms
+        while (now() < end) {
+            CaptureService.wantAt = realNow()
+            pause(150)
+            val r = CaptureService.reading
+            if (ready.feed(r, now())) return true
+            if (r != null && r !== last && r.hp in 1 until goal && ++low >= 2) return false
+            last = r
+        }
+        return false
+    }
+
     // ---------- 도우미 ----------
     protected suspend fun read(): Reading {
         val end = now() + 3000
@@ -1256,14 +1277,34 @@ abstract class HunterBase(protected val svc: TapService) {
     protected val TAB_GAP = 120L
 
     // ---------- 퀵슬롯 개수 ----------
-    protected suspend fun readSlotOnce(k: Int): SlotNum {
+    protected open suspend fun readSlotOnce(k: Int): SlotNum {
         val result = withContext(Dispatchers.Default) { Vision.readSlot(svc, k) }
         if (huntGuard != null) checkUrgent()
         return result
     }
 
+    /** 커서가 퀵슬롯 위에 있으면 물건 설명이 칸을 가림 → 채팅창을 눌러 커서를 치움 (Doo 12/29) */
+    protected suspend fun clearCursor(what: String) {
+        DLog.i("  $what 못 읽음 → 채팅창을 눌러 커서를 치우고 다시 확인")
+        tapChat()
+        CaptureService.wantAt = realNow()
+        pause(400)
+    }
+
+    protected open fun tapChat() {
+        val (x, y) = Vision.toDev(CHAT_X, CHAT_Y)
+        svc.tap(x, y)
+    }
+
     /** 퀵슬롯 F[k] 개수: 확실한 값이 두 번 이어서 같으면 바로, 아니면 0.5초 간격으로 4번까지 읽고 범위로 */
     protected suspend fun readSlotRange(k: Int, what: String): SlotNum.Range {
+        val r = readSlotRangeOnce(k, what)
+        if (r.known) return r
+        clearCursor("$what 개수")
+        return readSlotRangeOnce(k, what)
+    }
+
+    private suspend fun readSlotRangeOnce(k: Int, what: String): SlotNum.Range {
         // 게임 화면(HP)이 안 보이면 칸도 안 그려져 있음 (여관열쇠로 막 옮긴 직후 등, 12/22)
         val end = now() + 5000
         while ((CaptureService.reading?.hp ?: 0) <= 0 && now() < end) pause(250)
@@ -1277,6 +1318,16 @@ abstract class HunterBase(protected val svc: TapService) {
     /** 지금 열린 탭의 여러 칸을 한 번에 읽음 ([slots] = F번호 → 이름). 칸마다 [readSlotRange] 와 같은 규칙. [first] = 처음 읽기 전에 새 화면을 기다리는 시간 */
     protected suspend fun readSlotRanges(slots: List<Pair<Int, String>>, first: Long = 300): List<SlotNum.Range> {
         if (slots.isEmpty()) return emptyList()
+        val r = readSlotRangesOnce(slots, first)
+        val lost = r.indices.filter { !r[it].known }
+        if (lost.isEmpty()) return r
+        clearCursor(lost.joinToString(", ") { slots[it].second } + " 개수")
+        // 이미 읽은 칸은 그대로 두고 못 읽은 칸만 다시
+        val again = readSlotRangesOnce(lost.map { slots[it] }, first)
+        return r.mapIndexed { i, old -> lost.indexOf(i).let { n -> if (n >= 0) again[n] else old } }
+    }
+
+    private suspend fun readSlotRangesOnce(slots: List<Pair<Int, String>>, first: Long): List<SlotNum.Range> {
         val end = now() + 5000
         while ((CaptureService.reading?.hp ?: 0) <= 0 && now() < end) pause(250)
         CaptureService.wantAt = realNow(); pause(first)
@@ -1576,10 +1627,45 @@ abstract class HunterBase(protected val svc: TapService) {
         return false
     }
 
+    /** 재개하지 않을 때 Restart로 마을에 돌아온 뒤 알리고 멈출지 (끄면 누르지 않고 바로 멈춤) */
+    protected open val deathToTown = false
+
+    /** 사망 → Restart → 안전존 확인 → 알림 후 종료 */
+    private suspend fun stopInTown(msg: String) {
+        noteFail("$msg → 마을에서 종료 (${deaths}번째)")
+        dying = true
+        try {
+            setStatus("💀 사망 → 마을로 돌아가는 중")
+            var town = false
+            if (pressRestart()) {
+                val end = now() + 30_000
+                var last: Reading? = null
+                var seen = 0
+                while (now() < end && !town) {
+                    CaptureService.wantAt = realNow()
+                    pause(300)
+                    val r = CaptureService.reading
+                    if (r == null || r === last) continue
+                    last = r
+                    seen = if (r.hp > 0 && r.zone == Zone.SAFE && !r.townCombat) seen + 1 else 0
+                    town = seen >= 2
+                }
+            }
+            svc.onHuntEnded(if (town) "💀 캐릭터가 죽어서 마을로 돌아온 뒤 멈췄어요"
+                else "💀 캐릭터가 죽어서 멈췄어요. 마을로 돌아왔는지 확인하지 못했으니 게임 화면을 확인해 주세요", false)
+        } catch (e: Stop) {
+            svc.onHuntEnded("💀 캐릭터가 죽어서 멈췄어요. ${e.msg}", false)
+        } finally { dying = false; hpSeen = false; death.reset() }
+    }
+
     /** 사망 처리: 리스타트 → N분 대기. 처음부터 다시 해도 되면 true */
     protected suspend fun afterDeath(msg: String): Boolean {
         deaths++
         DLog.i("$msg (${deaths}번째)")
+        if (deathToTown && (deaths >= 3 || !p.deathResume)) {
+            stopInTown(msg)
+            return false
+        }
         if (deaths >= 3) { noteFail("$msg (${deaths}번째)"); svc.onHuntEnded("💀 이번 실행에서 3번 죽어서 멈췄어요. 사냥터·설정을 확인해 주세요", false); return false }
         if (!p.deathResume) {
             noteFail("$msg → 정지 (사망 후 사냥 재개 꺼짐)")

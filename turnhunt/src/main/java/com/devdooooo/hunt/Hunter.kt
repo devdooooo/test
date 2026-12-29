@@ -694,6 +694,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                             Recorder.armed = true; Recorder.start(svc)
                             DLog.i("  🎥 개선용 녹화 시작 (${fbTurn}번째 턴)")
                         }
+                        healBeforeGo()
                         resumeDone()
                     }
                     Phase.GO
@@ -903,6 +904,15 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     private suspend fun restHp() {
         val pr = p
         waitDepartHp(pr.restMaxMin, if (trouble != null) resumeHpGoal(pr.hpReturn) else DEPART_HP)
+    }
+
+    /** 구매·버프를 하는 동안 맞았을 수 있음 → 출발 직전에 HP를 다시 보고, 모자라면 여관방에서 채움 */
+    private suspend fun healBeforeGo() {
+        val goal = if (trouble != null) resumeHpGoal(p.hpReturn) else DEPART_HP
+        if (departHpNow(goal)) return
+        DLog.i("  출발 직전 HP ${CaptureService.reading?.hp ?: "?"}% → 여관에서 회복한 뒤 출발")
+        if (!inRoom()) goBack(fromTown = true)
+        restHp()
     }
 
     /** 입장에 실패하고 다시 가기 전: HP가 모자라면 여관방에서 채움 */

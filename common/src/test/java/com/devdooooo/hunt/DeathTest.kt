@@ -50,6 +50,15 @@ class DeathTest {
 
         fun watchingDeath() = dying
 
+        var toTown = false
+        override val deathToTown get() = toTown
+        var chats = 0
+        var slots: (Int) -> String = { "" }
+        override fun tapChat() { chats++ }
+        override suspend fun readSlotOnce(k: Int) = SlotNum(slots(k))
+        fun counts(vararg asks: Pair<Int, String>) = runBlocking { show(); readSlotRanges(asks.toList()) }
+        fun departs() = runBlocking { show(); departHpNow() }
+
         /** 채팅창이 커서 HP 바가 다른 자리에 있음 */
         var moved = false
         override suspend fun hpBarShown() = moved
@@ -210,9 +219,48 @@ class DeathTest {
         // 그 사이 HP가 돌아왔으면 누르지 않음
         game(100, true).let { assertTrue(it.restart()); assertTrue(it.taps.isEmpty()) }
     }
-    @Test fun deathResumeDefaultsToTrue() {
-        val p = Prefs(Robolectric.buildService(App.service).create().get())
-        assertTrue(p.deathResume)
+    /** 재개를 끈 ATS 매니저: Restart → 안전존 확인 → 종료 */
+    @Test fun stopsInTownAfterRestart() {
+        val g = game(0, true)
+        g.toTown = true
+        Prefs(Robolectric.buildService(App.service).create().get()).deathResume = false
+        CaptureService.active = true
+        g.zone = Zone.SAFE
+        assertEquals(false, g.die())
+        assertEquals(listOf("Restart"), g.taps)
+        assertTrue(Prefs(Robolectric.buildService(App.service).create().get()).lastStop.contains("마을로 돌아온 뒤 멈췄어요"))
+        assertEquals(false, g.watchingDeath())
+    }
+    @Test fun stopsWithWarningWhenTownIsNotSeen() {
+        val g = game(0, true)
+        g.toTown = true
+        Prefs(Robolectric.buildService(App.service).create().get()).deathResume = false
+        CaptureService.active = true
+        assertEquals(false, g.die())
+        assertTrue(Prefs(Robolectric.buildService(App.service).create().get()).lastStop.contains("확인하지 못했으니"))
+    }
+    @Test fun hiddenSlotIsReadAgainAfterMovingCursor() {
+        val g = game(100, false)
+        g.slots = { k -> if (k == 6 && g.chats == 0) "?" else "22" }
+        val r = g.counts(5 to "축순", 6 to "귀환")
+        assertEquals(listOf(22, 22), r.map { it.exact })
+        assertEquals(1, g.chats)
+    }
+    @Test fun readableSlotsDoNotTouchChat() {
+        val g = game(100, false)
+        g.slots = { "22" }
+        assertEquals(listOf(22), g.counts(6 to "귀환").map { it.exact })
+        assertEquals(0, g.chats)
+    }
+    @Test fun stillHiddenSlotTouchesChatOnlyOnce() {
+        val g = game(100, false)
+        g.slots = { "?" }
+        assertEquals(false, g.counts(6 to "귀환").single().known)
+        assertEquals(1, g.chats)
+    }
+    @Test fun departureNeedsHpAgain() {
+        assertEquals(true, game(95, false).departs())
+        assertEquals(false, game(80, false).departs())
     }
     @Test fun deathResumeOffStopsAtFirstWithoutRestartOrWait() {
         val g = game(0, true)

@@ -116,6 +116,9 @@ abstract class PrefsBase(ctx: Context) {
 
     protected open val huntLoopDefault get() = true
     protected open val deathWaitDefault get() = 15
+    /** 앱마다 사망 후 재개를 저장하는 이름과 처음 값 */
+    protected open val deathKey get() = "deathResume"
+    protected open val deathDefault get() = true
 
     /** 사냥 시간이 지나면 귀환하고 마을 준비부터 다시 시작 */
     var huntLoopOn: Boolean
@@ -149,7 +152,7 @@ abstract class PrefsBase(ctx: Context) {
     var bookmarkTaps: Int get() = i("bookmarkTaps", 1); set(v) = pi("bookmarkTaps", v)
     var restMaxMin: Int get() = i("restMaxMin", 15); set(v) = pi("restMaxMin", v)
     var buyGap: Int get() = i("buyGap", 1500); set(v) = pi("buyGap", v)
-    var deathResume: Boolean get() = b("deathResume", true); set(v) = pb("deathResume", v)
+    var deathResume: Boolean get() = b(deathKey, deathDefault); set(v) = pb(deathKey, v)
     /** 죽으면 리스타트 후 기다리는 분 */
     var deathWaitMin: Int get() = i("deathWaitMin", deathWaitDefault); set(v) = pi("deathWaitMin", v)
     var rejoinOn: Boolean get() = b("rejoinOn", false); set(v) = pb("rejoinOn", v)

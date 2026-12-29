@@ -154,7 +154,7 @@ object Profile {
             addAll(listOf("hpReturn2", "teleHpDrop2"))
             if (App.id == "elfats") {
                 addAll(listOf("huntMode", "pcPlace", "huntAbyss", "autoBuy",
-                    "soulSec2", "soulLowMp2", "soulLowSec2", "healHp2"))
+                    "soulSec2", "soulLowMp2", "soulLowSec2", "healHp2", "deathResume2"))
             } else {
                 addAll(listOf("huntAbyss", "teleIdleSec5"))
             }

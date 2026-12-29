@@ -232,10 +232,11 @@ class MainActivity : SettingsActivity() {
             stopInfo.text = stopTimeLabel(p.stopAt)
         }
         back.addView(stopInfo)
-        back.addView(sub("다시 시작해도 예약 시각은 그대로예요. 실행 중에만 귀환하며, 마을 확인 실패 시 3초 간격으로 총 5회까지 시도하고 알려요."))
+        back.addView(sub("다시 시작해도 예약 시각은 그대로예요. 실행 중에만 작동해요. 마을에 있으면 그대로 멈추고, ATS 중이면 말하는 두루마리로 오렌에 가서 멈춰요. 안 되면 귀환하며, 마을 확인 실패 시 3초 간격으로 총 5회까지 시도하고 알려요."))
         stockItem(back, Stock.RET, "예약 귀환 퀵슬롯 · 귀환 주문서와 공유", "scheduledReturn")
         toggle(back, "사망 후 사냥 재개", p.deathResume) { p.deathResume = it }
         num(back, "사망 후 대기 (분)", p.deathWaitMin) { p.deathWaitMin = it.coerceIn(0, 120) }
+        back.addView(sub("사망 후 사냥 재개를 끄면 마을로 돌아온 뒤 알리고 멈춰요."))
         toggle(back, "다른 기기가 접속하면 1분 뒤 다시 접속", p.rejoinOn) { p.rejoinOn = it }
         resumeRows(back)
 

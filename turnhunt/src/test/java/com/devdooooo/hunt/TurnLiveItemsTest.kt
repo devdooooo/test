@@ -197,6 +197,11 @@ class TurnLiveItemsTest {
     }
 
     @Test
+    fun deathResumeDefaultsToTrue() {
+        assertEquals(true, prefs().deathResume)
+    }
+
+    @Test
     fun deathWaitDefaultsToTenAndKeepsSavedValue() {
         val p = prefs()
         assertEquals(10, p.deathWaitMin)

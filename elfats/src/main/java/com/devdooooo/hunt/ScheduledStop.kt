@@ -20,6 +20,17 @@ internal fun stopTimeLabel(at: Long): String = if (at <= 0L) "예약을 켜면 �
 internal fun Reading.confirmedTownAfter(sent: Long) =
     at > sent && zoneSeen && zone == Zone.SAFE && !townCombat && place?.town == true
 
+/** 시간이 다 돼서 멈출 때 갈 곳 */
+internal enum class StopMove { STAY, OREN, HOME }
+
+/** 이미 마을이면 그대로, ATS가 켜져 있으면 말하는 두루마리로 오렌, 그 밖은 귀환 주문서 */
+internal fun stopMove(r: Reading?, after: Long): StopMove = when {
+    r == null || r.at <= after -> StopMove.HOME
+    r.confirmedTownAfter(after) -> StopMove.STAY
+    r.ats -> StopMove.OREN
+    else -> StopMove.HOME
+}
+
 /** 예약이 이미 지났다면 새 사냥 입력 없이 바로 귀환한다. */
 internal suspend fun runWithStopTimer(
     deadline: () -> Long,
