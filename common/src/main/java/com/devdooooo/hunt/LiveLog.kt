@@ -70,6 +70,7 @@ object LiveLog {
     /** 지금 게임 화면. 다른 앱이 앞에 있거나 녹화가 꺼졌으면 null */
     private fun screen(): Bitmap? {
         val svc = TapService.instance ?: return null
+        if (svc.checkingRejoin) return null   // 퍼플 목록에 캐릭터 이름이 보임
         if (!CaptureService.active || svc.front.hidesBar || svc.front.blocksTap()) return null
         return synchronized(CaptureService.lock) {
             CaptureService.bmp?.let { b ->

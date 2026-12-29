@@ -130,6 +130,7 @@ object DLog {
     /** 지금 화면을 jpg 로 저장 (가로 1170 으로 줄임). 같은 이유로 너무 자주 찍지 않게 3초 간격 */
     fun shot(tag: String, force: Boolean = false, always: Boolean = false) {
         if (!enabled && !always) return
+        if (TapService.instance?.checkingRejoin == true) return   // 퍼플 목록에 캐릭터 이름이 보임
         val now = System.currentTimeMillis()
         if (!force && now - lastShot < 3000) return
         val copy = synchronized(CaptureService.lock) {

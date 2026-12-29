@@ -304,7 +304,7 @@ abstract class HunterBase(protected val svc: TapService) {
     internal var rejoinLook:
         suspend (org.opencv.core.Mat?, Boolean, Boolean) -> RejoinPlan.Look =
         { slots, searchList, listExpected ->
-            RejoinEye.look(svc, slots, searchList, listExpected)
+            RejoinEye.look(svc, slots, searchList, listExpected, RejoinName.get(svc))
         }
     internal var rejoinTap: (Float, Float) -> Unit = { x, y -> svc.tapPurple(x, y) }
     internal var rejoinSwipe: suspend (Float, Float, Float, Float) -> Boolean =

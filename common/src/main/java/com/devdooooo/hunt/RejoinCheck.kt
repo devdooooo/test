@@ -6,6 +6,9 @@ internal object RejoinCheck {
     const val UNKNOWN = "같은 캐릭터인지 확인하지 못해 멈췄어요"
     const val INCOMPLETE = "목록 전체를 확인하지 못해 멈췄어요."
     const val MISSING = "일치하는 캐릭터를 찾지 못해 멈췄어요."
+    const val NO_NAME = "적어 둔 이름의 캐릭터가 목록에 없어 멈췄어요. 설정의 이름을 확인해 주세요."
+    const val UNREADABLE = "퍼플 목록에서 이름을 읽지 못해 멈췄어요. 이름 칸을 비우면 그림으로 찾아요."
+    val RETRY = setOf(INCOMPLETE, MISSING, NO_NAME, UNREADABLE)
     const val DIFFERENT = "다른 캐릭터로 접속되어 멈췄어요. 화면을 확인해 주세요"
 
     // 기술 재사용 대기로 칸이 어두우면 같은 캐릭터도 0.84까지 내려간다. 다른 캐릭터는 0.4 정도였다.
@@ -28,7 +31,11 @@ internal object RejoinCheck {
     }
 }
 
-data class RejoinCard(val score: Double, val x: Int, val y: Int, val width: Int) {
+// named: 적어 둔 이름으로 찾은 카드. x, y는 이름 자리이고 누를 곳은 press (잘려 보이면 null)
+data class RejoinCard(val score: Double, val x: Int, val y: Int, val width: Int,
+    val press: RejoinPlan.Hit? = null, val named: Boolean = false) {
+    val hit get() = if (named) press else RejoinPlan.Hit(x * 2f, y * 2f)
+
     fun same(other: RejoinCard): Boolean {
         val radius = minOf(width, other.width) / 5
         return abs(x - other.x) <= radius && abs(y - other.y) <= radius
@@ -37,7 +44,8 @@ data class RejoinCard(val score: Double, val x: Int, val y: Int, val width: Int)
 
 // 축소 화면의 중앙부에서 세로 이동량을 찾는다. 겹친 부분이 부족하거나
 // 반복 무늬 때문에 두 위치가 비슷하면 목록을 건너뛰었을 수 있다.
-class RejoinPage(val rows: ByteArray, val cards: List<RejoinCard>, val width: Int, val height: Int) {
+class RejoinPage(val rows: ByteArray, val cards: List<RejoinCard>, val width: Int, val height: Int,
+    val named: Boolean = false, val readable: Boolean = true) {
     companion object { const val WIDTH = 80 }
 
     fun shift(next: RejoinPage, direction: Int): Int? {
@@ -102,14 +110,18 @@ class RejoinScan {
             found.sortByDescending { it.score }
             val best = found.firstOrNull()
             if (best == null || best.score < 0.85)
-                throw Stop(RejoinCheck.MISSING, fatal = true)
+                throw Stop(when {
+                    !page.named -> RejoinCheck.MISSING
+                    page.readable -> RejoinCheck.NO_NAME
+                    else -> RejoinCheck.UNREADABLE
+                }, fatal = true)
             if (found.drop(1).any { it.score >= 0.85 || best.score - it.score < 0.15 - 1e-9 })
                 throw Stop("비슷한 캐릭터가 여러 개라 멈췄어요. 화면을 확인해 주세요.", fatal = true)
             phase = Phase.RETURN
         }
         val best = found.first()
         val hit = page.cards.singleOrNull { it.copy(y = it.y + offset).same(best) && it.score >= 0.85 }
-        if (hit != null && hit.x in 1 until page.width && hit.y in page.height / 7 until page.height * 9 / 10 &&
+        if (hit?.hit != null && hit.x in 1 until page.width && hit.y in page.height / 7 until page.height * 9 / 10 &&
             page.cards.none { it !== hit && hit.score - it.score < 0.15 - 1e-9 }) return hit
         if (offset <= 0 || shift == 0 && returning) incomplete()
         returning = true

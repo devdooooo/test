@@ -94,7 +94,7 @@ class RejoinPlan {
         } catch (e: Stop) {
             DLog.i("재접속 후보 ${scan.count}개 최고 ${scan.score} · ${e.msg}")
             // 카드 그림이 늦게 바뀌는 중일 수 있어 처음부터 다시 센다. 전체 제한 시간은 그대로다.
-            if (e.msg != RejoinCheck.INCOMPLETE && e.msg != RejoinCheck.MISSING || ++rescans > 3) throw e
+            if (e.msg !in RejoinCheck.RETRY || ++rescans > 3) throw e
             scan = RejoinScan()
             scan.visit(page)
         }
@@ -103,7 +103,7 @@ class RejoinPlan {
             return Act.SCROLL
         }
         DLog.i("재접속 후보 ${scan.count}개 선택 점수 ${card.score}")
-        chosen = Hit(card.x * 2f, card.y * 2f)
+        chosen = card.hit
         scan = RejoinScan()
         return press(Act.CARD, t)
     }
@@ -291,7 +291,11 @@ object RejoinEye {
         }
     }
 
-    private suspend fun page(ctx: Context, screen: Mat, slots: Mat): RejoinPage {
+    private suspend fun page(ctx: Context, screen: Mat, slots: Mat, name: String): RejoinPage {
+        if (name.isNotEmpty()) {
+            val found = RejoinName.find(ctx as TapService, name)
+            return RejoinPage(rows(screen), found.cards, screen.cols(), screen.rows(), true, found.readable)
+        }
         val density = Util.densityDpi(ctx) / 160.0
         val cards = mutableListOf<RejoinCard>()
         val coroutine = currentCoroutineContext()
@@ -326,23 +330,27 @@ object RejoinEye {
                 }
             }
         }
+        return RejoinPage(rows(screen), cards, screen.cols(), screen.rows())
+    }
+
+    private fun rows(screen: Mat): ByteArray {
         val top = screen.rows() / 6
         val bottom = screen.rows() * 9 / 10
         val left = screen.cols() / 12
         val right = screen.cols() * 11 / 12
-        val rows = screen.submat(top, bottom, left, right).releasing { area ->
+        return screen.submat(top, bottom, left, right).releasing { area ->
             resized(area, RejoinPage.WIDTH, area.rows()) { small ->
                 ByteArray(small.rows() * small.cols()).also { small.get(0, 0, it) }
             }
         }
-        return RejoinPage(rows, cards, screen.cols(), screen.rows())
     }
 
     suspend fun look(
         ctx: Context,
         slots: Mat?,
         searchList: Boolean,
-        listExpected: Boolean
+        listExpected: Boolean,
+        name: String = ""
     ): RejoinPlan.Look {
         val frame = gray(ctx) ?: return RejoinPlan.Look()
         return frame.releasing {
@@ -363,7 +371,7 @@ object RejoinEye {
                 if (game) return RejoinPlan.Look(game = true)
 
                 if (slots == null) return RejoinPlan.Look()
-                val page = page(ctx, half, slots)
+                val page = page(ctx, half, slots, name)
                 if (!listExpected && page.cards.isEmpty()) return RejoinPlan.Look()
                 return RejoinPlan.Look(list = true, page = page)
             }

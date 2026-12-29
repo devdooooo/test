@@ -1,7 +1,6 @@
 package com.devdooooo.hunt
 
 import android.accessibilityservice.AccessibilityService
-import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.GestureDescription
 import android.graphics.Color
 import android.graphics.Path
@@ -201,22 +200,7 @@ class PurpleKeyRunner(private val svc: TapService) : PurpleKeys.Ui {
     }
 
     // ---------- 화면 읽기 ----------
-    /** 퍼플 창들의 맨 위 노드. 그림 틀까지 보이도록 읽는 동안만 옵션을 켬 */
-    private fun <T> roots(use: (List<AccessibilityNodeInfo>) -> T): T {
-        val info = svc.serviceInfo
-        val all = AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
-        val had = info != null && info.flags and all != 0
-        if (info != null && !had) { info.flags = info.flags or all; svc.serviceInfo = info }
-        try {
-            if (Build.VERSION.SDK_INT >= 33) svc.clearCache()
-            val scr = Util.screenSize(svc); val b = Rect()
-            // 다른 화면 위에 작게 뜬 게임(PIP)은 빼고 화면을 채운 창만
-            return use(svc.windows.filter { it.getBoundsInScreen(b); b.width() >= scr.x * 0.9f && b.height() >= scr.y * 0.9f }
-                .mapNotNull { it.root }.filter { it.packageName?.startsWith("com.ncsoft.") == true })
-        } finally {
-            if (info != null && !had) { info.flags = info.flags and all.inv(); svc.serviceInfo = info }
-        }
-    }
+    private fun <T> roots(use: (List<AccessibilityNodeInfo>) -> T): T = svc.purpleRoots(use)
 
     private fun kids(n: AccessibilityNodeInfo) = (0 until n.childCount).mapNotNull { n.getChild(it) }
     private fun id(n: AccessibilityNodeInfo) = n.viewIdResourceName?.substringAfter('/').orEmpty()

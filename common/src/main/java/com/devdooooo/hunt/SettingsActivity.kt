@@ -671,6 +671,30 @@ abstract class SettingsActivity : Activity() {
             .onFailure { Notice.show(this, "그 화면을 열 수 없어요. 설정에서 '알림 접근'을 찾아 주세요", long = true) }
     }
 
+    /** 다른 기기 접속 후 재접속: 켜고 끄기와 캐릭터 이름 (두 앱 공통) */
+    protected fun rejoinRows(c: LinearLayout) {
+        toggle(c, "다른 기기가 접속하면 1분 뒤 다시 접속", p.rejoinOn) { p.rejoinOn = it }
+        divider(c)
+        c.addView(TextView(this).apply { text = "다시 접속할 캐릭터 이름"; textSize = 14f; setTextColor(TEXT); setPadding(0, px(10), 0, px(4)) })
+        c.addView(EditText(this).apply {
+            setText(RejoinName.get(context)); hint = "비워 두면 단축칸 그림으로 찾아요"; textSize = 15f
+            contentDescription = "다시 접속할 캐릭터 이름"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO
+            filters = arrayOf(android.text.InputFilter.LengthFilter(RejoinName.MAX))
+            setSingleLine(); setTextColor(ACCENT_DARK); typeface = Typeface.DEFAULT_BOLD
+            background = GradientDrawable().apply { setColor(FIELD); cornerRadius = 12 * dp; setStroke(px(1), LINE) }
+            setPadding(px(12), px(10), px(12), px(10))
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: Editable?) = RejoinName.set(context, s?.toString().orEmpty())
+            })
+        })
+        c.addView(sub("퍼플 목록에 보이는 캐릭터 이름을 그대로 적어 주세요. 계정 아이디나 비밀번호는 적지 마세요.\n이름은 이 기기에만 저장하고 서버, 로그, 공유 코드로 보내지 않아요."))
+    }
+
     protected fun resumeRows(c: LinearLayout) {
         toggle(c, "비상 귀환 후 사냥 재개", p.urgentResume) { p.urgentResume = it }
         toggle(c, "문제 생기면 귀환 후 재개", p.troubleResume) { p.troubleResume = it }

@@ -237,7 +237,7 @@ class MainActivity : SettingsActivity() {
         toggle(back, "사망 후 사냥 재개", p.deathResume) { p.deathResume = it }
         num(back, "사망 후 대기 (분)", p.deathWaitMin) { p.deathWaitMin = it.coerceIn(0, 120) }
         back.addView(sub("사망 후 사냥 재개를 끄면 마을로 돌아온 뒤 알리고 멈춰요."))
-        toggle(back, "다른 기기가 접속하면 1분 뒤 다시 접속", p.rejoinOn) { p.rejoinOn = it }
+        rejoinRows(back)
         resumeRows(back)
 
         val refill = fold("출발 전 회복") { if (!p.refillOn) "꺼짐 · HP ${DEPART_HP}% 이상이면 출발" else "HP ${p.refillHp}% · MP ${p.refillMp}% 이상이면 출발" }

@@ -233,6 +233,45 @@ class RejoinTest {
         assertEquals(null, missing.chosen)
     }
 
+    private fun named(offset: Int, readable: Boolean, vararg cards: RejoinCard) = RejoinPage(
+        page(offset).rows, cards.toList(), 200, 100, named = true, readable = readable)
+    private val name = RejoinCard(1.0, 50, 55, 40, Hit(77f, 88f), named = true)
+
+    @Test fun nameChoosesOnlyExactCard() {
+        val scan = RejoinScan()
+        val top = named(0, true, name)
+        for (p in listOf(top, top)) assertEquals(null, scan.visit(p))
+        assertEquals(Hit(77f, 88f), scan.visit(top)?.hit)
+
+        val twice = RejoinScan()
+        val both = named(0, true, name, name.copy(y = 90))
+        twice.visit(both); twice.visit(both)
+        assertTrue(fatal { twice.visit(both) }.msg.contains("여러 개"))
+
+        for ((readable, msg) in listOf(true to RejoinCheck.NO_NAME, false to RejoinCheck.UNREADABLE)) {
+            val none = RejoinScan()
+            val empty = named(0, readable)
+            none.visit(empty); none.visit(empty)
+            assertEquals(msg, fatal { none.visit(empty) }.msg)
+        }
+        // 잘려 보여 누를 곳이 없으면 누르지 않는다
+        val cut = RejoinScan()
+        val part = named(0, true, name.copy(press = null))
+        cut.visit(part); cut.visit(part)
+        fatal { cut.visit(part) }
+    }
+
+    @Test fun cardAroundName() {
+        fun b(l: Int, t: Int, r: Int, b: Int) = RejoinName.Box(l, t, r, b)
+        val list = b(0, 170, 2800, 1530)
+        val text = b(1016, 585, 1160, 625)
+        val card = b(920, 580, 1880, 1320)
+        assertEquals(card, RejoinName.cardBox(text, listOf(b(1016, 580, 1300, 660), card, list), list))
+        assertEquals(null, RejoinName.cardBox(text, listOf(b(1016, 580, 1300, 660), list), list))
+        assertEquals(null, RejoinName.cardBox(text, listOf(b(920, 580, 1880, 1530)), list))
+        assertEquals("가나8층", RejoinName.norm(" 가나 8층\n"))
+    }
+
     @Test fun experienceAndDeathBoundaries() {
         fun check(old: Double, level: Int, now: Double, score: Double = 0.91) =
             RejoinCheck.compare(Report.Exp(40, old), Report.Exp(level, now), score)
