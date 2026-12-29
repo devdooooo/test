@@ -147,6 +147,38 @@ export function add_report(
     return read_report([...list, turn]);
 }
 
+/** 경험치가 줄었는지. 레벨업이나 레벨 판독 실수로 볼 수 있으면 false다. */
+export function exp_below(from: Exp, to: Exp): boolean {
+    if (!valid_pct(from.pct) || !valid_pct(to.pct)) {
+        return false;
+    }
+
+    if (from.level === null || to.level === null) {
+        return to.pct < from.pct && from.pct - to.pct <= 50;
+    }
+
+    if (to.level === from.level) {
+        return to.pct < from.pct;
+    }
+
+    return to.level === from.level - 1 && to.pct > from.pct
+        && from.pct + 100 - to.pct <= 50;
+}
+
+/** 죽지 않았으면 판독 실수일 수 있어 앞선 두 값 모두보다 적을 때만 손실로 본다. */
+export function exp_lost(
+    last: Exp | null,
+    start: Exp | null,
+    to: Exp,
+    died: boolean
+): boolean {
+    const known = [last, start].filter((value): value is Exp => value !== null);
+
+    return died
+        ? known.some((value) => exp_below(value, to))
+        : known.length === 2 && known.every((value) => exp_below(value, to));
+}
+
 export function exp_gain(from: Exp, to: Exp): number | null {
     if (!valid_pct(from.pct) || !valid_pct(to.pct)) {
         return null;

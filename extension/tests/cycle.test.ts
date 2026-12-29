@@ -23,6 +23,7 @@ interface InputRecord {
 
 class FakeClock implements Clock {
     time = 0;
+    limit = 180_000;
     tick: (time: number) => void = () => {};
 
     now(): number {
@@ -34,7 +35,7 @@ class FakeClock implements Clock {
 
         this.time += ms;
 
-        if (this.time > 180_000) {
+        if (this.time > this.limit) {
             throw new Error("가짜 시계 제한 시간을 넘겼어요");
         }
 
@@ -62,7 +63,7 @@ class FakeGame implements Eyes, Hands {
     readonly shop_qty = extra_eyes.shop_qty;
     readonly unit_price = extra_eyes.unit_price;
     readonly buy_total = extra_eyes.buy_total;
-    readonly exp = extra_eyes.exp;
+    exp: typeof extra_eyes.exp = extra_eyes.exp;
     readonly weight = extra_eyes.weight;
     readonly shop_list = extra_eyes.shop_list;
     readonly blue_potion = extra_eyes.blue_potion;
@@ -1076,17 +1077,70 @@ test("축순 기억 목록이 두 번 안 열리면 멈춘다", async () => {
     assert.equal(result.turns, 0);
 });
 
-test("포탈이 세 번 안 열리면 매번 귀환하고 멈춘다", async () => {
+test("포탈이 세 번 안 열리면 5분 쉬고, 또 세 번 안 열리면 멈춘다", async () => {
     const game = new FakeGame();
     game.portal_available = false;
+    game.clock.limit = 900_000;
 
     const result = await game.cycle().run();
 
     assert.equal(result.ok, false);
-    assert.match(result.message, /3번/);
-    assert.equal(game.count("F6"), 3);
-    assert.equal(game.count("F12"), 3);
+    assert.match(result.message, /또 3번 실패/);
+    assert.equal(game.count("F6"), 6);
+    assert.equal(game.count("F12"), 6);
     assert.equal(game.r.zone, "SAFE");
+
+    const home = game.inputs.filter((entry) => entry.name === "F12").map((entry) => entry.at);
+    const go = game.inputs.filter((entry) => entry.name === "F6").map((entry) => entry.at);
+
+    for (const [i, gap] of [[0, 5000], [1, 5000], [2, 300_000], [3, 5000], [4, 5000]] as const) {
+        assert.ok(go[i + 1]! - home[i]! >= gap, `${i + 1}번째 대기 ${go[i + 1]! - home[i]!}ms`);
+    }
+});
+
+test("5분 쉰 뒤 입장되면 정상 사냥한다", async () => {
+    const game = new FakeGame();
+    game.portal_available = false;
+    game.clock.limit = 900_000;
+    game.on_input = (g, name) => {
+        if (name === "F6" && g.count("F6") >= 4) g.portal_available = true;
+    };
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.turns, 1);
+    assert.equal(game.count("F6"), 4);
+});
+
+test("귀환한 뒤 경험치가 줄어 있으면 마을에서 멈춘다", async () => {
+    for (const loss of [true, false]) {
+        const game = new FakeGame();
+        game.clock.limit = 400_000;
+        game.exp = async () => {
+            const back = game.r.zone === "SAFE" && game.count("F11") >= 2;
+            return { level: 45, pct: back && loss ? 40 : 50 };
+        };
+
+        const result = await game.cycle({ turns: 2 }).run();
+
+        assert.equal(result.ok, !loss, result.message);
+        if (loss) assert.match(result.message, /경험치가 줄었어요.*마을에서 멈췄어요/);
+        assert.equal(game.r.zone, "SAFE");
+    }
+});
+
+test("사냥터에서 시작했는데 귀환 칸이 비어 있으면 아무 키도 쓰지 않고 알린다", async () => {
+    const game = new FakeGame();
+    game.r.zone = "COMBAT";
+    game.r.place = null;
+    game.inventory[1][7] = "empty";
+
+    const result = await game.cycle().run();
+
+    assert.equal(result.ok, false);
+    assert.match(result.message, /F12.*귀환 주문서가 없어.*단축키 설정/);
+    for (const key of ["F10", "F11", "F12", "Alt+G"]) assert.equal(game.count(key), 0);
 });
 
 test("새 이용 시간 초과 문구가 뜨면 귀환한다", async () => {
@@ -2216,6 +2270,7 @@ test("포탈 여유가 10 미만인 자리는 누르지 않는다", async () => 
         pick: { x: 200, y: 150, free: 9, visible: 1 }
     });
 
+    game.clock.limit = 900_000;
     const result = await game.cycle().run();
 
     assert.equal(result.ok, false);

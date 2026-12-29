@@ -124,7 +124,7 @@ export const DEFAULT_TURN_SETTINGS: Readonly<TurnSettings> = Object.freeze({
     urgent_resume: true,
     trouble_resume: false,
     hp_tele_on: true,
-    tele_magic: true,
+    tele_magic: false,
     buy_scroll: true,
     scroll_min: 1,
     scroll_keep: 100,

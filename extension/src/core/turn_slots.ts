@@ -93,6 +93,9 @@ export function slot_value(
     return view.slots[index] ?? null;
 }
 
+/** 사냥터에서 시작했는데 귀환 칸이 비어 있음 */
+export class HomeEmpty extends SlotFailure {}
+
 export class TurnSlots {
     private readonly options: TurnSlotsOptions;
     private readonly settings: TurnSettings;
@@ -616,9 +619,19 @@ export class TurnSlots {
             }
 
             if (group.includes("home")) {
-                const view = await this.sample(SLOT_READ_MS);
-                const value = view
-                    ? slot_value(view, this.settings, "home") : null;
+                const look = async (): Promise<SlotValue> => {
+                    const view = await this.sample(SLOT_READ_MS);
+                    return view ? slot_value(view, this.settings, "home") : null;
+                };
+                const value = await look();
+                const missing = (v: SlotValue): boolean => v === "empty" || v === 0;
+
+                // 빈 칸이면 단축키를 잘못 정했을 가능성이 높아 사냥하지 않고 알린다.
+                if (missing(value) && missing(await look())) {
+                    throw new HomeEmpty(
+                        `${this.position("home")}에 귀환 주문서가 없어 사냥을 시작하지 않았어요. 귀환 단축키 설정을 확인해 주세요. 캐릭터는 아직 사냥터에 있어요`
+                    );
+                }
 
                 this.options.log(
                     `${this.position("home")} 귀환 · ${slot_text(value)}`

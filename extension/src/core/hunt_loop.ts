@@ -61,6 +61,35 @@ export class ResumeLimit {
     }
 }
 
+export const ENTRY_LIMIT = 3;
+export const ENTRY_AGAIN_MS = 5_000;
+export const ENTRY_REST_MS = 300_000;
+
+/** 입장 실패는 5초 뒤 다시, 3번이면 5분 쉬고 처음부터, 또 3번이면 멈춘다. */
+export class EntryTries {
+    fails = 0;
+    private rested = false;
+
+    failed(): "again" | "rest" | "stop" {
+        if (++this.fails < ENTRY_LIMIT) {
+            return "again";
+        }
+
+        if (this.rested) {
+            return "stop";
+        }
+
+        this.rested = true;
+        this.fails = 0;
+        return "rest";
+    }
+
+    reset(): void {
+        this.fails = 0;
+        this.rested = false;
+    }
+}
+
 export function resume_hp_goal(hp_return: number): number {
     return Math.min(95, Math.max(80, hp_return + 10));
 }

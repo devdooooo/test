@@ -172,7 +172,7 @@ test("구매 기준은 자동으로 고치지 않고 안내만 한다", () => {
 });
 
 test("순간이동 마법이면 주문서 수량을 숨긴다", () => {
-    const s = { ...DEFAULT_TURN_SETTINGS };
+    const s = { ...DEFAULT_TURN_SETTINGS, tele_magic: true };
 
     assert.equal(item("tele_min").visible(s), false);
     assert.equal(item("tele_keep").visible(s), false);

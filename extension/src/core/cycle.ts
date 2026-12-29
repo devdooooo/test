@@ -12,7 +12,7 @@ import {
     ACTIONS, check_turn_settings, NONE
 } from "./turn_settings.ts";
 import type { TurnAction, TurnSettings } from "./turn_settings.ts";
-import { NO_TELE, SlotFailure, TurnSlots } from "./turn_slots.ts";
+import { HomeEmpty, NO_TELE, SlotFailure, TurnSlots } from "./turn_slots.ts";
 import {
     PcRoute, PcRouteFailure, PcNormalArrival,
     PC_NORMAL_START, PC_NORMAL_ARRIVAL
@@ -25,9 +25,10 @@ import { Supply, stock_enabled } from "./supply.ts";
 import { UndeadHunt } from "./undead_hunt.ts";
 import {
     ResumeLimit, hunt_loop_due, place_blocked,
-    refill_enough, resume_hp_goal, PORTAL_PLACES
+    refill_enough, resume_hp_goal, PORTAL_PLACES,
+    EntryTries, ENTRY_AGAIN_MS, ENTRY_LIMIT, ENTRY_REST_MS
 } from "./hunt_loop.ts";
-import { exp_gain, exp_vote } from "./report.ts";
+import { exp_gain, exp_lost, exp_vote } from "./report.ts";
 import type { Exp, Turn, UndeadTotal } from "./report.ts";
 
 // 폰의 비우스 자리(1753, 468)와 같다. PC 화면 캡처에서도 이름표 바로 아래다.
@@ -186,6 +187,8 @@ export class TurnCycle {
     private hunt_started = 0;
     private hunt_ended = 0;
     private exp_start: Exp | null = null;
+    /** 마을에서 마지막으로 읽은 경험치 */
+    private exp_town: Exp | null = null;
     private turn_allowed = false;
     private checked_level: number | null = null;
     private danger_tele = false;
@@ -224,7 +227,7 @@ export class TurnCycle {
     private last_town_home = -Infinity;
     private step_at: number | null = null;
     private equipment: 1 | 2 | null = null;
-    private failures = 0;
+    private readonly entry_tries = new EntryTries();
     private scenes: Scene[] = [];
     private unchanged = 0;
 
@@ -1091,7 +1094,7 @@ export class TurnCycle {
             });
 
             await route.run();
-            this.failures = 0;
+            this.entry_tries.reset();
         } catch (error) {
             if (error instanceof PcNormalArrival) {
                 throw new ReturnRequest("fatal", error.message);
@@ -1180,6 +1183,10 @@ export class TurnCycle {
         try {
             await this.slots.field_start();
         } catch (error) {
+            if (error instanceof HomeEmpty) {
+                throw new Finish(error.message);
+            }
+
             if (error instanceof SlotFailure) {
                 throw new ReturnRequest("slot", error.message);
             }
@@ -1273,6 +1280,7 @@ export class TurnCycle {
     private async _finish_turn(): Promise<void> {
         const from = this.exp_start;
         const to = await this._exp();
+        await this._check_exp_loss(to, false);
         const gain = from && to ? exp_gain(from, to) : null;
         const now = this._now();
 
@@ -1299,6 +1307,31 @@ export class TurnCycle {
         this.events?.turn_done({ turn: this.turns, report });
         this._check_stop();
         this._note_level(to);
+    }
+
+    /** 마을에서 읽은 경험치가 줄었으면 한 번 더 읽어 확인하고 멈춘다. */
+    private async _check_exp_loss(value: Exp | null, died: boolean): Promise<void> {
+        if (!value) {
+            return;
+        }
+
+        const last = this.exp_town;
+        const start = this.exp_start;
+
+        if (!exp_lost(last, start, value, died)) {
+            this.exp_town = value;
+            return;
+        }
+
+        const again = await this._exp();
+
+        if (again && exp_lost(last, start, again, died)) {
+            const from = start ?? last;
+            throw new Finish(
+                `경험치가 줄었어요(${from?.pct}% → ${again.pct}%). 마을에서 멈췄어요.`
+                + " 아덴 성당에서 복구할 수 있는지 확인해 주세요"
+            );
+        }
     }
 
     private async _check_exp_recover(stage: string): Promise<void> {
@@ -1632,6 +1665,10 @@ export class TurnCycle {
             }
 
             await this._check_exp_recover("리스타트 후");
+
+            if (this.exp_town || this.exp_start) {
+                await this._check_exp_loss(await this._exp(), true);
+            }
         } finally {
             this.restarting = false;
             this.death.reset();
@@ -1651,7 +1688,7 @@ export class TurnCycle {
         }
 
         this.equipment = null;
-        this.failures = 0;
+        this.entry_tries.reset();
         this.exp_start = null;
         this.hunt_started = 0;
         this.hunt_ended = 0;
@@ -2886,6 +2923,16 @@ export class TurnCycle {
         });
     }
 
+    private async _wait_in_town(ms: number, what: string): Promise<void> {
+        const until = this.clock.now() + ms;
+
+        while (this.clock.now() < until) {
+            const left = until - this.clock.now();
+            this._status(`${what} ${Math.ceil(left / 1000)}초 남음`);
+            await this._pause(Math.min(1000, left));
+        }
+    }
+
     private async _handle_return(request: ReturnRequest): Promise<Phase> {
         const route = request.route;
         const original_phase = this.phase;
@@ -3040,11 +3087,26 @@ export class TurnCycle {
             return "REST";
         }
 
-        this.failures++;
+        const next = this.entry_tries.failed();
 
-        if (this.failures >= 3) {
-            throw new Finish("입장에 3번 실패해서 귀환하고 멈췄어요");
+        if (next === "stop") {
+            throw new Finish(
+                "입장에 3번 실패해 5분 쉬고 다시 했는데 또 3번 실패해서 마을에서 멈췄어요. "
+                + request.message
+            );
         }
+
+        if (next === "rest") {
+            this.report("입장 3번 실패 · 여관에서 5분 쉬고 다시 시작해요", "log");
+            await this._back(false);
+            await this._wait_in_town(ENTRY_REST_MS, "입장 3번 실패 · 다시 시작");
+            return "REST";
+        }
+
+        await this._wait_in_town(
+            ENTRY_AGAIN_MS,
+            `입장 실패 ${this.entry_tries.fails}/${ENTRY_LIMIT} · 다시 입장`
+        );
 
         // 입장하다 맞아 HP가 낮으면 바로 다시 출발하지 않고 여관에서 회복한다.
         const look = await this._read();
@@ -3245,7 +3307,7 @@ export class TurnCycle {
 
                             case "ENTER":
                                 await this._enter();
-                                this.failures = 0;
+                                this.entry_tries.reset();
                                 this.phase = "HUNT";
                                 break;
 

@@ -288,7 +288,7 @@ export function live_items(
             "buy_tele",
             "tele_min",
             "tele_keep",
-            settings?.tele_magic ?? true
+            settings?.tele_magic ?? false
         ),
         ...live_buy("귀환 주문서", "buy_home", "home_min", "home_keep")
     ];

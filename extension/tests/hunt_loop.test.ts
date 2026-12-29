@@ -18,6 +18,7 @@ import {
     refill_enough,
     resume_hp_goal
 } from "../src/core/hunt_loop.ts";
+import { exp_below, exp_lost } from "../src/core/report.ts";
 
 test("시간 귀환은 사냥 시작부터 설정한 시간이 지나면 한다", () => {
     assert.equal(hunt_loop_due(false, 1, 1000, 61000), false);
@@ -194,4 +195,16 @@ test("개인 상점은 같은 개수로 두 번 줄었을 때만 있는 만큼 �
     assert.equal(qty_accepted(100, 0, 0, true), false);
     assert.equal(qty_accepted(100, 10, 50, true), false);
     assert.equal(qty_accepted(100, null, null, true), false);
+});
+
+test("경험치 감소는 레벨업과 판독 실수를 빼고 확인한다", () => {
+    const at = (level: number | null, pct: number) => ({ level, pct });
+    assert.equal(exp_below(at(45, 50), at(45, 45)), true);
+    assert.equal(exp_below(at(45, 2), at(44, 97)), true);
+    assert.equal(exp_below(at(45, 90), at(46, 10)), false);
+    assert.equal(exp_below(at(null, 90), at(null, 10)), false);
+    assert.equal(exp_below(at(39, 50), at(13, 45)), false);
+    assert.equal(exp_lost(null, at(45, 50), at(45, 45), false), false);
+    assert.equal(exp_lost(at(45, 49), at(45, 50), at(45, 45), false), true);
+    assert.equal(exp_lost(null, at(45, 50), at(45, 45), true), true);
 });
