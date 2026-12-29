@@ -1174,7 +1174,7 @@ export class TurnCycle {
             await this.slots.field_start();
         } catch (error) {
             if (error instanceof HomeEmpty) {
-                return this._field_restock(error.message);
+                return this._field_restock();
             }
 
             if (error instanceof SlotFailure) {
@@ -1202,10 +1202,11 @@ export class TurnCycle {
         return "REST";
     }
 
-    /** 사냥터에서 시작했는데 귀환 주문서가 없다 → 말하는 두루마리로 오렌에 가서 사고 여관부터 시작한다. */
-    private async _field_restock(why: string): Promise<Phase> {
+    /** 사냥터에서 시작했는데 귀환 주문서가 없다 → 말하는 두루마리로 오렌에 가서 사고 여관부터 시작한다. 자동 구매를 안 쓰면 폰 앱처럼 그대로 사냥한다. */
+    private async _field_restock(): Promise<Phase> {
         if (!stock_enabled(this.settings, "home") || this.settings.home_min === 0) {
-            throw new Finish(why);
+            this.report("귀환 주문서 없음 · 자동 구매를 쓰지 않아 그대로 사냥", "log");
+            return "HUNT";
         }
 
         this.report("귀환 주문서 없음 → 말하는 두루마리로 오렌에 가서 구매", "log");

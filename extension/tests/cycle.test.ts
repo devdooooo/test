@@ -1210,7 +1210,7 @@ test("오렌에 가지 못하면 여관열쇠로 피한 뒤 알린다", async ()
     assert.equal(game.r.zone, "SAFE");
 });
 
-test("귀환 주문서 자동 구매가 꺼져 있으면 아무 키도 쓰지 않고 알린다", async () => {
+test("귀환 주문서 자동 구매가 꺼져 있으면 사러 가지 않고 그대로 사냥한다", async () => {
     const game = new FakeGame();
     game.r.zone = "COMBAT";
     game.r.place = null;
@@ -1218,9 +1218,10 @@ test("귀환 주문서 자동 구매가 꺼져 있으면 아무 키도 쓰지 �
 
     const result = await game.cycle({ buy_home: false }).run();
 
-    assert.equal(result.ok, false);
-    assert.match(result.message, /F12.*귀환 주문서가 없어.*단축키 설정/);
-    for (const key of ["F10", "F11", "F12", "Alt+G"]) assert.equal(game.count(key), 0);
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.turns, 1);
+    assert.ok(game.count("Alt+G") > 0, "사냥을 시작한다");
+    assert.equal(game.r.zone, "SAFE");
 });
 
 test("새 이용 시간 초과 문구가 뜨면 귀환한다", async () => {

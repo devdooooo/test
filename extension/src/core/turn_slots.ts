@@ -626,10 +626,10 @@ export class TurnSlots {
                 const value = await look();
                 const missing = (v: SlotValue): boolean => v === "empty" || v === 0;
 
-                // 귀환할 수 없으므로 사냥하지 않는다. 살 수 있으면 부른 쪽이 사러 간다.
+                // 살지, 그대로 사냥할지는 부른 쪽이 정한다.
                 if (missing(value) && missing(await look())) {
                     throw new HomeEmpty(
-                        `${this.position("home")}에 귀환 주문서가 없어 사냥을 시작하지 않았어요. 귀환 단축키 설정을 확인해 주세요. 캐릭터는 아직 사냥터에 있어요`
+                        `${this.position("home")}에 귀환 주문서가 없어요`
                     );
                 }
 
