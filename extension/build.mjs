@@ -1,5 +1,5 @@
 import { build } from "esbuild";
-import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 
@@ -33,6 +33,21 @@ const define = {
 
 await mkdir(output, { recursive: true });
 await cp(join(root, "static"), output, { recursive: true });
+
+// 업데이트 대상은 빌드에 포함한 판독 파일로 한정한다.
+const reader = await readdir(join(root, "static", "reader"), {
+    recursive: true, withFileTypes: true
+});
+const names = reader.filter((item) => item.isFile()).map((item) => {
+    const name = (item.parentPath.endsWith("tpl") ? "tpl/" : "") + item.name;
+    if (!/^(tpl\/)?[a-zA-Z0-9_-]+\.(bin|f16|pgm|ppm)$/.test(name)) {
+        throw new Error("판독 파일 이름을 확인하세요.");
+    }
+    return '    "reader/' + name + '",';
+});
+const script = join(output, "update.ps1");
+await writeFile(script, (await readFile(script, "utf8"))
+    .replace("    # READER_FILES", names.sort().join("\n")));
 
 if (test_origin) {
     const path = join(output, "manifest.json");

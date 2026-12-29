@@ -49,4 +49,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" "Dudu-PC-Manager-$version.zip" \
             --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false \
             --title "두두 PC 매니저 v$version" \
-            --notes "크롬 확장용 ZIP입니다. 압축을 풀고 확장 프로그램 관리에서 폴더를 불러오세요. 변경 사항과 알려진 제한은 해당 버전의 extension/README.md를 확인하세요."
+            --notes "크롬 확장용 ZIP입니다. 압축을 풀고 확장 프로그램 관리에서 폴더를 불러오세요. 업데이트할 때는 기존 폴더의 update.cmd를 실행하고 확장에서 [다시 불러오기]를 누르세요. 변경 사항과 알려진 제한은 해당 버전의 extension/README.md를 확인하세요."

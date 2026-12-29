@@ -1,3 +1,4 @@
+import { reload_reason } from "./updates.ts";
 import { RAW_LINES, stop_line, turn_line } from "../core/round_log.ts";
 import { stop_notice, stop_why } from "../core/stop_why.ts";
 import { save_round } from "./round_store.ts";
@@ -2928,6 +2929,19 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
                 && (revision !== emergency_revision
                     || received_token !== guard.token)) {
                 throw new InputBlocked(BLOCK.cancelled);
+            }
+
+            if (action.action === "reload") {
+                const state = panel_state();
+                const error = reload_reason(state, launching);
+
+                if (error) {
+                    respond({ ok: false, state, error });
+                } else {
+                    respond({ ok: true, state });
+                    chrome.runtime.reload();
+                }
+                return;
             }
 
             let extra: ExtraReply | null;

@@ -1,3 +1,4 @@
+import { install_updates, reload_reason } from "./updates.ts";
 import { KEYS } from "../core/keys.ts";
 import { halt_beeps } from "../core/halt_sound.ts";
 import { stop_why } from "../core/stop_why.ts";
@@ -516,6 +517,9 @@ function refresh_buttons(): void {
         ? current?.hunting === true || current?.busy === true || pending > 0
         : !current?.capturing || current.busy || pending > 0;
 
+    const reason = reload_reason(current, pending > 0);
+    element<HTMLButtonElement>("reload-extension").disabled = Boolean(reason);
+    text("reload-info", reason);
     stop_button.disabled = false;
     focus_button.disabled = disabled;
     test_button.disabled = disabled;
@@ -963,3 +967,10 @@ clear_preview();
 refresh_buttons();
 void poll();
 setInterval(() => void poll(), 500);
+
+install_updates();
+element("reload-extension").addEventListener("click", (event) => {
+    if (event.isTrusted && !reload_reason(current, pending > 0)) {
+        void request({ action: "reload" });
+    }
+});

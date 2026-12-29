@@ -4,3 +4,5 @@
 *.bin binary
 *.f16 binary
 *.png binary
+*.cmd text eol=crlf
+*.ps1 text eol=crlf

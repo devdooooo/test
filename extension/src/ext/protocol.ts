@@ -247,6 +247,7 @@ export interface PanelState {
 
 export type PanelAction =
     | { action: "state" }
+    | { action: "reload" }
     | { action: "video_side"; side: VideoSide }
     | { action: "disconnect" }
     | { action: "live"; settings: TurnSettings }
