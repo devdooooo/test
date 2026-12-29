@@ -2292,7 +2292,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             // ---- 귀환 조건 (귀환 후 마을 준비부터 다시) ----
             // HP 위험 → 귀환, HP·공격 알림 → 텔레포트는 여기까지 오기 전에 HuntGuard 가 함 (맨 아래 catch)
             val tpSlot = pr.key(Spot.TELE).slot?.takeIf {
-                inAts && teleOn && !pr.tpMagic && pr.buyOn(Stock.TP) &&
+                canRestockTeleport(inAts, teleOn, pr.tpMagic, pr.townOn, pr.buyOn(Stock.TP)) &&
                     pr.stTab(Stock.TP) == pr.tab(Spot.TELE) && it == pr.stSlot(Stock.TP)
             }
             if (teleportGone(emptyTeleport, r, pr.tab(Spot.TELE), tpSlot)) {

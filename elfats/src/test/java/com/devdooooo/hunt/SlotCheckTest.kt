@@ -8,6 +8,12 @@ import java.io.File
 import java.util.zip.GZIPInputStream
 
 class SlotCheckTest {
+    @Test fun teleportRestockRequiresTownAndPurchase() {
+        assertFalse(canRestockTeleport(true, true, false, townOn = false, buyOn = true))
+        assertFalse(canRestockTeleport(true, true, false, townOn = true, buyOn = false))
+        assertTrue(canRestockTeleport(true, true, false, townOn = true, buyOn = true))
+    }
+
     private fun look(
         icon: Icon? = null,
         scores: Map<Icon, Float> = if (icon == null) emptyMap() else mapOf(icon to 0.95f),

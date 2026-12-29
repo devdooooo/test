@@ -1,5 +1,13 @@
 package com.devdooooo.hunt
 
+internal fun canRestockTeleport(
+    inAts: Boolean,
+    teleOn: Boolean,
+    tpMagic: Boolean,
+    townOn: Boolean,
+    buyOn: Boolean
+): Boolean = inAts && teleOn && !tpMagic && townOn && buyOn
+
 enum class SlotState { OK, EMPTY, UNSURE, WRONG }
 
 /** 한 번 본 그림과 그때 읽은 개수예요. */
