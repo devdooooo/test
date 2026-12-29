@@ -1,7 +1,7 @@
 import { build } from "esbuild";
 import { cp, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 const test_args = process.argv.slice(2).filter((arg) =>
@@ -34,21 +34,6 @@ const define = {
 await mkdir(output, { recursive: true });
 await cp(join(root, "static"), output, { recursive: true });
 
-// 업데이트 대상은 빌드에 포함한 판독 파일로 한정한다.
-const reader = await readdir(join(root, "static", "reader"), {
-    recursive: true, withFileTypes: true
-});
-const names = reader.filter((item) => item.isFile()).map((item) => {
-    const name = (item.parentPath.endsWith("tpl") ? "tpl/" : "") + item.name;
-    if (!/^(tpl\/)?[a-zA-Z0-9_-]+\.(bin|f16|pgm|ppm)$/.test(name)) {
-        throw new Error("판독 파일 이름을 확인하세요.");
-    }
-    return '    "reader/' + name + '",';
-});
-const script = join(output, "update.ps1");
-await writeFile(script, (await readFile(script, "utf8"))
-    .replace("    # READER_FILES", names.sort().join("\n")));
-
 if (test_origin) {
     const path = join(output, "manifest.json");
     const manifest = JSON.parse(await readFile(path, "utf8"));
@@ -63,7 +48,8 @@ if (test_origin) {
     await writeFile(path, JSON.stringify(manifest, null, 4) + "\n");
 }
 
-await build({
+const main = await build({
+    metafile: true,
     absWorkingDir: root,
     define,
     minifySyntax: true,
@@ -82,7 +68,8 @@ await build({
     sourcemap: false
 });
 
-await build({
+const page = await build({
+    metafile: true,
     absWorkingDir: root,
     entryPoints: ["src/ext/page_reader.ts"],
     outfile: join(output, "page_reader.js"),
@@ -100,6 +87,24 @@ await build({
         ".f16": "binary"
     }
 });
+
+// 오래된 dist 파일을 제외하고 이번 빌드에서 설치하는 파일만 기록한다.
+const source = join(root, "static");
+const items = await readdir(source, { recursive: true, withFileTypes: true });
+const names = items.filter((item) => item.isFile()).map((item) =>
+    relative(source, join(item.parentPath, item.name))
+);
+for (const result of [main, page]) {
+    for (const file of Object.keys(result.metafile.outputs)) {
+        names.push(relative(output, join(root, file)));
+    }
+}
+const script = join(output, "update.ps1");
+const list = names.map((name) =>
+    "    '" + name.replaceAll("\\", "/").replaceAll("'", "''") + "'"
+).sort().join(",\n");
+await writeFile(script, (await readFile(script, "utf8"))
+    .replace("    # PACKAGE_FILES", () => list));
 
 console.log(test_origin
     ? "두두 PC 매니저 시험 빌드 완료 · dist-test"

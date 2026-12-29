@@ -2,11 +2,20 @@
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
 $files = @(
-    "background.js", "icon.png", "offscreen.html", "offscreen.js",
-    "page_reader.js", "panel.css", "panel.html", "panel.js",
-    # READER_FILES
-    "update.cmd", "update.ps1", "manifest.json"
+    # PACKAGE_FILES
 )
+$core = @("manifest.json", "background.js", "panel.html", "update.cmd", "update.ps1")
+$marker = ".dudu-backup-v2"
+
+function Assert-Name([string]$name) {
+    foreach ($part in $name.Split("/")) {
+        if (!$part -or $part -match '[<>:"\\|?*\x00-\x1f]|[ .]\z|~[0-9]' -or
+            $part -match '^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[0-9¹²³]|LPT[0-9¹²³]) *(?:\.|$)' -or
+            $part -eq $marker) {
+            throw "허용되지 않은 경로입니다."
+        }
+    }
+}
 
 function Assert-Plain($path) {
     if ([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) {
@@ -14,13 +23,29 @@ function Assert-Plain($path) {
     }
 }
 
-function Read-Version($folder) {
+function Get-Parents($names) {
+    $dirs = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($name in $names) {
+        Assert-Name $name
+        while ($name.Contains("/")) {
+            $name = $name.Substring(0, $name.LastIndexOf("/"))
+            if (!$dirs.Add($name)) { break }
+        }
+    }
+    $dirs | Sort-Object Length
+}
+
+function Read-Version($folder, $names) {
     Assert-Plain $folder
-    Assert-Plain (Join-Path $folder "reader")
-    Assert-Plain (Join-Path $folder "reader/tpl")
-    foreach ($name in $files) {
+    foreach ($dir in (Get-Parents $names)) { Assert-Plain (Join-Path $folder $dir) }
+    $unique = [Collections.Generic.HashSet[string]]::new([string[]]$names, [StringComparer]::OrdinalIgnoreCase)
+    if ($unique.Count -ne $names.Count) { throw "중복된 파일 목록입니다." }
+    foreach ($name in $core) {
+        if (!$names.Contains($name)) { throw "두두 PC 매니저 파일이 부족합니다." }
+    }
+    foreach ($name in $names) {
         $path = Join-Path $folder $name
-        if (![IO.File]::Exists($path) -or (Get-Item -LiteralPath $path -Force).Length -eq 0) {
+        if (![IO.File]::Exists($path) -or ($name -in $core -and [IO.FileInfo]::new($path).Length -eq 0)) {
             throw "두두 PC 매니저 파일이 부족합니다. 압축을 푼 폴더에서 실행하세요."
         }
         Assert-Plain $path
@@ -63,99 +88,164 @@ function Get-Package($version, $target) {
 function Expand-Package($zip, $folder) {
     $archive = [IO.Compression.ZipFile]::OpenRead($zip)
     try {
-        [void][IO.Directory]::CreateDirectory((Join-Path $folder "reader/tpl"))
-        # 정확한 파일 목록으로 경로 이탈과 중복을 막는다.
+        $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        if ($archive.Entries.Count -gt 4096) { throw "압축 항목이 너무 많습니다." }
+        $total = 0L
+        $buffer = [byte[]]::new(65536)
         foreach ($entry in $archive.Entries) {
-            $relative = $entry.FullName.Replace("\", "/")
-            if ($relative -cin @("reader/", "reader/tpl/")) { continue }
-            if ($relative -cnotin $files -or $entry.Length -gt 100MB) {
-                throw "압축 파일에 허용되지 않은 경로나 파일이 있습니다."
+            $name = $entry.FullName.Replace("\", "/")
+            $dir = $name.EndsWith("/")
+            if ($dir) { $name = $name.Substring(0, $name.Length - 1) }
+            Assert-Name $name
+            if (!$seen.Add($name)) { throw "허용되지 않은 중복 경로입니다." }
+            $total += $entry.Length
+            if ($entry.Length -gt 100MB -or $total -gt 256MB) { throw "압축 파일이 너무 큽니다." }
+            if ($dir) {
+                if ($entry.Length) { throw "허용되지 않은 폴더입니다." }
+                continue
             }
-            $path = Join-Path $folder $relative
-            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $path, $false)
+            $path = Join-Path $folder $name
+            [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
+            $source = $entry.Open()
+            try {
+                $target = [IO.File]::Open($path, "CreateNew", "Write")
+                try {
+                    while (($n = $source.Read($buffer, 0, $buffer.Length)) -gt 0) {
+                        if ($target.Length + $n -gt $entry.Length) { throw "압축 크기 오류" }
+                        $target.Write($buffer, 0, $n)
+                    }
+                    if ($target.Length -ne $entry.Length) { throw "압축 크기 오류" }
+                } finally { $target.Dispose() }
+            } finally { $source.Dispose() }
+            $name
         }
-    } finally {
-        $archive.Dispose()
-    }
+    } finally { $archive.Dispose() }
 }
 
-function Get-Stamp($folder) {
-    $hashes = foreach ($name in $files) {
+function Get-Stamp($folder, $names) {
+    $hashes = foreach ($name in $names) {
         $path = Join-Path $folder $name
         Assert-Plain $path
-        (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+        (Get-FileHash -LiteralPath $path -Algorithm SHA256 -ErrorAction Stop).Hash
     }
-    return "Dudu-PC-Manager|$root|" + ($hashes -join "|")
+    return (ConvertTo-Json -Compress -InputObject ([ordered]@{
+        root = $root
+        files = @($names)
+        hashes = @($hashes)
+    }))
 }
 
-function Install-Package($folder, $current) {
+function Read-Backup($folder) {
+    Assert-Plain $folder
+    $stamp = Join-Path $folder $marker
+    if (![IO.File]::Exists($stamp)) { throw "기존 백업 위치에 다른 파일이 있습니다." }
+    Assert-Plain $stamp
+    $raw = [IO.File]::ReadAllText($stamp)
+    $names = @(($raw | ConvertFrom-Json).files)
+    [void](Read-Version $folder $names)
+    $dirs = @(Get-Parents $names)
+    $count = 0
+    foreach ($dir in (@("") + $dirs)) {
+        $count += [IO.Directory]::GetFileSystemEntries((Join-Path $folder $dir)).Length
+    }
+    if ($count -ne $names.Count + $dirs.Count + 1) {
+        throw "기존 백업 위치에 다른 파일이 있습니다. 다른 곳에 옮긴 뒤 다시 실행하세요."
+    }
+    if ($raw -cne (Get-Stamp $folder $names)) { throw "기존 백업이 바뀌었습니다." }
+    return $names
+}
+
+function Remove-Backup($folder, $names) {
+    foreach ($name in ($names + $marker)) { [IO.File]::Delete((Join-Path $folder $name)) }
+    foreach ($dir in (Get-Parents $names | Sort-Object Length -Descending)) {
+        $path = Join-Path $folder $dir
+        if ([IO.Directory]::Exists($path)) { [IO.Directory]::Delete($path) }
+    }
+    [IO.Directory]::Delete($folder)
+}
+
+function Install-Package($folder, $current, $incoming) {
     $backup = "$root.dudu-backup"
-    $marker = ".dudu-backup-v1"
     $hasOld = Test-Path -LiteralPath $backup
-    if ($hasOld) {
-        Assert-Plain $backup
-        Assert-Plain (Join-Path $backup "reader")
-        Assert-Plain (Join-Path $backup "reader/tpl")
-        $stamp = Join-Path $backup $marker
-        if (![IO.File]::Exists($stamp) -or
-            (@(Get-ChildItem -LiteralPath $backup -Force).Count +
-                @(Get-ChildItem -LiteralPath (Join-Path $backup "reader") -Force).Count +
-                @(Get-ChildItem -LiteralPath (Join-Path $backup "reader/tpl") -Force).Count) -ne ($files.Count + 3)) {
-            throw "기존 백업 위치에 다른 파일이 있습니다. 다른 곳에 옮긴 뒤 다시 실행하세요."
-        }
-        Assert-Plain $stamp
-        if ([IO.File]::ReadAllText($stamp) -cne (Get-Stamp $backup)) {
-            throw "기존 백업이 바뀌었습니다. 다른 곳에 옮긴 뒤 다시 실행하세요."
+    if ($hasOld) { $old = @(Read-Backup $backup) }
+    $dirs = @(Get-Parents $incoming)
+    # 사용자 파일 삭제를 막기 위해 언어별 문자열 비교를 쓰지 않는다.
+    $installed = [Collections.Generic.HashSet[string]]::new([string[]]$files, [StringComparer]::OrdinalIgnoreCase)
+    $wanted = [Collections.Generic.HashSet[string]]::new([string[]]$incoming, [StringComparer]::OrdinalIgnoreCase)
+    foreach ($name in ($dirs + $incoming)) {
+        $path = Join-Path $root $name
+        if (Test-Path -LiteralPath $path) {
+            Assert-Plain $path
+            if (!$wanted.Contains($name) -and [IO.Directory]::Exists($path)) { continue }
+            if (!$installed.Contains($name) -or !$wanted.Contains($name)) {
+                throw "같은 이름의 사용자 파일이나 폴더가 있습니다. 옮긴 뒤 다시 실행하세요. $name"
+            }
         }
     }
 
     $next = "$backup.$([guid]::NewGuid())"
-    [void][IO.Directory]::CreateDirectory((Join-Path $next "reader/tpl"))
-    $changed = @()
+    [void][IO.Directory]::CreateDirectory($next)
+    $removed = @()
+    $added = @()
+    $created = @()
     try {
         foreach ($name in $files) {
-            [IO.File]::Copy((Join-Path $root $name), (Join-Path $next $name))
+            $dest = Join-Path $next $name
+            [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest))
+            [IO.File]::Copy((Join-Path $root $name), $dest)
         }
-        [IO.File]::WriteAllText((Join-Path $next $marker), (Get-Stamp $next))
-        if ((Read-Version $root) -ne $current) { throw "설치 버전이 바뀌었습니다." }
-        foreach ($name in $files) {
-            $dest = Join-Path $root $name
-            [IO.File]::Delete($dest)
-            $changed += $name
-            [IO.File]::Copy((Join-Path $folder $name), $dest)
-        }
-        if ((Get-Stamp $root) -cne (Get-Stamp $folder)) { throw "복사 확인 실패" }
-        if ($hasOld) {
-            foreach ($name in ($files + $marker)) {
-                [IO.File]::Delete((Join-Path $backup $name))
+        [IO.File]::WriteAllText((Join-Path $next $marker), (Get-Stamp $next $files))
+        if ((Read-Version $root $files) -ne $current) { throw "설치 버전이 바뀌었습니다." }
+        foreach ($dir in $dirs) {
+            $path = Join-Path $root $dir
+            if (![IO.Directory]::Exists($path)) {
+                [void][IO.Directory]::CreateDirectory($path)
+                $created = @($path) + $created
             }
-            [IO.Directory]::Delete((Join-Path $backup "reader/tpl"))
-            [IO.Directory]::Delete((Join-Path $backup "reader"))
-            [IO.Directory]::Delete($backup)
         }
+        foreach ($name in $files) {
+            if (!$wanted.Contains($name)) {
+                [IO.File]::Delete((Join-Path $root $name))
+                $removed += $name
+            }
+        }
+        foreach ($name in $incoming) {
+            $dest = Join-Path $root $name
+            if ($installed.Contains($name)) {
+                [IO.File]::Delete($dest)
+                $removed += $name
+            }
+            $stream = [IO.File]::Open($dest, "CreateNew", "Write")
+            try {
+                $added += $dest
+                $source = [IO.File]::OpenRead((Join-Path $folder $name))
+                try { $source.CopyTo($stream) } finally { $source.Dispose() }
+            } finally { $stream.Dispose() }
+        }
+        if ((Get-Stamp $root $incoming) -cne (Get-Stamp $folder $incoming)) { throw "복사 확인 실패" }
+        if ($hasOld) { Remove-Backup $backup $old }
         [IO.Directory]::Move($next, $backup)
     } catch {
         $failed = $false
-        foreach ($name in $changed) {
+        foreach ($path in $added) {
+            try { [IO.File]::Delete($path) } catch { $failed = $true }
+        }
+        foreach ($name in $removed) {
             try {
-                $dest = Join-Path $root $name
-                [IO.File]::Delete($dest)
-                [IO.File]::Copy((Join-Path $next $name), $dest)
+                [IO.File]::Copy((Join-Path $next $name), (Join-Path $root $name))
             } catch { $failed = $true }
         }
-        if ($failed) { throw "복구가 끝나지 않았습니다. 백업을 보관하세요. $next" }
-        foreach ($name in ($files + $marker)) {
-            [IO.File]::Delete((Join-Path $next $name))
+        foreach ($path in $created) {
+            try { [IO.Directory]::Delete($path) } catch { $failed = $true }
         }
-        [IO.Directory]::Delete((Join-Path $next "reader/tpl"))
-        [IO.Directory]::Delete((Join-Path $next "reader"))
-        [IO.Directory]::Delete($next)
+        if ($failed) { throw "복구가 끝나지 않았습니다. 백업을 보관하세요. $next" }
+        Remove-Backup $next $files
         throw "교체하지 못해 기존 버전을 유지했습니다. 파일을 닫고 다시 실행하세요."
     }
 }
 
 function Update-Extension {
-    $current = Read-Version $root
+    $current = Read-Version $root $files
     Write-Host "현재 버전 $current • 새 버전을 확인하고 있습니다."
     $best = $current
     for ($page = 1; ; $page++) {
@@ -189,9 +279,10 @@ function Update-Extension {
             "sha256:$((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash)" -ne $asset[0].digest) {
             throw "받은 파일의 크기나 검증 값이 다릅니다."
         }
-        Expand-Package $zip $temp
-        if ((Read-Version $temp) -ne $best) { throw "받은 파일의 버전이 다릅니다." }
-        Install-Package $temp $current
+        $payload = Join-Path $temp "payload"
+        $incoming = @(Expand-Package $zip $payload)
+        if ((Read-Version $payload $incoming) -ne $best) { throw "받은 파일의 버전이 다릅니다." }
+        Install-Package $payload $current $incoming
         Write-Host "$best 업데이트 완료! 확장에서 [다시 불러오기]를 누르세요."
     } finally {
         [IO.Directory]::Delete($temp, $true)

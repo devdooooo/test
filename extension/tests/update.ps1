@@ -7,13 +7,14 @@ $dir = Join-Path $work "확장 폴더"
 $zip = Join-Path $work "release.zip"
 $scriptPath = Join-Path $dir "update.ps1"
 $manifest = Join-Path $dir "manifest.json"
+$env:RELEASE = "0.6.29"
 $env:TEMP = $work
 $env:TMP = $work
 $mock = {
     function Get-Page($page) {
         $zip = Join-Path $env:TEMP "release.zip"
         $asset = @{
-            name = "Dudu-PC-Manager-0.6.29.zip"
+            name = "Dudu-PC-Manager-$env:RELEASE.zip"
             size = (Get-Item $zip).Length
             digest = "sha256:$((Get-FileHash $zip).Hash)"
         }
@@ -25,12 +26,81 @@ $mock = {
             @{tag_name="pc-manager-v1.0.0"; draft=$true},
             @{tag_name="pc-manager-v2.0.0"; prerelease=$true},
             @{tag_name="hunt-v3.0.0"},
-            @{tag_name="pc-manager-v0.6.29"; assets=@($asset)}
+            @{tag_name="pc-manager-v$env:RELEASE"; assets=@($asset)}
         )
     }
     function Get-Package($version, $target) {
         [IO.File]::Copy((Join-Path $env:TEMP "release.zip"), $target)
     }
+}
+
+function New-Release($version) {
+    $env:RELEASE = $version
+    $release.version = $version
+    [IO.File]::WriteAllText("$package/manifest.json", ($release | ConvertTo-Json -Depth 10))
+    $names = @(Get-ChildItem $package -Recurse -File | ForEach-Object {
+        $_.FullName.Substring($package.Length + 1).Replace("\", "/")
+    })
+    $list = ($names | ForEach-Object { "    '$_'" }) -join ("," + [Environment]::NewLine)
+    $start = $template.IndexOf('$files = @(')
+    $end = $template.IndexOf('$core =')
+    $body = $template.Substring(0, $start) + '$files = @(' + [Environment]::NewLine +
+        $list + [Environment]::NewLine + ")" + [Environment]::NewLine + $template.Substring($end)
+    [IO.File]::WriteAllText("$package/update.ps1", $body, [Text.Encoding]::UTF8)
+    [IO.File]::Delete($zip)
+    $archive = [IO.Compression.ZipFile]::Open($zip, "Create")
+    try {
+        # 새 파일을 먼저 설치하고 마지막 파일에서 잠금 실패를 일으킨다.
+        foreach ($name in (@($names | Where-Object { $_ -ne "manifest.json" }) + "manifest.json")) {
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, "$package/$name", $name)
+        }
+    } finally { $archive.Dispose() }
+}
+
+function Invoke-Step($expected) {
+    $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $scriptPath
+    if (($out -join " ") -notmatch $expected) { throw "$expected 실패 $out" }
+    if ([IO.File]::ReadAllText("$dir/reader/tpl/개인.txt") -ne "keep") { throw "사용자 파일" }
+}
+
+function Test-Changes {
+    $env:CASE = "changes"
+    $template = [IO.File]::ReadAllText($scriptPath)
+    [IO.File]::WriteAllText("$package/extra.js", "extra")
+    New-Release "0.6.30"
+    [IO.File]::WriteAllText("$dir/extra.js", "mine")
+    Invoke-Step "같은 이름"
+    if ([IO.File]::ReadAllText("$dir/extra.js") -ne "mine") { throw "충돌" }
+    [IO.File]::Delete("$dir/extra.js")
+    Write-Host "[통과] 충돌"
+    Invoke-Step "업데이트 완료"
+    if ([IO.File]::ReadAllText("$dir/extra.js") -ne "extra") { throw "추가" }
+    Write-Host "[통과] 추가"
+
+    [IO.File]::Delete("$package/extra.js")
+    [IO.File]::Delete("$package/reader/place.pgm")
+    New-Release "0.6.31"
+    Invoke-Step "업데이트 완료"
+    if ([IO.File]::Exists("$dir/extra.js") -or [IO.File]::Exists("$dir/reader/place.pgm") -or
+        ![IO.File]::Exists("$dir.dudu-backup/extra.js")) { throw "축소" }
+    Write-Host "[통과] 축소"
+
+    [void][IO.Directory]::CreateDirectory("$package/new/sub")
+    [IO.File]::WriteAllText("$package/new/sub/more.js", "more")
+    [IO.File]::Delete("$package/page_reader.js")
+    New-Release "0.6.32"
+    $lock = [IO.File]::Open($manifest, "Open", "Read", "Read")
+    try { Invoke-Step "기존 버전을 유지" } finally { $lock.Dispose() }
+    if ([IO.Directory]::Exists("$dir/new") -or ![IO.File]::Exists("$dir/page_reader.js") -or
+        ![IO.File]::Exists("$dir.dudu-backup/extra.js")) { throw "복구" }
+    Write-Host "[통과] 추가와 삭제 복구"
+    Invoke-Step "업데이트 완료"
+    if ([IO.File]::ReadAllText("$dir/new/sub/more.js") -ne "more") { throw "하위 폴더" }
+    Write-Host "[통과] 하위 폴더"
+    New-Release "0.6.33"
+    Invoke-Step "업데이트 완료"
+    if (![IO.File]::Exists("$dir.dudu-backup/new/sub/more.js")) { throw "연속 설치" }
+    Write-Host "[통과] 연속 설치"
 }
 
 function Test-Update($case, $expected, $version = "0.6.28") {
@@ -89,13 +159,30 @@ try {
     [IO.File]::WriteAllText("$dir.dudu-backup/개인.txt", "keep")
     Test-Update backup "다른 파일"
     $archive = [IO.Compression.ZipFile]::Open($zip, "Update")
-    $archive.GetEntry("panel.js").Delete()
+    $archive.GetEntry("background.js").Delete()
     $archive.Dispose()
     Test-Update incomplete "파일이 부족"
     $archive = [IO.Compression.ZipFile]::Open($zip, "Update")
     [void]$archive.CreateEntry("../outside")
     $archive.Dispose()
     Test-Update path "허용되지 않은"
+    [IO.File]::Delete("$dir.dudu-backup/개인.txt")
+    Test-Changes
+    foreach ($bad in @("/abs", "C:/drive", "a//b", "aux.txt", "a:b", "file.", "a /b", "PANEL.HTML", "..\bad")) {
+        $archive = [IO.Compression.ZipFile]::Open($zip, "Update")
+        try { [void]$archive.CreateEntry($bad) } finally { $archive.Dispose() }
+        $env:RELEASE = "0.6.34"
+        Invoke-Step "허용되지 않은"
+        $archive = [IO.Compression.ZipFile]::Open($zip, "Update")
+        try { $archive.GetEntry($bad).Delete() } finally { $archive.Dispose() }
+        Write-Host "[통과] 경로 $bad"
+    }
+    $archive = [IO.Compression.ZipFile]::Open($zip, "Update")
+    try {
+        for ($i = 0; $i -lt 4097; $i++) { [void]$archive.CreateEntry("many/$i") }
+    } finally { $archive.Dispose() }
+    Invoke-Step "항목이 너무 많습니다"
+    Write-Host "[통과] 항목 상한"
 } finally {
     if ([IO.Directory]::Exists($work)) { [IO.Directory]::Delete($work, $true) }
 }
