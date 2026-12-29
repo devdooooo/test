@@ -1,0 +1,53 @@
+# 시험용: 턴사냥 재접속 이름 찾기 (TASK-068). 릴리즈 아님. hunt 에 합치지 말 것
+name: Build rejoin-test
+
+on:
+  push:
+    branches: [claude/rejoin-test]
+
+permissions:
+  contents: write   # 시험 APK 를 rejoin-test-apk 브랜치에 올림
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.9" }
+      - name: Build test APK
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p ~/ks released
+          echo "$KEYSTORE_B64" | tr -d ' \n\r' | base64 -d > ~/ks/autotapper.jks
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          gh release download turnhunt-latest -p TurnHunt.apk -D released
+          # 지금 배포 중인 것과 같은 빌드 번호 → 그 위에 설치되고, 다음 릴리즈로도 업데이트됨
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          CODE=$("$BT/aapt2" dump badging released/TurnHunt.apk | grep -oP "versionCode='\K\d+" | head -1)
+          set -o pipefail
+          GITHUB_RUN_NUMBER=$CODE KS_PATH="$HOME/ks/autotapper.jks" KS_PASS=dudu-sign-key gradle --continue :turnhunt:assembleRelease 2>&1 | tee build.log
+      - name: Report build errors
+        if: failure()
+        run: |
+          grep -E "^e: |error:|What went wrong|Test > .* FAILED|AssertionError|IllegalStateException|Caused by|Could not|minCompileSdk|IllegalState|requires libraries|Unsupported class|Error in|com.android.tools.r8|compile against|Caused by: com" -A2 build.log | sort -u | head -45 | while IFS= read -r l; do echo "::error::$l"; done
+      - run: cp turnhunt/build/outputs/apk/release/turnhunt-release.apk TurnHunt.apk
+      - name: Check update over released APK (build number aside)
+        run: |
+          python3 tools/check_update.py released/TurnHunt.apk TurnHunt.apk | tee check.txt || true
+          ls -l released/TurnHunt.apk TurnHunt.apk
+          ! grep "^✗" check.txt | grep -v "빌드 번호"
+      - name: Put APK on rejoin-test-apk branch
+        run: |
+          mkdir out && cp TurnHunt.apk out/TurnHunt-test.apk && cd out
+          sha256sum TurnHunt-test.apk > sha256.txt
+          git init -q -b rejoin-test-apk
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add . && git commit -qm "시험 APK ${{ github.sha }}"
+          git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" rejoin-test-apk
