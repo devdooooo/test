@@ -14,8 +14,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 
-/** 일반 모드 입장 실패 → 헤매지 않고 바로 귀환 */
-class EntryFail(val msg: String) : Exception(msg)
 
 /** 두 화면의 보라색 덩어리가 화면에 붙어 있는 같은 것인지: 자리와 넓이가 거의 같음 (리포트: 2982~3076 @ (2082~2083, 1142~1143)) */
 internal fun sameIcon(a: Hit, b: Hit) = kotlin.math.abs(a.x - b.x) <= 8 && kotlin.math.abs(a.y - b.y) <= 8 && b.score in a.score * 0.7..a.score * 1.4
@@ -176,9 +174,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     private var huntLoopBack = false
     private var huntEndAt = 0L
     private var expStart: Report.Exp? = null
+    override val expHunt get() = expStart
 
     /** 경험치 % 를 3번 읽어 가장 많이 나온 값 */
-    private suspend fun readExpStable(): Report.Exp? = withBarHidden { readExpVoted() }
+    override suspend fun readExpStable(): Report.Exp? = withBarHidden { readExpVoted() }
 
     /** 레벨을 읽어서, 고른 사냥터에 못 들어가는 레벨이면 출발하지 않고 멈춤. 레벨을 못 읽으면 그대로 진행 */
     private suspend fun checkLevel() {
@@ -312,7 +311,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         slotsChecked = false
         turn = 0
         death.reset(); lostSince = 0L; hpSeen = false
-        errSince = 0L; deaths = 0; entryFails = 0
+        errSince = 0L; deaths = 0; entryTries.reset(); expTown = null; expStart = null
         normalStay.reset()
         strayNormal.start()
         // 녹화 켜 둔 상태면 처음부터 한 사이클 끝날 때까지 녹화
@@ -460,19 +459,17 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         return true
     }
 
-    /** 일반 모드 입장 연속 실패 횟수 */
-    private var entryFails = 0
-
+    /** 입장 실패 → 바로 귀환 → 5초 뒤 다시, 3번째면 5분 쉬고 준비부터, 또 3번이면 멈춤 */
     private suspend fun entryFailed(why: String): Phase {
         guardOn = false
-        entryFails++
-        EventLog.add(svc, EventLog.Kind.FAIL, "입장 실패 → 바로 귀환 ($why, 연속 ${entryFails}번)")
+        EventLog.add(svc, EventLog.Kind.FAIL, "입장 실패 → 바로 귀환 ($why, 연속 ${entryTries.fails + 1}번)")
         goTown()
-        if (entryFails >= 3) {
-            throw Stop("입장이 3번 연속 안 돼서 마을에서 멈췄어요. $why", fatal = true)
+        if (entryNext(why) { goTown(urgent = true) } == EntryNext.REST) {
+            waitInTown(EntryTries.REST_MS, "입장 3번 실패 · 다시 시작")
+            return Phase.REST
         }
+        waitInTown(EntryTries.AGAIN_MS, "입장 실패 ${entryTries.fails}/${EntryTries.LIMIT} · 다시 입장")
         refill()
-        setStatus("${turn + 1}사이클 · 입장 실패 ${entryFails}번 → 축순으로 다시")
         return Phase.GO
     }
 
@@ -1064,7 +1061,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                         if (phase == Phase.GO && !p.pcRoom) teleport()
                         if (!inside) enter()
                         mark(Func.ENTER, true, "사냥터 입장")
-                        entryFails = 0
+                        entryTries.reset()
                         EventLog.add(svc, EventLog.Kind.ENTER, "사냥터 입장 (${turn + 1}번째 사이클${if (p.pcRoom) " · PC방" else ""})")
                         Phase.HUNT
                     } catch (d: Danger) {
@@ -1144,6 +1141,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                         val e0 = expStart
                         val e1 = if (e0 != null) readExpStable() else null
                         val g = if (e0 != null && e1 != null) Report.gain(e0, e1) else null   // 줄었으면 판독 실수 → 기록 안 함
+                        if (e1 != null) checkExpLoss(e1, died = false)
                         if (e0 != null && e1 != null && g != null) {
                             val turnMs = now() - turnStartAt; val huntMs = (huntEndAt - huntStartAt).coerceAtLeast(0)
                             Report.add(svc, Report.Turn(System.currentTimeMillis(), turnMs, huntMs, g, e0, e1))

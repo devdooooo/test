@@ -88,7 +88,6 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     /** 오류가 이어진 시작 시각 (단계를 하나 끝내면 0으로) */
     private var errSince = 0L
     private val ERR_LIMIT_MS = 30_000L
-    private var normalFails = 0
     private var backFromTown = false
 
     override fun outOfGame() = svc.front.leftGame
@@ -142,6 +141,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     }
     private var huntEndAt = 0L
     private var expStart: Report.Exp? = null
+    override val expHunt get() = expStart
 
     private var rate = CooldownRate()
     private var rateOff = false
@@ -194,7 +194,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     }
 
     /** 경험치 % (같은 값이 두 번 읽힌 것) */
-    private suspend fun readExpStable(): Report.Exp? = withBarHidden { readExpVoted() }
+    override suspend fun readExpStable(): Report.Exp? = withBarHidden { readExpVoted() }
 
     /** 레벨을 못 읽으면 그대로 진행 */
     private suspend fun checkLevel() {
@@ -361,7 +361,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         errSince = 0L
         normalStay.reset()
         strayNormal.start()
-        normalFails = 0
+        entryTries.reset()
+        expTown = null
+        expStart = null
         backFromTown = false
         // 녹화 켜 둔 상태면 처음부터 한 사이클 끝날 때까지 녹화
         if (!p.admin) Recorder.armed = false   // 녹화는 관리자만 (켜 둔 뒤 권한이 빠진 경우)
@@ -706,8 +708,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                         if (phase == Phase.GO && !p.pcRoom) teleport()
                         if (!inside) enter()
                         mark(Func.ENTER, true, "사냥터 입장")
-                        normalFails = 0
+                        entryTries.reset()
                         Phase.HUNT
+                    } catch (e: EntryFail) {
+                        mark(Func.ENTER, false, e.msg)
+                        quickReturn("입장 실패")
+                        entryFailed(e.msg)
                     } catch (e: LeftNormal) {
                         guardOn = false
                         mark(Func.ENTER, false, e.message.orEmpty())
@@ -718,17 +724,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                             startRecover()
                             Phase.REST
                         } else {
-                            normalFails++
-                            DLog.i("  노멀존 3초 → 입장 다시 시도 (연속 ${normalFails}번)")
                             if (!e.safe) quickReturn("노멀존")
-                            if (normalFails >= 3) {
-                                val msg = if (e.safe || CaptureService.reading?.zone == Zone.SAFE)
-                                    "입장이 3번 연속 안 돼서 마을로 귀환하고 멈췄어요"
-                                else "입장이 3번 연속 안 돼서 귀환을 시도하고 멈췄어요. 캐릭터 위치를 확인해 주세요"
-                                throw Stop(msg, fatal = true)
-                            }
-                            healForRetry()
-                            Phase.GO
+                            entryFailed(e.message.orEmpty())
                         }
                     } catch (d: Danger) {
                         guardOn = false
@@ -806,6 +803,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                         val e0 = expStart
                         val e1 = if (e0 != null) readExpStable() else null
                         val g = if (e0 != null && e1 != null) Report.gain(e0, e1) else null   // 줄었으면 판독 실수 → 기록 안 함
+                        if (e1 != null) checkExpLoss(e1, died = false)
                         if (e0 != null && e1 != null && g != null) {
                             val turnMs = now() - turnStartAt; val huntMs = (huntEndAt - huntStartAt).coerceAtLeast(0)
                             Report.add(svc, Report.Turn(System.currentTimeMillis(), turnMs, huntMs, g, e0, e1))
@@ -913,6 +911,22 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         DLog.i("  출발 직전 HP ${CaptureService.reading?.hp ?: "?"}% → 여관에서 회복한 뒤 출발")
         if (!inRoom()) goBack(fromTown = true)
         restHp()
+    }
+
+    /** 입장에 실패하고 귀환한 뒤: 5초 뒤 다시, 3번째면 여관에서 5분 쉬고 준비부터, 또 3번이면 멈춤 */
+    private suspend fun entryFailed(why: String): Phase {
+        guardOn = false
+        val next = entryNext(why) { quickReturn("마을 확인 안 됨") }
+        if (next == EntryNext.AGAIN) {
+            DLog.i("  입장 실패 ${entryTries.fails}/${EntryTries.LIMIT} → 5초 뒤 다시 ($why)")
+            waitInTown(EntryTries.AGAIN_MS, "입장 실패 ${entryTries.fails}/${EntryTries.LIMIT} · 다시 입장")
+            healForRetry()
+            return Phase.GO
+        }
+        if (!inRoom()) goBack(fromTown = true)
+        startRecover()
+        waitInTown(EntryTries.REST_MS, "입장 3번 실패 · 다시 시작")
+        return Phase.REST
     }
 
     /** 입장에 실패하고 다시 가기 전: HP가 모자라면 여관방에서 채움 */
@@ -1432,39 +1446,29 @@ class Hunter(svc: TapService) : HunterBase(svc) {
 
     // ---------- 입장 ----------
     private suspend fun enter() {
-        pickWhy = null
-        var portalFails = 0
-        suspend fun retryPortal() {
-            val why = pickWhy
-            portalFails++
-            quickReturn("포탈 실패 ${portalFails}/3")
-            if (portalFails >= 3) throw Stop("🌀 입장에 3번 실패해서 마을로 귀환하고 멈췄어요. ${why ?: "포탈 주변·이미지를 확인해 주세요"}", fatal = true)
-            healForRetry()
-            setStatus("턴 ${turn + 1} · 귀환 → 축순으로 다시 (${portalFails + 1}/3)")
-            teleport()
-            guardOn = true; guardHp = -1
-        }
-        repeat(3) {
+        // 한 번에 하나만 해 보고, 안 되면 귀환 → 5초 뒤 다시 (entryFailed)
+        fun fail(): Nothing = throw EntryFail(pickWhy ?: "포탈 주변·이미지를 확인해 주세요")
+        run {
             read().let {
                 if (it.zone == Zone.COMBAT || (it.ats && it.atsTime && it.zone != Zone.NORMAL && it.zone != Zone.SAFE)) {
                     DLog.i("  이미 사냥터 안 (${it.text()}) → 입장 건너뜀"); return
                 }
             }
             pickWhy = null
-            if (!openPortal()) { retryPortal(); return@repeat }
+            if (!openPortal()) fail()
             normalStay.reset()
             val dg = p.portalDungeon
             val shadow = dg >= 2
             setStatus("턴 ${turn + 1} · ${HuntPlaces.PORTAL[dg]} 선택")
             pickWhy = null
             val picked = if (shadow) pickShadow(dg - 2) else pickOption(dg == 1)
-            if (shadow && !picked) { retryPortal(); return@repeat }
+            if (shadow && !picked) fail()
             if (picked) {
                 if (!waitImage("OPT_STEP", 1000)) {
                     if (shadow && seen("SHADOW_HDR")) {
                         DLog.i("  그림자 신전 목록이 그대로 → 다시 고름")
                         pickWhy = null
-                        if (!pickShadow(dg - 2, scroll = false)) { retryPortal(); return@repeat }
+                        if (!pickShadow(dg - 2, scroll = false)) fail()
                     } else if (!shadow && seen(if (dg == 1) "OPT_ABYSS" else "OPT_LAND")) {
                         DLog.i("  선택지 창이 그대로 → 다시 고름")
                         pickWhy = null
@@ -1523,7 +1527,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 if (waitFor(8000) { it.zone == Zone.COMBAT || (it.ats && (it.atsTime || it.zone == Zone.UNKNOWN)) }) return
             }
         }
-        throw Stop("입장이 안 돼요. 공간의 일그러짐 대화가 안 열리거나, 오늘 이용 시간이 끝났을 수 있어요")
+        throw EntryFail(pickWhy ?: "공간의 일그러짐 대화가 안 열리거나, 오늘 이용 시간이 끝났을 수 있어요")
     }
 
     /** 입장하자마자 텔레포트한 시각 (사냥 시작 때 또 하지 않게) */
@@ -1587,8 +1591,18 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             if (used == Spot.BER) leaveTownCombat { berNow() }
             if (used == Spot.RETURN) leaveTownCombat { press(Spot.RETURN, 0) }
         }
-        if (!safe) DLog.shot("time_over_noreturn", force = true)
-        throw Stop("오늘 ATS 이용 시간을 다 썼어요 (매일 오전 6시 초기화) · 귀환하고 멈췄어요", done = true)
+        // 마을을 확인하지 못했으면 마지막으로 말하는 두루마리 → 말하는 섬 여관 (안전이 먼저, Doo 12/29)
+        if (!townSeen()) {
+            DLog.shot("time_over_noreturn", force = true)
+            try {
+                goInnByScroll()
+            } catch (e: Stop) {
+                if (!CaptureService.active) throw e
+                DLog.i("  말하는 두루마리로도 여관에 못 감: ${e.msg}")
+            }
+            if (!townSeen()) throw Stop("오늘 ATS 이용 시간을 다 썼어요. 귀환을 시도했지만 마을을 확인하지 못했어요. 캐릭터 위치를 확인해 주세요", fatal = true)
+        }
+        throw Stop("오늘 ATS 이용 시간을 다 썼어요 (매일 오전 6시 초기화) · 마을로 귀환하고 멈췄어요", done = true)
     }
 
     /** 발을 내딛은 뒤 ATS 켜기 → 5초 안에 'ATS 남은시간' 글자가 보이면 입장 확인 */

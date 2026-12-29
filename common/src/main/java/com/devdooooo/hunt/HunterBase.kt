@@ -1114,6 +1114,47 @@ abstract class HunterBase(protected val svc: TapService) {
         } finally { CaptureService.fastUntil = 0L }
     }
 
+    /** 마을(또는 여관방)이 1초 동안 이어서 보이는지. [ms] 안에 확인 못 하면 false */
+    protected suspend fun townSeen(ms: Long = 5000): Boolean {
+        val end = now() + ms
+        var since = -1L
+        while (now() < end) {
+            CaptureService.wantAt = realNow()
+            pause(200)
+            if (!inTown()) since = -1L
+            else if (since < 0) since = now()
+            else if (now() - since >= 1000) return true
+        }
+        return false
+    }
+
+    // ---------- 입장 실패 ----------
+    protected val entryTries = EntryTries()
+
+    /** 입장에 실패하고 귀환한 뒤: 마을을 확인하고(안 보이면 [home]을 한 번 더) 다음에 할 일을 정함 */
+    protected suspend fun entryNext(why: String, home: suspend () -> Unit): EntryNext {
+        if (!townSeen()) {
+            DLog.i("  입장 실패 뒤 마을이 안 보임 → 귀환 다시")
+            home()
+            if (!townSeen()) throw Stop("입장에 실패해서 귀환했는데 마을을 확인하지 못해 멈췄어요. 캐릭터 위치를 확인해 주세요 ($why)", fatal = true)
+        }
+        val next = entryTries.failed()
+        if (next == EntryNext.STOP) throw Stop("입장에 3번 실패해 5분 쉬고 다시 했는데 또 3번 실패해서 마을에서 멈췄어요. $why", fatal = true)
+        if (next == EntryNext.REST) noteFail("입장 3번 실패 → 마을에서 5분 쉬고 다시 시작 ($why)")
+        return next
+    }
+
+    protected suspend fun waitInTown(ms: Long, what: String) {
+        val end = realNow() + ms
+        while (true) {
+            val left = end - realNow()
+            if (left <= 0) return
+            val sec = (left + 999) / 1000
+            setStatus("$what · " + (if (sec >= 60) "${sec / 60}분 " else "") + "${sec % 60}초 남음")
+            pause(minOf(left, 1000L))
+        }
+    }
+
     // ---------- 문제로 귀환한 뒤 재개 ----------
     protected val resumeLimit = ResumeLimit()
     protected var trouble: Trouble? = null
@@ -1525,6 +1566,28 @@ abstract class HunterBase(protected val svc: TapService) {
         throw Stop("🧪 경험치 복구가 필요해요 (버프창에 빨간 표시가 떴어요). 아덴 성당에서 복구한 뒤 다시 시작해 주세요", fatal = true)
     }
 
+    /** 마을에서 마지막으로 읽은 경험치 */
+    protected var expTown: Report.Exp? = null
+    /** 이번 사냥을 시작할 때 읽은 경험치 */
+    protected open val expHunt: Report.Exp? get() = null
+    protected open suspend fun readExpStable(): Report.Exp? = readExpVoted()
+
+    /** 마을에서 읽은 경험치 [now]가 줄었으면 한 번 더 읽어 확인하고 멈춤 */
+    protected suspend fun checkExpLoss(now: Report.Exp, died: Boolean) {
+        val last = expTown
+        val start = expHunt
+        if (ExpLoss.lost(last, start, now, died)) {
+            val again = readExpStable()
+            if (again != null && ExpLoss.lost(last, start, again, died)) {
+                val from = start ?: last
+                noteFail("경험치 손실 확인 · 정지 (${from?.text()} → ${again.text()})")
+                throw Stop("🧪 경험치가 줄었어요 (${from?.text()} → ${again.text()}). 마을에서 멈췄어요. 아덴 성당에서 복구할 수 있는지 확인해 주세요", fatal = true)
+            }
+            return
+        }
+        expTown = now
+    }
+
     protected open val homeWaitMs = 4000L
     /** 누를 수 있으면 누르고 true (버튼을 안 정했거나 화면이 잠겨 터치가 안 되면 false) */
     protected open suspend fun pressHome(s: Spot) = p.key(s) != Key.NONE && svc.canTapNow() && svc.hunter.press(s, 0)
@@ -1681,7 +1744,12 @@ abstract class HunterBase(protected val svc: TapService) {
             while (now() < back && (CaptureService.reading?.hp ?: 0) < 10) pause(500)
             if ((CaptureService.reading?.hp ?: 0) < 10) DLog.i("  리스타트 후에도 HP가 안 보임 — ${CaptureService.reading?.text()}")
             // 리스타트 후 버프창에 경험치 복구 표시가 있으면 기다리지 않고 멈춤 (Doo 12/23)
-            checkExpRecover("리스타트 후")
+            // 리스타트 직후에는 버프창이 늦게 뜰 수 있어 세 번 확인하고, 경험치 숫자도 죽기 전과 비교
+            repeat(3) {
+                checkExpRecover("리스타트 후")
+                pause(1000)
+            }
+            if (expTown != null || expHunt != null) readExpStable()?.let { checkExpLoss(it, died = true) }
             // 기다리는 동안 다른 앱을 봐도 시간은 계속 감
             val end = realNow() + p.deathWaitMin.coerceIn(0, 120) * 60_000L
             while (realNow() < end) {

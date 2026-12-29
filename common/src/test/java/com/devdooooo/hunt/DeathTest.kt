@@ -57,6 +57,14 @@ class DeathTest {
         override fun tapChat() { chats++ }
         override suspend fun readSlotOnce(k: Int) = SlotNum(slots(k))
         fun counts(vararg asks: Pair<Int, String>) = runBlocking { show(); readSlotRanges(asks.toList()) }
+        var exp: Report.Exp? = null
+        public override var expHunt: Report.Exp? = null
+        override suspend fun readExpStable() = exp
+        fun loss(died: Boolean) = runBlocking { try { checkExpLoss(exp!!, died); null } catch (e: Stop) { e } }
+        fun entry(home: () -> Unit = {}) = runBlocking {
+            show()
+            try { entryNext("시험") { home(); show() }.name } catch (e: Stop) { e.msg }
+        }
         fun departs() = runBlocking { show(); departHpNow() }
 
         /** 채팅창이 커서 HP 바가 다른 자리에 있음 */
@@ -257,6 +265,29 @@ class DeathTest {
         g.slots = { "?" }
         assertEquals(false, g.counts(6 to "귀환").single().known)
         assertEquals(1, g.chats)
+    }
+    @Test fun lowerExpAfterDeathStops() {
+        val g = game(100, false)
+        g.expHunt = Report.Exp(45, 50.0)
+        g.exp = Report.Exp(45, 45.0)
+        assertTrue(g.loss(true)!!.fatal)
+        g.exp = Report.Exp(45, 51.0)
+        assertEquals(null, g.loss(true))
+    }
+    @Test fun entryStopsAfterTwoRounds() {
+        val g = game(100, false)
+        g.zone = Zone.SAFE
+        assertEquals(listOf("AGAIN", "AGAIN", "REST", "AGAIN", "AGAIN"), List(5) { g.entry() })
+        assertTrue(g.entry().contains("또 3번 실패"))
+    }
+    @Test fun entryFailGoesHomeAgainUntilTownIsSeen() {
+        val g = game(100, false)
+        g.zone = Zone.COMBAT
+        var homes = 0
+        assertEquals("AGAIN", g.entry { homes++; g.zone = Zone.SAFE })
+        assertEquals(1, homes)
+        g.zone = Zone.COMBAT
+        assertTrue(g.entry().contains("마을을 확인하지 못해"))
     }
     @Test fun departureNeedsHpAgain() {
         assertEquals(true, game(95, false).departs())
