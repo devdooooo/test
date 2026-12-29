@@ -1293,7 +1293,6 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         }
     }
 
-    /** ATS 꺼짐·사냥 시간: ATS 끄기 → 말하는 두루마리 › 말하는 섬 여관 → 멈추고 알림 */
     /** 정한 사냥 시간이 지남 → 마을로 옮기고 알림 후 종료 */
     private suspend fun timeStop(why: String): Nothing {
         huntGuard = null   // 이미 마을로 피하는 중 → 끊지 않음
