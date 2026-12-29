@@ -287,7 +287,7 @@ export const LIMITS: Readonly<Record<
 >> = {
     place: [0, 4],
     other_place: [0, 4],
-    hp_return: [0, 95],
+    hp_return: [0, 80],
     mp_return: [0, 90],
     mp_full: [50, 100],
     move_hp: [10, 99],

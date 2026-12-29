@@ -148,7 +148,7 @@ test("저장한 예전 범위는 가까운 끝으로 맞춘다", () => {
         rest_max_min: 1440
     });
 
-    assert.equal(settings.hp_return, 95);
+    assert.equal(settings.hp_return, 80);
     assert.equal(settings.mp_return, 90);
     assert.equal(settings.mp_full, 100);
     assert.equal(settings.move_hp, 10);

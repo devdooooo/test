@@ -331,7 +331,7 @@ export function from_shared(
         const value = data[rule.id];
 
         if (valid_integer(value, rule.min, rule.max)) {
-            settings[rule.field] = value;
+            settings[rule.field] = rule.field === "hp_return" ? Math.min(value, 80) : value;
         } else {
             skipped.add(rule.label);
         }

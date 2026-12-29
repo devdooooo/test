@@ -104,7 +104,7 @@ export function validate_hunt_settings(raw: unknown): CheckedTurnSettings {
 
         if (source[name] !== checked.settings[name]) {
             const message = name === "hp_return"
-                ? "HP 귀환은 0부터 95까지 입력해 주세요."
+                ? "HP 귀환은 0부터 80까지 입력해 주세요."
                 : range_message(name);
 
             return { settings: checked.settings, error: message };
