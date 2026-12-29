@@ -2347,3 +2347,70 @@ test("귀환 수량이 7이어도 다른 그림이면 출발 전에 차단한다
     assert.match(result.message, /F12 귀환 그림/);
     for (const key of ["F6", "F7", "F9", "F12", "Alt+G"]) assert.equal(game.count(key), 0);
 });
+
+test("제한 시각에 첫 회복 확인을 마치면 다음 화면까지 확인한다", async () => {
+    const game = new FakeGame();
+    game.r.hp = 80;
+    const cycle = game.cycle({ rest_max_min: 1 });
+    let start = -1;
+    const pause = cycle["_pause"].bind(cycle);
+    cycle["_pause"] = async (ms) => {
+        if (ms === 1000 && start < 0) {
+            start = game.clock.now();
+        }
+        return pause(ms);
+    };
+    game.on_tick = (g) => {
+        if (start >= 0 && g.clock.now() - start >= 60_000) {
+            g.r.hp = 90;
+        }
+    };
+    await cycle["_rest"]();
+    assert.ok(game.clock.now() - start >= 61_000);
+});
+
+test("HP 대기 중 MP가 목표 근처에서 흔들려도 큰 하락에만 다시 시전한다", async () => {
+    const game = new FakeGame();
+    game.r.hp = 70;
+    game.r.mp = 20;
+    const cycle = game.cycle({ mp_full: 100 });
+    game.on_tick = (g) => {
+        const t = g.clock.now();
+        if (t >= 25_000) {
+            g.r.hp = 90;
+            g.r.mp = 100;
+        } else if (t >= 18_000) {
+            g.r.mp = g.count("F7") >= 2 ? 100 : 30;
+        } else if (t >= 5000) {
+            g.r.mp = Math.floor(t / 3000) % 2 ? 100 : 99;
+            assert.ok(g.count("F7") <= 1);
+        }
+    };
+    await cycle["_rest"]();
+    assert.equal(game.count("F7"), 2);
+});
+
+test("사냥 세트 복귀로 HP 비율이 낮아지면 출발을 보류한다", async () => {
+    const game = new FakeGame();
+    game.equipment = 2;
+    let departure_hp: number | null = null;
+    const cycle = game.cycle();
+    game.on_input = (g, name) => {
+        if (name === "F9") {
+            g.r.hp = 82;
+        }
+        if (name === "F6") {
+            departure_hp = g.r.hp;
+            cycle.stop();
+        }
+    };
+    game.on_tick = (g) => {
+        if (g.clock.now() >= 30_000) {
+            g.r.hp = 90;
+        }
+    };
+    await cycle.run();
+    assert.ok(game.count("F9") > 0);
+    assert.equal(departure_hp, 90);
+    assert.equal(game.count("F6"), 1);
+});

@@ -1700,6 +1700,7 @@ export class TurnCycle {
         const started = this._now();
         const medi = this.settings.medi !== NONE;
         let mp_started = false;
+        let reached_goal = false;
         let cast = !medi;
         let wait_from = started;
         let full = 0;
@@ -1719,6 +1720,7 @@ export class TurnCycle {
             // 실행 중 MP 목표를 바꾸면 새 기준으로 다시 확인한다.
             if (mp_goal !== this.settings.mp_full) {
                 mp_goal = this.settings.mp_full;
+                reached_goal = false;
                 near_full = false;
                 previous = null;
                 rising_at = t;
@@ -1749,7 +1751,10 @@ export class TurnCycle {
             const mp_ready = r.mp !== null && (r.mp >= mp_goal
                 || (near_full && r.mp >= mp_goal - 4));
 
-            if (t > end || (t === end && !(valid && mp_ready && hp_ready(r)))) {
+            // 첫 확인이 끝났으면 새 화면 한 장만 최대 1.5초 더 기다린다.
+            const confirming = full === 1 && t <= end + 1500;
+            if ((t > end && !confirming)
+                || (t >= end && !(valid && mp_ready && hp_ready(r)))) {
                 if (r.zone !== "SAFE") {
                     throw new Finish("회복 제한 시간 안에 안전존을 확인하지 못했어요");
                 }
@@ -1791,12 +1796,17 @@ export class TurnCycle {
                     }
                 }
 
-                // MP가 다시 부족해지면 그때부터 회복을 시작한다.
-                mp_started = false;
-                cast = !medi;
-                recast = 0;
-                rising_at = t;
+                reached_goal = true;
+            } else if (reached_goal && r.mp >= mp_goal - 4) {
+                // 목표 근처의 흔들림에는 입력을 반복하지 않는다.
+                full = 0;
+                sequence = -1;
             } else {
+                if (reached_goal) {
+                    reached_goal = false;
+                    mp_started = false;
+                    cast = !medi;
+                }
                 full = 0;
                 sequence = -1;
                 this._status(`MP 회복 ${r.mp}% / ${mp_goal}%`);
@@ -1850,7 +1860,7 @@ export class TurnCycle {
             }
 
             const left = started + this.settings.rest_max_min * 60_000 - this._now();
-            r = await this._pause(Math.min(1000, Math.max(1, left)));
+            r = await this._pause(full === 1 ? 1000 : Math.min(1000, Math.max(1, left)));
         }
 
         await this._switch_set(1);
@@ -1894,6 +1904,20 @@ export class TurnCycle {
             }
 
             throw error;
+        }
+
+        // 장비와 버프 적용 후 최초 출발과 재출발 모두 현재 HP를 확인한다.
+        const end = this._now() + this.settings.rest_max_min * 60_000;
+        let departure = await this._read();
+        while (departure.hp === null || departure.hp < REST_HP) {
+            if (departure.zone !== "SAFE") {
+                throw new ReturnRequest("fatal", "출발 전 HP 부족");
+            }
+            if (this._now() >= end) {
+                throw new Finish(`출발 전 HP가 ${REST_HP}%까지 회복되지 않았어요`);
+            }
+            this._status(`출발 전 HP 회복 ${departure.hp ?? "?"}% / ${REST_HP}%`);
+            departure = await this._pause(1000);
         }
 
         if (this.resume_reason !== null) {

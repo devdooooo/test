@@ -538,6 +538,8 @@ async function prepare() {
                 medi_tab: "F1",
                 ats_tab: "F1",
                 // 아래 기본 시험은 구매와 재개 없이 본다.
+                // 모의 F11은 기본적으로 순간이동 주문서다.
+                tele_magic: false,
                 buy_tele: false,
                 buy_home: false,
                 buy_scroll: false,
