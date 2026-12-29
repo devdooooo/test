@@ -46,7 +46,7 @@ const TOKEN = randomUUID();
 const VIDEO = (process.env.HUNT_VIDEO ?? "1440x1080").split("x").map(Number);
 
 const STARTED = Date.now();
-const TOTAL_MS = 355000 + 15 * 40000;
+const TOTAL_MS = 355000 + 16 * 40000;
 const DEADLINE = STARTED + TOTAL_MS;
 let case_deadline = Infinity;
 
@@ -86,7 +86,8 @@ const CASES = [
     ["ff", "HP 비상 귀환과 회복 뒤 한 번만 사냥 재개"],
     ["gg", "두 화면에서 왼쪽 HP 판독과 한 바퀴 완료"],
     ["hh", "오른쪽 화면 선택과 HP 40% 판독"],
-    ["ii", "사냥 중 선택한 화면이 사라지면 다른 화면 입력 없이 정지"]
+    ["ii", "사냥 중 선택한 화면이 사라지면 다른 화면 입력 없이 정지"],
+    ["jj", "HP 10% 비상 귀환 뒤 MP 100%에서 HP 90%까지 기다렸다가 재출발"]
 ];
 
 const connections = new Set();
@@ -1499,7 +1500,7 @@ async function run() {
         await no_more_inputs(500);
     });
 
-    await run_case("k", async () => {
+    await new_case("k", { tele_magic: true }, async () => {
         const started = Date.now();
 
         await start("spell");
@@ -2384,6 +2385,115 @@ async function run() {
         assert.ok(scroll[1].at >= value.recovered_at,
             "회복이 끝나기 전에 축순을 사용했습니다.");
         assert.equal(value.scroll_remaining, before.scroll_remaining - 1);
+
+        check_inputs(value);
+    });
+
+    await new_case("jj", {
+        urgent_resume: true,
+        hp_return: 35,
+        hp_tele_on: false,
+        turns: 0,
+        potion_on: true,
+        potion_tab: "F3",
+        potion: "F5"
+    }, async () => {
+        const license = await command({ action: "license", op: "check" });
+        assert.equal(license.ok, true, license.error);
+
+        await start("hp_only");
+
+        const before = await wait_hunting("HP 급락 전 사냥 시작");
+
+        assert.equal(before.hp, 100);
+        assert.equal(before.mp, 100);
+        assert.equal(keys(before, "F6").length, 1);
+        assert.equal(keys(before, "F10").length, 0);
+
+        const at = await trigger("hp_only");
+
+        const returned = await wait_game(
+            (item) => item.stage === "inn"
+                && keys(item, "F10").some((key) => key.at >= at),
+            "HP 10% 비상 귀환",
+            3000
+        );
+
+        const inn_key = keys(returned, "F10")[0];
+
+        assert.equal(inn_key.zone, "COMBAT");
+        assert.equal(inn_key.hp, 10);
+        assert.equal(inn_key.mp, 100);
+        assert.equal(returned.mp, 100);
+        assert.ok(returned.hp < 90);
+
+        const waiting = await wait_game(
+            (item) => item.stage === "inn"
+                && item.hp >= 40 && item.hp < 90,
+            "여관에서 HP만 회복",
+            5000
+        );
+
+        assert.equal(waiting.mp, 100);
+        assert.equal(keys(waiting, "F6").filter((key) =>
+            key.at >= inn_key.at
+        ).length, 0);
+        assert.equal(keys(waiting, "F7").length, 0);
+        assert.equal(keys(waiting, "F5").length, 0);
+
+        const resumed = await wait_game(
+            (item) => item.stage === "combat"
+                && item.ats
+                && history_count(item, "combat") >= 2,
+            "HP 90% 회복 뒤 축순 재출발과 사냥 재개",
+            30000
+        );
+
+        await stop_if_running();
+
+        const value = await game();
+        const scroll = keys(value, "F6");
+        const after_return = scroll.filter((key) => key.at >= inn_key.at);
+
+        assert.ok(value.hp_ready_at > inn_key.at);
+        assert.ok(value.hp_ready_at - inn_key.at >= 4000);
+        assert.equal(scroll.length, 2);
+        assert.equal(after_return.length, 1);
+        assert.equal(after_return[0].stage, "inn");
+        assert.equal(after_return[0].tab, 2);
+        assert.equal(after_return[0].mp, 100);
+        assert.ok(after_return[0].hp >= 90);
+        assert.ok(after_return[0].at >= value.hp_ready_at);
+
+        assert.equal(after_return.filter((key) =>
+            key.hp < 90 || key.at < value.hp_ready_at
+        ).length, 0, "HP 90% 전에 축순을 사용했습니다.");
+
+        assert.equal(keys(value, "F7").length, 0);
+        assert.equal(keys(value, "F5").length, 0);
+        assert.equal(keys(value, "F9").length, 0);
+        assert.equal(keys(value, "F10").length, 1);
+        assert.equal(keys(value, "F12").length, 0);
+        assert.equal(history_count(value, "hp_only_low"), 1);
+        assert.equal(history_count(value, "hp_ready"), 1);
+        assert.equal(history_count(value, "combat"), 2);
+        assert.equal(history_count(value, "ats_on"), 2);
+        assert.ok(resumed.hp >= 90);
+        assert.equal(resumed.mp, 100);
+
+        ordered(value.history.map((item) => item.name), [
+            "combat",
+            "ats_on",
+            "hp_only_low",
+            "inn_key",
+            "inn",
+            "hp_ready",
+            "book",
+            "double",
+            "portal",
+            "combat",
+            "ats_on"
+        ]);
 
         check_inputs(value);
     });

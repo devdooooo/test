@@ -101,6 +101,7 @@ const FROZEN = "키를 눌렀는데 화면이 바뀌지 않아 멈췄어요";
 const NO_INN = "여관 열쇠를 확인해 주세요";
 const TIME_OVER = "오늘 ATS 이용 시간을 다 썼어요";
 const NO_HP = "HP를 계속 읽지 못했어요";
+const REST_HP = 90;
 
 function in_room(r: Look): boolean {
     if (r.zone !== "SAFE" || r.town_combat) {
@@ -922,6 +923,12 @@ export class TurnCycle {
                     || (action === "soul" && (r.hp < this.settings.soul_hp || r.mp >= 100))) return false;
             }
 
+            // 탭을 준비하는 동안 MP가 다 찼으면 메디테이션을 취소한다.
+            if (action === "medi" && (r.zone !== "SAFE"
+                || r.mp === null || r.mp >= this.settings.mp_full)) {
+                return false;
+            }
+
             const time = this._now();
 
             if (action === "home" || action === "inn") {
@@ -1331,7 +1338,8 @@ export class TurnCycle {
         for (let n = 0; n < 5; n++) {
             const r = await this._pause(350);
 
-            if (!in_room(r) || !this.settings.potion_on) {
+            if (!in_room(r) || !this.settings.potion_on
+                || r.mp === null || r.mp >= this.settings.mp_full) {
                 return;
             }
 
@@ -1374,8 +1382,14 @@ export class TurnCycle {
         try {
             await this._prepare_slot("potion");
 
-            if (this.settings.potion_on && in_room(await this._read())) {
-                await this._key(this.settings.potion);
+            // 물약 효과와 탭을 확인하는 동안 MP가 찰 수 있다.
+            const latest = await this._read();
+
+            if (this.settings.potion_on && in_room(latest)
+                && latest.mp !== null && latest.mp < this.settings.mp_full) {
+                this._check_stop();
+                await this.hands.press(this.settings.potion);
+                this._check_stop();
                 used = true;
                 await this._pause(300);
             }
@@ -1475,7 +1489,7 @@ export class TurnCycle {
 
         while (true) {
             const r = await this._read();
-            const goal = resume_hp_goal(this.settings.hp_return);
+            const goal = Math.max(REST_HP, resume_hp_goal(this.settings.hp_return));
 
             if (r.zone !== "SAFE" || r.town_combat) {
                 throw new Finish("재개 전에 안전존을 확인하지 못했어요");
@@ -1493,7 +1507,7 @@ export class TurnCycle {
             this._status(`재개 전 HP 회복 ${r.hp ?? "?"}% / ${goal}%`);
 
             if (this._now() >= end) {
-                if (r.hp !== null && r.mp !== null
+                if (r.hp !== null && r.hp >= REST_HP && r.mp !== null
                     && refill_enough(r.hp, r.mp, goal, this.settings.mp_full)) {
                     return;
                 }
@@ -1647,19 +1661,23 @@ export class TurnCycle {
         this.undead.reset();
     }
 
-    private async _medi(after = 500): Promise<void> {
+    private async _medi(after = 500): Promise<boolean> {
         const before = mp_count(await this._read());
 
-        await this._slot("medi", after);
+        if (!await this._slot("medi", after)) {
+            return false;
+        }
 
         const now = mp_count(await this._read());
 
         if (before && now) {
             this.report(`메디테이션 · MP ${before.current} → ${now.current}`, "log");
         }
+
+        return true;
     }
 
-    private async _rest(): Promise<void> {
+    private async _rest(wait_hp = true): Promise<void> {
         this._status("MP 회복");
         this.rest_outside = null;
 
@@ -1667,95 +1685,172 @@ export class TurnCycle {
             throw new ReturnRequest("fatal", "안전존을 확인하지 못했어요");
         }
 
+        const hp_ready = (r: Look): boolean =>
+            r.hp !== null && r.hp > 3 && (!wait_hp || r.hp >= REST_HP);
+
         const first = await this._read();
 
-        if (first.mp !== null && first.mp >= this.settings.mp_full
-            && first.hp !== null && first.hp > 3) {
+        // 처음부터 회복되어 있으면 기존처럼 바로 사냥 세트로 돌아간다.
+        if (first.zone === "SAFE" && hp_ready(first)
+            && first.mp !== null && first.mp >= this.settings.mp_full) {
             await this._switch_set(1);
             return;
         }
 
-        await this._switch_set(2);
-        await this._potion();
+        const started = this._now();
         const medi = this.settings.medi !== NONE;
+        let mp_started = false;
         let cast = !medi;
-        const wait_from = this._now();
-
-        if (medi && can_medi(await this._read())) {
-            await this._medi();
-            cast = true;
-        } else if (medi) {
-            this.report(`MP가 ${MEDI_MP}보다 적어요. 조금 차면 메디테이션을 써요`, "log");
-        }
-
-        const end = this._now() + this.settings.rest_max_min * 60_000;
+        let wait_from = started;
         let full = 0;
-        let previous = 0;
-        let rising_at = this._now();
+        let sequence = -1;
+        let previous: number | null = null;
+        let rising_at = started;
         let recast = 0;
+        let mp_goal = this.settings.mp_full;
+        let near_full = false;
+        let r = first;
 
         while (true) {
-            await this._pause(1000);
-            await this._potion();
-            const r = await this._read();
             const t = this._now();
+            const minutes = this.settings.rest_max_min;
+            const end = started + minutes * 60_000;
 
-            if (r.zone !== "SAFE") {
+            // 실행 중 MP 목표를 바꾸면 새 기준으로 다시 확인한다.
+            if (mp_goal !== this.settings.mp_full) {
+                mp_goal = this.settings.mp_full;
+                near_full = false;
+                previous = null;
+                rising_at = t;
                 full = 0;
-
-                if (t > end) {
-                    throw new Finish(`MP가 ${this.settings.rest_max_min}분 안에 다 차지 않았어요`);
-                }
-
-                continue;
             }
 
-            if (r.hp !== null && r.hp > 3 && r.mp !== null) {
-                this._status(`MP 회복 ${r.mp}% / ${this.settings.mp_full}%`);
+            const valid = r.zone === "SAFE"
+                && r.hp !== null && r.hp > 3 && r.mp !== null;
 
-                // MP가 모자라 못 쓴 메디테이션은 차는 대로 쓴다.
-                if (!cast && (can_medi(r)
-                    || (mp_count(r) === null && t - wait_from > 60_000))) {
-                    await this._medi();
-                    cast = true;
-                    rising_at = this._now();
-                    previous = 0;
-                    continue;
-                }
+            if (valid && r.mp !== null) {
+                if (previous === null || r.mp !== previous) {
+                    // MP가 내려가면 가득으로 보던 판정도 다시 시작한다.
+                    if (previous !== null && r.mp < previous) {
+                        near_full = false;
+                    }
 
-                full = r.mp >= this.settings.mp_full ? full + 1 : 0;
-
-                if (full >= 2) {
-                    break;
-                }
-
-                if (r.mp > previous) {
                     rising_at = t;
                 }
 
                 previous = r.mp;
 
-                if (r.mp >= this.settings.mp_full - 4 && t - rising_at > 12_000) {
-                    break;
+                // 막대가 목표 근처에서 멈추면 가득으로 본다.
+                if (r.mp >= mp_goal - 4 && t - rising_at > 12_000) {
+                    near_full = true;
+                }
+            }
+
+            const mp_ready = r.mp !== null && (r.mp >= mp_goal
+                || (near_full && r.mp >= mp_goal - 4));
+
+            if (t > end || (t === end && !(valid && mp_ready && hp_ready(r)))) {
+                if (r.zone !== "SAFE") {
+                    throw new Finish("회복 제한 시간 안에 안전존을 확인하지 못했어요");
                 }
 
-                if (medi && cast && t - rising_at > 90_000) {
-                    recast++;
+                if (wait_hp && mp_ready && !hp_ready(r)) {
+                    throw new Finish(`HP가 ${minutes}분 안에 ${REST_HP}%까지 차지 않았어요`);
+                }
 
-                    if (recast > 3) {
-                        throw new Finish("MP가 오르지 않아요. 메디테이션을 확인해 주세요");
+                if (t > end && wait_hp && mp_ready && full < 2) {
+                    throw new Finish(`HP가 ${minutes}분 안에 ${REST_HP}%까지 차지 않았어요`);
+                }
+
+                throw new Finish(`MP가 ${minutes}분 안에 다 차지 않았어요`);
+            }
+
+            if (!valid || r.mp === null) {
+                full = 0;
+                sequence = -1;
+            } else if (mp_ready) {
+                // HP만 기다리는 동안에는 MP용 입력과 정체 판정을 모두 쉰다.
+                if (!hp_ready(r)) {
+                    this._status(`HP 회복 ${r.hp}% / ${REST_HP}%`);
+                    full = 0;
+                    sequence = -1;
+                } else {
+                    if (r.sequence !== sequence) {
+                        sequence = r.sequence;
+                        full++;
                     }
 
-                    await this._medi(1500);
-                    rising_at = this._now();
+                    if (full >= 2) {
+                        break;
+                    }
+
+                    if (wait_hp) {
+                        this._status(`HP 회복 ${r.hp}% / ${REST_HP}%`);
+                    } else {
+                        this._status(`MP 회복 ${r.mp}% / ${mp_goal}%`);
+                    }
                 }
+
+                // MP가 다시 부족해지면 그때부터 회복을 시작한다.
+                mp_started = false;
+                cast = !medi;
+                recast = 0;
+                rising_at = t;
             } else {
                 full = 0;
+                sequence = -1;
+                this._status(`MP 회복 ${r.mp}% / ${mp_goal}%`);
+
+                const starting_mp = !mp_started;
+
+                if (starting_mp) {
+                    mp_started = true;
+                    wait_from = t;
+                    rising_at = t;
+                    recast = 0;
+                    await this._switch_set(2);
+                }
+
+                const before_potion = await this._read();
+
+                if (before_potion.zone === "SAFE"
+                    && before_potion.mp !== null
+                    && before_potion.mp < this.settings.mp_full) {
+                    await this._potion();
+                }
+
+                // 장비 전환과 물약 확인 중에 MP가 찼을 수 있다.
+                const latest = await this._read();
+
+                if (latest.zone === "SAFE" && latest.hp !== null
+                    && latest.hp > 3 && latest.mp !== null
+                    && latest.mp < this.settings.mp_full
+                    && this._now() < started + this.settings.rest_max_min * 60_000) {
+                    if (!cast) {
+                        if (can_medi(latest)
+                            || (mp_count(latest) === null
+                                && this._now() - wait_from > 60_000)) {
+                            cast = await this._medi();
+                            rising_at = this._now();
+                            previous = null;
+                        } else if (starting_mp) {
+                            this.report(`MP가 ${MEDI_MP}보다 적어요. 조금 차면 메디테이션을 써요`, "log");
+                        }
+                    } else if (medi && t - rising_at > 90_000) {
+                        recast++;
+
+                        if (recast > 3) {
+                            throw new Finish("MP가 오르지 않아요. 메디테이션을 확인해 주세요");
+                        }
+
+                        await this._medi(1500);
+                        rising_at = this._now();
+                    }
+                }
             }
 
-            if (this._now() > end) {
-                throw new Finish(`MP가 ${this.settings.rest_max_min}분 안에 다 차지 않았어요`);
-            }
+            const left = started + this.settings.rest_max_min * 60_000 - this._now();
+            r = await this._pause(Math.min(1000, Math.max(1, left)));
         }
 
         await this._switch_set(1);
@@ -2914,6 +3009,15 @@ export class TurnCycle {
             throw new Finish("입장에 3번 실패해서 귀환하고 멈췄어요");
         }
 
+        // 입장하다 맞아 HP가 낮으면 바로 다시 출발하지 않고 여관에서 회복한다.
+        const look = await this._read();
+
+        if (look.hp === null || look.hp < REST_HP) {
+            this.report(`HP ${look.hp ?? "?"}% → 여관에서 회복한 뒤 출발`, "log");
+            await this._back(false);
+            return "REST";
+        }
+
         return "GO";
     }
 
@@ -3063,9 +3167,9 @@ export class TurnCycle {
                                     await this._finish_turn();
                                     recovering_turn = false;
 
-                                    // 기존 PC판처럼 마지막 턴에도 MP 회복과 세트 복귀를 마친다.
+                                    // 마지막 턴은 출발하지 않으므로 MP 회복과 세트 복귀만 한다.
                                     if (this._turns_done()) {
-                                        await this._rest();
+                                        await this._rest(false);
                                         break;
                                     }
                                 }
