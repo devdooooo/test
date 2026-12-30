@@ -421,6 +421,6 @@ Windows 병렬 npm run check 성공. 통과/실패/건너뜀 순서로 턴사냥
 - 포탈은 가운데에서 (±62, ±90)인 네 모서리 중 비어 있고 원본 그림과 가장 비슷한 곳을 먼저 누른다. 안 열리면 대각선 반대쪽, 네 곳이 막히면 예전 방식. Codex 사용량 소진으로 95% 교대 규칙에 따라 Claude가 작성·시험·업로드했다.
 - 폰: common PortalEntry.kt의 portalCorner, 원본 그림 assets/portal_clean.gray. 코드 f770b91, 배포 ATS 매니저 0.72.0 = ba374c1 (첫 빌드는 내려받기 실패), 턴사냥 0.117.0 = 2834234. 시험 721건, 586건 통과.
 - PC: core/portal_corner.ts, reader/tpl/portal_clean.pgm. 코드 2a05e59 (claude/pc-portal-corner), 배포 141e677, 태그 pc-manager-v0.6.32. 단위 675, 가짜 게임 사냥 40가지, 연결 16가지 통과. 0.6.31 → 0.6.32 업데이트 확인.
-- 되돌리기: hunt에서 f770b91, PC에서 2a05e59만 git revert 하고 새 버전으로 배포한다.
+- 되돌리기: hunt에서 ba374c1(주석만 바꾼 재빌드) 다음 f770b91, PC에서 2a05e59만 git revert 하고 새 버전으로 배포한다.
 - 합성 시험에서 하얀 몬스터가 모서리에 서 있으면 예전보다 더 맞는다 (0% → 5.2%). 미검증: 실제 하얀 몬스터, 폰, 크롬, 실게임 전부. Codex가 검토할 것: portalCorner의 원본 비교.
 - 다음 폰 앱 작업은 hunt ba374c1, PC 작업은 141e677에서 시작한다.
