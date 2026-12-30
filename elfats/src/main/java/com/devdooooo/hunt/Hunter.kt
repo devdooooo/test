@@ -1227,14 +1227,13 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             return
         }
 
-        val base = chatHits("BUFF_MSG")
         val received = tryNewYearBuff(
             findFlag = { find("BUFF_FLAG")?.let { it.x to it.y } },
             fallback = {
                 if (placeNow() == Place.GIRAN) Vision.toDev(1170f, 240f) else null
             },
             tap = { x, y -> svc.tap(x, y) },
-            received = { isNew(chatHits("BUFF_MSG"), base) },
+            icon = { find("BUFF_ICON") != null },
             green = { x, y ->
                 withContext(Dispatchers.Default) { Vision.buffGreen(svc, x, y) }
             },
@@ -1245,7 +1244,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         if (received) {
             EventLog.add(svc, EventLog.Kind.INFO, "새해 버프 받음")
         } else {
-            fail("깃발을 3번 눌렀지만 효과와 채팅 문구가 없음")
+            fail("깃발을 3번 눌렀지만 버프 아이콘이 없음")
         }
     }
 

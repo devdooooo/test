@@ -13,12 +13,12 @@ internal fun greenShare(px: FloatArray): Float {
     return green.toFloat() / count
 }
 
-/** 깃발을 최대 세 번 누르고 초록 효과나 새 버프 메시지를 확인한다. */
+/** 깃발을 최대 세 번 누르고 초록 효과나 새해 버프 아이콘을 확인한다. */
 internal suspend fun tryNewYearBuff(
     findFlag: suspend () -> Pair<Float, Float>?,
     fallback: () -> Pair<Float, Float>?,
     tap: suspend (Float, Float) -> Unit,
-    received: suspend () -> Boolean,
+    icon: suspend () -> Boolean,
     green: suspend (Float, Float) -> Float?,
     clock: () -> Long,
     waitMs: suspend (Long) -> Unit,
@@ -55,11 +55,13 @@ internal suspend fun tryNewYearBuff(
         }
         val useGreen = before != null && before < 0.03f
 
+        // 기존 버프가 있으면 아이콘만으로 갱신 여부를 알 수 없다.
+        val hadIcon = icon()
         tap(x, y)
         val end = clock() + 3000L
         var consecutive = 0
         while (clock() < end) {
-            if (received()) return true
+            if (!hadIcon && icon()) return true
             if (useGreen) {
                 val share = green(x, y)
                 consecutive = if (share != null && share >= 0.06f) {
@@ -72,6 +74,9 @@ internal suspend fun tryNewYearBuff(
             val remaining = end - clock()
             if (remaining > 0L) waitMs(minOf(250L, remaining))
         }
+
+        // 초록 효과를 못 봐도 기존 버프가 남아 있으면 더 누르지 않는다.
+        if (hadIcon && icon()) return true
     }
     return false
 }

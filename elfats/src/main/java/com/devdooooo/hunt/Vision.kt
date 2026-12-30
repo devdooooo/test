@@ -59,7 +59,7 @@ object Vision : VisionBase() {
             put("TALK_KENT", Spec(DIALOG, 0.88))                                   // 말하는 두루마리 즐겨찾기 '[켄트] 잡화 상인'
             put("TALK_GIRAN", Spec(DIALOG, 0.85, tx = 60, ty = 35))                // [기란 마을]과 창고지기 두 줄로 구분
             put("BUFF_FLAG", Spec(intArrayOf(700, 0, 1700, 600), 0.75, tx = 26, ty = 138)) // 새해 깃발 아래쪽
-            put("BUFF_MSG", Spec(intArrayOf(560, 920, 1600, 1070), 0.85))          // 버프 동상: 새해 복
+            put("BUFF_ICON", Spec(intArrayOf(440, 0, 1570, 60), 0.82))             // 화면 위 새해 버프 아이콘(노란 福)
             put("PARTY_ELF", Spec(intArrayOf(700, 60, 1700, 700), 0.75))           // 켄트의 어스 요정(몽환) 모습
             put("PARTY_JOIN", Spec(intArrayOf(560, 920, 1600, 1070), 0.85))        // '파티에 들어왔습니다'
             put("PARTY_EARTH", Spec(intArrayOf(560, 920, 1600, 1070), 0.85))       // '블레스 오브 어스:'

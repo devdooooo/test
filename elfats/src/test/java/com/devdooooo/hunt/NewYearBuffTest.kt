@@ -41,7 +41,8 @@ class NewYearBuffTest {
         var time = 0L
         var flag: Pair<Float, Float>? = 1110f to 220f
         var giran = true
-        var successAt = 0
+        var successAt = -1
+        var iconAt: (Long) -> Boolean = { taps.size == successAt }
         var greenAt: (Long) -> Float? = { 0f }
         val tapTimes = mutableListOf<Long>()
         var fallbackCalls = 0
@@ -59,9 +60,9 @@ class NewYearBuffTest {
                 tapTimes.add(time)
                 flag = null
             },
-            received = {
+            icon = {
                 checks.add(time)
-                taps.size == successAt
+                iconAt(time)
             },
             green = { _, _ -> greenAt(time) },
             clock = { time },
@@ -74,18 +75,62 @@ class NewYearBuffTest {
         val f = Fake()
         f.successAt = 1
         assertTrue(f.run())
-        assertEquals(1, f.taps.size)
-        assertEquals(1, f.checks.size)
+        assertEquals(listOf(0L), f.tapTimes)
+        assertEquals(listOf(0L, 0L), f.checks)
         assertEquals(0L, f.time)
     }
 
     @Test
-    fun threeFailuresReturnFalse() = runBlocking {
+    fun newIconStopsAfterOneTap() = runBlocking {
+        val f = Fake()
+        f.iconAt = { it >= 500L }
+        assertTrue(f.run())
+        assertEquals(listOf(0L), f.tapTimes)
+        assertEquals(listOf(0L, 0L, 250L, 500L), f.checks)
+        assertEquals(500L, f.time)
+    }
+
+    @Test
+    fun existingIconWithGreenStopsImmediately() = runBlocking {
+        val f = Fake()
+        f.iconAt = { true }
+        f.greenAt = { if (it >= 500L) 0.06f else 0f }
+        assertTrue(f.run())
+        assertEquals(listOf(0L), f.tapTimes)
+        assertEquals(listOf(0L), f.checks)
+        assertEquals(750L, f.time)
+    }
+
+    @Test
+    fun existingIconWithoutGreenWaitsThreeSeconds() = runBlocking {
+        val f = Fake()
+        f.iconAt = { true }
+        assertTrue(f.run())
+        assertEquals(listOf(0L), f.tapTimes)
+        assertEquals(listOf(0L, 3000L), f.checks)
+        assertEquals(3000L, f.time)
+    }
+
+    @Test
+    fun expiredIconWithoutGreenRetries() = runBlocking {
+        val f = Fake()
+        f.iconAt = { it < 3000L || f.taps.size >= 2 }
+        assertTrue(f.run())
+        assertEquals(listOf(0L, 3000L), f.tapTimes)
+        assertEquals(listOf(0L, 3000L, 3000L, 3000L), f.checks)
+        assertEquals(3000L, f.time)
+    }
+
+    @Test
+    fun noIconAndNoGreenFailsAfterThreeTaps() = runBlocking {
         val f = Fake()
         assertFalse(f.run())
-        assertEquals(3, f.taps.size)
+        assertEquals(listOf(0L, 3000L, 6000L), f.tapTimes)
         assertEquals(9000L, f.time)
-        assertEquals((0L until 9000L step 250L).toList(), f.checks)
+        val expected = listOf(0L, 3000L, 6000L).flatMap { start ->
+            listOf(start) + (start until (start + 3000L) step 250L).toList()
+        }
+        assertEquals(expected, f.checks)
     }
 
     @Test
@@ -119,7 +164,7 @@ class NewYearBuffTest {
     }
 
     @Test
-    fun greenWithoutChatStopsAfterOneTap() = runBlocking {
+    fun greenWithoutIconStopsAfterOneTap() = runBlocking {
         val f = Fake()
         f.greenAt = { if (it in 500L..2500L) 0.17f else 0f }
         assertTrue(f.run())
@@ -160,7 +205,7 @@ class NewYearBuffTest {
     }
 
     @Test
-    fun unreadableBeforeTapUsesChatOnly() = runBlocking {
+    fun unreadableBeforeTapUsesIconOnly() = runBlocking {
         val f = Fake()
         f.greenAt = { if (it == 0L) null else 0.42f }
         f.successAt = 2
@@ -197,7 +242,7 @@ class NewYearBuffTest {
     fun newYearTemplatesExist() {
         val assets = RuntimeEnvironment.getApplication().assets
         val files = assets.list("tpl").orEmpty().toSet()
-        for (name in listOf("TALK_GIRAN", "BUFF_FLAG", "BUFF_MSG")) {
+        for (name in listOf("TALK_GIRAN", "BUFF_FLAG", "BUFF_ICON")) {
             assertTrue(
                 "assets/tpl에 $name 그림이 없음",
                 files.any { it.equals("$name.png", ignoreCase = true) }
