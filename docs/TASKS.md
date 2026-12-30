@@ -146,5 +146,6 @@ TASK-023: **사용자 지시 (2026-12-26 14:56)** · 안전장치. 긴급 정지
 
 | TASK-073 | PC 턴사냥: 소모품 칸(순간이동·귀환·축순) 아이콘 확인. 시작 전 빈 칸은 구매, 확실히 다른 아이템은 사기 전에 정지, 애매하면 사지 않고 알림만. 구매 후 아이콘과 개수를 확인하고 안 보이면 마을에서 정지. 다시 시작할 때 칸이 그대로 비어 있으면 사지 않고 정지. 릴리즈 (**사용자 지시 2026-12-30 "턴사냥 pc도마찬가지야 작업시작 하고 릴리즈까지해"**) | REVIEW | CLAUDE (CODEX에서 교대) | extension/src, static/reader, tests | codex/pc-slot-icon 313839f, 태그 pc-manager-v0.6.31. Codex가 쓰다가 사용량 소진으로 중단해 95% 교대 규칙으로 Claude가 마무리·시험·업로드. 단위 671, 가짜 게임 사냥 40가지, 연결 16가지, 패널 시험 통과. 저장된 화면 36장(세 화질)에서 축순·귀환·순간이동 판독 확인. 실게임 미검증 |
 | TASK-074 | 두 폰 앱과 PC 턴사냥: '공간의 일그러짐' 포탈은 비어 있는 모서리부터 누르기, 릴리즈 (**사용자 지시 2026-12-30 "둘다적용하고 릴리즈해"**) | REVIEW | CLAUDE (CODEX에서 교대) | PortalEntry.kt, VisionBase.kt, Hunter.kt, extension/src/core | hunt f770b91 (ATS 매니저 0.72.0, 턴사냥 0.117.0), claude/pc-portal-corner 2a05e59 (PC 0.6.32). 자동 시험 통과, 실게임 미검증 |
+| TASK-075 | PC 턴사냥: 원드라이브 폴더에서 update.cmd가 멈추는 버그 수정, 멈춘 이유와 할 일을 크게 표시, 릴리즈 (**사용자 지시 2026-12-30 "고쳐서 릴리즈해"**) | IN_PROGRESS | CLAUDE (CODEX 사용량 소진으로 교대) | extension/static/update.*, extension/tests/update.ps1 | claude/pc-update-onedrive, 141e677에서 시작, 0.6.33 |
 
-다음에 쓸 번호: TASK-075, BUG-011
+다음에 쓸 번호: TASK-076, BUG-011
