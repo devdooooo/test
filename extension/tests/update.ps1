@@ -2,7 +2,9 @@
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $dist = (Resolve-Path "$PSScriptRoot/../dist").Path
-$work = Join-Path (Split-Path $dist) ("한글 시험 " + [guid]::NewGuid())
+# UPDATE_TEST_ROOT를 원드라이브 안의 폴더로 주면 그 안에서 시험한다.
+$base = if ($env:UPDATE_TEST_ROOT) { $env:UPDATE_TEST_ROOT } else { Split-Path $dist }
+$work = Join-Path $base ("한글 시험 " + [guid]::NewGuid())
 $dir = Join-Path $work "확장 폴더"
 $zip = Join-Path $work "release.zip"
 $scriptPath = Join-Path $dir "update.ps1"
@@ -85,6 +87,12 @@ function Test-Changes {
         ![IO.File]::Exists("$dir.dudu-backup/extra.js")) { throw "축소" }
     Write-Host "[통과] 축소"
 
+    # 원드라이브처럼 폴더를 읽기 전용으로 바꿔도 이전 백업을 지우고 교체한다.
+    foreach ($path in @($dir, "$dir.dudu-backup")) {
+        foreach ($item in (@(Get-Item $path) + @(Get-ChildItem $path -Recurse -Directory))) {
+            $item.Attributes = "Directory, ReadOnly"
+        }
+    }
     [void][IO.Directory]::CreateDirectory("$package/new/sub")
     [IO.File]::WriteAllText("$package/new/sub/more.js", "more")
     [IO.File]::Delete("$package/page_reader.js")
@@ -101,6 +109,39 @@ function Test-Changes {
     Invoke-Step "업데이트 완료"
     if (![IO.File]::Exists("$dir.dudu-backup/new/sub/more.js")) { throw "연속 설치" }
     Write-Host "[통과] 연속 설치"
+}
+
+function Test-Todo {
+    # 멈추면 이유와 할 일을 따로 보여 준다.
+    $env:CASE = "hash"
+    $out = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $scriptPath) -join "`n"
+    if ($out -notmatch "이유: .*검증 값" -or $out -notmatch "할 일: 잠시 뒤") { throw "안내 $out" }
+    Write-Host "[통과] 이유와 할 일"
+
+    # 다른 곳을 가리키는 폴더는 계속 막는다.
+    $link = Join-Path $work "연결"
+    [void](New-Item -ItemType Junction -Path $link -Target $dir)
+    try {
+        $out = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$link/update.ps1") -join "`n"
+    } finally { [IO.Directory]::Delete($link) }
+    if ($out -notmatch "연결된 파일" -or $out -notmatch "할 일: 새 ZIP") { throw "연결 폴더 $out" }
+    Write-Host "[통과] 연결 폴더 차단"
+
+    # ZIP 안에서 실행하면 update.cmd만 따로 풀린다.
+    $alone = Join-Path $work "혼자"
+    [void][IO.Directory]::CreateDirectory($alone)
+    Copy-Item "$dist/update.cmd" $alone
+    Push-Location -LiteralPath $alone
+    $before = [Console]::OutputEncoding
+    try {
+        [Console]::OutputEncoding = [Text.Encoding]::UTF8
+        $out = (" " | & cmd.exe /d /c .\update.cmd) -join "`n"
+    } finally {
+        [Console]::OutputEncoding = $before
+        Pop-Location
+    }
+    if ($out -notmatch "이유: update.ps1 파일이 없습니다" -or $out -notmatch "할 일: 압축을 푼 뒤") { throw "ZIP 안 $out" }
+    Write-Host "[통과] ZIP 안에서 실행"
 }
 
 function Test-Update($case, $expected, $version = "0.6.28") {
@@ -151,6 +192,7 @@ try {
     Test-Update latest "이미 최신" "0.6.29"
     Test-Update newer "이미 최신" "0.7.0"
     Test-Update hash "검증 값"
+    Test-Todo
     Test-Update missing "검증 정보"
     Test-Update size "검증 값"
     Test-Update rollback "기존 버전을 유지"
@@ -184,5 +226,8 @@ try {
     Invoke-Step "항목이 너무 많습니다"
     Write-Host "[통과] 항목 상한"
 } finally {
-    if ([IO.Directory]::Exists($work)) { [IO.Directory]::Delete($work, $true) }
+    if ([IO.Directory]::Exists($work)) {
+        foreach ($item in @(Get-ChildItem $work -Recurse -Force -Directory)) { $item.Attributes = "Directory" }
+        [IO.Directory]::Delete($work, $true)
+    }
 }

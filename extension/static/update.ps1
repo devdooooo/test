@@ -18,9 +18,30 @@ function Assert-Name([string]$name) {
 }
 
 function Assert-Plain($path) {
-    if ([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) {
+    # 원드라이브 파일도 ReparsePoint라서, 다른 곳을 가리키는 진짜 링크만 막는다.
+    if (([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) -and
+        (Get-Item -LiteralPath $path -Force).LinkType -in @("Junction", "SymbolicLink")) {
         throw "연결된 파일이나 폴더에서는 업데이트할 수 없습니다."
     }
+}
+
+# 멈춘 이유에 맞는 할 일. 폴더를 옮기면 기기코드가 바뀔 수 있어 옮기라고 하지 않는다.
+function Get-Todo($failure) {
+    $text = $failure.Exception.Message
+    for ($e = $failure.Exception; $e; $e = $e.InnerException) {
+        if ($e -is [Net.Http.HttpRequestException] -or $e -is [Threading.Tasks.TaskCanceledException]) {
+            return "인터넷 연결을 확인하고, 안 되면 한 시간 뒤에 다시 실행하세요."
+        }
+    }
+    switch -Regex ($text) {
+        "다른 업데이트가" { return "먼저 연 업데이트 창이 끝난 뒤 다시 실행하세요." }
+        "복구가 끝나지" { return "백업 폴더를 지우지 말고, 새 ZIP의 내용을 이 폴더에 덮어쓰세요." }
+        "기존 버전을 유지" { return "크롬을 닫고 1분 뒤에 다시 실행하세요." }
+        "기존 백업" { return "$root.dudu-backup 폴더의 이름을 바꾼 뒤 다시 실행하세요." }
+        "사용자 파일이나 폴더" { return "위에 나온 파일을 다른 곳으로 옮긴 뒤 다시 실행하세요." }
+        "받지 못했|받은 파일" { return "잠시 뒤 다시 실행하세요." }
+    }
+    return "새 ZIP을 받아 압축을 풀고, 안의 파일을 모두 이 폴더에 덮어쓰세요."
 }
 
 function Get-Parents($names) {
@@ -155,13 +176,29 @@ function Read-Backup($folder) {
     return $names
 }
 
+# 원드라이브가 폴더를 잠깐 잡고 있을 수 있어 몇 번 더 해 본다.
+function Invoke-Retry($action) {
+    for ($i = 0; ; $i++) {
+        try { & $action; return } catch { if ($i -ge 5) { throw } }
+        Start-Sleep -Seconds 1
+    }
+}
+
+# 원드라이브는 폴더에 읽기 전용을 붙여서, 풀지 않으면 지울 수 없다.
+function Remove-Folder($path) {
+    Invoke-Retry {
+        [IO.File]::SetAttributes($path, [IO.FileAttributes]::Directory)
+        [IO.Directory]::Delete($path)
+    }
+}
+
 function Remove-Backup($folder, $names) {
     foreach ($name in ($names + $marker)) { [IO.File]::Delete((Join-Path $folder $name)) }
     foreach ($dir in (Get-Parents $names | Sort-Object Length -Descending)) {
         $path = Join-Path $folder $dir
-        if ([IO.Directory]::Exists($path)) { [IO.Directory]::Delete($path) }
+        if ([IO.Directory]::Exists($path)) { Remove-Folder $path }
     }
-    [IO.Directory]::Delete($folder)
+    Remove-Folder $folder
 }
 
 function Install-Package($folder, $current, $incoming) {
@@ -224,7 +261,7 @@ function Install-Package($folder, $current, $incoming) {
         }
         if ((Get-Stamp $root $incoming) -cne (Get-Stamp $folder $incoming)) { throw "복사 확인 실패" }
         if ($hasOld) { Remove-Backup $backup $old }
-        [IO.Directory]::Move($next, $backup)
+        Invoke-Retry { [IO.Directory]::Move($next, $backup) }
     } catch {
         $failed = $false
         foreach ($path in $added) {
@@ -236,7 +273,7 @@ function Install-Package($folder, $current, $incoming) {
             } catch { $failed = $true }
         }
         foreach ($path in $created) {
-            try { [IO.Directory]::Delete($path) } catch { $failed = $true }
+            try { Remove-Folder $path } catch { $failed = $true }
         }
         if ($failed) { throw "복구가 끝나지 않았습니다. 백업을 보관하세요. $next" }
         Remove-Backup $next $files
@@ -301,8 +338,19 @@ try {
     if (!$mutex.WaitOne(0)) { throw "다른 업데이트가 끝난 뒤 다시 실행하세요." }
     try { Update-Extension } finally { $mutex.ReleaseMutex() }
 } catch {
-    Write-Host "업데이트 중단. $($_.Exception.Message)"
-    Write-Host "폴더와 인터넷 연결을 확인하고 다시 시도하세요."
+    $line = "=" * 50
+    Write-Host ""
+    Write-Host $line -ForegroundColor Yellow
+    Write-Host "  업데이트 중단" -ForegroundColor Yellow
+    Write-Host $line -ForegroundColor Yellow
+    Write-Host ""
+    Write-Host "  이유: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host ""
+    Write-Host "  할 일: $(Get-Todo $_)" -ForegroundColor Green
+    Write-Host ""
+    Write-Host "  폴더: $root"
+    Write-Host "  새 ZIP: https://github.com/devdooooo/test/releases"
+    Write-Host $line -ForegroundColor Yellow
     exit 1
 } finally {
     if ($mutex) { $mutex.Dispose() }
