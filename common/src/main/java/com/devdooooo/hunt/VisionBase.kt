@@ -664,6 +664,17 @@ abstract class VisionBase {
     protected val PT_AVOID = 24         // 눌렀는데 안 열린 자리 둘레로 이만큼(반지름) 뺌
     val PT_MIN_FREE = 10f     // 누를 자리가 가림(넓힌 것)·네모 끝에서 이만큼도 안 떨어지면 '다 가려짐'
 
+    /** 몬스터가 없는 포탈 원본 (밝기만, PT_HW×2 × PT_HH×2). 못 읽으면 null → 원본과 비교하지 않고 모서리를 고름 */
+    private var cleanPortal: ByteArray? = null
+    private var cleanLoaded = false
+    private fun portalClean(ctx: Context): ByteArray? {
+        if (!cleanLoaded) {
+            cleanPortal = runCatching { ctx.assets.open("portal_clean.gray").use { it.readBytes() } }.getOrNull()?.takeIf { it.size == 4 * PT_HW * PT_HH }
+            cleanLoaded = true
+        }
+        return cleanPortal
+    }
+
     /**
      * 이름표 기준 일그러짐이 눌리는 네모(원 밖 모서리 포함) 안에서 가려지지 않은 가장 안쪽 자리.
      * b = 지금 컬러(RGB) 기준 화면 (colorCanon), lb = 그 화면의 이름표 왼쪽 위(기준 좌표).
@@ -671,8 +682,11 @@ abstract class VisionBase {
      * 가림 = (밤낮 상관없이) 타원 밝기 중간값보다 많이 어두움 | 채도 높음 (보라색은 제외) | 두 화면 사이 움직임.
      * 남은 곳에서 거리 변환이 가장 큰 점 = 몬스터·가장자리에서 가장 먼 점.
      * avoid = 눌렀는데 대화창이 안 열린 자리들 (이름표 기준) — 색으로 못 알아본 몹이 덮고 있었을 수 있어 빼고 고름
+     * tried = 이미 눌러 본 자리들 (이름표 기준) — 그 모서리는 다시 안 고름
+     * 가운데의 하얀 몹은 색으로 못 가려냄 → 비어 있는 모서리(portalCorner)를 먼저, 네 곳이 다 막히거나 눌러 봤으면 위의 가장 안쪽 자리
      */
-    fun portalPick(a: Mat?, la: Pair<Float, Float>?, b: Mat, lb: Pair<Float, Float>, avoid: List<Pair<Float, Float>> = emptyList()): PortalPick? {
+    fun portalPick(ctx: Context, a: Mat?, la: Pair<Float, Float>?, b: Mat, lb: Pair<Float, Float>,
+                   avoid: List<Pair<Float, Float>> = emptyList(), tried: List<Pair<Float, Float>> = avoid): PortalPick? {
         val hw = PT_HW; val hh = PT_HH
         fun rect(img: Mat, l: Pair<Float, Float>): Rect? {
             val cx = Math.round(l.first + PT_OFF_X); val cy = Math.round(l.second + PT_OFF_Y)
@@ -739,14 +753,20 @@ abstract class VisionBase {
         val free = temps.take(); Core.bitwise_not(om, om); Core.bitwise_and(box, om, free)
         temps.drop(box); temps.drop(om)
         val vis = Core.countNonZero(free).toFloat() / (4 * PT_BW * PT_BH)
+        val dist = FloatArray(n)
         val mm = Mat().releasing { d ->
             Imgproc.distanceTransform(free, d, Imgproc.DIST_L2, 5)
             temps.drop(free)
+            d.get(0, 0, dist)
             Core.minMaxLoc(d)
         }
-        val px = rb.x + mm.maxLoc.x.toFloat(); val py = rb.y + mm.maxLoc.y.toFloat()
-        last["PICK"] = "(%.0f,%.0f) 여유 %.0f 보임 %.0f%% 밝기 %d%s".format(px, py, mm.maxVal, vis * 100, med, if (gA == null) " 움직임X" else "")
-        PortalPick(frameMap.x(px), frameMap.y(py), mm.maxVal.toFloat(), vis, px, py)
+        val used = tried.map { (ox, oy) -> lb.first + ox - rb.x - w / 2 to lb.second + oy - rb.y - h / 2 }
+        val corner = portalCorner(gB, portalClean(ctx), w, h, used) { x, y -> dist[y * w + x] >= PT_MIN_FREE }
+        val qx = corner?.let { w / 2 + it.first } ?: mm.maxLoc.x.toInt(); val qy = corner?.let { h / 2 + it.second } ?: mm.maxLoc.y.toInt()
+        val room = dist[qy * w + qx]
+        val px = rb.x + qx.toFloat(); val py = rb.y + qy.toFloat()
+        last["PICK"] = "(%.0f,%.0f) %s여유 %.0f 보임 %.0f%% 밝기 %d%s".format(px, py, if (corner != null) "모서리 " else "", room, vis * 100, med, if (gA == null) " 움직임X" else "")
+        PortalPick(frameMap.x(px), frameMap.y(py), room, vis, px, py)
         }
     }
 
