@@ -1185,12 +1185,65 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         waitDepartHp(10)
     }
 
-    // ---------- 마을: 정리(판매·구매) + 어스 → 바로 출발 (버프는 ATS 안에서 하니까 안 씀) ----------
+    // ---------- 마을: 정리(판매·구매) → 어스 → 새해 버프 → 출발 ----------
     private suspend fun restTown() {
         // 무기 손상 → 숫돌(손상도만큼) 사서 수리부터, 손상도가 없어지면 재정비(판매·구매) 시작
         if (dmgNeed > 0) repairTrip()
         town()
         earthParty()
+        newYearBuff()
+    }
+
+    /** 기란 새해 깃발. 실패해도 사냥은 계속한다. */
+    private suspend fun newYearBuff() {
+        if (!p.newYearOn) return
+
+        suspend fun fail(reason: String) {
+            EventLog.add(svc, EventLog.Kind.FAIL, "새해 버프 못 받음 · $reason")
+            DLog.shot("newyear_fail")
+        }
+
+        if (p.key(Spot.TALK_SCROLL) == Key.NONE) {
+            fail("말하는 두루마리 버튼 미설정")
+            return
+        }
+
+        var there = false
+        for (n in 1..2) {
+            setStatus("새해 버프 · 말하는 두루마리 → 기란 ($n/2)")
+            val from = placeNow()
+            if (!openTalk("TALK_GIRAN") || !tapTpl("TALK_GIRAN", 1500, 300)) {
+                fail("말하는 두루마리 목록에서 '[기란 마을] 창고지기'를 못 찾음")
+                closeWindows()
+                return
+            }
+            atOren = false
+            there = arriveTown(Place.GIRAN, from)
+            if (there) break
+            closeWindows()
+        }
+        if (!there) {
+            fail("기란 마을에 도착하지 못함")
+            return
+        }
+
+        val base = chatHits("BUFF_MSG")
+        val received = tryNewYearBuff(
+            findFlag = { find("BUFF_FLAG")?.let { it.x to it.y } },
+            fallback = {
+                if (placeNow() == Place.GIRAN) Vision.toDev(1170f, 240f) else null
+            },
+            tap = { x, y -> svc.tap(x, y) },
+            received = { isNew(chatHits("BUFF_MSG"), base) },
+            clock = { now() },
+            waitMs = { pause(it) },
+            attempt = { n -> setStatus("새해 버프 · 깃발 확인 ($n/3)") }
+        )
+        if (received) {
+            EventLog.add(svc, EventLog.Kind.INFO, "새해 버프 받음")
+        } else {
+            fail("깃발을 3번 확인했지만 새 버프 메시지가 없음")
+        }
     }
 
     /**

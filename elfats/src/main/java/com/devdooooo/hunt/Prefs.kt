@@ -547,6 +547,8 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
     }
     /** 출발 전 켄트에서 어스 요정 파티 → 어스 받고 강퇴되면 출발 */
     var partyOn: Boolean get() = b("partyOn", true); set(v) = pb("partyOn", v)
+    /** 마을 준비 때 기란에서 새해 버프 받기 */
+    var newYearOn: Boolean get() = b("newYearOn", false); set(v) = pb("newYearOn", v)
     /** 파티 들어온 뒤 어스·강퇴를 기다리는 최대 초 */
     var partyWaitSec: Int get() = i("partyWaitSec", 30); set(v) = pi("partyWaitSec", v)
     // ---- 마을 정리 (판매·구매) — 기능만, 좌표는 추후 고도화 ----

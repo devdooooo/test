@@ -423,6 +423,12 @@ class MainActivity : SettingsActivity() {
         sp.addView(sub("등록은 게임 화면의 [위치] › 📷 에서 해요."))
         sp.addView(spotText)
 
+        // ===== 탭 6: 이벤트 =====
+        root = pages[5]
+        val eventCard = card("이벤트")
+        toggle(eventCard, "새해 버프", p.newYearOn) { p.newYearOn = it }
+        eventCard.addView(sub("마을 준비 때 어스 다음에 기란 마을로 가서 새해 깃발을 눌러 버프를 받아요.\n말하는 두루마리를 한 장 더 써요. 버프를 못 받아도 사냥은 계속해요."))
+
         selectTab(p.lastTab.coerceIn(0, tabs.size - 1))
 
         if (p.fieldNotice) {
@@ -441,7 +447,7 @@ class MainActivity : SettingsActivity() {
     override fun barShownText() = "✓ 플로팅 바 켜짐 (퍼플에서만 표시)"
     override val barHiddenText = "플로팅 바 꺼짐 · 맨 위 [플로팅 바]를 눌러 주세요"
     override fun onRefresh() { learnText.text = Learn.summary(this); keyItems.forEach { it() } }
-    override val tabs = listOf("🏠" to "홈", "🎮" to "퍼플 버튼", "⚙️" to "사냥 설정", "📊" to "기록", "🖼️" to "이미지")
+    override val tabs = listOf("🏠" to "홈", "🎮" to "퍼플 버튼", "⚙️" to "사냥 설정", "📊" to "기록", "🖼️" to "이미지", "🎉" to "이벤트")
 
     override fun onPause() { super.onPause(); Front.mainOpen = false }
     override fun onResume() { Front.mainOpen = true; super.onResume() }
