@@ -8,6 +8,103 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SoulRestTest {
+    @Test
+    fun recordedSoulDrops() {
+        fun replay(limit: Int, first: Long, second: Long, hp: Int) {
+            for (paired in listOf(false, true)) {
+                val g = guard(hpPct = limit)
+                assertNull(g.sample(-10, 78))
+                g.restDropUntil(SOUL_REST_MS)
+                val pass = SoulPass(0, 1300)
+                if (paired) g.setSoulPass(pass)
+                assertNull(g.sample(first, hp))
+                val result = g.sample(second, hp)
+                if (paired) {
+                    assertNull(result)
+                    pass.heal(1300)
+                    assertNull(g.sample(2050, 86))
+                } else assertNotNull(result)
+            }
+        }
+        replay(69, 290, 456, 68)
+        replay(75, 224, 453, 75)
+        replay(75, 581, 758, 73)
+    }
+
+    @Test
+    fun passThresholdAndTimeout() {
+        val g = guard(hpPct = 69)
+        g.setSoulPass(SoulPass(0, 1000))
+        assertNull(g.sample(10, 60))
+        assertNull(g.sample(150, 60))
+        assertNull(g.sample(300, 59))
+        assertNull(g.sample(419, 59))
+        assertNotNull(g.sample(420, 59))
+
+        for ((delay, end) in listOf(0L to 1000L, 1300L to 2300L, 5000L to 3000L)) {
+            val fresh = guard(hpPct = 69)
+            fresh.setSoulPass(SoulPass(0, delay))
+            assertNull(fresh.sample(end - 150, 69))
+            assertNull(fresh.sample(end - 1, 69))
+            assertNull(fresh.sample(end, 69))
+            assertNotNull(fresh.sample(end + 120, 69))
+        }
+    }
+
+    @Test
+    fun recoverySurvivesGuardChange() {
+        val logs = mutableListOf<String>()
+        val pass = SoulPass(0, 1300) { logs.add(it) }
+        val old = guard(hpPct = 69)
+        old.setSoulPass(pass)
+        old.sample(10, 78)
+        old.sample(290, 67)
+        old.sample(600, 73)
+        assertFalse(pass.ended)
+        pass.heal(1300)
+        val fresh = guard(hpPct = 69)
+        fresh.setSoulPass(pass)
+        assertNull(fresh.sample(1400, 69))
+        assertNull(fresh.sample(1550, 69))
+        assertFalse(pass.ended)
+        assertNull(fresh.sample(1600, 70))
+        assertTrue(pass.ended)
+        assertNull(fresh.sample(1700, 68))
+        assertNotNull(fresh.sample(1820, 68))
+        assertEquals(1, logs.size)
+        assertTrue(logs.single().contains("힐 뒤 300ms"))
+    }
+
+    @Test
+    fun recoveryNeedsDropAndRebound() {
+        val pass = SoulPass(0, 1000)
+        pass.heal(100)
+        assertTrue(pass.active(110, 80, 69))
+        assertTrue(pass.active(150, 76, 69))
+        assertTrue(pass.active(200, 79, 69))
+        assertTrue(pass.active(250, 75, 69))
+        assertTrue(pass.active(300, 76, 69))
+        assertFalse(pass.active(350, 77, 69))
+    }
+
+    @Test
+    fun passKeepsOtherGuardsAndCanBeCancelled() {
+        fun paired(limit: Int = 69) = guard(hpPct = limit, dropPct = 0).apply {
+            setSoulPass(SoulPass(0, 1000))
+        }
+        assertEquals("공격 알림", paired().sample(100, 68, attack = true)?.why)
+        val home = paired()
+        assertNull(home.sample(100, 20))
+        assertTrue(home.sample(220, 20)!!.home)
+        val off = paired(0)
+        assertNull(off.sample(100, 35))
+        assertNull(off.sample(220, 35))
+        val cancelled = paired()
+        cancelled.setSoulPass(null)
+        assertNull(cancelled.sample(100, 68))
+        assertNotNull(cancelled.sample(220, 68))
+    }
+
     private fun tele(
         hpPct: Int = 0,
         dropPct: Int = 10,
@@ -36,8 +133,8 @@ class SoulRestTest {
     ): Urgent? = checkHpValue(t, hp, attack) { can }
 
     @Test
-    fun restIsExactlyFiveHundredMilliseconds() {
-        assertEquals(500L, SOUL_REST_MS)
+    fun restIsExactlyEightHundredMilliseconds() {
+        assertEquals(800L, SOUL_REST_MS)
     }
 
     @Test
@@ -112,12 +209,12 @@ class SoulRestTest {
         assertNull(d.feed(1500L, 90, true, false))
         assertNull(d.feed(1600L, 80, true, false))
         assertNull(d.feed(1750L, 80, true, false))
-        assertNull(d.feed(1899L, 80, true, false))
-        assertNull(d.feed(1900L, 80, true, false))
-        assertNull(d.feed(2050L, 80, true, false))
+        assertNull(d.feed(2199L, 80, true, false))
+        assertNull(d.feed(2200L, 80, true, false))
+        assertNull(d.feed(2350L, 80, true, false))
 
-        assertNull(d.feed(2100L, 70, true, false))
-        assertNotNull(d.feed(2220L, 70, true, false))
+        assertNull(d.feed(2400L, 70, true, false))
+        assertNotNull(d.feed(2520L, 70, true, false))
     }
 
     @Test
@@ -306,10 +403,10 @@ class SoulRestTest {
         assertNull(fresh.sample(1100L, 100))
         assertNull(fresh.sample(1200L, 90))
         assertNull(fresh.sample(1350L, 90))
-        assertNull(fresh.sample(1500L, 90))
+        assertNull(fresh.sample(1800L, 90))
 
-        assertNull(fresh.sample(1600L, 80))
-        val urgent = fresh.sample(1720L, 80)
+        assertNull(fresh.sample(1900L, 80))
+        val urgent = fresh.sample(2020L, 80)
         assertNotNull(urgent)
         assertEquals("1초 안에 HP 90% → 80%", urgent!!.why)
     }

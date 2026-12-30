@@ -919,8 +919,22 @@ abstract class HunterBase(protected val svc: TapService) {
     // 실시간 설정으로 HuntGuard를 다시 만들어도 소울 직후의 급감 제외 시간은 유지
     private var soulRestUntil = Long.MIN_VALUE
 
-    protected fun noteSoulTap() {
-        soulRestUntil = now() + SOUL_REST_MS
+    private var soulPass: SoulPass? = null
+
+    protected fun noteSoulHeal() {
+        soulPass?.heal(now())
+    }
+
+    protected fun cancelSoulPass() {
+        soulPass = null
+        huntGuard?.setSoulPass(null)
+    }
+
+    protected fun noteSoulTap(delayMs: Long? = null) {
+        val t = now()
+        soulPass = delayMs?.let { SoulPass(t, it) { msg -> DLog.i(msg) } }
+        huntGuard?.setSoulPass(soulPass)
+        soulRestUntil = t + SOUL_REST_MS
         huntGuard?.restDropUntil(soulRestUntil)
     }
 
@@ -1039,6 +1053,7 @@ abstract class HunterBase(protected val svc: TapService) {
                 dangerSince = 0L
             }
             value?.restDropUntil(soulRestUntil)
+            value?.setSoulPass(soulPass?.takeUnless { it.ended })
             field = value
             CaptureService.hpFast = value != null
             if (value == null) {

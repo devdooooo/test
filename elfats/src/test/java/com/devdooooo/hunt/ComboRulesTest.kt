@@ -106,6 +106,7 @@ class ComboRulesTest {
         val fresh = run(last = 1000)
         fresh.press(30_999, 85, 90, Act.NONE)
         fresh.press(31_000, 85, 90, Act.HEAL)
+        check(!fresh.setHeal)
         fresh.press(50_999, 79, 90, Act.NONE)
         fresh.press(51_000, 79, 90, Act.HEAL)
     }
@@ -140,7 +141,9 @@ class ComboRulesTest {
             r.press(800, 91, 85, Act.NONE)
             check(r.sets == 1)
             r.press(1099, 91, 85, Act.NONE)
+            check(r.soulDelayMs == 1000L)
             r.press(1100, 91, 85, Act.HEAL)
+            check(r.setHeal)
             check(r.waiting == !big)
             if (!big) {
                 r.press(2099, 97, 83, Act.NONE)

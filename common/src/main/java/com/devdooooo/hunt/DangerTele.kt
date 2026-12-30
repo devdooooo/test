@@ -1,6 +1,41 @@
 package com.devdooooo.hunt
 
-internal const val SOUL_REST_MS = 500L
+internal const val SOUL_REST_MS = 800L
+
+internal class SoulPass(
+    private val startAt: Long,
+    delayMs: Long,
+    private val log: (String) -> Unit = {}
+) {
+    private val until = startAt + minOf(delayMs + 1000L, 3000L)
+    private var healAt: Long? = null
+    private var high = 0
+    private var bottom = 101
+    private var fell = false
+    var ended = false
+        private set
+
+    fun heal(t: Long) {
+        if (!ended && healAt == null && t >= startAt && t < until) healAt = t
+    }
+
+    fun active(t: Long, hp: Int, limit: Int): Boolean {
+        if (ended || t < startAt) return false
+        high = maxOf(high, hp)
+        bottom = minOf(bottom, hp)
+        if (high - hp >= 5) fell = true
+        val heal = healAt
+        val reason = when {
+            t >= until -> "시간"
+            fell && heal != null && t >= heal && hp >= bottom + 2 && hp > limit -> "회복"
+            else -> return true
+        }
+        ended = true
+        val elapsed = if (heal == null) "힐 전" else "힐 뒤 ${t - heal}ms"
+        log("소울 뒤 ${t - startAt}ms · $elapsed · HP $high% → $bottom% → $hp% · $reason")
+        return false
+    }
+}
 
 /**
  * 사냥 중 위험하면 텔레포트할지 정함 (두 앱 공통, Doo 12/24).
@@ -28,6 +63,7 @@ class DangerTele(
     private var fallAt = 0L
     private var dropRestUntil = Long.MIN_VALUE
 
+    internal var soulPass: SoulPass? = null
     var since = 0L
         private set
 
@@ -141,7 +177,15 @@ class DangerTele(
             fallHits++
         } else fallHits = 0
 
-        if (below) {
+        // 재발동은 원래 기준으로 판단하고, 첫 텔의 연속 판독만 완화한다.
+        val pass = soulPass
+        val active = pass?.active(t, hp, hpPct) == true
+        val limit = if (active) hpPct - 10 else hpPct
+        val lowHp = hpPct > 0 && hp <= limit
+        // 세트 중이나 만료 경계를 건너뛴 판독도 두 번 확인한다.
+        val gapTrigger = afterGap && pass == null
+        if (pass?.ended == true) soulPass = null
+        if (lowHp) {
             if (low == 0) lowAt = t
             low++
         } else low = 0
@@ -159,9 +203,9 @@ class DangerTele(
                 since = dropAt
                 "1초 안에 HP $top% → $hp%"
             }
-            below && firedHp < 0 && (afterGap || (low >= 2 && t - lowAt >= minMs)) -> {
-                since = if (afterGap) t else lowAt
-                "HP $hp% (기준 $hpPct%)"
+            lowHp && firedHp < 0 && (gapTrigger || (low >= 2 && t - lowAt >= minMs)) -> {
+                since = if (gapTrigger) t else lowAt
+                "HP $hp% (기준 $limit%)"
             }
             falling && fallHits >= 2 && t - fallAt >= minMs && elapsed >= AGAIN_MS -> {
                 since = fallAt
@@ -214,6 +258,10 @@ class HuntGuard(
     private val minMs: Long = 0,
     private val canTele: (Reading) -> Boolean
 ) {
+    internal fun setSoulPass(pass: SoulPass?) {
+        tele.soulPass = pass
+    }
+
     private var last: Reading? = null
     private var low = 0
     private var lowAt = 0L

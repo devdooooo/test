@@ -4,7 +4,7 @@ package com.devdooooo.hunt
  * 사냥 중 소울 세트 (Doo 12/24): 소울 1번 → [delayMs] 뒤 힐 [shots]번 ([GAP_MS] 간격). 익힐은 1번, 일반 힐은 2번. 힐 옵션과 별개.
  * 기다리는 동안 사냥 감시(귀환·텔레포트)는 계속 돌고, HP가 [urgentHp]% 이하로 떨어지면 첫 힐은 기다리지 않고 바로
  */
-class SoulHeal(private val delayMs: Long, private val urgentHp: Int, private val shots: Int = 1) {
+class SoulHeal(val delayMs: Long, private val urgentHp: Int, private val shots: Int = 1) {
     private var due = 0L
     private var left = 0
     /** 세트의 힐이 아직 남아 있음 */

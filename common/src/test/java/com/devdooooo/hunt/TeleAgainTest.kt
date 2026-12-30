@@ -108,9 +108,9 @@ class TeleAgainTest {
         d.restDropUntil(1200L + SOUL_REST_MS)
         assertNull(d.sample(1300L, 70))
         assertNull(d.sample(1500L, 68))
-        assertNull(d.sample(1699L, 68))
-        assertNull(d.sample(1700L, 68))
-        assertNull(d.sample(1900L, 68))
+        assertNull(d.sample(1999L, 68))
+        assertNull(d.sample(2000L, 68))
+        assertNull(d.sample(2050L, 68))
         assertNull(d.sample(2100L, 65))
         assertEquals(
             "HP 65% (기준 75%) · 텔레포트 뒤에도 68% → 65%",

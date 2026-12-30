@@ -101,7 +101,9 @@ class ComboRun(
     private var restUntil = Long.MIN_VALUE
     private var afterTele = false
     private var candidate = Act.NONE
-    private var setHeal = false
+    internal val soulDelayMs get() = set.delayMs
+    internal var setHeal = false
+        private set
     private var startPair = false
     private var earned = 0.0
     private var blockedAt: Long? = null

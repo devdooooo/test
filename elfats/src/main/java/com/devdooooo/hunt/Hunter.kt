@@ -897,12 +897,13 @@ class Hunter(svc: TapService) : HunterBase(svc) {
      * 행동 실행: 퀵슬롯에 넣은 행동이면 [탭 → 단축키 → F1 탭], 아니면 단축키만. 키가 '안 씀'이면 false.
      * [stay] = F1 탭으로 되돌리지 않음 (부른 쪽에서 [tabReset])
      */
-    internal suspend fun press(s: Spot, after: Long = 700, stay: Boolean = false): Boolean {
+    internal suspend fun press(s: Spot, after: Long = 700, stay: Boolean = false, soulDelayMs: Long? = null): Boolean {
         val k = p.key(s)
         if (k == Key.NONE) return false
         if (s in Spot.SLOT_TAB && (k.slot != null || k == Key.POS)) openTab(p.tab(s))
-        if (s == Spot.SOUL) noteSoulTap()
+        if (s == Spot.SOUL) noteSoulTap(soulDelayMs)
         if (!tapKey(s)) {
+            if (s == Spot.SOUL) cancelSoulPass()
             if (!stay) tabReset()
             return false
         }
@@ -2510,7 +2511,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     when (act) {
                         ComboRun.Act.SOUL -> {
                             val soulAt = realNow()
-                            if (press(Spot.SOUL, 300)) {
+                            if (press(Spot.SOUL, 300, soulDelayMs = activeCombo.soulDelayMs)) {
                                 activeCombo.did(act, now())
                                 debugSoulPressed(r.mp, soulAt)
                             } else if (!comboPressFailed) {
@@ -2521,7 +2522,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                         }
                         ComboRun.Act.HEAL -> {
                             val spot = if (activeCombo.cfg.gheal) Spot.GHEAL else Spot.HEAL
-                            selfCast(spot, 250)
+                            selfCast(spot, 250, soulSet = activeCombo.setHeal)
                             activeCombo.did(act, now())
                             continue
                         }
@@ -2535,14 +2536,14 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     else -> pr.soulSec
                 }
                 if (soulHeal.take(now(), r.hp)) {
-                    selfCast(if (useGheal) Spot.GHEAL else Spot.HEAL, 250)
+                    selfCast(if (useGheal) Spot.GHEAL else Spot.HEAL, 250, soulSet = true)
                     lastSetHeal = now()
                     continue
                 } else if (soulHeal.waiting) {
                     // 남은 힐을 기다리면서 ATS도 확인해요.
                 } else if (!pr.comboOn && soulOn() && r.hp >= pr.soulMinHp && now() - lastSoul >= comboSec.coerceIn(5, 600) * 1000L) {
                     val soulAt = realNow()
-                    press(Spot.SOUL, 300)
+                    press(Spot.SOUL, 300, soulDelayMs = if (setHeal) soulHeal.delayMs else null)
                     debugSoulPressed(r.mp, soulAt)
                     if (setHeal) soulHeal.souled(now() - 300)
                     val how = if (useGheal) "${pr.soulGhealSec}초 뒤 익힐" else if (setHeal) "${pr.soulHealSec}초 뒤 힐 2번" else "힐 없음"
@@ -2830,10 +2831,11 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     /**
      * 자기에게 마법 한 번(힐·익힐·리무브): 퀵슬롯 탭 → 더블 터치 → F1 탭. 한 번만 누르면 대상을 고르는 상태라 자기에게 안 들어감 (Doo 12/25)
      */
-    internal suspend fun selfCast(s: Spot, after: Long = 500) {
+    internal suspend fun selfCast(s: Spot, after: Long = 500, soulSet: Boolean = false) {
         val k = p.key(s)
         if (k == Key.NONE) return
         if (s in Spot.SLOT_TAB && (k.slot != null || k == Key.POS)) openTab(p.tab(s))
+        if (soulSet) noteSoulHeal()
         if (k == Key.POS) svc.doubleTapSpot(s) else keyButton(k, s.label).let { DLog.i("  [${s.short}] 퍼플 ${k.label} 더블 터치"); svc.doubleTap(it.x, it.y) }
         pause(250)   // 두 번째 터치가 끝날 때까지 (0.19초)
         if (tabDirty) tabReset()
