@@ -271,6 +271,110 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     }
     private suspend fun openTab() { if (tapTab()) pause(TAB_GAP) }
 
+    override val slotSettings: String get() = "[퍼플 버튼]"
+
+    override suspend fun openSlots(tab: Int): Boolean {
+        openTab()
+        pause(300)
+        return true
+    }
+
+    override suspend fun closeSlots() {}
+
+    private var slotsChecked = false
+
+    /** 안전한 곳에서 시작마다 한 번만 확인해요. 칸을 직접 정하지 않은 키(위치 지정)는 그림을 보지 않아요. */
+    private suspend fun checkSlots() {
+        if (slotsChecked) return
+        val pr = p
+        val tab = pr.slotTab
+        val targets = buildList<Pair<String, Int>> {
+            if (pr.tpOn && !pr.tpMagic) pr.key(Spot.TELE).slot?.let { add(Goods.TP.label to it) }
+            if (pr.retOn) {
+                val goods = if (pr.retClan) Goods.CRET else Goods.RET
+                (pr.key(Spot.BER).slot ?: pr.key(Spot.RETURN).slot)?.let { add(goods.label to it) }
+            }
+            if (pr.autoBuy && !pr.pcRoom) {
+                pr.key(Spot.TELEPORT).slot?.let { add("축순" to it) }
+            }
+        }
+        if (targets.isEmpty()) {
+            slotsChecked = true
+            return
+        }
+        val looks = targets.associateWith { ArrayList<SlotLook>() }
+        var previous: Board? = null
+        try {
+            openSlots(tab)
+            for (attempt in 1..3) {
+                if (attempt == 2) clearCursor("F$tab 탭 칸 그림")
+                CaptureService.wantAt = realNow()
+                pause(if (attempt == 1) 120L else 600L)
+                val raw = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    Vision.board(svc)
+                }
+                if (raw == null || raw.tab != tab) {
+                    previous = null
+                    DLog.i("  F$tab 탭 시작 전 확인 · $attempt/3 · ${raw?.let { "다른 탭 F${it.tab}" } ?: "화면 없음"}")
+                    continue
+                }
+                val board = raw.after(previous)
+                previous = board
+                for (target in targets) {
+                    val (label, slot) = target
+                    val num = readSlotOnce(slot)
+                    looks.getValue(target) += SlotLook(board[slot], num)
+                    DLog.i("  $label F$tab 탭 F$slot · ${board[slot]} · 개수 $num")
+                }
+                if (targets.all { target ->
+                        judge(Want.of(target.first)!!, looks.getValue(target)) == SlotState.OK
+                    }) break
+            }
+        } finally {
+            closeSlots()
+        }
+
+        val errors = ArrayList<String>()
+        val notices = ArrayList<String>()
+        for (target in targets) {
+            val (label, slot) = target
+            val place = "F$tab 탭 F$slot"
+            val history = looks.getValue(target)
+            if (history.isEmpty()) {
+                DLog.i("  $label $place UNSURE · 확인한 화면 없음")
+                continue
+            }
+            val want = Want.of(label) ?: continue
+            val state = judge(want, history)
+            val counted = history.any { (it.num.exact ?: 0) > 0 }
+            DLog.i("  $label $place $state · 읽은 값 ${history.joinToString(", ") { it.num.toString() }}")
+            if (counted) stockFound(label)
+            when (state) {
+                SlotState.OK -> stockFound(label)
+                SlotState.EMPTY -> {
+                    unclearStocks -= label
+                    stopIfBoughtEmpty(label)
+                }
+                SlotState.WRONG -> {
+                    val other = wrongIcon(want, history)?.label
+                    val what = other?.let { "다른 아이템('$it')" } ?: "다른 아이템"
+                    errors += "${place}에 $label 대신 ${what}이 있어요. ${slotSettings}에서 칸을 확인해 주세요"
+                }
+                SlotState.UNSURE -> if (!counted) {
+                    unclearStocks += label
+                    notices += "$place 칸이 $label 맞는지 확인해 주세요"
+                }
+            }
+        }
+        if (errors.isNotEmpty()) throw Stop(errors.joinToString("\n"), fatal = true)
+        slotsChecked = true
+        if (notices.isNotEmpty()) {
+            val message = notices.joinToString("\n")
+            noteFail(message, listOfNotNull(Vision.cropSlots()))
+            Notice.show(svc, message, long = true)
+        }
+    }
+
     /** 귀환 중 다시 귀환을 부르지 않도록 pause를 쓰지 않음 */
     private suspend fun homeTap(s: Spot): Boolean {
         val k = p.key(s)
@@ -357,6 +461,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         turn = 0
         manaSet = false; recovering = false; mediOn = false
         warned.clear(); emptyAfterBuy.clear()
+        slotsChecked = false
+        unclearStocks.clear()
+        p.restoreEmptyBought()
         death.reset(); lostSince = 0L; hpSeen = false; deaths = 0
         errSince = 0L
         normalStay.reset()
@@ -650,6 +757,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val here = read()
         DLog.i("  시작 판독: ${here.text()}")
         if (here.zone != Zone.COMBAT && !(here.zone == Zone.UNKNOWN && here.ats)) checkLevel()
+        if (here.zone == Zone.SAFE) checkSlots()
         var phase = when (here.zone) {
             // 말하는 섬 오라클 앞도 'Combat zone' (12/22 녹화) → 오라클이 보이고 ATS가 꺼져 있으면 사냥터가 아니라 마을
             Zone.COMBAT -> if (!here.ats && find("ORA_NPC") != null) { DLog.i("  전투존이지만 오라클 앞(마을)"); goBack(fromTown = true); Phase.REST }
@@ -1043,11 +1151,13 @@ class Hunter(svc: TapService) : HunterBase(svc) {
 
     /** 그 칸의 개수를 읽어 살 개수를 정함 ([less]개 미만이면 [keep]개까지). 못 읽었거나 충분하면 0 */
     private fun buyNeed(name: String, slot: Int, have: SlotNum.Range, less: Int, keep: Int): Int {
-        if (!have.empty) emptyAfterBuy -= name
+        stockRead(name, have)
+        if (have.empty) stopIfBoughtEmpty(name)
+        if (skipUnclearStock(name, have)) return 0
         val n = buyCount(have, less - 1, keep)
+        DLog.i("  $name F${p.slotTab} 탭 F$slot · 개수 $have · 구매 ${n ?: "불명"}")
         return when {
             n == null -> { noteUnread(name, have); 0 }
-            n > 0 && have.empty && name in emptyAfterBuy -> { warnOnce("empty$name", "$name 구매 뒤에도 F$slot 칸이 비어 있었어요 → 구매 안 함. 퀵슬롯 F$slot 칸을 확인해 주세요", listOfNotNull(Vision.cropSlots())); 0 }
             n == 0 -> { DLog.i("  $name ${have}장 (${less}장 미만이면 구매) → 안 삼"); 0 }
             else -> n
         }
@@ -1093,6 +1203,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
 
     private suspend fun supply() {
         nearBius = false
+        checkSlots()
         val pr = p
         // 사냥터를 PC방으로 가면 축순은 안 씀
         val scrollSlot = pr.key(Spot.TELEPORT).slot.takeIf { pr.autoBuy && !pr.pcRoom }
@@ -1107,8 +1218,11 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         // 순간이동 (F11): 마법이면 확인도 구매도 안 함
         if (tpOn) {
             val tp = counts.getValue("순간이동")
-            if (tp.empty && Goods.TP.label in emptyAfterBuy) stillEmpty(Goods.TP.label, true)
-            if (!tp.known) {
+            stockRead(Goods.TP.label, tp)
+            if (tp.empty) stopIfBoughtEmpty(Goods.TP.label)
+            if (skipUnclearStock(Goods.TP.label, tp)) {
+                DLog.i("  순간이동 주문서 F${pr.slotTab} 탭 F$tpSlot · 이번 구매 건너뜀")
+            } else if (!tp.known) {
                 // 아이콘은 있는데 숫자가 없음 → 0장이 아니라 못 읽었거나 마법 → 사지 않음 (Doo 12/23)
                 warnOnce("tpNoNum", "F${tpSlot} 칸에 순간이동 주문서 숫자가 안 보여서 안 샀어요. 순간이동 마법이라면 설정에서 '순간이동 마법'으로 바꿔 주세요", listOfNotNull(Vision.cropSlots()))
             } else {
@@ -1153,7 +1267,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val slot = pr.key(Spot.BER).slot ?: pr.key(Spot.RETURN).slot ?: return false
         if (!pr.retOn || pr.retMin <= 0 || pr.key(Spot.TALK_SCROLL) == Key.NONE) return false
         if (read().hp <= pr.hpReturn) return false
-        repeat(2) { if (!readSlotAgain(slot, "귀환").empty) return false }
+        val returnGoods = if (pr.retClan) Goods.CRET else Goods.RET
+        repeat(2) {
+            val count = readSlotAgain(slot, "귀환")
+            stockRead(returnGoods.label, count)
+            if (!count.empty) return false
+        }
         DLog.i("  사냥터에서 시작 · 귀환 주문서 0개 → 오렌에서 구매")
         if (!goingHome { openBius("귀환 주문서 구매") }) {
             closeWindows()
@@ -1163,7 +1282,20 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         nearBius = true
         try {
             val goods = if (pr.retClan) Goods.CRET else Goods.RET
-            goingHome { buyAllAtBius(listOf(BiusItem(pr.retKeep, goods, 0, pr.retKeep.coerceAtMost(BIUS_MAX), pr.slotTab, slot))) }
+            if (goods.label in pr.emptyBoughtLabels() || !slotsChecked) {
+                closeWindows()
+                goingHome { checkSlots() }
+                val current = readSlotAgain(slot, "귀환")
+                stockRead(goods.label, current)
+                if (current.empty) stopIfBoughtEmpty(goods.label)
+                if (current.empty && !skipUnclearStock(goods.label, current)) {
+                    goingHome { buyAllAtBius(listOf(BiusItem(pr.retKeep, goods, 0, pr.retKeep.coerceAtMost(BIUS_MAX), pr.slotTab, slot))) }
+                } else {
+                    DLog.i("  ${goods.label} F${pr.slotTab} 탭 F$slot · 오렌 재확인 $current → 구매 건너뜀")
+                }
+            } else {
+                goingHome { buyAllAtBius(listOf(BiusItem(pr.retKeep, goods, 0, pr.retKeep.coerceAtMost(BIUS_MAX), pr.slotTab, slot))) }
+            }
         } finally { nearBius = false }
         closeWindows()
         goBack(fromTown = true)
@@ -1225,6 +1357,11 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     closeWindows()
                     // 축순 칸에 남아 있거나 못 읽으면 사지 않음 (칸을 모르는 키면 예전처럼 없는 것으로 봄)
                     val have = p.key(Spot.TELEPORT).slot?.let { readSlotAgain(it, "축순") }
+                    if (have != null) {
+                        stockRead("축순", have)
+                        if (have.empty) stopIfBoughtEmpty("축순")
+                        if (skipUnclearStock("축순", have)) return@repeat
+                    }
                     if (have == null || have.empty) {
                         DLog.i("  축순 기억 목록이 2번 안 열림 → 축순이 없음 → 구매")
                         buyScrollsOrStop(have?.let { 0 }, p.buyCount, must = true)
@@ -1367,7 +1504,11 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     /** 축순 [need]개 사기. 3번 해도 안 되면: 축순이 없을 때([must])만 말하는 섬 여관으로 가서 멈추고, 남아 있으면 그대로 계속 */
     private suspend fun buyScrollsOrStop(have: Int?, need: Int, must: Boolean) {
         val slot = p.key(Spot.TELEPORT).slot
-        val ok = buyUntilKept("축순", have, need.coerceIn(1, 9999), p.buyCount, slot?.let { k -> { readSlotAgain(k, "축순") } }) { n, t -> buyScrolls(n, t) }
+        val readCount: (suspend () -> SlotNum.Range)? = slot?.let { k ->
+            suspend { readSlotAgain(k, "축순") }
+        }
+        val ok = buyUntilKept("축순", have, need.coerceIn(1, 9999), p.buyCount,
+            readCount, slot?.let { p.slotTab to it }) { n, t -> buyScrolls(n, t) }
         if (ok || !must) { closeWindows(); return }
         setStatus("축순 구매 실패 → 말하는 섬 여관으로 이동")
         val from = placeNow()

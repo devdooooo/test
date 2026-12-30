@@ -26,6 +26,32 @@ class EmptySlotTest {
     }
 
     @Test
+    fun oldRecordIsIgnoredAndPreserved() {
+        val cfg = ctx.getSharedPreferences("cfg", Context.MODE_PRIVATE)
+        val old = setOf("순간이동 주문서@F1 탭 F11")
+        cfg.edit().putStringSet("emptyBought", old).commit()
+        val p = Prefs(ctx)
+        p.setStTab(Stock.TP, 1)
+        p.setStSlot(Stock.TP, 11)
+        assertTrue(p.restoreEmptyBought().isEmpty())
+        assertTrue(p.emptyBought.isEmpty())
+        p.setEmptyBought("순간이동 주문서", true)
+        assertEquals(old, cfg.getStringSet("emptyBought", emptySet()))
+        assertEquals(old, cfg.getStringSet("boughtEmpty", emptySet()))
+    }
+
+    @Test
+    fun purchaseLabelsPointToStockSlots() {
+        val p = Prefs(ctx)
+        assertEquals(p.stPlace(Stock.ARROW), p.boughtPlace("화살"))
+        assertEquals(p.stPlace(Stock.RED), p.boughtPlace("체력 회복제"))
+        assertEquals(p.stPlace(Stock.TP), p.boughtPlace("순간이동 주문서"))
+        assertEquals(p.stPlace(Stock.RET), p.boughtPlace("귀환 주문서"))
+        assertEquals(p.stPlace(Stock.RET), p.boughtPlace("혈맹 귀환 주문서"))
+        assertEquals(p.stPlace(Stock.TELE), p.boughtPlace("축순"))
+    }
+
+    @Test
     fun emptyBoughtSurvivesNewPrefs() {
         val p = Prefs(ctx)
         val label = Stock.TP.label

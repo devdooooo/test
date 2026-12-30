@@ -16,7 +16,7 @@ import org.robolectric.annotation.Config
 class ProfileTest {
     private val ctx: Context get() = RuntimeEnvironment.getApplication()
     private val cfg get() = ctx.getSharedPreferences("cfg", 0)
-    private val secret = setOf("admin", "ettinTele", "liveLog", "liveDay", "liveLast", "running", "lastStop", "lastLevel", "lastUsedAt", "qtyMode4", "emptyBought", "overlayX", "fbOn", "setupStep", "debugLog", "key")
+    private val secret = setOf("admin", "ettinTele", "liveLog", "liveDay", "liveLast", "running", "lastStop", "lastLevel", "lastUsedAt", "qtyMode4", "emptyBought", "boughtEmpty", "overlayX", "fbOn", "setupStep", "debugLog", "key")
 
     // 앞 시험이 남긴 '사냥 중' 서비스가 있으면 불러오기가 막힘 (막히는 것이 맞음) → 잠시 치움
     private var left: TapService? = null
@@ -44,6 +44,7 @@ class ProfileTest {
         p.setPos(s, 0.123f, 0.456f); p.setKey(s, Key.F9); p.saveKeyPos(mapOf(Key.F5 to (0.9f to 0.77f))); p.keyScale = 1.25f; p.vibrate = false
         changeAll(p)
         // 상태 값은 올라가지 않음
+        cfg.edit().putStringSet("boughtEmpty", setOf("축순@F1 탭 F6")).commit()
         cfg.edit().putBoolean("admin", true).putBoolean("ettinTele", true).putBoolean("liveLog", true).putBoolean("running", true)
             .putString("lastStop", "비밀").putInt("lastLevel", 49).putInt("overlayX", 7).putInt("setupStep", 3).commit()
         val sh = wire(Profile.shared(p)); val bt = wire(Profile.buttons(ctx))

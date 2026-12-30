@@ -8,11 +8,6 @@ internal fun canRestockTeleport(
     buyOn: Boolean
 ): Boolean = inAts && teleOn && !tpMagic && townOn && buyOn
 
-enum class SlotState { OK, EMPTY, UNSURE, WRONG }
-
-/** 한 번 본 그림과 그때 읽은 개수예요. */
-class SlotLook(val seen: Seen, val num: SlotNum)
-
 val slotCheckItems = listOf(KeyItem.ARROW, KeyItem.RED, KeyItem.TP, KeyItem.TELE, KeyItem.RET)
 
 /** 쓰는 물건만 시작 전에 확인해요. */
@@ -30,32 +25,8 @@ fun slotNeeded(
     else -> true
 }
 
-/** 같은 다른 그림을 두 번 이상 알아봤는지 확인해요. */
-private fun wrongIcon(want: Want, looks: List<SlotLook>): Icon? {
-    val found = HashSet<Icon>()
-    for (look in looks.asReversed()) {
-        val s = look.seen
-        val icon = s.icon ?: continue
-        if (!s.empty && want.check(s) == Fit.WRONG && !found.add(icon)) return icon
-    }
-    return null
-}
-
-fun judgeSlot(item: KeyItem, looks: List<SlotLook>): SlotState {
-    val last = looks.lastOrNull()?.seen ?: return SlotState.UNSURE
-    val want = Want.of(item)
-    if (looks.asReversed().any { want.check(it.seen) == Fit.OK }) return SlotState.OK
-    if (last.surelyEmpty && looks.all { it.seen.empty }) return SlotState.EMPTY
-    if (wrongIcon(want, looks) != null) return SlotState.WRONG
-
-    // 숫자도 없고 그림도 계속 다를 때만 잘못된 칸으로 봐요.
-    if (looks.size >= 3 && looks.all {
-            !it.seen.empty && !it.num.known &&
-                it.seen.best(want.fits) <= 0.60f &&
-                it.seen.top?.key !in want.near
-        }) return SlotState.WRONG
-    return SlotState.UNSURE
-}
+fun judgeSlot(item: KeyItem, looks: List<SlotLook>): SlotState =
+    judge(Want.of(item), looks)
 
 fun SlotState.shouldNotify(counted: Boolean): Boolean =
     this != SlotState.OK && !(this == SlotState.UNSURE && counted)

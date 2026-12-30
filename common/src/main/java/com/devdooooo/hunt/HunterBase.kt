@@ -1959,6 +1959,7 @@ abstract class HunterBase(protected val svc: TapService) {
         var price: Int? = null
         /** Buy 를 눌렀음 → 다시 사지 않고, 퀵슬롯 개수로 확인함 */
         var pressed = false
+        var confirmed = false
     }
 
     protected fun checkBiusArrivalFailure(items: List<BiusItem>) {
@@ -2159,24 +2160,175 @@ abstract class HunterBase(protected val svc: TapService) {
     }
 
     // ---------- 산 뒤 확인 ----------
-    /** 사고 나서도 칸이 비어 있던 물건 → 사냥할 때마다 또 사지 않게 (칸에 다른 물건이 있거나 비어 있음) */
     protected open val emptyAfterBuy: MutableSet<String> = HashSet()
+    protected open val slotSettings: String get() = "[키설정]"
+
+    private val stockPrefs by lazy { Prefs(svc) }
+
+    /** 이번 시작에서 그림도 개수도 확인하지 못한 칸 */
+    protected val unclearStocks = HashSet<String>()
+
+    protected open suspend fun openSlots(tab: Int): Boolean = false
+    protected open suspend fun closeSlots() {}
+
+    protected class BoughtAsk(
+        val label: String,
+        val tab: Int,
+        val slot: Int,
+        val have: Int?,
+        val paid: Boolean
+    ) {
+        val place get() = "F$tab 탭 F$slot"
+        var state = SlotState.UNSURE
+        var count: Int? = null
+    }
+
+    protected fun stockFound(label: String) {
+        emptyAfterBuy -= label
+        unclearStocks -= label
+        stockPrefs.setEmptyBought(label, false)
+        if (label == "귀환 주문서" || label == "혈맹 귀환 주문서") {
+            val other = if (label == "귀환 주문서") "혈맹 귀환 주문서" else "귀환 주문서"
+            stockPrefs.setEmptyBought(other, false)
+            emptyAfterBuy -= other
+            unclearStocks -= other
+        }
+    }
+
+    protected fun stockRead(label: String, r: SlotNum.Range) {
+        if (r.known && r.lo > 0 && Want.of(label) != null) stockFound(label)
+    }
+
+    protected fun stopIfBoughtEmpty(label: String) {
+        if (label !in stockPrefs.emptyBoughtLabels()) return
+        val place = stockPrefs.boughtPlace(label) ?: return
+        DLog.i("  $label $place EMPTY · 지난 구매 뒤에도 빈 칸")
+        throw Stop(missingBoughtText(label, place, slotSettings), fatal = true)
+    }
+
+    /** 그림이 애매하고 개수도 못 읽었으면 이번 구매를 건너뛰어요. */
+    protected fun skipUnclearStock(label: String, r: SlotNum.Range): Boolean {
+        if (label !in unclearStocks) return false
+        if (r.known && r.lo > 0) {
+            stockFound(label)
+            return false
+        }
+        // 개수로는 빈 칸이면 이번 한 번만 건너뜀 (계속 안 사면 귀환 주문서 없이 사냥하게 됨)
+        if (r.known) unclearStocks -= label
+        DLog.i("  $label ${stockPrefs.boughtPlace(label)} UNSURE · 개수 $r → 이번엔 구매 안 함")
+        return true
+    }
+
+    /** 탭이 맞는 장에서만 그림과 개수를 함께 읽어요. */
+    protected suspend fun verifyBought(asks: List<BoughtAsk>) {
+        val targets = asks.filter { Want.of(it.label) != null && it.slot in 5..12 }
+        if (targets.isEmpty()) return
+        val failures = ArrayList<String>()
+        for ((tab, group) in targets.groupBy { it.tab }) {
+            val looks = group.associateWith { ArrayList<SlotLook>() }
+            var previous: Board? = null
+            var attempts = 0
+            try {
+                if (openSlots(tab)) {
+                    for (attempt in 1..BOUGHT_LOOKS) {
+                        attempts = attempt
+                        if (attempt == 2) clearCursor("F$tab 탭 구매 뒤 칸")
+                        CaptureService.wantAt = realNow()
+                        if (attempt > 1) pause(if (attempt == 2) 300L else 700L)
+                        val raw = withContext(Dispatchers.Default) { Vision.board(svc) }
+                        if (raw == null || raw.tab != tab) {
+                            DLog.i("  F$tab 탭 구매 뒤 $attempt/$BOUGHT_LOOKS · ${raw?.let { "다른 탭 F${it.tab}" } ?: "화면 없음"}")
+                            previous = null
+                            continue
+                        }
+                        val board = raw.after(previous)
+                        previous = board
+                        for (ask in group) {
+                            if (ask.state == SlotState.OK) continue
+                            val want = Want.of(ask.label) ?: continue
+                            val num = readSlotOnce(ask.slot)
+                            val history = looks.getValue(ask)
+                            history += SlotLook(board[ask.slot], num)
+                            ask.count = increasedStock(want, ask.have, history)
+                            ask.state = judgeBought(want, ask.have, history, attempt)
+                            DLog.i("  ${ask.label} ${ask.place} ${ask.state} · $attempt/$BOUGHT_LOOKS · ${board[ask.slot]} · ${ask.have ?: "?"} → $num")
+                            if (ask.state == SlotState.OK) stockFound(ask.label)
+                        }
+                        if (group.all { it.state == SlotState.OK }) break
+                    }
+                }
+            } finally {
+                closeSlots()
+            }
+
+            for (ask in group) {
+                val want = Want.of(ask.label) ?: continue
+                val history = looks.getValue(ask)
+                ask.state = judgeBought(want, ask.have, history, attempts)
+                DLog.i("  ${ask.label} ${ask.place} 구매 뒤 ${ask.state} · 읽은 값 ${history.joinToString(", ") { it.num.toString() }.ifEmpty { "없음" }}")
+                when (ask.state) {
+                    SlotState.OK -> stockFound(ask.label)
+                    SlotState.UNSURE -> Unit
+                    SlotState.EMPTY, SlotState.WRONG -> {
+                        if (ask.paid && ask.state == SlotState.EMPTY &&
+                            stockPrefs.boughtPlace(ask.label) == ask.place) {
+                            stockPrefs.setEmptyBought(ask.label, true)
+                        }
+                        val other = wrongIcon(want, history)?.label
+                        failures += boughtSlotText(ask.label, ask.place, slotSettings, ask.paid, ask.state, other)
+                    }
+                }
+            }
+        }
+        if (failures.isNotEmpty()) {
+            closeWindows()
+            throw Stop(failures.joinToString("\n"), fatal = true)
+        }
+    }
+
+    protected suspend fun stopBoughtZero(ask: BoughtAsk): Nothing {
+        closeWindows()
+        throw Stop(
+            boughtSlotText(ask.label, ask.place, slotSettings, ask.paid, SlotState.EMPTY, null),
+            fatal = true
+        )
+    }
 
     protected open fun emptySlotText(label: String) =
         "$label 구매 뒤에도 퀵슬롯 칸이 비어 있어요 → 칸을 확인해 주세요 (추가 구매 안 함)"
 
-    /** 산 뒤 빈 칸 여부를 기억. 앱별로 저장과 해제 조건을 정할 수 있음 */
+    /** 숫자만으로 빈 칸을 저장하지 않아요. */
     protected open fun rememberEmptyAfterBuy(label: String, r: SlotNum.Range) {
         if (r.empty) emptyAfterBuy += label
         else emptyAfterBuy -= label
+        stockRead(label, r)
     }
 
     /** 산 뒤 지금 개수. 못 읽거나 칸이 비어 있으면 null (→ 더 사지 않음) */
-    protected suspend fun countAfterBuy(label: String, have: Int?, read: suspend () -> SlotNum.Range): Int? {
+    protected suspend fun countAfterBuy(label: String, have: Int?, read: suspend () -> SlotNum.Range): Int? =
+        afterBuy(label, readBoughtRange(have, read))
+
+    protected suspend fun readBoughtRange(have: Int?, read: suspend () -> SlotNum.Range): SlotNum.Range {
         pause(slotWait(have))
         var r = read()
         if (notYet(have, r)) { pause(1500); r = read() }
-        return afterBuy(label, r)
+        return r
+    }
+
+    /** 그림도 애매하고 개수가 는 것도 못 봄 → 더 사지 않아요. 개수가 늘었으면 그림이 흐려도 산 것으로 봐요. */
+    protected fun unclearBuy(ask: BoughtAsk, count: Int?) =
+        ask.state == SlotState.UNSURE && (count == null || count <= (ask.have ?: 0))
+
+    /** 늦게 나타난 개수를 우선하고, 애매한 그림은 로그만 남겨요. */
+    protected fun verifiedCount(ask: BoughtAsk, r: SlotNum.Range): Int? {
+        val count = ask.count
+        if (count != null) {
+            stockFound(ask.label)
+            return count
+        }
+        rememberEmptyAfterBuy(ask.label, r)
+        DLog.i("  ${ask.label} ${ask.place} ${ask.state} · 산 뒤 $r")
+        return r.exact
     }
 
     /** [시간 필요] 산 뒤 퀵슬롯 숫자가 바뀌는 시간. 산 전 개수를 알면 [notYet] 로 다시 보므로 짧게 */
@@ -2199,7 +2351,15 @@ abstract class HunterBase(protected val svc: TapService) {
      * 살 때까지 최대 3번: [buy]가 RETRY 면 처음부터 다시. 사고 나면 개수를 다시 읽어 모자란 만큼만 한 번 더.
      * 결과 = 샀는지 (못 읽어서 모르는 것도 산 것으로 봄 → 두 번 사지 않게)
      */
-    protected suspend fun buyUntilKept(label: String, have: Int?, need: Int, keep: Int, read: (suspend () -> SlotNum.Range)?, buy: suspend (Int, QtyTry) -> Bought): Boolean {
+    protected suspend fun buyUntilKept(
+        label: String,
+        have: Int?,
+        need: Int,
+        keep: Int,
+        read: (suspend () -> SlotNum.Range)?,
+        place: Pair<Int, Int>? = null,
+        buy: suspend (Int, QtyTry) -> Bought
+    ): Boolean {
         var tries = QtyTry(); var want = need; var n = 0; var topUp = false
         while (n < BUY_TRIES) {
             n++
@@ -2219,11 +2379,25 @@ abstract class HunterBase(protected val svc: TapService) {
                 mark(Func.BUY, null, "$label · 개수 확인 못 함")
                 return true
             }
-            val cur = countAfterBuy(label, have, read)
-            // 0개에서 샀는데 그대로 빈 칸 → 못 산 것 (부른 쪽이 알리고 멈춤, Doo 12/29)
+            val ask = if (!topUp && place != null && Want.of(label) != null) {
+                BoughtAsk(label, place.first, place.second, have, result == Bought.OK)
+            } else null
+            val cur = if (ask != null) {
+                val r = readBoughtRange(have, read)
+                verifyBought(listOf(ask))
+                verifiedCount(ask, r)
+            } else countAfterBuy(label, have, read)
             if (have == 0 && ((cur == null && label in emptyAfterBuy) || cur == 0)) {
                 mark(Func.BUY, false, "$label · 산 뒤에도 0개")
+                if (ask != null) stopBoughtZero(ask)
+                if (topUp && place != null) {
+                    stopBoughtZero(BoughtAsk(label, place.first, place.second, have, result == Bought.OK))
+                }
                 return false
+            }
+            if (ask != null && unclearBuy(ask, cur)) {
+                mark(Func.BUY, null, "$label · 칸 확인 불명 → 추가 구매 안 함")
+                return true
             }
             if (cur == null) {
                 mark(Func.BUY, null, "$label · 개수 확인 못 함")
@@ -2391,9 +2565,18 @@ abstract class HunterBase(protected val svc: TapService) {
         }
         readAll(check)
         check.filter { i -> notYet(i.have, got.getValue(i)) }.let { l -> if (l.isNotEmpty()) { pause(1500); readAll(l) } }
+        val asks = check.filter { Want.of(it.goods.label) != null }.associateWith {
+            BoughtAsk(it.goods.label, it.tab, it.slot!!, it.have, it.confirmed)
+        }
+        verifyBought(asks.values.toList())
         for (it in check) {
-            val cur = afterBuy(it.goods.label, got.getValue(it))
-            if (it.have == 0 && (got.getValue(it).empty || cur == 0)) stillEmpty(it.goods.label, true)
+            val ask = asks[it]
+            val r = got.getValue(it)
+            val cur = if (ask == null) afterBuy(it.goods.label, r) else verifiedCount(ask, r)
+            if (it.have == 0 && (cur == 0 || (cur == null && r.empty))) {
+                if (ask != null) stopBoughtZero(ask)
+                stillEmpty(it.goods.label, true)
+            }
             val failed = failedItems.any { item -> item === it }
             if (failed && cur != null && it.have != null && cur > it.have) {
                 recordBiusSuccess(it.goods.label)
@@ -2403,6 +2586,10 @@ abstract class HunterBase(protected val svc: TapService) {
                 continue
             }
             if (it.keep == null) continue
+            if (ask != null && unclearBuy(ask, cur)) {
+                if (!failed) mark(Func.BUY, null, "${it.goods.label} · 칸 확인 불명 → 추가 구매 안 함")
+                continue
+            }
             if (failed && (it.have == null || cur <= it.have)) continue
             if (cur >= it.keep) {
                 if (!failed) mark(Func.BUY, true, "${it.goods.label} ${cur}개")
@@ -2501,6 +2688,7 @@ abstract class HunterBase(protected val svc: TapService) {
                     continue
                 }
                 it.pressed = true
+                it.confirmed = result == Bought.OK
                 if (result == Bought.UNSURE) {
                     DLog.shot("bius_noclose")
                     closeBuyList()

@@ -892,6 +892,13 @@ abstract class VisionBase {
     /** 지금 열려 있는 퀵슬롯 탭 (1~3), 모르면 null */
     fun slotTab(ctx: Context): Int? = brightAt(ctx, SlotTab.X, SlotTab.Y, SlotTab.W, SlotTab.H)?.let { SlotTab.read(it) }
 
+    /** 탭과 F5~F12 그림. 화면을 못 읽으면 null */
+    fun board(ctx: Context): Board? {
+        val tab = slotTab(ctx) ?: return null
+        val px = colorAt(ctx, SlotEye.X, SlotEye.Y, SlotEye.W, SlotEye.H) ?: return null
+        return Board(tab, SlotEye.of(ctx).read(SlotEye.Rgb(SlotEye.W, SlotEye.H, px), android.os.SystemClock.uptimeMillis()))
+    }
+
     /** 퀵슬롯 전체 (F5~F12) 원본 화질 */
     fun cropSlots() = crop(1580f, 868f, 1892f, 1020f)
 

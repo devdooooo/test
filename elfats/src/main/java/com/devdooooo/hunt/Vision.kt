@@ -24,13 +24,6 @@ import kotlin.math.abs
 object Vision : VisionBase() {
     override val slotEdge = 4
 
-    /** 지금 열린 퀵슬롯 탭과 F5~F12 에 든 것. 퀵슬롯이 안 보이거나 가려졌으면 null */
-    fun board(ctx: Context): Board? {
-        val tab = slotTab(ctx) ?: return null
-        val px = colorAt(ctx, SlotEye.X, SlotEye.Y, SlotEye.W, SlotEye.H) ?: return null
-        return Board(tab, SlotEye.of(ctx).read(SlotEye.Rgb(SlotEye.W, SlotEye.H, px), android.os.SystemClock.uptimeMillis()))
-    }
-
     init {
         SPECS.apply {
             put("SHOP_NPC", Spec(intArrayOf(800, 150, 1500, 800), 0.75))           // 오렌 텔레포터 옆 잡화상

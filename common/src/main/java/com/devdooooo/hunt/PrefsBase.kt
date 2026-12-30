@@ -18,6 +18,42 @@ abstract class PrefsBase(ctx: Context) {
     protected val app = ctx.applicationContext
     protected val sp = app.getSharedPreferences("cfg", Context.MODE_PRIVATE)
 
+    /** 구매가 확인되고 그림까지 계속 비어 있던 칸만 저장해요. */
+    var emptyBought: Set<String>
+        get() = sp.getStringSet("boughtEmpty", emptySet()).orEmpty().toSet()
+        set(value) {
+            sp.edit().putStringSet("boughtEmpty", value.toSet()).apply()
+        }
+
+    internal open fun boughtPlace(label: String): String? = null
+
+    internal fun emptyBoughtLabels(): Set<String> =
+        emptyBought.mapNotNullTo(HashSet<String>()) { entry ->
+            val label = entry.substringBeforeLast('@', "")
+            val place = boughtPlace(label)
+            if (place != null && entry == "$label@$place") label else null
+        }
+
+    internal fun setEmptyBought(label: String, blocked: Boolean) {
+        val place = boughtPlace(label)
+        if (blocked && place == null) return
+        val old = emptyBought
+        val next = old.filterNotTo(HashSet<String>()) {
+            it.substringBeforeLast('@', "") == label
+        }
+        if (blocked) next += "$label@$place"
+        if (next != old) emptyBought = next
+    }
+
+    internal fun restoreEmptyBought(): Set<String> {
+        val labels = emptyBoughtLabels()
+        val current = labels.mapNotNullTo(HashSet<String>()) { label ->
+            boughtPlace(label)?.let { place -> "$label@$place" }
+        }
+        if (current != emptyBought) emptyBought = current
+        return labels
+    }
+
     /** 기본 위치(폰 2340×1080 기준)를 이 화면 비율에 맞춘 값 (태블릿 등) */
     protected fun defFx(s: Spot): Float { val (w, h, m) = lay(); return (m.x(s.px.toFloat()) / w).coerceIn(0f, 1f) }
 

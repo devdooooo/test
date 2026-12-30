@@ -23,6 +23,8 @@ import kotlin.math.abs
  * 위치 편집의 '이미지 등록'으로 내 화면에서 새로 잘라 저장하면 그걸 먼저 씀 (files/tpl).
  */
 object Vision : VisionBase() {
+    override val slotEdge = 4
+
     @Synchronized
     internal fun atsFrame(ctx: Context): Pair<ByteArray, Layout.M>? {
         if (!init(ctx)) return null

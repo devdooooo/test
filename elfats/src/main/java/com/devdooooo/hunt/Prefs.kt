@@ -154,47 +154,15 @@ internal fun emptyBoughtText(label: String, place: String): String {
 class Prefs(ctx: Context) : PrefsBase(ctx) {
     override fun onByDefault(s: Spot) = s == Spot.BUY_ARROW || s == Spot.SELL_NALPPA || s == Spot.SELL_MAMUL || s == Spot.BUY_RED || s == Spot.BUY_TELE || s == Spot.BUY_TP || s == Spot.BUY_RET
 
-    /** 산 뒤에도 비어 있던 칸. SharedPreferences가 돌려준 집합은 직접 고치지 않음 */
-    var emptyBought: Set<String>
-        get() = sp.getStringSet("emptyBought", emptySet()).orEmpty().toSet()
-        set(value) {
-            sp.edit().putStringSet("emptyBought", value.toSet()).apply()
-        }
-
     /** 구매 기록에 쓰는 이름과 실제로 개수를 읽는 칸을 연결 */
-    internal fun boughtPlace(label: String): String? = when (label) {
+    internal override fun boughtPlace(label: String): String? = when (label) {
         "숫돌" -> placeText(Spot.WHET)
-        "혈맹 귀환 주문서" -> stPlace(Stock.RET)
+        "화살" -> stPlace(Stock.ARROW)
+        "축순" -> stPlace(Stock.TELE)
+        "체력 회복제" -> stPlace(Stock.RED)
+        "순간이동 주문서" -> stPlace(Stock.TP)
+        "귀환 주문서", "혈맹 귀환 주문서" -> stPlace(Stock.RET)
         else -> Stock.values().firstOrNull { it.label == label }?.let { stPlace(it) }
-    }
-
-    /** 현재 칸과 일치하는 재구매 금지만 복원 */
-    internal fun emptyBoughtLabels(): Set<String> =
-        emptyBought.mapNotNullTo(HashSet<String>()) { entry ->
-            val label = entry.substringBeforeLast('@', "")
-            val place = boughtPlace(label)
-            if (place != null && entry == "$label@$place") label else null
-        }
-
-    /** 같은 이름의 이전 칸 기록도 함께 정리 */
-    internal fun setEmptyBought(label: String, blocked: Boolean) {
-        val place = boughtPlace(label) ?: return
-        val old = emptyBought
-        val next = old.filterNotTo(HashSet<String>()) {
-            it.substringBeforeLast('@', "") == label
-        }
-        if (blocked) next += "$label@$place"
-        if (next != old) emptyBought = next
-    }
-
-    /** 칸 설정이 달라진 기록은 시작할 때 정리 */
-    internal fun restoreEmptyBought(): Set<String> {
-        val labels = emptyBoughtLabels()
-        val current = labels.mapNotNullTo(HashSet<String>()) { label ->
-            boughtPlace(label)?.let { place -> "$label@$place" }
-        }
-        if (current != emptyBought) emptyBought = current
-        return labels
     }
     // 이번 [키찾기]에서 못 찾아도 전에 저장한 위치는 지우지 않음 (Alt+G를 한 번 놓쳐 멈추던 문제, Doo 12/23)
     override val forgetMissingKeys get() = false

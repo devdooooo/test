@@ -104,7 +104,7 @@ class SlotEye(sheet: ByteArray, names: List<String>, scroll: ByteArray) {
         val o = score.entries.sortedByDescending { it.value }
         // 빈 칸: 숫자 판독과 같은 기준 + 어떤 그림과도 안 닮음 (재사용 대기로 어두운 마법은 모양이 남음)
         val dark = PixelFont.Gray(EW, EH, FloatArray(EW * EH) { val p = ((y0 + it / EW) * c.w + x0 + it % EW) * 3; max(c.px[p], max(c.px[p + 1], c.px[p + 2])) })
-        val empty = SlotFont.isEmpty(dark) && o.first { it.key != Icon.KEY }.value < 0.6f
+        val empty = SlotFont.isEmpty(dark, 4) && o.first { it.key != Icon.KEY }.value < 0.6f
         val sure = !empty && !twins && o[0].value >= SURE && o[0].value - o[1].value >= GAP
         return Seen(if (sure) o[0].key else null, score, if (empty) now else 0)
     }

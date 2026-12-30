@@ -105,6 +105,16 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
     /** 단축키를 모두 넣어 둔 퀵슬롯 탭 (1~3 = F1~F3). 기능마다 이 탭을 먼저 누름 (Doo 12/23: 잘못 터치해 다른 탭이 열려 있어도 동작하게) */
     var slotTab: Int get() = i("slotTab", 1).coerceIn(1, 3); set(v) = pi("slotTab", v.coerceIn(1, 3))
 
+    internal override fun boughtPlace(label: String): String? {
+        val slot = when (label) {
+            "순간이동 주문서" -> key(Spot.TELE).slot ?: 11
+            "귀환 주문서", "혈맹 귀환 주문서" -> key(Spot.BER).slot ?: key(Spot.RETURN).slot ?: 12
+            "축순" -> key(Spot.TELEPORT).slot ?: return null
+            else -> return null
+        }
+        return "F$slotTab 탭 F$slot"
+    }
+
     // ---- 여관에서 파란물약 먹기 (Doo 12/24): 버프창에서 꺼져 있으면 [potionTab] 탭 → 단축키 → [slotTab] 탭으로 ----
     var potionOn: Boolean get() = b("potionOn", false); set(v) = pb("potionOn", v)
     /** 파란물약을 넣어 둔 퀵슬롯 탭 (1~3 = F1~F3) */
