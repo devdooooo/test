@@ -55,10 +55,13 @@ class ElfLiveItemsTest {
 
         assertTrue(on >= 0)
         assertEquals(on + 1, minutes)
-        assertEquals(listOf("시간마다 귀환", "사냥 시간", "예약 종료", "종료까지"),
-            items.filter { it.group == LiveGroup.HUNT }.map { it.name })
-        assertEquals(LiveGroup.HUNT, items[on].group)
-        assertEquals(LiveGroup.HUNT, items[minutes].group)
+        assertEquals(listOf("시간마다 귀환", "사냥 시간", "귀환 HP", "귀환 화살"),
+            items.liveIndexes(LiveGroup.RETURN).map { items[it].name })
+        assertEquals(listOf("예약 종료", "종료까지", "이 시간이 지나면 멈춤",
+            "최대 사이클", "진동", "알림음"),
+            items.liveIndexes(LiveGroup.FINISH).map { items[it].name })
+        assertEquals(LiveGroup.RETURN, items[on].group)
+        assertEquals(LiveGroup.RETURN, items[minutes].group)
 
         val kind = items[minutes].kind as LiveKind.Num
         assertEquals(1, kind.min)
@@ -229,7 +232,9 @@ class ElfLiveItemsTest {
 
         val items = App.liveItems(p)
         val d = draft(items, p)
-        val buys = items.filter { it.group == LiveGroup.BUY }
+        val buys = items.filter {
+            it.group == LiveGroup.PREPARE && it.timing == "다음 구매"
+        }
         assertEquals(Stock.values().size * 3, buys.size)
 
         for (s in Stock.values()) {
@@ -289,6 +294,118 @@ class ElfLiveItemsTest {
         assertEquals(100, p.stLess(Stock.ARROW))
         assertEquals(501, p.stKeep(Stock.ARROW))
         assertEquals(501, p.buyLess(Stock.ARROW))
+    }
+
+    @Test
+    fun oldItemsAndDisplayOrderRemainAvailable() {
+        val p = prefs()
+        p.tpMagic = false
+        val items = App.liveItems(p)
+        val names = items.map { it.name }
+        val old = listOf(
+            "귀환 HP", "HP 낮으면 텔레포트", "텔레포트 HP",
+            "1초 HP 감소 텔레포트", "공격 알림 텔레포트",
+            "시간마다 귀환", "사냥 시간", "예약 종료", "종료까지",
+            "자동 조합", "조합", "목표", "힐", "힐 HP", "힐 MP", "힐 간격",
+            "소울", "디버프 감지", "무기 손상 확인", "귀환 화살",
+            "화살 멈추면 텔레포트", "던전", "사냥터", "출발 전 회복", "어스 받기"
+        )
+        assertTrue(names.containsAll(old))
+        assertEquals(2, names.count { it == "사냥터" })
+        for (s in Stock.values()) {
+            val name = if (s == Stock.TP) "순간이동" else s.label
+            assertTrue(names.containsAll(listOf("$name 자동 구매", "$name 미만", "$name 까지")))
+        }
+        assertEquals(LiveGroup.values().toSet(), items.map { it.group }.toSet())
+        assertEquals(listOf(
+            "자동 조합", "조합", "목표", "소울", "소울 낮은 MP", "낮은 MP 소울 간격",
+            "소울 높은 MP", "높은 MP 소울 간격", "힐", "힐 HP", "힐 MP", "힐 간격",
+            "HP 낮으면 텔레포트", "텔레포트 HP", "1초 HP 감소 텔레포트",
+            "공격 알림 텔레포트", "화살 멈추면 텔레포트", "디버프 감지", "무기 손상 확인"
+        ), items.liveIndexes(LiveGroup.HUNT).map { items[it].name })
+        assertTrue(names.indexOf("힐") < names.indexOf("소울"))
+    }
+
+    @Test
+    fun comboHidesNumbersWithoutLosingDraft() {
+        val p = prefs()
+        p.comboOn = false
+        p.soulOn = true
+        p.healOn = true
+        p.soulLowMp = 40
+        val items = App.liveItems(p)
+        val d = draft(items, p)
+        fun index(name: String) = items.indexOfFirst { it.name == name }.also {
+            assertTrue(name, it >= 0)
+        }
+        val combo = index("자동 조합")
+        val soul = index("소울")
+        val heal = index("힐")
+        val low = index("소울 낮은 MP")
+        val numbers = listOf("소울 낮은 MP", "낮은 MP 소울 간격",
+            "소울 높은 MP", "높은 MP 소울 간격", "힐 HP", "힐 MP", "힐 간격")
+        assertTrue(d.visible(items, index("조합")))
+        assertFalse(d.visible(items, index("목표")))
+        for (name in numbers) assertTrue(d.visible(items, index(name)))
+        d.put(low, 55)
+        d.put(combo, 1)
+        assertTrue(d.visible(items, index("목표")))
+        assertTrue(d.visible(items, index("조합")))
+        for (name in numbers) assertFalse(d.visible(items, index(name)))
+        for (i in listOf(soul, heal)) {
+            assertTrue(d.visible(items, i))
+            assertEquals("자동 조합이 켜져 있어 쉬는 중", items[i].note(d))
+            assertTrue(d.hint(items, i) == null)
+        }
+        d.put(combo, 0)
+        assertEquals(55, d[low])
+        assertTrue(d.visible(items, low))
+        d.put(soul, 0)
+        assertFalse(d.visible(items, low))
+        assertTrue(d.visible(items, index("힐 HP")))
+        assertEquals(40, p.soulLowMp)
+        assertEquals(2, save(items, d, p))
+        assertEquals(55, p.soulLowMp)
+        assertFalse(p.soulOn)
+    }
+
+    @Test
+    fun newElfValuesSaveInListOrder() {
+        val p = prefs()
+        p.townOn = false
+        p.newYearOn = false
+        p.soulLowMp = 40
+        p.soulHighMp = 80
+        p.soulLowSec = 10
+        p.soulHighSec = 20
+        p.huntMaxMin = 0
+        p.maxTurns = 0
+        val items = App.liveItems(p)
+        val d = draft(items, p)
+        val changes = mapOf(
+            "마을 정리" to 1, "새해 버프" to 1,
+            "소울 낮은 MP" to 45, "소울 높은 MP" to 85,
+            "낮은 MP 소울 간격" to 15, "높은 MP 소울 간격" to 25,
+            "이 시간이 지나면 멈춤" to 60, "최대 사이클" to 3
+        )
+        for ((name, value) in changes) {
+            val i = items.indexOfFirst { it.name == name }
+            assertTrue(name, i >= 0)
+            d.put(i, value)
+        }
+        assertFalse(p.townOn)
+        assertFalse(p.newYearOn)
+        assertEquals(0, p.huntMaxMin)
+        val writes = mutableListOf<Int>()
+        assertEquals(changes.size, d.saveItems(items, { _, _ -> true }) { i, v ->
+            writes.add(i)
+            items[i].set(p, v)
+        })
+        assertEquals(writes.sorted(), writes)
+        val saved = prefs()
+        for ((name, value) in changes) {
+            assertEquals(name, value, items.single { it.name == name }.get(saved))
+        }
     }
 
     @Test

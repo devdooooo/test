@@ -62,18 +62,35 @@ object App : AppSpec {
         addAll(commonLiveItems())
         huntTimeItems()
 
+        val mp = size
         add(liveNum("귀환 MP", 0, 90, unit = "%",
             get = { it.mpReturn }, set = { q, v -> q.mpReturn = v }
-        ).copy(group = LiveGroup.DANGER))
+        ).copy(
+            group = LiveGroup.RETURN,
+            order = 20,
+            brief = { d -> if (d[mp] > 0) "MP ${d[mp]}%" else null }
+        ))
         add(liveNum("MP 안 줄면 텔레포트", 1, 60, unit = "초",
             get = { it.teleIdleSec }, set = { q, v -> q.teleIdleSec = v }
-        ).copy(group = LiveGroup.DANGER))
+        ).copy(group = LiveGroup.HUNT, order = 50, brief = { "텔레포트" }))
         add(liveNum("텔레포트 최대 간격", 0, 600, unit = "초", zeroOff = true,
             get = { it.teleMaxSec }, set = { q, v -> q.teleMaxSec = v }
-        ).copy(group = LiveGroup.DANGER))
+        ).copy(group = LiveGroup.HUNT, order = 60))
+        val undead = size
         add(liveToggle("턴 언데드",
             get = { it.turnUndead }, set = { q, v -> q.turnUndead = v }
-        ).copy(group = LiveGroup.ASSIST))
+        ).copy(group = LiveGroup.HUNT, order = 70, hint = { d ->
+            if (d[undead] == 1) liveKeyHint(p, "턴 언데드", Spot.TURN_UNDEAD) else null
+        }))
+        add(LiveItem(
+            "턴 언데드 간격", true,
+            LiveKind.Num(500, 10000, step = 100, show = { "${msToSec(it)}초" }),
+            { it.tuGapMs }, { q, v -> q.tuGapMs = v },
+            group = LiveGroup.HUNT,
+            order = 70,
+            lead = "간격",
+            visible = { d -> d[undead] == 1 }
+        ))
 
         val modeIndex = size
         add(LiveItem(
@@ -101,15 +118,24 @@ object App : AppSpec {
             visible = { d -> d[modeIndex] == 0 },
             dependsOn = modeIndex
         ))
+        val full = size
         add(liveNum("출발 MP", 50, 100, unit = "%", now = false,
             get = { it.mpFull }, set = { q, v -> q.mpFull = v }
-        ).copy(group = LiveGroup.HEAL, timing = "다음 출발"))
+        ).copy(
+            group = LiveGroup.PREPARE,
+            order = 10,
+            timing = "다음 출발",
+            brief = { d -> "MP ${d[full]}%" }
+        ))
+        val potion = size
         add(liveToggle("파란물약", now = false,
             get = { it.potionOn }, set = { q, v -> q.potionOn = v }
-        ).copy(group = LiveGroup.HEAL, timing = "다음 출발"))
+        ).copy(group = LiveGroup.PREPARE, order = 50, timing = "다음 출발", hint = { d ->
+            if (d[potion] == 1) liveKeyHint(p, "파란물약", Spot.BLUE_POTION) else null
+        }))
         add(liveToggle("날빠 판매", now = false,
             get = { it.sellNalppa }, set = { q, v -> q.sellNalppa = v }
-        ).copy(group = LiveGroup.ETC, timing = "다음 판매"))
+        ).copy(group = LiveGroup.PREPARE, order = 40, timing = "다음 판매"))
 
         addLiveBuy(
             name = "축순",
@@ -142,5 +168,8 @@ object App : AppSpec {
             getKeep = { it.retKeep },
             setKeep = { q, v -> q.retKeep = v }
         )
+
+        addLiveTrouble()
+        addLiveFinish(unit)
     }
 }

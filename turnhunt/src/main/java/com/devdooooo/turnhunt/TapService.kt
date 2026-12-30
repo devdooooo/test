@@ -14,7 +14,7 @@ class TapService : com.devdooooo.hunt.TapService() {
     private val ats = AtsControl(this)
 
     override fun addAppButtons(add: (BarIcon, String, Int, () -> Unit) -> BarButton) {
-        add(BarIcon.KEYS, "턴 설정", 0xFF72EBC3.toInt()) { ats.open() }
+        add(BarIcon.KEYS, "턴스킬 초기화", 0xFF72EBC3.toInt()) { ats.open() }
     }
 
     override fun onBarRemoved() { ats.cancel() }

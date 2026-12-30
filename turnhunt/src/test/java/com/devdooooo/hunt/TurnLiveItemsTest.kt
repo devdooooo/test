@@ -56,9 +56,10 @@ class TurnLiveItemsTest {
 
         assertTrue(on >= 0)
         assertEquals(on + 1, minutes)
-        assertEquals(2, items.count { it.group == LiveGroup.HUNT })
-        assertEquals(LiveGroup.HUNT, items[on].group)
-        assertEquals(LiveGroup.HUNT, items[minutes].group)
+        assertEquals(listOf("시간마다 귀환", "사냥 시간", "귀환 MP", "귀환 HP"),
+            items.liveIndexes(LiveGroup.RETURN).map { items[it].name })
+        assertEquals(LiveGroup.RETURN, items[on].group)
+        assertEquals(LiveGroup.RETURN, items[minutes].group)
 
         val kind = items[minutes].kind as LiveKind.Num
         assertEquals(1, kind.min)
@@ -187,13 +188,80 @@ class TurnLiveItemsTest {
     }
 
     @Test
-    fun turnUndeadIsInFirstGroup() {
+    fun turnUndeadIsInHuntGroup() {
         val item = App.liveItems(prefs()).single { it.name == "턴 언데드" }
-        assertEquals(LiveGroup.ASSIST, LiveGroup.values().first())
-        assertEquals(LiveGroup.ASSIST, item.group)
-        assertEquals("턴사냥 보조", item.group.title)
-        assertEquals("바로", item.group.timing)
+        assertEquals(LiveGroup.HUNT, LiveGroup.values()[2])
+        assertEquals(LiveGroup.HUNT, item.group)
+        assertEquals("사냥 중", item.group.title)
         assertTrue(item.now)
+    }
+
+    @Test
+    fun turnGapShowsSecondsAndSavesMilliseconds() {
+        val p = prefs()
+        p.turnUndead = false
+        p.tuGapMs = 1000
+        p.maxTurns = 0
+        val items = App.liveItems(p)
+        val d = draft(items, p)
+        val on = items.indexOfFirst { it.name == "턴 언데드" }
+        val gap = items.indexOfFirst { it.name == "턴 언데드 간격" }
+        val turns = items.indexOfFirst { it.name == "최대 턴" }
+        assertTrue(on >= 0 && gap >= 0 && turns >= 0)
+        val kind = items[gap].kind as LiveKind.Num
+        assertEquals(500, kind.min)
+        assertEquals(10000, kind.max)
+        assertEquals(100, kind.step)
+        assertFalse(d.visible(items, gap))
+        d.put(on, 1)
+        assertTrue(d.visible(items, gap))
+        d.step(gap, 1)
+        assertEquals(1100, d[gap])
+        assertEquals("${msToSec(1100)}초", kind.display(d[gap]))
+        d.put(on, 0)
+        assertFalse(d.visible(items, gap))
+        d.put(on, 1)
+        assertEquals(1100, d[gap])
+        assertEquals("무제한", (items[turns].kind as LiveKind.Num).display(0))
+        d.put(turns, 4)
+        assertFalse(p.turnUndead)
+        assertEquals(1000, p.tuGapMs)
+        assertEquals(0, p.maxTurns)
+        assertEquals(3, save(items, d, p))
+        assertTrue(p.turnUndead)
+        assertEquals(1100, p.tuGapMs)
+        assertEquals(4, p.maxTurns)
+    }
+
+    @Test
+    fun oldItemsAndSectionOrderRemainAvailable() {
+        val p = prefs()
+        p.tpMagic = false
+        val items = App.liveItems(p)
+        val names = items.map { it.name }
+        assertTrue(names.containsAll(listOf(
+            "귀환 HP", "HP 낮으면 텔레포트", "텔레포트 HP",
+            "1초 HP 감소 텔레포트", "공격 알림 텔레포트",
+            "시간마다 귀환", "사냥 시간", "귀환 MP", "MP 안 줄면 텔레포트",
+            "텔레포트 최대 간격", "턴 언데드", "던전", "사냥터",
+            "출발 MP", "파란물약", "날빠 판매"
+        )))
+        assertEquals(2, names.count { it == "사냥터" })
+        for (name in listOf("축순", "순간이동", "귀환 주문서")) {
+            assertTrue(names.containsAll(listOf("$name 자동 구매", "$name 미만", "$name 까지")))
+        }
+        assertEquals(LiveGroup.values().toSet(), items.map { it.group }.toSet())
+        assertEquals(listOf(
+            "HP 낮으면 텔레포트", "텔레포트 HP", "1초 HP 감소 텔레포트",
+            "공격 알림 텔레포트", "MP 안 줄면 텔레포트", "텔레포트 최대 간격",
+            "턴 언데드", "턴 언데드 간격"
+        ), items.liveIndexes(LiveGroup.HUNT).map { items[it].name })
+        assertEquals(listOf(
+            "사망 후 재개", "사망 후 대기", "비상 귀환 후 재개",
+            "문제 생기면 귀환 후 재개", "다시 접속"
+        ), items.liveIndexes(LiveGroup.TROUBLE).map { items[it].name })
+        assertEquals(listOf("최대 턴", "진동", "알림음"),
+            items.liveIndexes(LiveGroup.FINISH).map { items[it].name })
     }
 
     @Test
@@ -226,7 +294,9 @@ class TurnLiveItemsTest {
         val items = App.liveItems(p)
         val d = draft(items, p)
         val names = listOf("축순", "순간이동", "귀환 주문서")
-        assertEquals(9, items.count { it.group == LiveGroup.BUY })
+        assertEquals(9, items.count {
+            it.group == LiveGroup.PREPARE && it.timing == "다음 구매"
+        })
 
         for (name in names) {
             val on = items.indexOfFirst { it.name == "$name 자동 구매" }

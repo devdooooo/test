@@ -9,7 +9,10 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Looper
 import android.os.SystemClock
+import android.text.TextUtils
 import android.view.Gravity
+import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -82,6 +85,10 @@ class LivePanel(private val svc: TapService) {
     private var saveView: TextView? = null
     private var scroll: ScrollView? = null
     private var scrollY = 0
+    private var expanded: LiveGroup? = LiveGroup.HUNT
+    private var alignHeader = true
+    private val headings = mutableMapOf<LiveGroup, View>()
+    private val sections = mutableMapOf<LiveGroup, () -> Unit>()
     private val redraw = mutableMapOf<Int, () -> Unit>()
     private val conditions = mutableMapOf<Int, () -> Unit>()
     private var repeatTask: Runnable? = null
@@ -187,6 +194,8 @@ class LivePanel(private val svc: TapService) {
         items = emptyList()
         draft = null
         scrollY = 0
+        expanded = LiveGroup.HUNT
+        alignHeader = true
     }
 
     private fun removeWindow() {
@@ -204,6 +213,8 @@ class LivePanel(private val svc: TapService) {
         cancelView = null
         redraw.clear()
         conditions.clear()
+        headings.clear()
+        sections.clear()
         rect = IntArray(4)
     }
 
@@ -261,6 +272,123 @@ class LivePanel(private val svc: TapService) {
     private fun headButton() =
         LinearLayout.LayoutParams(dp(58), dp(30)).apply { leftMargin = dp(4) }
 
+    private fun alignAfterLayout(view: ScrollView, target: View?, position: Int) {
+        val observer = view.viewTreeObserver
+        observer.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (view.viewTreeObserver.isAlive) {
+                    view.viewTreeObserver.removeOnPreDrawListener(this)
+                }
+                if (scroll === view && (target == null || headings[expanded] === target)) {
+                    view.scrollTo(0, target?.top ?: position)
+                }
+                return true
+            }
+        })
+        view.invalidate()
+    }
+
+    private fun addSection(body: LinearLayout, group: LiveGroup, indexes: List<Int>) {
+        val header = row().apply {
+            background = background(0xFF223044.toInt())
+            setPadding(dp(4), 0, dp(3), 0)
+        }
+        val number = label("${group.ordinal + 1}", 12f).apply {
+            background = background(App.barColor, 4)
+            setTextColor(0xFF10222F.toInt())
+            gravity = Gravity.CENTER
+        }
+        header.addView(number, LinearLayout.LayoutParams(dp(21), dp(21)))
+        header.addView(label(group.title, 12f).apply {
+            setSingleLine(true)
+            ellipsize = TextUtils.TruncateAt.END
+        }, LinearLayout.LayoutParams(-2, dp(36)).apply {
+            leftMargin = dp(3)
+        })
+        val summary = label("", 11f).apply {
+            setSingleLine(true)
+            ellipsize = TextUtils.TruncateAt.END
+            gravity = Gravity.CENTER_VERTICAL or Gravity.END
+        }
+        header.addView(summary, weighted())
+        val arrow = label("", 11f).apply { gravity = Gravity.CENTER }
+        header.addView(arrow, fixed(20))
+        body.addView(header, LinearLayout.LayoutParams(-1, dp(36)).apply {
+            bottomMargin = dp(2)
+        })
+        headings[group] = header
+
+        val content = LinearLayout(svc).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        body.addView(content, LinearLayout.LayoutParams(-1, -2))
+        sections[group] = {
+            val active = expanded == group
+            content.visibility = if (active) View.VISIBLE else View.GONE
+            header.contentDescription = "${group.title}, ${if (active) "펼쳐짐" else "접힘"}"
+            arrow.text = if (active) "▲" else "▼"
+            draft?.let { d ->
+                val value = items.liveSummary(indexes, d)
+                if (summary.text != value) summary.text = value
+                summary.setTextColor(
+                    if (!active && indexes.any { d.changed(it) }) Color.YELLOW
+                    else 0xFFB4C1D0.toInt()
+                )
+            }
+            Unit
+        }
+        header.setOnClickListener {
+            stopRepeat()
+            expanded = if (expanded == group) null else group
+            refreshConditions()
+            if (expanded == group) {
+                scroll?.let { alignAfterLayout(it, header, 0) }
+            }
+        }
+
+        var lastTiming = ""
+        for (i in indexes) {
+            val item = items[i]
+            val timing = item.timingLabel
+            if (timing.isNotEmpty() && timing != lastTiming) {
+                content.addView(label(timing, 11f).apply {
+                    setTextColor(0xFFAFBDCC.toInt())
+                    minimumHeight = dp(18)
+                }, LinearLayout.LayoutParams(-1, -2))
+            }
+            lastTiming = timing
+
+            val line = itemRow(i)
+            content.addView(line, LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = dp(1)
+            })
+            val warning = label("", 11f).apply {
+                setPadding(dp(4), 0, dp(2), dp(3))
+                visibility = View.GONE
+            }
+            content.addView(warning, LinearLayout.LayoutParams(-1, -2))
+
+            conditions[i] = {
+                val d = draft
+                if (d != null) {
+                    val show = expanded == group && d.visible(items, i)
+                    line.visibility = if (show) View.VISIBLE else View.GONE
+                    val note = if (show) item.note(d) else null
+                    val message = note ?: if (show) d.hint(items, i) else null
+                    if (message != null) {
+                        warning.setTextColor(
+                            if (note != null) 0xFFAFBDCC.toInt() else 0xFFFF8787.toInt()
+                        )
+                        if (warning.text != message) warning.text = message
+                        warning.visibility = View.VISIBLE
+                    } else {
+                        warning.visibility = View.GONE
+                    }
+                }
+            }
+        }
+    }
+
     private fun build() {
         val p = Prefs(svc)
         val bounds = screenArea(p)
@@ -290,6 +418,7 @@ class LivePanel(private val svc: TapService) {
             open = false
             removeWindow()
             scrollY = 0
+            alignHeader = true
         }.also { title.addView(it, headButton()) }
         saveView = button("저장") { save() }.apply {
             background = background(App.barColor)
@@ -301,47 +430,8 @@ class LivePanel(private val svc: TapService) {
             orientation = LinearLayout.VERTICAL
         }
         for (group in LiveGroup.values()) {
-            val indexes = items.indices.filter { items[it].group == group }
-            if (indexes.isEmpty()) continue
-            body.addView(label(
-                "${group.title} · ${group.timing}", 12f
-            ).apply {
-                setTextColor(App.barColor)
-                minimumHeight = dp(24)
-            }, LinearLayout.LayoutParams(-1, -2))
-
-            for (i in indexes) {
-                val line = itemRow(i)
-                body.addView(line, LinearLayout.LayoutParams(-1, -2).apply {
-                    bottomMargin = dp(2)
-                })
-
-                val warning = label("", 12f).apply {
-                    setTextColor(0xFFFF8787.toInt())
-                    setPadding(dp(4), 0, dp(2), dp(5))
-                    visibility = View.GONE
-                }
-                body.addView(warning, LinearLayout.LayoutParams(-1, -2))
-
-                conditions[i] = {
-                    val d = draft
-                    if (d != null) {
-                        val show = d.visible(items, i)
-                        val target = if (show) View.VISIBLE else View.GONE
-                        if (line.visibility != target) line.visibility = target
-
-                        val message = if (show) d.hint(items, i) else null
-                        if (message != null) {
-                            if (warning.text != message) warning.text = message
-                            if (warning.visibility != View.VISIBLE) {
-                                warning.visibility = View.VISIBLE
-                            }
-                        } else if (warning.visibility != View.GONE) {
-                            warning.visibility = View.GONE
-                        }
-                    }
-                }
-            }
+            val indexes = items.liveIndexes(group)
+            if (indexes.isNotEmpty()) addSection(body, group, indexes)
         }
 
         scroll = ScrollView(svc).apply {
@@ -373,9 +463,10 @@ class LivePanel(private val svc: TapService) {
         showSaved()
         runCatching {
             wm.addView(panel, lp)
-            val position = scrollY
             scroll?.let { view ->
-                view.post { if (scroll === view) view.scrollTo(0, position) }
+                val target = if (alignHeader) expanded?.let { headings[it] } else null
+                alignAfterLayout(view, target, scrollY)
+                alignHeader = false
             }
         }.onFailure {
             DLog.i("실시간 설정 창 열기 실패: $it")
@@ -385,8 +476,10 @@ class LivePanel(private val svc: TapService) {
 
     private fun itemRow(index: Int): View {
         val item = items[index]
-        val line = row()
-        val name = label(item.displayName)
+        val line: ViewGroup = if (item.kind is LiveKind.Num) WrapRow(svc) else row()
+        val name = label(item.displayName, 12f).apply {
+            if (item.lead != null) contentDescription = item.name
+        }
         line.minimumHeight = dp(36)
 
         val value: TextView
@@ -399,7 +492,7 @@ class LivePanel(private val svc: TapService) {
                 line.addView(value, fixed(62))
             }
             is LiveKind.Num -> {
-                line.addView(name, weighted(-2))
+                line.addView(name, ViewGroup.LayoutParams(-2, -2))
                 val minus = button("−") {
                     edit(index) { it.step(index, -1) }
                 }
@@ -416,8 +509,11 @@ class LivePanel(private val svc: TapService) {
                 }
                 value = label("", 12f).apply { gravity = Gravity.CENTER }
                 line.addView(minus, fixed(30))
-                line.addView(value, fixed(58))
+                line.addView(value, fixed(52))
                 line.addView(plus, fixed(30))
+                item.tail?.let {
+                    line.addView(label(it, 12f), ViewGroup.LayoutParams(-2, -2))
+                }
             }
             is LiveKind.Pick -> {
                 line.addView(name, fixed(48))
@@ -440,15 +536,20 @@ class LivePanel(private val svc: TapService) {
                 value.setTextColor(color)
                 when (val kind = item.kind) {
                     LiveKind.Toggle -> {
-                        value.text = if (v == 1) "켜짐" else "꺼짐"
+                        val enabled = v == 1
+                        name.alpha = if (enabled) 1f else 0.55f
+                        value.text = if (enabled) "켜짐" else "꺼짐"
                         value.background = background(
-                            if (v == 1) 0xFF146C50.toInt() else 0xFF465366.toInt(),
+                            if (enabled) 0xFF146C50.toInt() else 0xFF202C3B.toInt(),
                             18
-                        )
+                        ).apply {
+                            if (!enabled) {
+                                setStroke(dp(1).coerceAtLeast(1), 0xFF66788D.toInt())
+                            }
+                        }
                     }
                     is LiveKind.Num -> {
-                        value.text = if (kind.zeroOff && v == 0) "끔"
-                            else "$v${kind.unit}"
+                        value.text = kind.display(v)
                     }
                     is LiveKind.Pick -> value.text = kind.names[v]
                 }
@@ -539,6 +640,7 @@ class LivePanel(private val svc: TapService) {
     }
 
     private fun refreshConditions() {
+        sections.values.forEach { it() }
         conditions.values.forEach { it() }
     }
 

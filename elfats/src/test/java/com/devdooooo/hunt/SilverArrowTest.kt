@@ -20,12 +20,20 @@ class SilverArrowTest {
         check(cfg.edit().putBoolean("silverArrow", false).commit())
         val g = SettingsPage()
         g.tab(2)
+        g.openHunt("사냥 준비")
         val c = g.card("마을 정리")
         check(g.texts(c).none { it.contains("화살") }) { "${g.texts(c)}" }
-        g.fold(c, "마을 정리")
+        val sw = g.huntSwitch(c, "마을 정리")
+        if (!sw.isChecked) sw.performClick()
+        g.openHunt("마을 정리")
         val texts = g.texts(c)
-        check(texts.contains("와퍼 구매 개수")) { "$texts" }
+        check(texts.containsAll(listOf("와퍼", "개", "구매", "ⓘ"))) { "$texts" }
+        val field = g.all(c).filterIsInstance<android.widget.EditText>()
+            .single { it.contentDescription == "와퍼 구매 개수" }
+        check(field.text.toString() == Prefs(ctx).buyWaferCnt.toString())
+        check(g.all(c).any { it.contentDescription == "마을 정리 설명" })
         check(texts.none { it.contains("화살") }) { "$texts" }
+        check(huntViews(c).none { it.contentDescription?.contains("화살") == true })
     }
 
     @Test fun silverArrowIsNotShared() {

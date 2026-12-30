@@ -28,7 +28,9 @@ import android.widget.TextView
  * 설정 화면: 처음 설정(권한) · 사용 순서 · 사냥 설정 숫자 · 위치 상태 · 업데이트
  * 위치는 게임 화면에서 플로팅 바 [위치] 로 정함.
  */
-class MainActivity : SettingsActivity() {
+class MainActivity : ElfHuntPage() {
+    private lateinit var placeSection: Section
+    private val keyViews = LinkedHashMap<String, LinearLayout>()
     /** 관리자 카드의 실시간 로그 전송 상태 */
     private lateinit var liveText: TextView
     private lateinit var learnText: TextView
@@ -77,20 +79,67 @@ class MainActivity : SettingsActivity() {
             }
         }
 
-        // ===== 탭 3: 턴 설정 =====
+        // ===== 탭 3: 사냥 설정 =====
         root = pages[2]
         huntPlaceCard()
-        // ---- 자주 켜고 끄는 것은 접지 않고 한곳에 (Doo 12/24) ----
-        val sw = card("켜기 · 끄기")
-        val swFolds = ArrayList<Fold>()
-        fun swShow() = swFolds.forEach { it.update() }
-        toggle(sw, "소울 (MP 회복)", p.soulOn) { p.soulOn = it; swShow() }
-        toggle(sw, "힐", p.healOn) { p.healOn = it; swShow() }
-        toggle(sw, "어스 받기", p.partyOn) { p.partyOn = it; swShow() }
-        sw.addView(sub("끄면 그 단계를 건너뛰어요. 소울과 그 뒤의 힐은 한 세트라, 힐을 꺼도 함께 나가요.\n자세한 값은 아래 각 칸에서 정해요."))
-        val comboBox = fold("자동 조합") { p.comboSummary() }
-        swFolds += lastFold
-        var comboHints: () -> Unit = {}
+        val prepare = section("prepare", 2, "사냥 준비") {
+            enabledNames(
+                p.refillOn to "회복",
+                p.townOn to "마을 정리",
+                Stock.values().any { p.buyOn(it) } to "구매",
+                p.wareAny to "창고",
+                p.partyOn to "어스",
+                p.newYearOn to "새해 버프"
+            )
+        }
+        prepareSettings(prepare)
+        stockCard(prepare)
+        wareCard(prepare)
+        partyAndEvent(prepare)
+
+        val hunting = section("hunting", 3, "사냥 중") {
+            enabledNames(
+                p.comboOn to "자동 조합",
+                (!p.comboOn && p.soulOn) to "소울",
+                (!p.comboOn && p.healOn) to "힐",
+                (p.hpTele || p.teleHpDrop > 0 || p.attackTele || p.arrowIdleSec > 0 ||
+                    (p.admin && p.ettinTele)) to "텔레포트",
+                p.debuffOn to "디버프",
+                p.dmgOn to "수리"
+            )
+        }
+
+        fun missing(kind: Int): Boolean {
+            val heal = if (kind % 2 == 1) Spot.GHEAL else Spot.HEAL
+            val names = if (kind == p.comboKind) p.comboMissing()
+                else listOf(Spot.SOUL, heal).filter { p.key(it) == Key.NONE }.map { it.label }
+            if (names.isEmpty()) return false
+            Notice.show(this, "퍼플 버튼에서 ${names.joinToString("·")} 키를 정해 주세요.", long = true)
+            return true
+        }
+
+        var redrawCombo: () -> Unit = {}
+        val comboBox = detail(hunting, "combo", "자동 조합",
+            power({ p.comboOn }) { on ->
+                if (!on || !missing(p.comboKind)) {
+                    p.comboOn = on
+                    Notice.show(this, if (on) p.comboGuide()
+                        else "자동 조합을 껐어요. 게임 ATS의 트리플도 꺼 주세요.", long = true)
+                    redrawCombo()
+                }
+            },
+            "켜면 아래 소울·힐 설정은 쉬고 앱이 HP·MP를 보고 써요. 끄면 원래 설정대로 돌아가요.",
+            allowOff = true,
+            warning = {
+                if (p.comboOn) {
+                    val names = p.comboMissing()
+                    val spot = listOf(Spot.SOUL, if (p.comboGheal) Spot.GHEAL else Spot.HEAL)
+                        .firstOrNull { it.label in names }
+                    if (spot != null) Warning("${names.joinToString("·")} 키 없음") {
+                        goToKey(spot)
+                    } else null
+                } else null
+            }) { p.comboSummary() }.body
 
         fun drawCombo() {
             comboBox.removeAllViews()
@@ -121,37 +170,16 @@ class MainActivity : SettingsActivity() {
             comboHints = ::hints
 
             fun number(label: String, value: Int, save: (Int) -> Unit) {
-                num(comboBox, label, value) {
+                sentence(comboBox, label, numberField(label, value) {
                     save(it)
                     hints()
-                }
+                })
             }
 
             fun changed() {
-                swShow()
                 drawCombo()
+                refreshHunt()
             }
-
-            fun missing(kind: Int): Boolean {
-                val heal = if (kind % 2 == 1) Spot.GHEAL else Spot.HEAL
-                val names = if (kind == p.comboKind) p.comboMissing()
-                    else listOf(Spot.SOUL, heal).filter { p.key(it) == Key.NONE }.map { it.label }
-                if (names.isEmpty()) return false
-                Notice.show(this, "퍼플 버튼에서 ${names.joinToString("·")} 키를 정해 주세요.", long = true)
-                return true
-            }
-
-            toggle(comboBox, "자동 조합", p.comboOn) { on ->
-                if (on && missing(p.comboKind)) {
-                    drawCombo()
-                } else {
-                    p.comboOn = on
-                    Notice.show(this, if (on) p.comboGuide()
-                        else "자동 조합을 껐어요. 게임 ATS의 트리플도 꺼 주세요.", long = true)
-                    changed()
-                }
-            }
-            comboBox.addView(sub("켜면 아래 소울·힐 설정은 쉬고 앱이 HP·MP를 보고 써요. 끄면 원래 설정대로 돌아가요."))
 
             title(comboBox, "조합")
             fun chooseKind(n: Int) {
@@ -163,6 +191,10 @@ class MainActivity : SettingsActivity() {
             }
             segment(comboBox, Prefs.COMBO_KINDS.take(2), p.comboKind) { chooseKind(it) }
             segment(comboBox, Prefs.COMBO_KINDS.drop(2), p.comboKind - 2) { chooseKind(it + 2) }
+            if (!p.comboOn) {
+                comboHints = {}
+                return
+            }
 
             title(comboBox, "목표")
             val goals = ComboGoal.values().filter { Combo.allowed(p.comboTriple, it) }
@@ -203,123 +235,20 @@ class MainActivity : SettingsActivity() {
             number("트리플 MP", p.comboTripleMp) { p.comboTripleMp = it }
             hints()
         }
+        redrawCombo = ::drawCombo
         drawCombo()
-        keyItems += { swShow(); comboHints() }
-
-        stockCard()
-        // ---- 기능별로 접고 펼치는 칸 (Doo 12/23) ----
-        val back = fold("귀환 · 사냥 시간") {
-            (if (p.huntLoopOn) "${p.huntLoopMin}분마다 귀환 · " else "") +
-                "HP ${p.hpReturn}% 이하" +
-                (if (p.arrowMin > 0) " · 화살 ${p.arrowMin}발 이하" else "") +
-                "면 귀환"
+        soulAndHeal(hunting)
+        dangerSettings(hunting)
+        idleSettings(hunting)
+        debuffAndRepair(hunting)
+        returnSettings()
+        troubleSettings()
+        stopSettings { parent ->
+            stockItem(parent, Stock.RET, "예약 귀환 퀵슬롯 · 귀환 주문서와 공유", "scheduledReturn")
         }
-        toggle(back, "시간마다 귀환해서 다시 준비", p.huntLoopOn) { p.huntLoopOn = it; comboHints() }
-        num(back, "사냥 시간 (분)", p.huntLoopMin) { p.huntLoopMin = it.coerceIn(1, 600); comboHints() }
-        num(back, "귀환 HP (% 이하)", p.hpReturn) { p.hpReturn = it.coerceIn(0, 80) }
-        num(back, "귀환 화살 (발 이하, 0 = 끔)", p.arrowMin) { p.arrowMin = it.coerceIn(0, 99999); comboHints() }
-        num(back, "화살이 줄지 않으면 텔레포트\n(초, 0 = 끔)", p.arrowIdleSec) { p.arrowIdleSec = it.coerceIn(0, 120) }
-        num(back, "이 시간이 지나면 멈춤 (분, 0 = 끔)", p.huntMaxMin) { p.huntMaxMin = it.coerceIn(0, 600) }
-        val stopInfo = sub(stopTimeLabel(p.stopAt))
-        toggle(back, "예약 종료", p.stopAt > 0L) {
-            p.scheduleStop(it)
-            stopInfo.text = stopTimeLabel(p.stopAt)
-        }
-        num(back, "종료까지 (분, 10분 단위)", p.stopMinutes, validate = {
-            if (validStopMinutes(it)) null else "10~1440분 사이의 10분 단위로 입력하세요. 현재 ${p.stopMinutes}분 유지"
-        }) {
-            p.changeStopMinutes(it)
-            stopInfo.text = stopTimeLabel(p.stopAt)
-        }
-        back.addView(stopInfo)
-        back.addView(sub("다시 시작해도 예약 시각은 그대로예요. 실행 중에만 작동해요. 마을에 있으면 그대로 멈추고, ATS 중이면 말하는 두루마리로 오렌에 가서 멈춰요. 안 되면 귀환하며, 마을 확인 실패 시 3초 간격으로 총 5회까지 시도하고 알려요."))
-        stockItem(back, Stock.RET, "예약 귀환 퀵슬롯 · 귀환 주문서와 공유", "scheduledReturn")
-        toggle(back, "사망 후 사냥 재개", p.deathResume) { p.deathResume = it }
-        num(back, "사망 후 대기 (분)", p.deathWaitMin) { p.deathWaitMin = it.coerceIn(0, 120) }
-        back.addView(sub("사망 후 사냥 재개를 끄면 마을로 돌아온 뒤 알리고 멈춰요."))
-        rejoinRows(back)
-        resumeRows(back)
-
-        val refill = fold("출발 전 회복") { if (!p.refillOn) "꺼짐 · HP ${DEPART_HP}% 이상이면 출발" else "HP ${p.refillHp}% · MP ${p.refillMp}% 이상이면 출발" }
-        toggle(refill, "출발 전 회복", p.refillOn) { p.refillOn = it }
-        refill.addView(sub("마을에 도착하면 소울과 힐을 번갈아 써서 채운 뒤 준비를 시작해요.\n소울이 꺼져 있으면 MP는 저절로 차기를 기다려요.\nHP는 꺼 두어도 ${DEPART_HP}% 이상이어야 출발해요."))
-        num(refill, "HP (% 이상)", p.refillHp) { p.refillHp = it.coerceIn(DEPART_HP, 100) }
-        num(refill, "MP (% 이상)", p.refillMp) { p.refillMp = it.coerceIn(0, 100) }
-        num(refill, "최대 대기 (분)", p.refillMin) { p.refillMin = it.coerceIn(1, 30) }
-
-        val soul = fold("소울 (MP 회복)") {
-            if (p.comboOn) "자동 조합이 켜져 있어 쉬는 중"
-            else if (!p.soulOn) "꺼짐"
-            else if (!p.isOn(Spot.SOUL)) "소울 키 없음"
-            else "MP 부족 ${p.soulLowSec}초 · 보통 ${p.soulSec}초 · 여유 ${p.soulHighSec}초마다"
-        }
-        swFolds += lastFold; keyItems += ::swShow
-        title(soul, "소울 뒤에 쓸 힐")
-        pickOne(soul, listOf("익힐 1번", "일반 힐 2번"), if (p.mpCombo == 1) 0 else 1) { p.mpCombo = if (it == 0) 1 else 0 }
-        num(soul, "소울 → 익힐 (초 뒤)", p.soulGhealSec) { p.soulGhealSec = it.coerceIn(0, 30) }
-        num(soul, "소울 → 일반 힐 (초 뒤)", p.soulHealSec) { p.soulHealSec = it.coerceIn(0, 30) }
-        num(soul, "MP 부족 기준 (% 이하)", p.soulLowMp) { p.soulLowMp = it.coerceIn(0, 100) }
-        num(soul, "MP 부족할 때 간격 (초)", p.soulLowSec) { p.soulLowSec = it.coerceIn(5, 600) }
-        num(soul, "MP 여유 기준 (% 이상)", p.soulHighMp) { p.soulHighMp = it.coerceIn(0, 100) }
-        num(soul, "MP 여유 있을 때 간격 (초)", p.soulHighSec) { p.soulHighSec = it.coerceIn(5, 600) }
-        num(soul, "MP 보통일 때 간격 (초)", p.soulSec) { p.soulSec = it.coerceIn(5, 600) }
-        num(soul, "사용할 HP (% 이상)", p.soulMinHp) { p.soulMinHp = it.coerceIn(0, 100) }
-
-        dangerCard()
-
-        val heal = fold("힐") {
-            if (p.comboOn) "자동 조합이 켜져 있어 쉬는 중"
-            else if (!p.healOn) "꺼짐"
-            else "MP ${p.healMp}% 이상 · HP ${p.healHp}% 미만 · ${p.healSec}초 간격"
-        }
-        swFolds += lastFold
-        heal.addView(sub("MP가 넉넉하고 HP가 낮을 때 써요. 소울 뒤에 나가는 힐과는 따로예요."))
-        num(heal, "MP (% 이상)", p.healMp) { p.healMp = it.coerceIn(0, 100) }
-        num(heal, "HP (% 미만)", p.healHp) { p.healHp = it.coerceIn(0, 100) }
-        num(heal, "다음 힐까지 (초)", p.healSec) { p.healSec = it.coerceIn(1, 600) }
-
-        val debuff = fold("디버프") { if (!p.debuffOn) "꺼짐" else if (p.debuffMode == 0) "귀환" else "텔레포트 후 리무브" + (if (p.isOn(Spot.DEBUFF_FIX)) "" else " · 리무브 키 없음") }
-        toggle(debuff, "디버프 감지", p.debuffOn) { p.debuffOn = it }
-        debuff.addView(sub("사일런스 · 커스 패럴라이즈 · 디케이 포션"))
-        title(debuff, "감지하면")
-        // 리무브 키가 없으면 고른 대로 못 하니 바로 알려 줌
-        val noKey = TextView(this).apply {
-            text = "리무브 키가 없어서 지금은 귀환해요.\n[퍼플 버튼] › 리무브에서 키를 정해 주세요."
-            textSize = 15f; setTextColor(DANGER); typeface = Typeface.DEFAULT_BOLD; setPadding(0, px(8), 0, 0)
-        }
-        fun showNoKey() { noKey.visibility = if (p.debuffMode == 1 && !p.isOn(Spot.DEBUFF_FIX)) android.view.View.VISIBLE else android.view.View.GONE }
-        pickOne(debuff, listOf("귀환", "텔레포트 후 리무브"), p.debuffMode.coerceIn(0, 1)) { p.debuffMode = it; showNoKey() }
-        debuff.addView(noKey); showNoKey(); keyItems += ::showNoKey
-        debuff.addView(sub("리무브로 풀리지 않으면 귀환해요."))
-        num(debuff, "마을 최대 대기 (분)", p.debuffWaitMin) { p.debuffWaitMin = it.coerceIn(1, 60) }
-
-        val dmg = fold("무기 수리") { if (p.dmgOn) "손상도 ${p.dmgMin} 이상 · ${p.dmgSec}초마다 확인" else "꺼짐" }
-        toggle(dmg, "무기 자동 수리", p.dmgOn) { p.dmgOn = it }
-        dmg.addView(sub("인벤토리 첫 칸의 무기를 확인하고 숫돌로 수리해요."))
-        num(dmg, "확인 간격 (초, 최소 30)", p.dmgSec) { p.dmgSec = it.coerceIn(30, 600) }
-        num(dmg, "수리할 손상도 (이상)", p.dmgMin) { p.dmgMin = it.coerceIn(1, 99) }
-
-        // ---- 어스 파티 ----
-        val ec = fold("어스 받기") { onOff(p.partyOn) }
-        ec.addView(sub("출발 전 켄트에서 파티를 맺고 어스를 받아요. 초대가 3번 안 되면 건너뛰어요.\n어스 요정 위치는 [위치] › 여관·정비에서 정해요."))
-        swFolds += lastFold
-        num(ec, "최대 대기 (초)", p.partyWaitSec) { p.partyWaitSec = it.coerceIn(5, 300) }
-
-        // ---- 요정: 마을 정리 ----
-        val shop = fold("마을 정리") { onOff(p.townOn) }
-        shop.addView(sub("귀환하면 판매 → 구매 → 어스 순서로 진행해요.\n판매할 물건은 [위치] › 상점에서 켜고 꺼요.\n\n말하는 두루마리 즐겨찾기에 필요한 곳\n· [오렌] 텔레포터\n· [하이네] 무기 방어구 상인\n· [트리아] 중앙 시장\n· [켄트] 잡화 상인"))
-        toggle(shop, "마을 정리", p.townOn) { p.townOn = it }
-        num(shop, "와퍼 구매 개수", p.buyWaferCnt) { p.buyWaferCnt = it.coerceIn(1, 9999) }
-
-        if (adminShown) shop.addView(sub("개수 입력 방식: " + listOf("백스페이스 + 숫자 + 엔터", "숫자만 + 엔터", "0 앞 커서: 끝 0 빼고 + 엔터", "백스페이스 + 한 글자씩 + 엔터", "백스페이스 + 숫자 + 보내기 버튼").getOrElse(p.qtyMode) { "?" }))
-        num(shop, "상점 터치 간격 (1000 = 1초)", p.shopGap) { p.shopGap = it.coerceIn(300, 10000) }
-
-        val etc = fold("실행 · 알림") { "최대 ${if (p.maxTurns == 0) "무제한" else "${p.maxTurns}사이클"} · 진동 ${onOff(p.vibrate)} · 소리 ${onOff(p.sound)}" }
-        num(etc, "최대 사이클 (0 = 무제한)", p.maxTurns) { p.maxTurns = it.coerceIn(0, 999) }
-        num(etc, "말하는 두루마리 이동 대기\n(1000 = 1초)", p.talkWait) { p.talkWait = it.coerceIn(500, 20000) }
-        toggle(etc, "퍼플에서만 플로팅 바 표시\n(벗어나면 일시정지)", p.purpleOnly) { p.purpleOnly = it }
-        toggle(etc, "정지 시 진동", p.vibrate) { p.vibrate = it }
-        toggle(etc, "정지 시 알림음", p.sound) { p.sound = it }
+        advancedSettings()
+        keyItems += { refreshHunt() }
+        refreshHunt()
 
         // ===== 탭 4: 기록 =====
         // 권한 (세 앱 공통): 사용자 = 사냥 기록 · 문제 신고 / 관리자 = 전체 기록 (위 두 개 + 녹화·몬스터 학습·디버그 기록)
@@ -423,13 +352,8 @@ class MainActivity : SettingsActivity() {
         sp.addView(sub("등록은 게임 화면의 [위치] › 📷 에서 해요."))
         sp.addView(spotText)
 
-        // ===== 탭 6: 이벤트 =====
-        root = pages[5]
-        val eventCard = card("이벤트")
-        toggle(eventCard, "새해 버프", p.newYearOn) { p.newYearOn = it }
-        eventCard.addView(sub("마을 준비 때 어스 다음에 기란 마을로 가서 새해 깃발을 눌러 버프를 받아요.\n말하는 두루마리를 한 장 더 써요. 버프를 못 받아도 사냥은 계속해요."))
-
-        selectTab(p.lastTab.coerceIn(0, tabs.size - 1))
+        val savedTab = p.lastTab
+        selectTab(if (savedTab == 5) 2 else savedTab.coerceIn(0, tabs.size - 1))
 
         if (p.fieldNotice) {
             val dialog = ThemeWindow(this, R.drawable.win_place, "사냥터 설정이 바뀌었어요")
@@ -437,6 +361,7 @@ class MainActivity : SettingsActivity() {
             dialog.buttons(right = "확인", dismissOnClick = false) {
                 p.fieldNotice = false
                 selectTab(2)
+                placeSection.show(true)
                 dialog.dismiss()
             }
             showSettingsWindow(dialog)
@@ -447,19 +372,18 @@ class MainActivity : SettingsActivity() {
     override fun barShownText() = "✓ 플로팅 바 켜짐 (퍼플에서만 표시)"
     override val barHiddenText = "플로팅 바 꺼짐 · 맨 위 [플로팅 바]를 눌러 주세요"
     override fun onRefresh() { learnText.text = Learn.summary(this); keyItems.forEach { it() } }
-    override val tabs = listOf("🏠" to "홈", "🎮" to "퍼플 버튼", "⚙️" to "사냥 설정", "📊" to "기록", "🖼️" to "이미지", "🎉" to "이벤트")
+    override val tabs = listOf("🏠" to "홈", "🎮" to "퍼플 버튼", "⚙️" to "사냥 설정", "📊" to "기록", "🖼️" to "이미지")
 
     override fun onPause() { super.onPause(); Front.mainOpen = false }
     override fun onResume() { Front.mainOpen = true; super.onResume() }
 
     /** 사냥터 설정: 사냥터 (일반 / PC방) → ATS 장소 (고른 사냥터에서 갈 수 있는 곳만) */
     private fun huntPlaceCard() {
-        val c = fold("사냥터", open = true) {
+        placeSection = section("place", 1, "사냥터 선택") {
             AREAS[if (p.pcRoom) 1 else 0] + " · " + if (p.pcRoom) Prefs.PC_DUNGEONS[p.pcDungeon.coerceIn(0, Prefs.PC_DUNGEONS.size - 1)].name
                 else Prefs.PORTAL_DUNGEONS[p.portalDungeon.coerceIn(0, Prefs.PORTAL_DUNGEONS.size - 1)]
         }
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        c.addView(box)
+        val box = column(placeSection.body)
         val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
         fun place(label: String, on: Boolean, enabled: Boolean = true, pick: () -> Unit) {
             box.addView(android.widget.RadioButton(this).apply {
@@ -474,6 +398,7 @@ class MainActivity : SettingsActivity() {
         }
         fun render() {
             box.removeAllViews()
+            placeSection.update()
             segment(box, AREAS, if (p.pcRoom) 1 else 0) { i -> p.pcRoom = i == 1; render() }
             title(box, "ATS 장소")
             if (p.pcRoom) {
@@ -495,13 +420,17 @@ class MainActivity : SettingsActivity() {
     }
 
     /** 물건 개수 유지 (Doo 12/23): 물건 줄을 누르면 펼쳐져서 켜기·미만·채울 개수를 고침. 바꾸면 바로 저장. 칸은 [퍼플 버튼] 탭에서만 정함 (Doo 12/24) */
-    private fun stockCard() {
+    private fun stockCard(group: Section) {
         fun label(st: Stock) = KeyItem.values().first { it.stock == st }.label.removeSuffix(" 주문서").removePrefix("체력 ")
-        val c = fold("자동 구매") { Stock.values().joinToString(" · ") { keepShort(label(it), p.buyOn(it), p.stLess(it), p.stKeep(it)) } }
-        c.addView(sub("마을에서 개수를 확인하고 부족한 만큼 구매해요.\n물건을 넣어 둔 칸은 '퍼플 버튼' 탭에서 정해요."))
-        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        c.addView(list)
-        var open: Stock? = Stock.values().firstOrNull { p.isOpen("물건_${it.name}", false) }
+        val c = detail(group, "stock", "자동 구매",
+            description = "마을에서 개수를 확인하고 부족한 만큼 구매해요.\n물건을 넣어 둔 칸은 '퍼플 버튼' 탭에서 정해요.") {
+            if (!p.townOn) "마을 정리가 꺼져 있어 구매하지 않아요"
+            else Stock.values().joinToString(" · ") {
+                keepShort(label(it), p.buyOn(it), p.stLess(it), p.stKeep(it))
+            }
+        }.body
+        val list = column(c)
+        var open: Stock? = Stock.values().firstOrNull { p.isOpen("hs_stock_${it.name}", false) }
         fun summary(st: Stock) = if (st == Stock.TP && p.tpMagic) "마법 사용" else keepText(p.buyOn(st), p.stLess(st), p.stKeep(st))
         fun render() {
             list.removeAllViews()
@@ -524,14 +453,31 @@ class MainActivity : SettingsActivity() {
                         addView(sum)
                     }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                     addView(TextView(this@MainActivity).apply { text = if (isOpen) "접기 ▲" else "펼치기 ▼"; textSize = 13f; setTextColor(ACCENT); typeface = Typeface.DEFAULT_BOLD })
-                    setOnClickListener { open = if (isOpen) null else st; Stock.values().forEach { p.setOpen("물건_${it.name}", it == open) }; render() }
+                    setOnClickListener {
+                        open = if (isOpen) null else st
+                        Stock.values().forEach { p.setOpen("hs_stock_${it.name}", it == open) }
+                        render()
+                    }
                 })
                 if (!isOpen) continue
                 if (st == Stock.TP) {
-                    segment(box, listOf("주문서", "마법"), if (p.tpMagic) 1 else 0) { i -> p.tpMagic = i == 1; render() }
+                    segment(box, listOf("주문서", "마법"), if (p.tpMagic) 1 else 0) { i ->
+                        p.tpMagic = i == 1
+                        render()
+                        refreshHunt()
+                    }
                     if (p.tpMagic) continue
                 }
-                toggle(box, "자동 구매", p.buyOn(st)) { on -> p.setBuyOn(st, on); box.post { render() } }
+                toggle(box, "자동 구매", p.buyOn(st)) { on ->
+                    p.setBuyOn(st, on)
+                    sum.text = summary(st)
+                    sum.setTextColor(if (p.buyOn(st)) SUB else DANGER)
+                    refreshHunt()
+                }
+                (box.getChildAt(box.childCount - 1) as Switch).apply {
+                    contentDescription = "자동 구매"
+                    minimumHeight = px(48)
+                }
                 if (st == Stock.RET) {
                     title(box, "주문서 종류")
                     segment(box, listOf("귀환", "혈맹 귀환"), if (p.retClan) 1 else 0) { i -> p.retClan = i == 1; render() }
@@ -540,23 +486,34 @@ class MainActivity : SettingsActivity() {
                 val per = if (st == Stock.ARROW) p.arrowPerUnit.coerceAtLeast(1) else 1
                 if (st == Stock.ARROW) box.addView(sub("시간 귀환을 켜면 한 판 예상 소모량에 5%와 귀환용 화살을 더해 미리 삽니다. 설정한 구매 목표를 넘지 않아요."))
                 keepNums(box, p.stLess(st), p.stKeep(st), if (st == Stock.ARROW) 99999 else BIUS_MAX, floor = if (st == Stock.ARROW) p.arrowMin + 1 else 0, unit = per) { less, keep ->
-                    p.setStLess(st, less); p.setStKeep(st, keep); sum.text = summary(st)
+                    p.setStLess(st, less)
+                    p.setStKeep(st, keep)
+                    sum.text = summary(st)
+                    refreshHunt()
                 }
                 if (st == Stock.TELE) {
-                    box.addView(sub(if (p.teleWare) "오렌 창고에서 꺼내요." else "트리아 시장 최저가로 구매해요."))
+                    title(box, "사는 곳")
+                    fun sourceText() = if (p.teleWare) "오렌 창고에서 꺼내요." else "트리아 시장 최저가로 구매해요."
+                    val source = sub(sourceText())
+                    pickOne(box, listOf("경매장", "창고"), if (p.teleWare) 1 else 0) { i ->
+                        p.teleWare = i == 1
+                        source.text = sourceText()
+                        refreshHunt()
+                    }
+                    box.addView(source)
                 }
             }
         }
         render()
-        wareCard { render() }
     }
 
     /** 창고 물건은 개수만 확인하고 사용하지 않음 */
-    private fun wareCard(refreshStock: () -> Unit) {
+    private fun wareCard(group: Section) {
         fun summary(): String {
             val enabled = WareSlot.values().filter { p.wareOn(it) }
-            val missing = enabled.firstOrNull { p.wareSlot(it) == 0 }
-            if (missing != null) return "${missing.label} 칸을 골라 주세요"
+            if (enabled.isEmpty()) {
+                return if (p.teleWare && p.buyOn(Stock.TELE)) "꺼짐 · 축순은 창고에서 꺼내요" else "꺼짐"
+            }
             val parts = enabled.map { s ->
                 "${s.items[p.wareItem(s)].label} ${p.wareKeep(s)}"
             }.toMutableList()
@@ -564,10 +521,21 @@ class MainActivity : SettingsActivity() {
             return parts.joinToString(" · ").ifEmpty { "꺼짐" }
         }
 
-        val c = fold("창고에서 꺼내기") { summary() }
-        c.addView(sub("마을에서 개수를 보고 모자라면 오렌 창고에서 꺼내요.\n물약은 마시지 않아요."))
-        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        c.addView(list)
+        var redraw: () -> Unit = {}
+        var expand: () -> Unit = {}
+        val ware = detail(group, "ware", "창고에서 꺼내기",
+            power({ p.wareAny }) {
+                p.wareAny = it
+                redraw()
+            },
+            "마을에서 개수를 보고 모자라면 오렌 창고에서 꺼내요.\n물약은 마시지 않아요.",
+            warning = {
+                WareSlot.values().firstOrNull { p.wareOn(it) && p.wareSlot(it) == 0 }?.let { slot ->
+                    Warning("${slot.label} 칸 없음") { expand() }
+                }
+            }) { summary() }
+        expand = { ware.show(true) }
+        val list = column(ware.body)
 
         fun render() {
             list.removeAllViews()
@@ -580,17 +548,24 @@ class MainActivity : SettingsActivity() {
                 title(box, s.label)
                 toggle(box, "꺼내기", p.wareOn(s)) { on ->
                     p.setWareOn(s, on)
+                    refreshHunt()
                     box.post { render() }
+                }
+                (box.getChildAt(box.childCount - 1) as Switch).apply {
+                    contentDescription = "꺼내기"
+                    minimumHeight = px(48)
                 }
                 if (!p.wareOn(s)) continue
                 pickOne(box, s.items.map { it.label }, p.wareItem(s)) { i ->
                     p.setWareItem(s, i)
+                    refreshHunt()
                     box.post { render() }
                 }
                 title(box, "퀵슬롯 탭")
                 segment(box, listOf("F1", "F2", "F3"), p.wareTab(s) - 1) { i ->
                     p.setWareTab(s, i + 1)
                     render()
+                    refreshHunt()
                 }
                 title(box, "단축키")
                 val slot = p.wareSlot(s)
@@ -598,6 +573,7 @@ class MainActivity : SettingsActivity() {
                     segment(box, (start..start + 3).map { "F$it" }, slot - start) { i ->
                         p.setWareSlot(s, start + i)
                         render()
+                        refreshHunt()
                     }
                 }
                 if (slot == 0) {
@@ -617,14 +593,11 @@ class MainActivity : SettingsActivity() {
                 keepNums(box, p.wareLess(s), p.wareKeep(s), keepMax = 9999, warehouse = true) { less, keep ->
                     p.setWareLess(s, less)
                     p.setWareKeep(s, keep)
+                    refreshHunt()
                 }
             }
-            title(list, "축순")
-            pickOne(list, listOf("경매장", "창고"), if (p.teleWare) 1 else 0) { i ->
-                p.teleWare = i == 1
-                refreshStock()
-            }
         }
+        redraw = ::render
         render()
     }
 
@@ -634,6 +607,25 @@ class MainActivity : SettingsActivity() {
     /** 펼친 항목 하나 (처음엔 모두 접힘, Doo 12/24) */
     private var openKey: String? = null
     private val TAB_KEYS = setOf(Key.F1, Key.F2, Key.F3)
+
+    override fun goToKey(spot: Spot) {
+        val id = spot.name
+        openKey = id
+        keyItems.forEach { it() }
+        selectTab(1)
+        val box = keyViews[id] ?: return
+        val observer = box.viewTreeObserver
+        observer.addOnGlobalLayoutListener(object : android.view.ViewTreeObserver.OnGlobalLayoutListener {
+            override fun onGlobalLayout() {
+                if (box.viewTreeObserver.isAlive) {
+                    box.viewTreeObserver.removeOnGlobalLayoutListener(this)
+                }
+                if (openKey != id || !box.isShown) return
+                box.requestRectangleOnScreen(android.graphics.Rect(0, 0, box.width, box.height), true)
+            }
+        })
+        box.requestLayout()
+    }
 
     /** 그 칸을 이미 쓰는 다른 것 ("'축순'과"). null = 안 겹침 */
     private fun keyClash(item: KeyItem?, tab: Int?, k: Key): String? {
@@ -671,6 +663,7 @@ class MainActivity : SettingsActivity() {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; contentDescription = "키 $id"
         }
+        keyViews[id] = box
         parent.addView(box, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = px(8) })
         /** 겹쳐서 아직 저장하지 않은 것 */
         var pending: Pair<Int?, Key>? = null

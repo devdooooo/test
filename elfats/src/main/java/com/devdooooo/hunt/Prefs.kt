@@ -205,6 +205,31 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
         sp.edit().putBoolean("ware_on_${s.name}", v).apply()
     }
 
+    /** 켜면 꺼낼 물건: 지금 켠 것, 없으면 끄기 전에 쓰던 것, 그것도 없으면 1단 가속 */
+    fun wareUse(): List<WareSlot> {
+        val slots = WareSlot.values()
+        val last = sp.getStringSet("ware_last", emptySet()).orEmpty()
+        return slots.filter { wareOn(it) }.ifEmpty { slots.filter { it.name in last } }.ifEmpty { listOf(WareSlot.FIRST) }
+    }
+
+    /** 전체를 끄기 전에 쓰던 물건을 기억해요. */
+    var wareAny: Boolean
+        get() = WareSlot.values().any { wareOn(it) }
+        set(value) {
+            val slots = WareSlot.values()
+            val enabled = slots.filter { wareOn(it) }.map { it.name }.toSet()
+            if (value == enabled.isNotEmpty()) return
+            val edit = sp.edit()
+            if (value) {
+                val restore = wareUse()
+                slots.forEach { edit.putBoolean("ware_on_${it.name}", it in restore) }
+            } else {
+                edit.putStringSet("ware_last", enabled)
+                slots.forEach { edit.putBoolean("ware_on_${it.name}", false) }
+            }
+            edit.apply()
+        }
+
     fun wareItem(s: WareSlot): Int {
         val def = if (s == WareSlot.FIRST) Ware.GREEN2 else Ware.BRAVE
         return i("ware_item_${s.name}", s.items.indexOf(def)).coerceIn(s.items.indices)

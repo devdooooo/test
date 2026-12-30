@@ -25,9 +25,19 @@ class SwitchTest {
 
     /** 설정 화면에서 누르면 바로 저장되고 아래 칸의 한 줄 설명도 바뀜 */
     @Test fun switchesOnThePage() {
-        val g = SettingsPage(); g.tab(2); val p = Prefs(app); val c = g.card("켜기 · 끄기")
-        fun flip(t: String) = g.all(c).filterIsInstance<android.widget.Switch>().first { it.text.toString() == t }.performClick()
-        check("소울 키 없음" in g.texts(g.card("소울 (MP 회복)")))
+        val g = SettingsPage(); g.tab(2); val p = Prefs(app)
+        g.openHunt("사냥 중")
+        g.openHunt("사냥 준비")
+        fun flip(t: String) {
+            val sw = g.huntSwitch(g.card(t), t)
+            val before = sw.isChecked
+            sw.performClick()
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            check(sw.isChecked != before)
+        }
+        check(g.texts(g.card("소울 (MP 회복)")).any {
+            it.startsWith("⚠ 소울 키 없음") && it.contains("눌러서 정하기")
+        })
         flip("소울 (MP 회복)"); check(!p.soulOn && "꺼짐" in g.texts(g.card("소울 (MP 회복)")))
         flip("힐"); check(!p.healOn && "꺼짐" in g.texts(g.card("힐")))
         flip("어스 받기"); check(!p.partyOn && "꺼짐" in g.texts(g.card("어스 받기")))

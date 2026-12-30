@@ -189,9 +189,16 @@ class WarehouseTest {
         val g = SettingsPage()
         g.tab(2)
         val p = Prefs(app)
+        g.openHunt("사냥 준비")
         val c = g.card("창고에서 꺼내기")
         check("꺼짐" in g.texts(c))
-        g.fold(c, "창고에서 꺼내기")
+        val master = g.huntSwitch(c, "창고에서 꺼내기")
+        check(!master.isChecked && !p.wareAny)
+        master.performClick()
+        ShadowLooper.idleMainLooper()
+        check(master.isChecked && p.wareAny)
+        check(g.texts(c).any { it.startsWith("⚠ 1단 가속 칸 없음") })
+        g.openHunt("창고에서 꺼내기")
         fun box(s: WareSlot) = g.all(c).first { it.contentDescription == "창고 ${s.name}" }
         fun enable(s: WareSlot) {
             val b = box(s)
@@ -203,7 +210,8 @@ class WarehouseTest {
         }
         val first = WareSlot.FIRST
         val second = WareSlot.SECOND
-        enable(first)
+        check(p.wareOn(first) && !p.wareOn(second))
+        check(g.huntSwitch(box(first), "꺼내기").isChecked)
         check(!p.wareActive(first))
         check("1단 가속 칸을 골라 주세요" in g.texts(c))
         g.tap(box(first), "초록 물약")
@@ -227,14 +235,17 @@ class WarehouseTest {
         check(second.items[p.wareItem(second)] == Ware.WAFER)
         check(p.wareActive(second))
         check(p.wareTab(second) == 3 && p.wareSlot(second) == 12)
-        g.tap(c, "창고")
-        check(p.teleWare)
-        val stock = g.card("자동 구매")
-        g.fold(stock, "자동 구매")
+        val stock = g.openHunt("자동 구매")
         g.tap(stock, "물건 TELE")
-        check("오렌 창고에서 꺼내요." in g.texts(stock))
-        g.tap(c, "경매장")
-        check(!p.teleWare)
+        check("사는 곳" in g.texts(stock))
         check("트리아 시장 최저가로 구매해요." in g.texts(stock))
+        g.tap(stock, "창고")
+        check(p.teleWare && Prefs(app).teleWare)
+        check("오렌 창고에서 꺼내요." in g.texts(stock))
+        check(g.texts(c).any { it.contains("축순 ${p.stKeep(Stock.TELE)}") })
+        g.tap(stock, "경매장")
+        check(!p.teleWare && !Prefs(app).teleWare)
+        check("트리아 시장 최저가로 구매해요." in g.texts(stock))
+        check(g.texts(c).none { it.contains("축순 ${p.stKeep(Stock.TELE)}") })
     }
 }

@@ -14,10 +14,15 @@ import org.robolectric.annotation.Config
 class NewYearBuffTest {
     private fun eventSwitch(): Switch {
         val g = SettingsPage()
-        g.tab(5)
-        val c = g.card("이벤트")
+        val bar = g.huntTabBar()
+        check(bar.childCount == 5)
+        check(g.texts(bar).none { it == "이벤트" })
+        check(g.all(bar).none { it.contentDescription == "이벤트" })
+        g.tab(2)
+        g.openHunt("사냥 준비")
+        val c = g.openHunt("이벤트")
         return g.all(c).filterIsInstance<Switch>()
-            .first { it.text.toString() == "새해 버프" }
+            .single { it.contentDescription == "새해 버프" }
     }
 
     @Test

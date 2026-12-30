@@ -115,23 +115,42 @@ object App : AppSpec {
         val stopIndex = size
         add(liveToggle("예약 종료",
             get = { it.stopAt > 0L }, set = { q, on -> q.scheduleStop(on) }
-        ).copy(group = LiveGroup.HUNT))
+        ).copy(
+            group = LiveGroup.FINISH,
+            order = 10,
+            brief = { d -> if (d[stopIndex] == 1) "예약 종료 켜짐" else null }
+        ))
         add(liveNum("종료까지", 10, MAX_STOP_MINUTES, step = 10, unit = "분",
             get = { it.stopMinutes }, set = { q, minutes -> q.changeStopMinutes(minutes) }
-        ).copy(group = LiveGroup.HUNT, visible = { it[stopIndex] == 1 }, hint = { draft ->
+        ).copy(group = LiveGroup.FINISH, order = 10, visible = { it[stopIndex] == 1 }, hint = { draft ->
             val minutes = draft[stopIndex + 1]
             val at = if (p.stopAt > 0L && minutes == p.stopMinutes) p.stopAt
                 else System.currentTimeMillis() + minutes * 60_000L
             stopTimeLabel(at) + " · 귀환 " + p.stPlace(Stock.RET)
         }))
 
+        val combo = size
+        val comboKind = combo + 1
+        val resting: (LiveDraft) -> String? = { d ->
+            if (d[combo] == 1) "자동 조합이 켜져 있어 쉬는 중" else null
+        }
         add(liveToggle("자동 조합",
             get = { it.comboOn }, set = { q, v -> q.comboOn = v }
-        ).copy(group = LiveGroup.HEAL))
+        ).copy(
+            group = LiveGroup.HUNT,
+            order = 10,
+            hint = { d ->
+                if (d[combo] == 1) {
+                    val healKey = if (d[comboKind] % 2 == 1) Spot.GHEAL else Spot.HEAL
+                    liveKeyHint(p, "자동 조합", Spot.SOUL, healKey)
+                } else null
+            }
+        ))
         add(LiveItem(
             "조합", true, LiveKind.Pick(Prefs.COMBO_KINDS),
             { it.comboKind }, { q, v -> q.comboKind = v },
-            group = LiveGroup.HEAL
+            group = LiveGroup.HUNT,
+            order = 10
         ))
         add(LiveItem(
             "목표", true,
@@ -139,38 +158,111 @@ object App : AppSpec {
                 Combo.allowed(q.comboTriple, ComboGoal.values()[i])
             },
             { it.comboGoal }, { q, v -> q.comboGoal = v },
-            group = LiveGroup.HEAL
+            group = LiveGroup.HUNT,
+            order = 10,
+            visible = { d -> d[combo] == 1 }
         ))
 
+        val heal = size
+        val showHeal: (LiveDraft) -> Boolean = { d ->
+            d[combo] == 0 && d[heal] == 1
+        }
         add(liveToggle("힐",
             get = { it.healOn }, set = { q, v -> q.healOn = v }
-        ).copy(group = LiveGroup.HEAL))
+        ).copy(
+            group = LiveGroup.HUNT,
+            order = 30,
+            note = resting,
+            hint = { d -> if (showHeal(d)) liveKeyHint(p, "힐", Spot.HEAL) else null },
+            brief = { d -> if (showHeal(d)) "힐" else null }
+        ))
         add(liveNum("힐 HP", 0, 100, unit = "%",
             get = { it.healHp }, set = { q, v -> q.healHp = v }
-        ).copy(group = LiveGroup.HEAL))
+        ).copy(
+            group = LiveGroup.HUNT, order = 30, visible = showHeal,
+            lead = "HP", tail = "미만일 때"
+        ))
         add(liveNum("힐 MP", 0, 100, unit = "%",
             get = { it.healMp }, set = { q, v -> q.healMp = v }
-        ).copy(group = LiveGroup.HEAL))
+        ).copy(
+            group = LiveGroup.HUNT, order = 30, visible = showHeal,
+            lead = "MP", tail = "이상"
+        ))
         add(liveNum("힐 간격", 1, 600, unit = "초",
             get = { it.healSec }, set = { q, v -> q.healSec = v }
-        ).copy(group = LiveGroup.HEAL))
+        ).copy(
+            group = LiveGroup.HUNT, order = 30, visible = showHeal,
+            lead = "간격"
+        ))
+
+        val soul = size
+        val showSoul: (LiveDraft) -> Boolean = { d ->
+            d[combo] == 0 && d[soul] == 1
+        }
         add(liveToggle("소울",
             get = { it.soulOn }, set = { q, v -> q.soulOn = v }
-        ).copy(group = LiveGroup.HEAL))
+        ).copy(
+            group = LiveGroup.HUNT,
+            order = 20,
+            note = resting,
+            hint = { d -> if (showSoul(d)) liveKeyHint(p, "소울", Spot.SOUL) else null },
+            brief = { d -> if (showSoul(d)) "소울" else null }
+        ))
+        add(liveNum("소울 낮은 MP", 0, 100, unit = "%",
+            get = { it.soulLowMp }, set = { q, v -> q.soulLowMp = v }
+        ).copy(
+            group = LiveGroup.HUNT, order = 20, visible = showSoul,
+            lead = "MP", tail = "이하일 때"
+        ))
+        add(liveNum("낮은 MP 소울 간격", 5, 600, unit = "초",
+            get = { it.soulLowSec }, set = { q, v -> q.soulLowSec = v }
+        ).copy(
+            group = LiveGroup.HUNT, order = 20, visible = showSoul,
+            lead = "간격"
+        ))
+        add(liveNum("소울 높은 MP", 0, 100, unit = "%",
+            get = { it.soulHighMp }, set = { q, v -> q.soulHighMp = v }
+        ).copy(
+            group = LiveGroup.HUNT, order = 20, visible = showSoul,
+            lead = "MP", tail = "이상일 때"
+        ))
+        add(liveNum("높은 MP 소울 간격", 5, 600, unit = "초",
+            get = { it.soulHighSec }, set = { q, v -> q.soulHighSec = v }
+        ).copy(
+            group = LiveGroup.HUNT, order = 20, visible = showSoul,
+            lead = "간격"
+        ))
         add(liveToggle("디버프 감지",
             get = { it.debuffOn }, set = { q, v -> q.debuffOn = v }
-        ).copy(group = LiveGroup.DANGER))
+        ).copy(group = LiveGroup.HUNT, order = 60))
+
+        val damage = size
         add(liveToggle("무기 손상 확인",
             get = { it.dmgOn }, set = { q, v -> q.dmgOn = v }
-        ).copy(group = LiveGroup.ETC))
+        ).copy(
+            group = LiveGroup.HUNT,
+            order = 70,
+            hint = { d ->
+                if (d[damage] == 1) liveKeyHint(p, "무기 손상 확인", Spot.WHET) else null
+            }
+        ))
 
         val arrowIndex = size
         add(liveNum("귀환 화살", 0, 99999, step = 100, unit = "발", zeroOff = true,
             get = { it.arrowMin }, set = { q, v -> q.arrowMin = v }
-        ).copy(group = LiveGroup.DANGER))
+        ).copy(
+            group = LiveGroup.RETURN,
+            order = 40,
+            brief = { d -> if (d[arrowIndex] > 0) "화살 ${d[arrowIndex]}" else null }
+        ))
+        val idle = size
         add(liveNum("화살 멈추면 텔레포트", 0, 120, unit = "초", zeroOff = true,
             get = { it.arrowIdleSec }, set = { q, v -> q.arrowIdleSec = v }
-        ).copy(group = LiveGroup.DANGER))
+        ).copy(
+            group = LiveGroup.HUNT,
+            order = 50,
+            brief = { d -> if (d[idle] > 0) "텔레포트" else null }
+        ))
 
         val modeIndex = size
         add(LiveItem(
@@ -207,12 +299,26 @@ object App : AppSpec {
             dependsOn = modeIndex
         ))
 
+        val refill = size
         add(liveToggle("출발 전 회복", now = false,
             get = { it.refillOn }, set = { q, v -> q.refillOn = v }
-        ).copy(group = LiveGroup.HEAL, timing = "다음 출발"))
+        ).copy(
+            group = LiveGroup.PREPARE,
+            order = 10,
+            timing = "다음 출발",
+            brief = { d -> if (d[refill] == 1) "회복" else null }
+        ))
+        val party = size
         add(liveToggle("어스 받기", now = false,
             get = { it.partyOn }, set = { q, v -> q.partyOn = v }
-        ).copy(group = LiveGroup.ETC, timing = "다음 출발"))
+        ).copy(
+            group = LiveGroup.PREPARE,
+            order = 50,
+            timing = "다음 출발",
+            hint = { d ->
+                if (d[party] == 1) liveKeyHint(p, "어스", Spot.PARTY) else null
+            }
+        ))
 
         for (s in Stock.values()) {
             val arrow = s == Stock.ARROW
@@ -230,6 +336,31 @@ object App : AppSpec {
                 floor = { d -> if (arrow) d[arrowIndex] + 1 else 0 }
             )
         }
+
+        add(liveToggle("마을 정리", now = false,
+            get = { it.townOn }, set = { q, v -> q.townOn = v }
+        ).copy(group = LiveGroup.PREPARE, order = 20, timing = "다음 출발"))
+        val ware = size
+        add(liveToggle("창고에서 꺼내기", now = false,
+            get = { it.wareAny }, set = { q, v -> q.wareAny = v }
+        ).copy(group = LiveGroup.PREPARE, order = 40, timing = "다음 출발", hint = { d ->
+            if (d[ware] == 1 && p.wareUse().any { p.wareSlot(it) == 0 }) "⚠ 창고 칸을 먼저 골라 주세요" else null
+        }))
+        add(liveToggle("새해 버프", now = false,
+            get = { it.newYearOn }, set = { q, v -> q.newYearOn = v }
+        ).copy(group = LiveGroup.PREPARE, order = 60, timing = "다음 출발"))
+
+        addLiveTrouble()
+        val limit = size
+        add(liveNum("이 시간이 지나면 멈춤", 0, 600, step = 10, unit = "분",
+            zeroOff = true,
+            get = { it.huntMaxMin }, set = { q, v -> q.huntMaxMin = v }
+        ).copy(
+            group = LiveGroup.FINISH,
+            order = 20,
+            brief = { d -> if (d[limit] > 0) "${d[limit]}분 후 종료" else null }
+        ))
+        addLiveFinish(unit)
     }
 
     override fun recentEvents(ctx: Context) = EventLog.text(ctx, limit = 400)

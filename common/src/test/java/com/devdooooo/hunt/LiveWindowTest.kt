@@ -25,8 +25,27 @@ class LiveWindowTest {
     private fun text(l: String) = all(panel()!!).filterIsInstance<TextView>()
         .first { it.text == l && it.isShown }
     private fun click(l: String) { text(l).performClick(); tick(20) }
+    private fun header(group: LiveGroup): View = all(panel()!!).single {
+        it.contentDescription == "${group.title}, 펼쳐짐" ||
+            it.contentDescription == "${group.title}, 접힘"
+    }
+
+    private fun expand(group: LiveGroup) {
+        val view = header(group)
+        if (view.contentDescription == "${group.title}, 접힘") {
+            check(view.performClick())
+            tick(50)
+        }
+        check(view.contentDescription == "${group.title}, 펼쳐짐")
+    }
+
+    private fun rowName(name: String) = all(panel()!!).filterIsInstance<TextView>()
+        .first { it.isShown && (it.text == name || it.contentDescription == name) &&
+            it.parent is ViewGroup && (it.parent as ViewGroup).getChildAt(0) === it }
+
     /** [name] 줄에서 [n]번째 칸 (1 = −, 2 = 값, 3 = +) */
-    private fun cell(name: String, n: Int) = (text(name).parent as ViewGroup).getChildAt(n) as TextView
+    private fun cell(name: String, n: Int) =
+        (rowName(name).parent as ViewGroup).getChildAt(n) as TextView
     private fun bar() = windows().flatMap { all(it) }.first { v -> v is BarButton && all(v).any { it is TextView && it.text == "설정" } }
 
     private fun field(h: Hunter, n: String, v: Any?) = HunterBase::class.java.getDeclaredField(n).apply { isAccessible = true }.set(h, v)
@@ -57,6 +76,7 @@ class LiveWindowTest {
         hunting(s); screen(80)
         bar().performClick(); tick(50); check(!shown()) { "준비 전인데 보임" }
         ready(s); tick(800); check(shown()) { "사냥이 시작됐는데 안 보임" }
+        expand(LiveGroup.RETURN)
         // 고쳐도 저장 전에는 그대로
         repeat(5) { cell("귀환 HP", 3).performClick() }; tick(20)
         check(cell("귀환 HP", 2).text == "40%" && p.hpReturn == 35)
@@ -94,11 +114,12 @@ class LiveWindowTest {
         val window = panel()!!
         val sc = all(window).filterIsInstance<ScrollView>().single()
         val before = LivePanel.saveCount
-        val names = listOf("사냥터", "구매", "위험", "회복", "기타")
-        val headings = all(sc).filterIsInstance<TextView>()
-            .map { it.text.toString() }
-            .filter { value -> names.any { value.startsWith("$it · ") } }
-        check(headings.map { it.substringBefore(" · ") } == names)
+        val names = listOf("사냥터 선택", "사냥 준비", "사냥 중", "귀환 조건",
+            "문제 생겼을 때", "종료 · 알림")
+        val headings = all(sc).mapNotNull { it.contentDescription?.toString() }
+            .filter { it.endsWith(", 펼쳐짐") || it.endsWith(", 접힘") }
+        check(headings.map { it.substringBefore(", ") } == names)
+        expand(LiveGroup.PLACE)
 
         fun places() = all(window).filterIsInstance<TextView>()
             .filter { it.text == "사냥터" && it.isShown }
@@ -135,9 +156,11 @@ class LiveWindowTest {
         bar().performClick(); tick(50)
 
         val window = panel()!!
+        expand(LiveGroup.PREPARE)
         val items = App.liveItems(p)
         val on = items.indexOfFirst {
-            it.group == LiveGroup.BUY && it.kind == LiveKind.Toggle
+            it.group == LiveGroup.PREPARE && it.kind == LiveKind.Toggle &&
+                it.name.endsWith("자동 구매") && !it.name.contains("(마법)")
         }
         check(on >= 0)
         val toggle = items[on]
@@ -173,6 +196,7 @@ class LiveWindowTest {
         val s = Robolectric.buildService(App.service).create().get(); val p = Prefs(s)
         p.hpReturn = 35; p.hpTele = false; p.teleHpDrop = 8; p.attackTele = false
         hunting(s); screen(95); ready(s); bar().performClick(); tick(50); check(shown())
+        expand(LiveGroup.RETURN)
         cell("귀환 HP", 3).performClick(); tick(20)
         // 한 장만 떨어진 값은 잘못 읽은 것일 수 있어 다음 화면까지 봄
         urgent(s.hunter); screen(80); check(urgent(s.hunter) == null); tick(150); screen(80); val u = urgent(s.hunter)
@@ -198,6 +222,99 @@ class LiveWindowTest {
         CaptureService.reading = null
     }
 
+    @Test fun onlyOneSectionAndDraftSurviveResize() {
+        val s = Robolectric.buildService(App.service).create().get()
+        val p = Prefs(s)
+        p.hpReturn = 35
+        p.hpTele = false
+        hunting(s)
+        screen(80)
+        ready(s)
+        bar().performClick()
+        tick(50)
+        try {
+            fun opened() = LiveGroup.values().filter {
+                header(it).contentDescription == "${it.title}, 펼쳐짐"
+            }
+            fun visible(name: String) = all(panel()!!).filterIsInstance<TextView>()
+                .any { it.isShown && it.text == name }
+
+            check(opened() == listOf(LiveGroup.HUNT))
+            check(visible("HP 낮으면 텔레포트"))
+            check(!visible("텔레포트 HP"))
+            cell("HP 낮으면 텔레포트", 1).performClick()
+            tick(20)
+            check(visible("텔레포트 HP"))
+            check(!p.hpTele)
+
+            expand(LiveGroup.RETURN)
+            check(opened() == listOf(LiveGroup.RETURN))
+            check(!visible("HP 낮으면 텔레포트"))
+            cell("귀환 HP", 3).performClick()
+            tick(20)
+            expand(LiveGroup.TROUBLE)
+            val summary = (header(LiveGroup.RETURN) as ViewGroup).getChildAt(2) as TextView
+            check(summary.currentTextColor == android.graphics.Color.YELLOW)
+            check(summary.text.contains("HP 36%"))
+
+            header(LiveGroup.TROUBLE).performClick()
+            tick(20)
+            check(opened().isEmpty())
+            expand(LiveGroup.RETURN)
+            s.live.beginResize()
+            tick(50)
+            s.live.endResize()
+            tick(50)
+            check(opened() == listOf(LiveGroup.RETURN))
+            check(cell("귀환 HP", 2).text == "36%")
+            check(p.hpReturn == 35)
+            click("저장")
+            check(p.hpReturn == 36 && p.hpTele)
+            expand(LiveGroup.HUNT)
+            check(visible("텔레포트 HP"))
+        } finally {
+            s.onHuntEnded("시험", true)
+            tick(50)
+            CaptureService.reading = null
+        }
+    }
+
+    @Test fun newCommonItemsSaveOnlyOnButton() {
+        val s = Robolectric.buildService(App.service).create().get()
+        val p = Prefs(s)
+        p.deathResume = false
+        p.deathWaitMin = 10
+        p.maxTurns = 0
+        hunting(s)
+        screen(80)
+        ready(s)
+        bar().performClick()
+        tick(50)
+        try {
+            expand(LiveGroup.TROUBLE)
+            val wait = all(panel()!!).filterIsInstance<TextView>()
+                .single { it.contentDescription == "사망 후 대기" }
+            check(!wait.isShown)
+            cell("사망 후 재개", 1).performClick()
+            tick(20)
+            check(wait.isShown)
+            cell("사망 후 대기", 3).performClick()
+            tick(20)
+            expand(LiveGroup.FINISH)
+            val max = "최대 ${App.unit}"
+            check(cell(max, 2).text == "무제한")
+            cell(max, 3).performClick()
+            tick(20)
+            check(!p.deathResume && p.deathWaitMin == 10 && p.maxTurns == 0)
+            click("저장")
+            check(p.deathResume && p.deathWaitMin == 11 && p.maxTurns == 1)
+        } finally {
+            s.onHuntEnded("시험", true)
+            tick(50)
+            CaptureService.reading = null
+        }
+    }
+
     private fun picture(name: String, admin: Boolean = false) {
         val s = Robolectric.buildService(App.service).create().get(); val p = Prefs(s)
         hunting(s, admin); screen(80); ready(s); bar().performClick(); tick(50); check(shown())
@@ -220,6 +337,7 @@ class LiveWindowTest {
             java.io.File("build/live").apply { mkdirs() }.resolve("${App.id}_${name}_$part.png").outputStream().use { out.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
         }
         for (i in 1..40) s.logRow(if (i % 6 == 0) "[텔레포트] 퍼플 F8 누름 · 남은 화살 4411개" else "MP93 HP83 화살${4400 + i} ATS ON"); tick(20)
+        expand(LiveGroup.RETURN)
         repeat(5) { cell("귀환 HP", 3).performClick() }; tick(20); draw("1"); draw("2")
         CaptureService.reading = null
     }

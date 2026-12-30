@@ -53,9 +53,10 @@ class StockTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test fun cards() {
         val g = SettingsPage(); g.tab(2); val p = Prefs(app)
-        val place = g.card("사냥터")
+        val place = g.openHunt("사냥터 선택")
         check(g.texts(place).containsAll(listOf("✓ 일반 · 축순", "PC방 · 오라클")) && g.texts(place).none { it.contains("필드") })
         g.tap(place, "PC방 · 오라클"); check(p.pcRoom && g.texts(place).contains("✓ PC방 · 오라클"))
+        g.openHunt("사냥 준비")
         val c = g.card("자동 구매")
         check(g.texts(c).contains("화살 10000 · 회복제 100 · 축순 100 · 순간이동 100 · 귀환 20")) { "${g.texts(c)}" }
         g.fold(c, "자동 구매")
@@ -113,11 +114,11 @@ class StockTest {
         check((1 until Prefs.PORTAL_DUNGEONS.size).none { Prefs.placeBlocked(it, 55) })
         val p = Prefs(app); p.portalDungeon = 1; p.lastLevel = 55
         val label = "버림받은 자들의 땅 (50레벨부터 못 들어가요)"
-        val g = SettingsPage(); g.tab(2); val c = g.card("사냥터")
+        val g = SettingsPage(); g.tab(2); val c = g.openHunt("사냥터 선택")
         fun row(s: SettingsPage, v: android.view.View, t: String) = s.all(v).filterIsInstance<android.widget.RadioButton>().first { it.text.toString() == t }
         check(!row(g, c, label).isEnabled && row(g, c, "버림받은 자들의 땅:심연").let { it.isEnabled && it.isChecked })
         p.lastLevel = 49
-        val g2 = SettingsPage(); g2.tab(2); val c2 = g2.card("사냥터")
+        val g2 = SettingsPage(); g2.tab(2); val c2 = g2.openHunt("사냥터 선택")
         row(g2, c2, "버림받은 자들의 땅").let { check(it.isEnabled); it.performClick() }; check(p.portalDungeon == 0)
     }
 
@@ -126,18 +127,36 @@ class StockTest {
     @Config(qualifiers = "w320dp-h640dp-port-xhdpi")
     @Test fun buttonsStayOneLine() {
         RuntimeEnvironment.setFontScale(1.5f)
-        val g = SettingsPage(); g.tab(2); val c = g.card("사냥터"); g.oneLine(c)
-        val s = g.card("자동 구매"); g.fold(s, "자동 구매"); g.tap(s, "물건 RET"); g.oneLine(s)
+        val g = SettingsPage(); g.tab(2); val c = g.openHunt("사냥터 선택"); g.oneLine(c)
+        g.openHunt("사냥 준비")
+        val s = g.openHunt("자동 구매"); g.tap(s, "물건 RET"); g.oneLine(s)
         g.tab(1); val k = g.card("퍼플 버튼"); g.fold(k, "ATS 켜기/끄기 * 키"); g.oneLine(k); g.fold(k, "축순 * 키"); g.oneLine(k)
     }
 
     /** 펼친 상태를 기억하고, 접히면 지금 값이 보임 */
     @Test fun foldsAreRemembered() {
-        val g = SettingsPage(); g.tab(2); val c = g.card("힐")
-        check(g.texts(c).contains("펼치기 ▼") && g.texts(c).contains("MP 80% 이상 · HP 80% 미만 · 20초 간격"))
-        g.fold(c, "힐"); check(g.texts(c).contains("접기 ▲") && !g.texts(c).contains("MP 80% 이상 · HP 80% 미만 · 20초 간격"))
-        val g2 = SettingsPage(); g2.tab(2); check(g2.texts(g2.card("힐")).contains("접기 ▲"))
-        val place = g2.card("사냥터"); g2.fold(place, "사냥터"); check(g2.texts(place).contains("일반 · 축순 · 버림받은 자들의 땅"))
-        val g3 = SettingsPage(); g3.tab(2); check(g3.texts(g3.card("사냥터")).contains("펼치기 ▼"))
+        val g = SettingsPage(); g.tab(2)
+        g.openHunt("사냥 중")
+        val c = g.card("힐")
+        val summary = "MP 80% 이상 · HP 80% 미만 · 20초 간격"
+        check(!g.huntOpen("힐") && summary in g.texts(c))
+        check(g.texts(c).contains("▼"))
+        g.fold(c, "힐")
+        check(g.huntOpen("힐") && "▲" in g.texts(c))
+        check(summary in g.texts(c))
+        check(g.all(c).any { it.contentDescription == "힐 간격" })
+        check(Prefs(app).isOpen("hs_heal", false))
+        val g2 = SettingsPage(); g2.tab(2)
+        check(g2.huntOpen("사냥 중") && g2.huntOpen("힐"))
+        check(g2.all(g2.card("힐")).any { it.contentDescription == "힐 간격" })
+        val place = g2.openHunt("사냥터 선택")
+        check(Prefs(app).isOpen("hs_place", false))
+        g2.fold(place, "사냥터 선택")
+        check(!g2.huntOpen("사냥터 선택"))
+        check("일반 · 축순 · 버림받은 자들의 땅" in g2.texts(place))
+        check(!Prefs(app).isOpen("hs_place", true))
+        val g3 = SettingsPage(); g3.tab(2)
+        check(!g3.huntOpen("사냥터 선택"))
+        check("펼치기 ▼" in g3.texts(g3.card("사냥터 선택")))
     }
 }

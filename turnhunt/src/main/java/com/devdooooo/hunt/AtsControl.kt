@@ -2,7 +2,6 @@ package com.devdooooo.hunt
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
-import android.app.AlertDialog
 import android.graphics.Path
 import android.content.Intent
 import android.os.SystemClock
@@ -13,16 +12,14 @@ import kotlinx.coroutines.*
 
 internal class AtsControl(private val svc: TapService) : AtsPort {
     private var job: Job? = null
-    private var confirm: AlertDialog? = null
     private lateinit var map: Layout.M
 
     fun cancel() {
-        confirm?.dismiss()
         job?.cancel()
     }
 
     fun open() {
-        if (job != null || confirm != null || !svc.idleOnGame() || svc.purpleKeys.running) return
+        if (job != null || !svc.idleOnGame() || svc.purpleKeys.running) return
         if (!License.canRun(svc)) {
             Notice.show(svc, License.statusText(svc), long = true)
             return
@@ -31,24 +28,17 @@ internal class AtsControl(private val svc: TapService) : AtsPort {
         if (!CaptureService.active) {
             CaptureService.startAfterReady = false
             svc.startActivity(Intent(svc, ProjectionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            Notice.show(svc, "화면 공유를 허용한 뒤 [턴 설정]을 다시 눌러 주세요", long = true)
+            Notice.show(svc, "화면 공유를 허용한 뒤 [턴스킬 초기화]를 다시 눌러 주세요", long = true)
             return
         }
-        val dialog = AlertDialog.Builder(svc, android.R.style.Theme_Material_Light_Dialog_Alert)
-            .setTitle("ATS 턴 설정")
-            .setMessage("버프 18칸과 공격 순차·조건을 비우고 쉴드, 아머, 헤이스트와 턴 언데드를 저장해요. 회복·기능 아이템은 유지해요.\nATS를 끄고 창을 닫은 뒤 진행하세요. 저장 후 조건을 직접 확인해 주세요.")
-            .setNegativeButton("취소", null)
-            .setPositiveButton("설정 시작") { _, _ -> start() }.create()
-        dialog.window?.setType(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
-        dialog.setOnDismissListener { confirm = null }
-        confirm = dialog
-        dialog.show()
+        // 확인 창 없이 한 번에 (Doo 12/30). 끝나면 사냥을 시작하지 않고 멈춘 채로 둠
+        start()
     }
 
     private fun start() {
         if (job != null || !svc.idleOnGame()) return
         val wm = svc.getSystemService(WindowManager::class.java)
-        val stop = Button(svc).apply { text = "턴 설정 중지"; setOnClickListener { cancel() } }
+        val stop = Button(svc).apply { text = "버프·공격 칸을 비우고 턴 스킬을 넣어요\n멈추려면 누르세요"; setOnClickListener { cancel() } }
         val lp = WindowManager.LayoutParams(-2, -2, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, android.graphics.PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
@@ -58,11 +48,14 @@ internal class AtsControl(private val svc: TapService) : AtsPort {
         job = CoroutineScope(Dispatchers.Main).launch {
             val setup = AtsSetup(this@AtsControl)
             val message = try {
+                // 안내를 먼저 보여 준 뒤, 게임 칸을 가리지 않게 단추를 줄이고 시작
+                delay(1500)
+                stop.text = "초기화 중지"
                 delay(260)
                 withTimeout(90000) { setup.run() }
-                "저장 버튼을 눌렀어요. 시간 1초와 마법 조건을 확인한 뒤 직접 시작하세요."
+                "턴스킬 초기화를 마쳤어요. 시간 1초와 마법 조건을 확인한 뒤 직접 시작하세요."
             } catch (e: Exception) {
-                val why = if (e is CancellationException) "턴 설정 중지" else e.message
+                val why = if (e is CancellationException) "턴스킬 초기화 중지" else e.message
                 "$why · " + if (setup.buffSaved) "버프 저장 요청 완료. 전투 설정을 확인하세요." else "저장 전이에요. 변경한 칸을 확인하세요."
             } finally {
                 runCatching { wm.removeView(stop) }

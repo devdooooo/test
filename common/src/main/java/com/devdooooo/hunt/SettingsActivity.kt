@@ -45,6 +45,8 @@ abstract class SettingsActivity : Activity() {
     protected abstract val barHiddenText: String
     /** 화면의 상태 글을 새로 고칠 때 앱 전용 글도 */
     protected open fun onRefresh() {}
+    /** 탭을 바꾼 뒤 */
+    protected open fun onTab(i: Int) {}
     /** [플로팅 바]를 누른 뒤 안내 */
     protected open fun barReopenedText() = "화면 위쪽 가운데에 띄웠어요"
 
@@ -140,7 +142,7 @@ abstract class SettingsActivity : Activity() {
         }
         keyButtons.forEach { (sp, tv) -> tv.text = keyText(sp) }
         logText.text = DLog.sizeText()
-        attackState?.text = attackText()
+
         if (p.attackTele && AttackNoti.allowed(this)) AttackNoti.rebind(this)   // 업데이트 뒤 끊겼을 수 있음
         onRefresh()
         folds.forEach { it.update() }
@@ -660,13 +662,18 @@ abstract class SettingsActivity : Activity() {
         parent.addView(sw)
     }
 
-    private var attackState: TextView? = null
-    private fun attackText() = when {
+    protected fun attackText() = when {
         !p.attackTele -> "켜면 '알림 접근' 화면이 열려요. ${App.titleObj} 찾아 허용해 주세요."
         AttackNoti.allowed(this) -> "✓ 알림 접근 허용됨. 퍼플 앱의 알림도 켜 두세요."
         else -> "✗ 알림 접근이 꺼져 있어요. 아래 버튼을 눌러 ${App.titleObj} 허용해 주세요."
     }
-    private fun openNotiAccess() {
+    protected fun changeAttackTele(on: Boolean) {
+        p.attackTele = on
+        permList.show(permissions(isA11yOn()))
+        if (on && !AttackNoti.allowed(this)) openNotiAccess()
+    }
+
+    protected fun openNotiAccess() {
         runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
             .onFailure { Notice.show(this, "그 화면을 열 수 없어요. 설정에서 '알림 접근'을 찾아 주세요", long = true) }
     }
@@ -675,6 +682,11 @@ abstract class SettingsActivity : Activity() {
     protected fun rejoinRows(c: LinearLayout) {
         toggle(c, "다른 기기가 접속하면 1분 뒤 다시 접속", p.rejoinOn) { p.rejoinOn = it }
         divider(c)
+        rejoinNameField(c)
+        c.addView(sub("퍼플 목록에 보이는 캐릭터 이름을 그대로 적어 주세요. 계정 아이디나 비밀번호는 적지 마세요.\n이름은 이 기기에만 저장하고 서버, 로그, 공유 코드로 보내지 않아요."))
+    }
+
+    protected fun rejoinNameField(c: LinearLayout) {
         c.addView(TextView(this).apply { text = "다시 접속할 캐릭터 이름"; textSize = 14f; setTextColor(TEXT); setPadding(0, px(10), 0, px(4)) })
         c.addView(EditText(this).apply {
             setText(RejoinName.get(context)); hint = "비워 두면 단축칸 그림으로 찾아요"; textSize = 15f
@@ -692,38 +704,6 @@ abstract class SettingsActivity : Activity() {
                 override fun afterTextChanged(s: Editable?) = RejoinName.set(context, s?.toString().orEmpty())
             })
         })
-        c.addView(sub("퍼플 목록에 보이는 캐릭터 이름을 그대로 적어 주세요. 계정 아이디나 비밀번호는 적지 마세요.\n이름은 이 기기에만 저장하고 서버, 로그, 공유 코드로 보내지 않아요."))
-    }
-
-    protected fun resumeRows(c: LinearLayout) {
-        toggle(c, "비상 귀환 후 사냥 재개", p.urgentResume) { p.urgentResume = it }
-        toggle(c, "문제 생기면 귀환 후 재개", p.troubleResume) { p.troubleResume = it }
-        c.addView(sub("마을에서 HP·MP, 물품, 퍼플 버튼을 확인한 뒤 다시 사냥해요.\n10분 안에 2번 재개하고 또 문제가 생기면 멈춰요."))
-    }
-
-    /** 위험할 때 텔레포트 (두 앱 공통, Doo 12/24) */
-    protected fun dangerCard() {
-        val c = fold("위험할 때 텔레포트") {
-            "HP " + (if (p.hpTele) "${p.hpTelePct}% 이하" else "꺼짐") + (if (p.teleHpDrop > 0) " · 1초에 ${p.teleHpDrop}%" else "") + " · 공격 알림 " + if (p.attackTele && !AttackNoti.allowed(this)) "권한 필요" else onOff(p.attackTele)
-        }
-        toggle(c, "HP가 낮으면 텔레포트", p.hpTele) { p.hpTele = it }
-        num(c, "텔레포트 HP (% 이하)", p.hpTelePct) { p.hpTelePct = it.coerceIn(1, 95) }
-        c.addView(sub("한 번 이동한 뒤에는 HP가 10% 넘게 회복하거나 10% 더 줄면 다시 이동해요."))
-        num(c, "1초 안에 HP가 줄면 텔레포트\n(%, 0 = 끔)", p.teleHpDrop) { p.teleHpDrop = it.coerceIn(0, 100) }
-        c.addView(sub("귀환 HP 이하면 텔레포트하지 않고 귀환해요."))
-        toggle(c, "공격 알림이 오면 텔레포트", p.attackTele) {
-            p.attackTele = it; attackState?.text = attackText(); permList.show(permissions(isA11yOn()))
-            if (it && !AttackNoti.allowed(this)) openNotiAccess()
-        }
-        c.addView(sub("퍼플의 '캐릭터가 공격받고 있습니다' 알림을 확인해요."))
-        attackState = sub(attackText()).also { c.addView(it) }
-        button(c, "알림 접근 열기") { openNotiAccess() }
-        num(c, "연속 알림 무시 (초)", p.attackQuietSec) { p.attackQuietSec = it.coerceIn(3, 600) }
-        c.addView(sub("알림이 이 시간 동안 오지 않아야 다음 알림에 다시 이동해요."))
-        if (p.admin) {
-            toggle(c, "에틴이 보이면 텔레포트 (시험 중)", p.ettinTele) { p.ettinTele = it }
-            c.addView(sub("관리자에게만 보여요. 에틴이 연속 두 번 보이면 이동해요."))
-        }
     }
 
     /** 화면 틀: 위 고정 헤더 + 탭마다 페이지(스크롤) + 아래 탭 바. 돌려주는 값 = 헤더 (관리자 모드 탭에 씀) */
@@ -769,6 +749,7 @@ abstract class SettingsActivity : Activity() {
                 v.background = if (on) GradientDrawable().apply { setColor(ACCENT_SOFT); cornerRadius = 16 * dp } else null
             }
             p.lastTab = i
+            onTab(i)
         }
         // 맨 위 고정 헤더 (제목 7번 탭 = 관리자 모드)
         val header = LinearLayout(this).apply {
