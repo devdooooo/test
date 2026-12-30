@@ -148,4 +148,6 @@ TASK-023: **사용자 지시 (2026-12-26 14:56)** · 안전장치. 긴급 정지
 | TASK-074 | 두 폰 앱과 PC 턴사냥: '공간의 일그러짐' 포탈은 비어 있는 모서리부터 누르기, 릴리즈 (**사용자 지시 2026-12-30 "둘다적용하고 릴리즈해"**) | REVIEW | CLAUDE (CODEX에서 교대) | PortalEntry.kt, VisionBase.kt, Hunter.kt, extension/src/core | hunt f770b91 (ATS 매니저 0.72.0, 턴사냥 0.117.0), claude/pc-portal-corner 2a05e59 (PC 0.6.32). 자동 시험 통과, 실게임 미검증 |
 | TASK-075 | PC 턴사냥: 원드라이브 폴더에서 update.cmd가 멈추는 버그 수정, 멈춘 이유와 할 일을 크게 표시, 릴리즈 (**사용자 지시 2026-12-30 "고쳐서 릴리즈해"**) | DONE | CLAUDE 작성, CODEX 검토·릴리즈 | extension/static/update.*, extension/tests/update.ps1 | claude/pc-update-onedrive 23fd176, 태그 pc-manager-v0.6.33. 단위 675건, 업데이트 시험 31건 통과. 실제 원드라이브 폴더에서 0.6.32 → 0.6.33 확인. 사용자의 다른 PC는 미검증 |
 
-다음에 쓸 번호: TASK-076, BUG-011
+| TASK-076 | 폰 ATS 매니저: 소울+힐 세트 뒤 n초 + 1초(최대 3초) 동안 HP 기준 텔을 10%p 낮춰 보기, 1초 급감 감지 쉬기 0.5초 → 0.8초, 릴리즈 (**사용자 지시 2026-12-31 "릴리즈까지해"**) | REVIEW | CODEX | common DangerTele·HunterBase, elfats Hunter·ComboRules·SoulHeal | codex/soul-heal ee0bd27, ATS 매니저 0.72.1 배포 (hunt 8b245c8). Codex 작성, Claude 검토·시험·업로드. 시험 726·591건 통과. 턴사냥은 배포 안 함. 실게임 미검증 |
+
+다음에 쓸 번호: TASK-077, BUG-011
