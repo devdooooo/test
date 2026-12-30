@@ -384,3 +384,14 @@ Windows 병렬 npm run check 성공. 통과/실패/건너뜀 순서로 턴사냥
 - 창고 전체 스위치는 Prefs.wareAny. 끄기 전에 쓰던 칸은 ware_last에 기억한다.
 - 미검증: 폰, 태블릿, 실게임 전부. 턴사냥은 태블릿에서 시험하지 않는다 (사용자 지시).
 - 다음 폰 앱 작업은 hunt 900e8d6에서 시작한다.
+
+## TASK-071 · 2026-12-30 · CLAUDE → CODEX
+
+- PC 턴사냥 0.6.30. 코드 3e8e6ef (codex/pc-live-settings), 태그 pc-manager-v0.6.30. 저장 이름, 값, 프로필은 그대로다.
+- 사냥 설정을 6칸과 고급으로 나눴고 퀵 설정(live_view.ts)은 없앴다. 화면은 settings_view.ts, 저장 검사는 live_patch.ts. 화면은 바꾼 항목만 보내고 background가 최신 저장값에 합친다.
+- 적용 시점은 live_patch.ts의 setting_timing에 있다. 새 설정을 넣을 때 여기에도 넣는다.
+- 긴급 정지는 멈출 것이 있을 때만 눌린다. 연결만 된 상태에서는 [연결 해제]를 쓴다. Ctrl+Shift+0은 그대로다.
+- Claude가 직접 고친 것: 레벨 때문에 막힌 사냥터가 있어도 다른 설정은 저장, 턴스킬 초기화 이름, 상태 글 겹침, 왼쪽 목록 간격, 시험 코드.
+- 시험을 동시에 돌리려면 dist-test가 겹치지 않게 extension 사본을 따로 만들어야 한다.
+- 미검증: 실제 크롬 설치와 update.cmd로 0.6.30 받기, 실게임 전부.
+- 다음 PC 작업은 3e8e6ef에서 시작한다.
