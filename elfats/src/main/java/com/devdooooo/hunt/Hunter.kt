@@ -1227,26 +1227,16 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             return
         }
 
-        val received = tryNewYearBuff(
-            findFlag = { find("BUFF_FLAG")?.let { it.x to it.y } },
-            fallback = {
-                if (placeNow() == Place.GIRAN) Vision.toDev(1170f, 240f) else null
-            },
-            tap = { x, y -> svc.tap(x, y) },
-            icon = { find("BUFF_ICON") != null },
-            green = { x, y ->
-                withContext(Dispatchers.Default) { Vision.buffGreen(svc, x, y) }
-            },
-            clock = { now() },
-            waitMs = { pause(it) },
-            attempt = { n -> setStatus("새해 버프 · 깃발 확인 ($n/3)") }
-        )
-        if (received) {
-            EventLog.add(svc, EventLog.Kind.INFO, "새해 버프 받음")
-        } else {
-            fail("깃발을 3번 눌렀지만 버프 아이콘이 없음")
-        }
+        setStatus("새해 버프 · 깃발 누르기")
+        val (x, y) = Vision.toDev(NEW_YEAR_FLAG_X, NEW_YEAR_FLAG_Y)
+        svc.tap(x, y)
+        pause(700)
+        EventLog.add(svc, EventLog.Kind.INFO, "새해 버프 · 깃발 누름")
     }
+
+    // 기란 창고지기로 가면 깃발이 늘 화면 가운데(캐릭터 바로 위)에 있음
+    private val NEW_YEAR_FLAG_X = 1170f
+    private val NEW_YEAR_FLAG_Y = 240f
 
     /**
      * 출발 전 회복: 세이프티존 확인 → 소울·힐을 번갈아 HP·MP를 목표까지 → 마을 준비 (Doo 12/24, 순서는 [Refill]).
