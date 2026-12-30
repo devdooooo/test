@@ -63,7 +63,7 @@ import {
     restore_profile,
     undo_profile
 } from "./settings_store.ts";
-import { live_blocked_item, live_items } from "../core/live_items.ts";
+import { check_live_patch } from "./live_patch.ts";
 import { validate_hunt_settings } from "./hunt_settings.ts";
 import { SlotScanRunner } from "./slot_scan_runner.ts";
 import { RemoteEyes } from "./remote_eyes.ts";
@@ -2197,30 +2197,32 @@ async function handle_service(
                 throw new InputBlocked("앞선 작업이 끝날 때까지 기다려 주세요.");
             }
 
-            const checked = validate_hunt_settings(action.settings);
-
-            if (checked.error) {
-                throw new InputBlocked(checked.error);
-            }
-
-            const runner = hunt;
+            const target: { runner: HuntRunner | null } = { runner: null };
 
             const saved = await change_settings((now) => {
-                const draft = checked.settings;
-
-                draft.last_level = now.last_level;
-
-                if (live_blocked_item(now, draft)) {
-                    throw new RangeError("선택할 수 없는 사냥터예요");
+                // 저장 순서를 기다리는 동안 작업 상태가 바뀔 수 있다.
+                if (checking_hunt || applying_profile || slot_scan) {
+                    throw new InputBlocked("앞선 작업이 끝날 때까지 기다려 주세요.");
                 }
 
-                // 사냥 도중에는 퀵 설정에 있는 항목만 바꾼다.
-                for (const item of live_items(draft)) {
-                    item.set(now, item.get(draft));
-                }
-            });
+                target.runner = hunt ?? null;
 
-            if (runner && hunt === runner) {
+                const checked = check_live_patch(
+                    now,
+                    action.patch,
+                    target.runner !== null
+                );
+
+                if (checked.error !== null) {
+                    throw new RangeError(checked.error);
+                }
+
+                Object.assign(now, checked.settings);
+            }, () => target.runner !== null);
+
+            const runner = target.runner;
+
+            if (runner !== null && hunt === runner) {
                 runner.update(saved);
             }
 

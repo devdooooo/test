@@ -1331,7 +1331,7 @@ async function run_tests() {
             "원본 영상 정상 확인"
         );
 
-        assert.equal(initial.ui.stop_label, "긴급 정지");
+        assert.equal(initial.ui.stop_label, "■ 긴급 정지");
 
         const before = (await keydowns()).length;
         const started = await set_drawing("paused");

@@ -250,7 +250,7 @@ export type PanelAction =
     | { action: "reload" }
     | { action: "video_side"; side: VideoSide }
     | { action: "disconnect" }
-    | { action: "live"; settings: TurnSettings }
+    | { action: "live"; patch: Partial<TurnSettings> }
     | { action: "license"; op: "load" | "check" | "register"; key?: string }
     | { action: "admin"; op: "toggle" | "off" }
     | ProfileAction

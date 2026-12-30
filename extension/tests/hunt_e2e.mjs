@@ -51,7 +51,7 @@ const DEADLINE = STARTED + TOTAL_MS;
 let case_deadline = Infinity;
 
 const CASES = [
-    ["ats", "사냥 전 버프 및 턴 설정 후 수동 확인 대기"],
+    ["ats", "사냥 전 턴스킬 초기화 후 수동 확인 대기"],
     ["a", "여관방에서 출발해 한 바퀴 완료"],
     ["b", "HP 부족 뒤 1초 안에 여관열쇠"],
     ["c", "사망창 뒤 입력 정지"],
@@ -712,7 +712,11 @@ async function start(mode = "normal", hunt = true) {
     const before = await state();
 
     if (before.state === "running") {
-        await click("stop");
+        if (before.hunting || before.busy) {
+            await click("stop");
+        } else {
+            await disconnect();
+        }
     }
 
     await wait_state(
@@ -767,10 +771,13 @@ async function start(mode = "normal", hunt = true) {
         const inn = document.getElementById("hunt-tab-inn");
 
         route.value = ${JSON.stringify(route)};
-        place.value = ${JSON.stringify(destination)};
         inn.value = "F2";
 
         route.dispatchEvent(new Event("change", { bubbles: true }));
+
+        // 이동 방법을 바꾸면 기억한 사냥터로 돌아가므로 그 다음에 고른다.
+        place.value = ${JSON.stringify(destination)};
+        place.dispatchEvent(new Event("change", { bubbles: true }));
 
         return {
             route: route.value,
@@ -878,11 +885,25 @@ async function no_more_inputs(ms = 1200) {
     check_inputs(after);
 }
 
+async function disconnect() {
+    // 작업이 막 끝나면 화면이 새 상태를 받은 뒤에 버튼이 켜진다.
+    await wait_for(async () => panel.evaluate(
+        '!document.getElementById("disconnect").disabled'
+    ), "연결 해제 버튼", 3000);
+    await click("disconnect");
+}
+
 async function stop_if_running() {
     const current = await state();
 
-    if (current.hunting || current.state === "running") {
+    if (current.hunting || current.busy) {
         await click("stop");
+    } else if (current.state === "running") {
+        // 할 일이 없으면 긴급 정지 대신 연결 해제를 누른다.
+        await disconnect();
+        await wait_state((value) => value.state === "stopped" && !value.attached,
+            "연결 해제", 5000);
+        return;
     }
 
     await stopped(5000);
@@ -1116,17 +1137,22 @@ async function run() {
         await start("normal", false);
         await page.evaluate(`(${install_ats.toString()})(${JSON.stringify(patterns)})`);
         await delay(500);
-        await panel.evaluate("window.confirm = () => true");
+        await panel.evaluate("window.confirm = () => { throw new Error('확인 창이 뜨면 안 됩니다.'); }");
         try {
             await click("ats-setup");
-            await wait_state(value => !value.busy && value.ui.notice.length > 0, "ATS 저장", 60000);
+            const info = await wait_for(async () => {
+                const text = await panel.evaluate('document.getElementById("ats-setup-info").textContent');
+                return /^[✓✗]/.test(text) ? text : null;
+            }, "턴스킬 초기화 결과", 60000);
             const result = await page.evaluate("window.ats_result");
             const current = await state();
-            assert.deepEqual(result.saves, ["buff", "combat"], JSON.stringify([result, current.ui.notice, current.reason]));
+            assert.deepEqual(result.saves, ["buff", "combat"], JSON.stringify([result, info, current.reason]));
             assert.equal(result.clears, 2);
             assert.equal(result.drags, 12);
             assert.equal(current.hunting, false);
-            assert.match(current.ui.notice, /1초/);
+            assert.equal(current.state, "running");
+            assert.equal(current.attached, true);
+            assert.match(info, /^✓ 턴스킬 초기화.*1초/);
         } finally {
             await panel.evaluate("delete window.confirm");
             await page.evaluate("window.end_ats()");
@@ -2130,7 +2156,7 @@ async function run() {
         hp_tele_on: false
     }, async () => {
         await start("live");
-        await wait_hunting("퀵 설정 시험 사냥 시작");
+        await wait_hunting("실시간 설정 시험 사냥 시작");
 
         await trigger("live_hp");
 
@@ -2157,13 +2183,9 @@ async function run() {
 
         const at = Date.now();
 
-        // background의 live 메시지 인자 이름은 확인 필요.
         const reply = await command({
             action: "live",
-            settings: {
-                ...settings,
-                hp_return: 80
-            }
+            patch: { hp_return: 80 }
         });
 
         assert.equal(reply?.ok, true, reply?.error);
@@ -2179,7 +2201,7 @@ async function run() {
         assert.equal(key.zone, "COMBAT");
         assert.equal(key.tab, 2);
         assert.ok(key.at - at >= 0 && key.at - at <= 1500,
-            `퀵 설정 적용에 ${key.at - at}ms 걸렸습니다.`);
+            `실시간 설정 적용에 ${key.at - at}ms 걸렸습니다.`);
         assert.equal(keys(value, "F10").length, 1);
         assert.equal(keys(value, "F12").length, 0);
 

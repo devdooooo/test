@@ -15,7 +15,7 @@
                 <h1 id="brand-title">두두 턴사냥</h1>
                 <p>리니지 클래식 ATS 턴사냥 · <span id="version"></span></p>
             </div>
-            <button id="quick" type="button" disabled>퀵 설정</button>
+
         </div>
         <div id="halt" role="alert" aria-atomic="true" hidden>
             <div class="halt-heading">
@@ -30,7 +30,11 @@
             <div class="controls">
                 <button id="start" type="button" disabled>연결</button>
                 <button id="hunt-start" type="button" class="primary" disabled>▶ 사냥 시작</button>
-                <button id="stop" class="stop" type="button">긴급 정지</button>
+                <button id="stop" class="stop" type="button">■ 긴급 정지</button>
+            </div>
+            <div class="strip-line">
+                <p id="hunt-status" role="status">대기</p>
+                <strong id="vitals">HP — · MP —</strong>
             </div>
             <div id="video-selector" hidden>
                 <div class="row" role="group" aria-label="게임 화면">
@@ -42,11 +46,12 @@
                 </div>
             </div>
             <p id="video-message" class="hint" role="status" hidden></p>
-            <div class="strip-line">
-                <button id="ats-setup" type="button" disabled>✦ ATS 턴 설정</button>
-                <p id="hunt-status" role="status">대기</p>
-                <strong id="vitals">HP — · MP —</strong>
+            <div class="setup-actions">
+                <button id="ats-setup" type="button" disabled
+                    aria-describedby="ats-setup-info">✦ 턴스킬 초기화</button>
+                <button id="disconnect" type="button" hidden disabled>연결 해제</button>
             </div>
+            <p id="ats-setup-info" role="status" aria-live="polite">누르면 바로 바꿔요. 게임 ATS의 버프 18칸과 공격 순차·조건을 비우고 새로 넣어요. 게임 ATS를 끄고 창을 닫은 뒤 누르세요.</p>
             <p id="shortcut" class="shortcut" role="status">긴급 정지 단축키 확인 중</p>
         </div>
     </header>

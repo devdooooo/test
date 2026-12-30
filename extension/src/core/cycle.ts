@@ -325,12 +325,24 @@ export class TurnCycle {
 
         this.pending_settings = next;
 
-        // 이동 경로와 사냥터는 출발 전에 함께 적용한다.
+        // 실제 장비는 그대로이고 세트 번호의 뜻만 바뀐다.
+        if (next.set_swap !== this.settings.set_swap
+            && this.equipment !== null) {
+            this.equipment = this.equipment === 1 ? 2 : 1;
+        }
+
+        // 이동 경로와 순간이동 방식은 출발 전에 함께 적용한다.
         const route = this.settings.route;
         const place = this.settings.place;
         const other_place = this.settings.other_place;
+        const tele_magic = this.settings.tele_magic;
 
-        Object.assign(this.settings, next, { route, place, other_place });
+        Object.assign(this.settings, next, {
+            route,
+            place,
+            other_place,
+            tele_magic
+        });
 
         if (refresh_guard && this.guard !== null) {
             this.guard = null;
@@ -346,6 +358,12 @@ export class TurnCycle {
             this.settings.route = next.route;
             this.settings.place = next.place;
             this.settings.other_place = next.other_place;
+
+            if (this.settings.tele_magic !== next.tele_magic) {
+                this.settings.tele_magic = next.tele_magic;
+                this.slots.reset_tele_supply();
+            }
+
             this.pending_settings = null;
         }
     }

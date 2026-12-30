@@ -50,8 +50,10 @@ export function read_hunt_settings(raw: unknown): CheckedTurnSettings {
     return check_turn_settings(raw);
 }
 
-function range_message(name: keyof TurnSettings): string {
+export function range_message(name: keyof TurnSettings): string {
     const messages: Partial<Record<keyof TurnSettings, string>> = {
+        hp_return: "HP 귀환은 0부터 80까지 입력해 주세요.",
+        stop_min: "예약 종료는 10부터 1440분까지 10분 단위로 입력해 주세요.",
         mp_return: "MP 귀환은 0부터 90까지 입력해 주세요.",
         mp_full: "출발 MP는 50부터 100까지 입력해 주세요.",
         move_hp: "오렌 설벽 귀환 HP는 10부터 99까지 입력해 주세요.",
@@ -103,11 +105,7 @@ export function validate_hunt_settings(raw: unknown): CheckedTurnSettings {
         }
 
         if (source[name] !== checked.settings[name]) {
-            const message = name === "hp_return"
-                ? "HP 귀환은 0부터 80까지 입력해 주세요."
-                : range_message(name);
-
-            return { settings: checked.settings, error: message };
+            return { settings: checked.settings, error: range_message(name) };
         }
     }
 

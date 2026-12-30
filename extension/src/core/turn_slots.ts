@@ -108,7 +108,7 @@ export class TurnSlots {
     private watch_started = -Infinity;
     private watch_busy = false;
     private watch_enabled = false;
-    private readonly supply = new TeleSupply();
+    private supply = new TeleSupply();
     private exhausted = false;
 
     /** 마지막으로 본 여관열쇠 칸이 비어 있었는지 */
@@ -152,11 +152,16 @@ export class TurnSlots {
         }
 
         try {
+            const supply = this.supply;
             const view = await this.read_view(timeout);
             this.options.check();
 
+            if (supply !== this.supply) {
+                return null;
+            }
+
             if (!this.settings.tele_magic && uses_tab(this.settings, "tele")) {
-                this.supply.observe_number(
+                supply.observe_number(
                     slot_value(view, this.settings, "tele")
                 );
             }
@@ -641,6 +646,22 @@ export class TurnSlots {
                     `${this.position("home")} 귀환 · ${slot_text(value)}`
                 );
             }
+        }
+    }
+
+    reset_tele_supply(): void {
+        // 이전 방식으로 시작한 수량 감시를 취소한다.
+        this.generation++;
+        this.watch_enabled = false;
+        this.watch_busy = false;
+        this.watch_after = -1;
+        this.watch_sequence = -1;
+        this.watch_started = -Infinity;
+        this.exhausted = false;
+        this.supply = new TeleSupply();
+
+        if (this.settings.tele_magic) {
+            this.supply.confirm("none");
         }
     }
 

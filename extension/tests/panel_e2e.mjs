@@ -252,7 +252,7 @@ async function prepare() {
     await wait_for(() => panel.evaluate(`Boolean(
         document.querySelectorAll("#tabs button").length === 5
         && document.querySelectorAll("#hunt-keys select").length === 26
-        && !document.getElementById("quick").disabled
+        && !document.getElementById("hunt-fields").disabled
     )`), "패널 초기화");
 }
 
@@ -425,6 +425,102 @@ async function shot(name) {
     await writeFile(join(resolve(shots), `${name}.png`), png);
 }
 
+async function select_group(name) {
+    const selector = `[data-group="${name}"] .group-head`;
+
+    const expanded = await panel.evaluate(`
+        document.querySelector(${JSON.stringify(selector)})
+            ?.getAttribute("aria-expanded") === "true"
+    `);
+
+    if (!expanded) {
+        await click(selector);
+    }
+
+    assert.equal(await panel.evaluate(`
+        document.querySelector(${JSON.stringify(selector)})
+            ?.getAttribute("aria-expanded")
+    `), "true");
+}
+
+async function resize_panel(width) {
+    await panel.send("Emulation.setDeviceMetricsOverride", {
+        width,
+        height: 915,
+        deviceScaleFactor: 2,
+        mobile: false
+    });
+
+    await panel.evaluate(`new Promise((done) => requestAnimationFrame(() =>
+        requestAnimationFrame(() => done(true))
+    ))`);
+}
+
+async function check_settings_width(width) {
+    await resize_panel(width);
+
+    for (const name of [
+        "place", "prepare", "hunt", "return", "trouble", "finish", "advanced"
+    ]) {
+        await select_group(name);
+
+        const result = await panel.evaluate(`(() => {
+            const page = document.querySelector("#settings");
+            const fields = document.querySelector("#hunt-fields");
+            const tabs = [...document.querySelectorAll("#tabs button")];
+
+            return {
+                page: page.scrollWidth - page.clientWidth,
+                fields: fields.scrollWidth - fields.clientWidth,
+                tabs: new Set(tabs.map((item) =>
+                    Math.round(item.getBoundingClientRect().top)
+                )).size,
+                count: document.querySelectorAll(
+                    ".group-head[aria-expanded='true']"
+                ).length
+            };
+        })()`);
+
+        assert.ok(result.page <= 1, `${width}px ${name} 설정 화면 가로 넘침`);
+        assert.ok(result.fields <= 1, `${width}px ${name} 설정 칸 가로 넘침`);
+        assert.equal(result.tabs, 1, `${width}px 아래 탭 한 줄`);
+        assert.equal(result.count, 1, `${width}px 설정 한 칸만 펼치기`);
+    }
+
+    await select_group("hunt");
+}
+
+async function shot_wide() {
+    if (!shots) {
+        return;
+    }
+
+    await resize_panel(1200);
+    await select_group("hunt");
+
+    await panel.evaluate(`(async () => {
+        document.querySelector("#settings").scrollTop = 0;
+        await document.fonts.ready;
+        await new Promise((done) => requestAnimationFrame(() =>
+            requestAnimationFrame(done)
+        ));
+        return true;
+    })()`);
+
+    const result = await panel.send("Page.captureScreenshot", {
+        format: "png",
+        fromSurface: true,
+        captureBeyondViewport: false
+    });
+
+    const png = Buffer.from(result.data, "base64");
+    assert.equal(png.readUInt32BE(16), 2400);
+    assert.equal(png.readUInt32BE(20), 1830);
+
+    await writeFile(join(resolve(shots), "settings_wide.png"), png);
+    await resize_panel(412);
+}
+
 async function run() {
     await prepare();
 
@@ -434,22 +530,136 @@ async function run() {
 
     await switch_tab("settings");
 
-    assert.equal(await panel.evaluate(
-        `document.querySelectorAll("#hunt-fields > .card").length`
-    ), 11);
+    assert.deepEqual(await panel.evaluate(`
+        [...document.querySelectorAll("#hunt-fields > [data-group]")]
+            .map((item) => item.dataset.group)
+    `), ["place", "prepare", "hunt", "return", "trouble", "finish", "advanced"]);
 
-    assert.equal(await panel.evaluate(`document.querySelector("#hunt-turns").checkVisibility()
-        && document.querySelector("#hunt-turns").closest(".card")
-            === document.querySelector("#hunt-fields > .card")`), true);
+    assert.equal(await panel.evaluate(`document.getElementById("quick") === null`), true);
+
+    await wait_for(() => panel.evaluate(
+        `document.getElementById("stop").disabled`
+    ), "대기 중 긴급 정지 비활성화");
+
+    assert.equal(await panel.evaluate(`
+        document.querySelector('[data-group="hunt"] .group-head')
+            .getAttribute("aria-expanded")
+    `), "true");
+
+    assert.equal(await panel.evaluate(`
+        document.querySelectorAll("#setting-tele_hp").length
+    `), 1);
+
+    await check_settings_width(412);
+    await check_settings_width(1200);
+    await resize_panel(412);
+    await select_group("hunt");
+    await fold("위험할 때 텔레포트", true);
+
+    const previous_hp = await setting("tele_hp");
+
+    await panel.evaluate(`(() => {
+        const input = document.querySelector("#setting-tele_hp");
+        input.focus();
+        input.value = "61";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        return true;
+    })()`);
+
+    await delay(650);
+    assert.equal(await setting("tele_hp"), previous_hp);
+    assert.equal(await panel.evaluate(
+        `document.querySelector("#setting-tele_hp").value`
+    ), "61");
+
+    await panel.evaluate(`(() => {
+        const input = document.querySelector("#setting-tele_hp");
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        input.blur();
+        return true;
+    })()`);
+
+    await wait_setting("tele_hp", 61);
+
+    await wait_for(() => panel.evaluate(`
+        document.querySelector('[data-setting="tele_hp"]')
+            .textContent.includes("61%로 저장했어요")
+    `), "숫자 저장 결과");
+
+    await set_input("#setting-tele_hp", 96);
+    assert.equal(await setting("tele_hp"), 61);
+
+    assert.equal(await panel.evaluate(`
+        document.querySelector("#setting-tele_hp-error").textContent
+    `), "저장 안 됨 · 1부터 95까지 입력해 주세요. 지금은 61%예요.");
+
+    assert.equal(await panel.evaluate(`
+        document.querySelector('[data-group="hunt"] .group-warning').hidden
+    `), false);
+
+    await panel.evaluate(`(() => {
+        const input = document.querySelector("#setting-tele_hp");
+        input.focus();
+        input.dispatchEvent(new KeyboardEvent("keydown", {
+            key: "Escape",
+            bubbles: true
+        }));
+        return true;
+    })()`);
+
+    assert.equal(await panel.evaluate(`
+        document.querySelector("#setting-tele_hp").value
+    `), "61");
+
+    assert.equal(await panel.evaluate(`
+        document.querySelector("#setting-tele_hp").getAttribute("aria-invalid")
+    `), "false");
+
+    await fold("턴 언데드", true);
+    await set_input("#setting-undead_gap_ms", "1.234");
+    await wait_setting("undead_gap_ms", 1234);
+
+    await set_input("#setting-undead_gap_ms", "1.2345");
+    assert.equal(await setting("undead_gap_ms"), 1234);
+    assert.equal(await panel.evaluate(`
+        document.querySelector("#setting-undead_gap_ms")
+            .getAttribute("aria-invalid")
+    `), "true");
+
+    await set_input("#setting-undead_gap_ms", "1.25");
+    await wait_setting("undead_gap_ms", 1250);
+    await set_input("#setting-undead_gap_ms", "1.0");
+    await wait_setting("undead_gap_ms", 1000);
+
+    assert.equal(await panel.evaluate(`
+        document.querySelector("#setting-undead_gap_ms").value
+    `), "1.0");
+
+    const previous_switch = await panel.evaluate(`
+        document.querySelector("#setting-hp_tele_on").checked
+    `);
+
+    await click("#setting-hp_tele_on");
+    await wait_setting("hp_tele_on", !previous_switch);
+    await click("#setting-hp_tele_on");
+    await wait_setting("hp_tele_on", previous_switch);
+
+    await select_group("finish");
+    await fold("반복 횟수", true);
+
+    assert.equal(await panel.evaluate(
+        `document.querySelector("#hunt-turns").checkVisibility()`
+    ), true);
+
     assert.equal(await panel.evaluate('document.querySelector("#hunt-turns").value'), "0");
-    await fold("목표 턴", false);
+    await fold("반복 횟수", false);
     assert.equal(await panel.evaluate('document.querySelector("#hunt-turns").checkVisibility()'), false);
-    await fold("목표 턴", true);
+    await fold("반복 횟수", true);
     await set_input("#hunt-turns", 3);
     await wait_setting("turns", 3);
     await set_input("#hunt-turns", 0);
     await wait_setting("turns", 0);
-    await fold("귀환 · MP 회복", true);
+    await fold("예약 종료", true);
     assert.equal(await panel.evaluate('document.querySelector("#setting-stop_min").value'), "60");
     await set_input("#setting-stop_min", 35);
     assert.equal(await panel.evaluate('document.querySelector("#setting-stop_min").getAttribute("aria-invalid")'), "true");
@@ -459,7 +669,12 @@ async function run() {
     await wait_setting("stop_on", true);
     const deadline = await setting("stop_at");
     assert.ok(Math.abs(deadline - Date.now() - 1800000) < 10000);
-    assert.ok(await panel.evaluate('document.querySelector("#settings").textContent.includes("종료 예정")'));
+    await wait_for(() => panel.evaluate(
+        'document.querySelector("#settings").textContent.includes("종료 예정")'
+    ), "예약 종료 시각 표시");
+
+    await select_group("return");
+    await fold("귀환 MP · HP", true);
     await set_input("#hunt-hp", 42);
     await wait_setting("hp_return", 42);
     assert.equal(await setting("stop_at"), deadline);
@@ -473,24 +688,29 @@ async function run() {
     assert.equal(await setting("hp_return"), 42);
 
     await set_input("#hunt-hp", 42);
-    await fold("귀환 · MP 회복", false);
+    await fold("귀환 MP · HP", false);
 
     assert.ok(await panel.evaluate(`
         [...document.querySelectorAll("#settings .fold-summary")]
             .some((item) => !item.hidden && item.textContent.includes("HP 42%"))
     `));
 
-    await click("#quick");
-    await dialog_title("실시간 설정");
-    await click('[data-item="stop_min"] button:last-child');
-    await click('[data-item="stop_on"] button');
-    await click('[data-item="hp_return"] button:last-child');
-    await click("#live-save");
+    await fold("귀환 MP · HP", true);
+    await set_input("#hunt-hp", 43);
     await wait_setting("hp_return", 43);
+
+    await select_group("finish");
+    await fold("예약 종료", true);
+    await set_input("#setting-stop_min", 40);
     await wait_setting("stop_min", 40);
+    await click("#setting-stop_on");
+    await wait_setting("stop_on", false);
     await wait_setting("stop_at", 0);
-    await dialog_title("저장했어요");
-    await click_text("닫기");
+
+    await wait_for(() => panel.evaluate(`
+        document.querySelector('[data-setting="stop_on"]')
+            .textContent.includes("껐어요")
+    `), "예약 종료 끄기 저장 결과");
 
     await switch_tab("home");
     await fold("설정 프로필", true);
@@ -517,7 +737,8 @@ async function run() {
     await click_text("닫기");
 
     await switch_tab("settings");
-    await fold("귀환 · MP 회복", true);
+    await select_group("return");
+    await fold("귀환 MP · HP", true);
     await set_input("#hunt-hp", 51);
     await wait_setting("hp_return", 51);
 
@@ -627,9 +848,11 @@ async function run() {
         await fold("인증", false);
 
         await switch_tab("settings");
-        await fold("귀환 · MP 회복", false);
+        await select_group("return");
+        await fold("귀환 MP · HP", false);
+        await select_group("hunt");
 
-        await delay(3600);
+        await delay(5200);
 
         for (const id of ["home", "shortcuts", "settings", "reports", "images"]) {
             await switch_tab(id);
@@ -641,11 +864,9 @@ async function run() {
             await shot(id);
         }
 
+        await switch_tab("settings");
+        await shot_wide();
         await switch_tab("home");
-        await click("#quick");
-        await dialog_title("실시간 설정");
-        await shot("quick");
-        await click_text("닫기");
 
         await fold("인증", true);
         await click("#license-open");

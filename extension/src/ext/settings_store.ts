@@ -79,23 +79,24 @@ export function load_settings(): Promise<TurnSettings> {
 
 export function change_settings(
     change: Change,
-    strict = true
+    strict: boolean | (() => boolean) = true
 ): Promise<TurnSettings> {
     return serial(async () => {
         const next = await read_current();
 
         const before = { ...next };
         change(next);
+        const require_valid = typeof strict === "function" ? strict() : strict;
         schedule_change(before, next, Date.now());
 
         const checked = validate_hunt_settings(next);
 
-        if (strict && checked.error) {
+        if (require_valid && checked.error) {
             throw new RangeError(checked.error);
         }
 
         // 단축키를 서로 바꾸는 도중의 중복은 저장하되 시작할 때 검사한다.
-        const saved = strict ? checked.settings : next;
+        const saved = require_valid ? checked.settings : next;
 
         await storage.set({
             [HUNT_STORAGE]: stored_hunt_settings(saved)

@@ -10,7 +10,7 @@ import type { SlotValue } from "../core/slots.ts";
 import { PREVIEW_CHANNEL } from "./protocol.ts";
 import { install_settings_view } from "./settings_view.ts";
 import { install_profiles } from "./profile_view.ts";
-import { open_live } from "./live_view.ts";
+
 import {
     install_license,
     open_license,
@@ -41,6 +41,8 @@ const video_right = element<HTMLButtonElement>("video-right");
 const video_message = element("video-message");
 const start_button = element<HTMLButtonElement>("start");
 const stop_button = element<HTMLButtonElement>("stop");
+const disconnect_button = element<HTMLButtonElement>("disconnect");
+let state_unknown = true;
 const focus_button = element<HTMLButtonElement>("focus");
 const test_button = element<HTMLButtonElement>("test");
 const click_button = element<HTMLButtonElement>("click");
@@ -449,7 +451,8 @@ function install_pages(): void {
         + "2. [연결]을 누르고 단축키 탭에서 기능마다 탭과 키를 정해요.\n"
         + "3. 축순 기억 목록 첫 줄에 사냥터를 저장해요.\n"
         + "4. 사냥 설정을 확인하고 [▶ 사냥 시작]을 눌러요.\n"
-        + "5. 멈출 때는 [■ 정지] 또는 긴급 정지 단축키를 눌러요.\n\n"
+        + "5. 사냥 중에도 사냥 설정에서 바로 바꿀 수 있어요.\n"
+        + "6. 멈출 때는 [■ 긴급 정지] 또는 긴급 정지 단축키를 눌러요.\n\n"
         + "사냥 순서\nMP 회복 → 축순 이동 → 입장 → ATS 사냥 → 여관 귀환 → 반복"
     ));
 
@@ -468,9 +471,7 @@ function install_pages(): void {
 
     text("current-version", `현재 버전 v${chrome.runtime.getManifest().version}`);
 
-    element("quick").addEventListener("click", () => {
-        void open_live().catch(failed);
-    });
+
 }
 
 install_pages();
@@ -478,12 +479,19 @@ install_pages();
 const refresh_hunt = install_settings_view(request, refresh_buttons);
 
 function refresh_buttons(): void {
-    refresh_hunt(current, pending);
+    const activity = refresh_hunt(current, pending);
 
     const running = current?.state === "running";
     const disabled = !running || current?.busy === true || pending > 0;
+    const working = Boolean(
+        current?.hunting || current?.testing || current?.busy
+        || pending > 0 || activity.starting || activity.scanning
+        || activity.setting_up
+    );
 
-    start_button.textContent = running ? "해제" : "연결";
+    start_button.textContent = running ? "연결됨" : "연결";
+    disconnect_button.hidden = !running || working || state_unknown;
+    disconnect_button.disabled = disconnect_button.hidden;
 
     const multiple = current?.capturing === true
         && current.video_count >= 2;
@@ -506,21 +514,20 @@ function refresh_buttons(): void {
         button.setAttribute("aria-pressed", String(selected));
         button.classList.toggle("primary", selected);
         button.title = running
-            ? "입력 연결을 해제한 뒤 화면을 바꿀 수 있어요."
+            ? "[연결 해제]를 누른 뒤 화면을 바꿀 수 있어요."
             : "";
     }
 
     video_message.textContent = current?.video_message ?? "";
     video_message.hidden = !current?.capturing || !current.video_message;
 
-    start_button.disabled = running
-        ? current?.hunting === true || current?.busy === true || pending > 0
-        : !current?.capturing || current.busy || pending > 0;
+    start_button.disabled = running || !current?.capturing
+        || current.busy || pending > 0 || activity.starting || activity.scanning;
 
     const reason = reload_reason(current, pending > 0);
     element<HTMLButtonElement>("reload-extension").disabled = Boolean(reason);
     text("reload-info", reason);
-    stop_button.disabled = false;
+    stop_button.disabled = current !== null && !state_unknown && !working;
     focus_button.disabled = disabled;
     test_button.disabled = disabled;
     click_button.disabled = disabled || !danger.checked;
@@ -720,7 +727,7 @@ function render(state: PanelState): void {
     refresh_buttons();
 }
 
-async function request(action: PanelAction): Promise<void> {
+async function request(action: PanelAction): Promise<PanelReply | undefined> {
     const number = ++request_number;
     const interactive = action.action !== "state";
     const stopping = action.action === "stop";
@@ -749,28 +756,39 @@ async function request(action: PanelAction): Promise<void> {
 
         if (number >= rendered_request) {
             rendered_request = number;
+            state_unknown = !reply.ok;
             render(reply.state);
         }
 
-        if (reply.ok && action.action === "ats_setup") {
-            text("notice", "저장 버튼을 눌렀어요. 게임에서 시간 1초와 마법 조건을 확인한 뒤 직접 시작하세요.");
-        }
         if (!reply.ok && interactive) {
             if (action.action === "hunt" && reply.license_required) {
                 render_license(reply.state);
                 open_license();
             }
 
-            text("notice", reply.error ?? "요청에 실패했습니다.");
+            text("notice", reply.error ?? "요청에 실패했어요.");
         }
-    } catch {
-        render_reading(null);
-        text("reason", "확장 연결을 확인하고 게임 탭에서 아이콘을 다시 눌러 주세요.");
+
+        return reply;
+    } catch (error) {
+        if (number >= rendered_request) {
+            rendered_request = number;
+            state_unknown = true;
+            render_reading(null);
+            text("reason", "확장 연결을 확인하고 게임 탭에서 아이콘을 다시 눌러 주세요.");
+        }
+
+        if (interactive) {
+            failed(error);
+        }
+
+        return undefined;
     } finally {
         if (interactive) {
             pending--;
-            refresh_buttons();
         }
+
+        refresh_buttons();
     }
 }
 
@@ -824,15 +842,18 @@ video_right.addEventListener("click", () => {
 });
 
 start_button.addEventListener("click", () => {
-    if (current?.state === "running") {
-        void request({ action: "disconnect" });
-        return;
+    if (!start_button.disabled && current?.state !== "running") {
+        void request({
+            action: "start",
+            emulate: emulate.checked
+        });
     }
+});
 
-    void request({
-        action: "start",
-        emulate: emulate.checked
-    });
+disconnect_button.addEventListener("click", () => {
+    if (!disconnect_button.disabled && !disconnect_button.hidden) {
+        void request({ action: "disconnect" });
+    }
 });
 
 stop_button.addEventListener("click", () => {

@@ -109,6 +109,162 @@ function fixture(settings: Partial<TurnSettings> = {}) {
     return { s, cycle };
 }
 
+test("세트 반전을 바꾸면 기억한 장비 번호만 서로 바꾼다", () => {
+    for (const initial of [1, 2, null] as const) {
+        const { cycle, s } = fixture({ set_swap: false });
+        const state = cycle as unknown as {
+            equipment: 1 | 2 | null;
+            settings: TurnSettings;
+        };
+
+        state.equipment = initial;
+        cycle.update({ set_swap: true });
+
+        const expected = initial === null ? null : initial === 1 ? 2 : 1;
+
+        assert.equal(state.equipment, expected);
+        assert.equal(state.settings.set_swap, true);
+
+        cycle.update({ set_swap: true });
+        cycle.update({ hp_return: 60 });
+        assert.equal(state.equipment, expected);
+
+        cycle.update({ set_swap: false });
+        assert.equal(state.equipment, initial);
+        assert.deepEqual(s.keys, []);
+    }
+});
+
+test("순간이동 방식은 출발 때 바꾸고 기존 수량 감시를 취소한다", () => {
+    const { cycle } = fixture({ tele_magic: false });
+    const state = cycle as unknown as {
+        settings: TurnSettings;
+        slots: {
+            supply: {
+                kind: string;
+                confirm(value: number): string;
+            };
+            generation: number;
+            watch_enabled: boolean;
+            watch_busy: boolean;
+            exhausted: boolean;
+            after_tele(sequence: number, at: number): void;
+        };
+        _apply_route(): void;
+    };
+    const slots = state.slots;
+    const original = slots.supply;
+
+    original.confirm(10);
+    slots.after_tele(1, 100);
+    slots.watch_busy = true;
+    slots.exhausted = true;
+
+    const generation = slots.generation;
+
+    cycle.update({ tele_magic: true, place: 2 });
+    cycle.update({ hp_return: 60 });
+
+    assert.equal(state.settings.tele_magic, false);
+    assert.equal(state.settings.place, 0);
+    assert.equal(state.settings.hp_return, 60);
+    assert.equal(slots.supply, original);
+    assert.equal(slots.supply.kind, "scroll");
+    assert.equal(slots.watch_enabled, true);
+    assert.equal(slots.generation, generation);
+
+    state._apply_route();
+
+    assert.equal(state.settings.tele_magic, true);
+    assert.equal(state.settings.place, 2);
+    assert.notEqual(slots.supply, original);
+    assert.equal(slots.supply.kind, "spell");
+    assert.equal(slots.watch_enabled, false);
+    assert.equal(slots.watch_busy, false);
+    assert.equal(slots.exhausted, false);
+    assert.equal(slots.generation, generation + 1);
+
+    const spell = slots.supply;
+
+    cycle.update({ tele_magic: false });
+
+    assert.equal(state.settings.tele_magic, true);
+    assert.equal(slots.supply, spell);
+
+    state._apply_route();
+
+    assert.equal(state.settings.tele_magic, false);
+    assert.notEqual(slots.supply, spell);
+    assert.equal(slots.supply.kind, "unknown");
+    assert.equal(slots.watch_enabled, false);
+    assert.equal(slots.generation, generation + 2);
+});
+
+test("순간이동 방식이 같거나 출발 전에 되돌리면 수량 기억을 유지한다", () => {
+    const { cycle } = fixture({ tele_magic: false });
+    const state = cycle as unknown as {
+        settings: TurnSettings;
+        slots: {
+            supply: {
+                kind: string;
+                confirm(value: number): string;
+            };
+            generation: number;
+            watch_enabled: boolean;
+            after_tele(sequence: number, at: number): void;
+        };
+        _apply_route(): void;
+    };
+    const slots = state.slots;
+
+    slots.supply.confirm(20);
+    slots.after_tele(10, 100);
+
+    const supply = slots.supply;
+    const generation = slots.generation;
+
+    cycle.update({ tele_magic: false, hp_return: 55 });
+    state._apply_route();
+
+    assert.equal(slots.supply, supply);
+    assert.equal(slots.supply.kind, "scroll");
+    assert.equal(slots.generation, generation);
+    assert.equal(slots.watch_enabled, true);
+
+    cycle.update({ tele_magic: true });
+    cycle.update({ tele_magic: false });
+    state._apply_route();
+
+    assert.equal(state.settings.tele_magic, false);
+    assert.equal(slots.supply, supply);
+    assert.equal(slots.supply.kind, "scroll");
+    assert.equal(slots.generation, generation);
+    assert.equal(slots.watch_enabled, true);
+});
+
+test("실행 중 파란물약 단축키와 탭은 다음 사냥까지 고정한다", () => {
+    const { cycle } = fixture({
+        potion: "F5",
+        potion_tab: "F3",
+        potion_on: true
+    });
+    const state = cycle as unknown as {
+        settings: TurnSettings;
+        _apply_route(): void;
+    };
+
+    cycle.update({
+        potion: "F6",
+        potion_tab: "F1",
+        hp_return: 60
+    });
+    state._apply_route();
+
+    assert.equal(state.settings.potion, "F5");
+    assert.equal(state.settings.potion_tab, "F3");
+    assert.equal(state.settings.hp_return, 60);
+});
+
 test("지난 예약은 새 사냥보다 귀환이 먼저이며 마을 확인 후 끝난다", async () => {
     const { s, cycle } = fixture({ stop_on: true, stop_at: 1, home_tab: "F3" });
     s.town = true;
