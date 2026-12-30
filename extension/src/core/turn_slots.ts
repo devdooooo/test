@@ -135,13 +135,13 @@ export class TurnSlots {
         return this.confirmed === tab && age >= 0 && age <= RECENT_MS;
     }
 
-    read_view(timeout?: number): Promise<SlotView> {
+    read_view(timeout?: number, iconCell?: number): Promise<SlotView> {
         const s = this.settings;
         // 각 탭의 F5~F12 중 마법으로 지정한 한 칸만 수량 판독에서 제외한다.
         const cell = s.tele_magic && uses_tab(s, "tele")
             ? (tab_number(s.tele_tab) - 1) * 8 + Number(s.tele.slice(1)) - 5
             : undefined;
-        return this.options.eyes.slots(timeout, cell);
+        return this.options.eyes.slots(timeout, cell, iconCell);
     }
 
     private async sample(timeout: number): Promise<SlotView | null> {

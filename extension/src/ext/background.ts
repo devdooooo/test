@@ -1931,6 +1931,7 @@ function start_hunt(raw: TurnSettings): void {
     const current_session = session;
     const old_input = input;
     const runner: HuntRunner = new HuntRunner({
+        warn: message => notify(message),
         clock,
         settings: checked.settings,
 

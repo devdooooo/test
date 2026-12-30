@@ -47,6 +47,7 @@ export interface Hands {
 }
 
 export interface CycleOptions {
+    stock?: Pick<import("./supply.ts").SupplyIo, "memory" | "warn" | "icons">;
     eyes: Eyes;
     hands: Hands;
     clock: Clock;
@@ -271,7 +272,8 @@ export class TurnCycle {
         this.supply = new Supply({
             settings: () => this.settings,
             prepare: (action) => this._prepare_slot(action),
-            slots: () => this.slots.read_view(1000),
+            ...options.stock,
+            slots: cell => this.slots.read_view(1000, cell),
             read: () => this._read(),
             pause: (ms) => this._pause(ms),
             status: (message) => this._status(message),

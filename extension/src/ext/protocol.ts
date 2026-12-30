@@ -76,6 +76,7 @@ export type SceneAsk =
         id: number;
         kind: "slots";
         spellCell?: number;
+        iconCell?: number;
     };
 
 function ask_record(value: unknown): value is Record<string, unknown> {
@@ -140,9 +141,10 @@ export function valid_scene_ask(value: unknown): value is SceneAsk {
             return true;
 
         case "slots":
-            return ask_fields(value, []) || (ask_fields(value, ["spellCell"])
-                && typeof value.spellCell === "number" && Number.isInteger(value.spellCell)
-                && value.spellCell >= 0 && value.spellCell < 24);
+            return ask_fields(value, ["spellCell", "iconCell"].filter(k => Object.hasOwn(value, k)))
+                && ["spellCell", "iconCell"].every(k => !Object.hasOwn(value, k)
+                    || (typeof value[k] === "number" && Number.isInteger(value[k])
+                        && value[k] >= 0 && value[k] < 24));
 
         case "equip":
         case "lines":

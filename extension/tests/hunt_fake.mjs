@@ -88,6 +88,9 @@ export async function load_templates() {
 
     templates.ora_white = templates.ora_land;
 
+    for (const name of ["slot_icons.ppm", "slot_glow.pgm"]) {
+        templates[name] = decode(await readFile(new URL("../static/reader/" + name, import.meta.url)));
+    }
     templates.slotfont = decode(await readFile(
         new URL("../static/reader/slotfont.pgm", import.meta.url)
     ));
@@ -133,7 +136,9 @@ function install_game(templates, token, size) {
                 image.data[q + 1] = bytes[p + 1];
                 image.data[q + 2] = bytes[p + 2];
             } else {
-                const value = bytes[p];
+                // 축순은 주문서 바깥의 발광 영역이 밝다.
+                const value = name === "slot_glow.pgm" && bytes[p + 3080] > 128
+                    ? 145 : bytes[p];
                 const yellow = [
                     "opt_land", "opt_step", "ora_land", "ora_abyss",
                     "ora_shadow", "ora_shadow_abyss",
@@ -296,13 +301,13 @@ function install_game(templates, token, size) {
                 : mode === "two_tele" ? 2 : 14,
             scroll_remaining: mode === "pc_empty" ? 0
                 : mode === "market" ? 3 : 28,
-            shop_mode: ["buy", "buy_wrong", "sell", "market", "field_buy"].includes(mode),
+            shop_mode: ["buy", "buy_wrong", "sell", "market", "field_buy", "slot_empty", "slot_wrong"].includes(mode),
             market_ime: false,
             market_query: "",
             market_focused: false,
             market_result_clicks: 0,
             leaked_letters: 0,
-            home_remaining: mode === "field_buy" ? 0
+            home_remaining: ["field_buy", "slot_empty"].includes(mode) ? 0
                 : ["buy", "buy_wrong"].includes(mode) ? 4 : 7,
             price: 132,
             shop_scrolled: false,
@@ -535,7 +540,8 @@ function install_game(templates, token, size) {
 
             fill(x - 20, y - 24, 56, 58, "#242424");
 
-            if ((i === 1 && state.slot === 2 && state.mode === "pc_empty")
+            if ((i === 7 && state.slot === 1 && !state.home_remaining)
+                || (i === 1 && state.slot === 2 && state.mode === "pc_empty")
                 || (i === 5 && state.slot === 2 && !state.has_key)) {
                 const left = 1137 + i % 4 * 76;
                 const top = 883 + Math.floor(i / 4) * 74;
@@ -577,6 +583,15 @@ function install_game(templates, token, size) {
 
             if (i === 7 && state.slot === 1) {
                 value = state.home_remaining;
+            }
+
+            if (state.slot === 2 && i === 1) {
+                context.drawImage(pictures["slot_glow.pgm"], 0, 0, 70, 44, x - 29, y - 30, 70, 44);
+            } else if ((state.slot === 1 && i === 7) || (state.slot === 2 && i === 6)) {
+                const row = i === 6 ? 13 : state.mode === "slot_wrong" ? 25 : 15;
+                context.imageSmoothingEnabled = false;
+                context.drawImage(pictures["slot_icons.ppm"], 0, row * 20, 28, 20, x - 28, y - 28, 56, 40);
+                context.imageSmoothingEnabled = true;
             }
 
             if (value !== null) {
@@ -1683,7 +1698,7 @@ function install_game(templates, token, size) {
 
                 state.buy_clicks++;
                 state.buy_qty.push(qty);
-                state.home_remaining += qty;
+                if (state.mode !== "slot_empty") state.home_remaining += qty;
                 state.shop_selected = false;
                 mark("buy_ok");
                 change("oren", "SAFE");

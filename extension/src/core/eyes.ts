@@ -9,6 +9,7 @@ export interface SlotRange {
 }
 
 export interface SlotView {
+    icon?: import("./slot_check.ts").Icon;
     travel?: import("./travel_icon.ts").TravelIcon[];
     tab: 1 | 2 | 3 | null;
     slots: SlotValue[];
@@ -174,7 +175,7 @@ export interface Eyes {
         timeout?: number
     ): Promise<PortalView | null>;
     equip(timeout?: number): Promise<1 | 2 | null>;
-    slots(timeout?: number, spellCell?: number): Promise<SlotView>;
+    slots(timeout?: number, spellCell?: number, iconCell?: number): Promise<SlotView>;
     lines(timeout?: number): Promise<MenuLine[]>;
     thumb(timeout?: number): Promise<Uint8Array | null>;
     shop_qty(point: Point, timeout?: number): Promise<number | null>;

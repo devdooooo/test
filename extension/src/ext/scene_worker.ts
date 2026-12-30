@@ -1,3 +1,6 @@
+import sheet from "../../static/reader/slot_icons.ppm";
+import glow from "../../static/reader/slot_glow.pgm";
+import { SlotIdentity } from "../core/slot_identity.ts";
 import place from "../../static/reader/place.pgm";
 
 import { SceneReader } from "../core/scene.ts";
@@ -299,7 +302,9 @@ export class SceneWorker {
         });
     }
 
-    private *read_slots(image: Raster, spellCell?: number): Work<SlotView> {
+    private identity?: SlotIdentity;
+
+    private *read_slots(image: Raster, spellCell?: number, cell?: number, sequence = 0, at = 0): Work<SlotView> {
         const crop = game_crop(image, {
             x: 0,
             y: 0,
@@ -327,6 +332,10 @@ export class SceneWorker {
                 ? { value: null, range: null }
                 : this.screen.slot_detail(crop, i + 5);
 
+            if (tab !== null && cell === (tab - 1) * 8 + i) {
+                this.identity ??= new SlotIdentity(sheet, glow);
+                result.icon = { ...this.identity.read(crop, i), cell, sequence, at };
+            }
             result.travel!.push(tab === null ? null : travel_icon(crop, i));
             result.slots.push(detail.value);
             result.ranges!.push(detail.range);
@@ -460,7 +469,7 @@ export class SceneWorker {
                     ));
 
                 case "slots":
-                    return run(this.read_slots(image, message.spellCell));
+                    return run(this.read_slots(image, message.spellCell, message.iconCell, frame.sequence, at));
 
                 case "equip":
                     return run(this.reader.equip(image));

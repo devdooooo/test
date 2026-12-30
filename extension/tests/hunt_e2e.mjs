@@ -72,6 +72,8 @@ const CASES = [
     ["t", "마을에서 여관열쇠 빈 칸으로 시작해도 방을 빌려 출발"],
     ["r", "PC방 그림자 신전 2층으로 한 바퀴 완료"],
     ["s", "PC방 그림자 신전 심연에서 예상 못 한 층 창이면 정지"],
+    ["slot_wrong", "다른 물건이면 결제 전 정지"],
+    ["slot_empty", "구매 후 빈 칸이면 재시작해도 결제 차단"],
     ["u", "비우스 귀환 주문서 16개 구매"],
     ["kk", "사냥터에서 귀환 주문서 없이 시작하면 오렌에서 사고 다시 사냥"],
     ["v", "구매 합계 불일치 시 결제 없이 사냥"],
@@ -1868,6 +1870,24 @@ async function run() {
         check_inputs(value);
         await no_more_inputs(500);
     });
+
+    for (const mode of ["slot_wrong", "slot_empty"]) {
+        await new_case(mode, {
+            buy_home: true, home_min: 5, home_keep: 20, home_clan: false, talk_wait_ms: 1000
+        }, async () => {
+            case_deadline = Date.now() + 65000;
+            await start(mode);
+            const result = await stopped(45000);
+            assert.match(result.ui.message, /F1 탭 F12 칸/);
+            assert.equal((await game()).buy_clicks, mode === "slot_wrong" ? 0 : 1);
+            if (mode === "slot_empty") {
+                await start(mode);
+                assert.match((await stopped(18000)).ui.message, /지난번에 산/);
+                await panel.evaluate('chrome.storage.local.remove("empty_purchase_home")');
+                assert.equal((await game()).buy_clicks, 0);
+            }
+        });
+    }
 
     await new_case("kk", {
         buy_home: true,

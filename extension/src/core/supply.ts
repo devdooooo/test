@@ -1,3 +1,4 @@
+import { descriptions, judge, target, type Sample } from "./slot_check.ts";
 import type { Look, SlotRange, SlotView } from "./eyes.ts";
 import type { TurnSettings } from "./turn_settings.ts";
 import { LABELS, NONE, action_tab } from "./turn_settings.ts";
@@ -7,9 +8,15 @@ import type { Goods, Shop } from "./shop.ts";
 export type StockAction = "tele" | "home" | "scroll";
 
 export interface SupplyIo {
+    icons?: boolean;
+    warn?(message: string): void;
+    memory?: {
+        get(action: StockAction): Promise<string | null>;
+        set(action: StockAction, key: string | null): Promise<void>;
+    };
     settings(): TurnSettings;
     prepare(action: StockAction): Promise<void>;
-    slots(): Promise<SlotView>;
+    slots(cell?: number): Promise<SlotView>;
     read(): Promise<Look>;
     pause(ms: number): Promise<Look>;
     status(message: string): void;
@@ -106,6 +113,87 @@ export class Supply {
         this.io = io;
     }
 
+    private first = true;
+    private readonly warned = new Set<Goods>();
+    private readonly skipped = new Set<StockAction>();
+
+    private async _inspect(action: StockAction, s: TurnSettings, after?: SlotRange) {
+        const t = target(s, action);
+        const buying = stock_enabled(s, action) && s[`${action}_min`] !== 0;
+        const frames: Sample[] = [];
+        let cleared = false;
+        let range: SlotRange | null = null;
+        let count = 0;
+        const started = Date.now();
+        await this.io.prepare(action);
+        for (let i = 0; i < (after ? 12 : 6); i++) {
+            if (after && Date.now() - started >= 5700) break;
+            if (i === 3 && this.io.clear) {
+                await this.io.clear();
+                cleared = true;
+            }
+            await this.io.pause(i ? 500 : 300);
+            const view = await this.io.slots(t.cell);
+            await this.io.read();
+            if (view.tab !== Math.floor(t.cell / 8) + 1) continue;
+            const icon = view.icon;
+            if (!icon && !this.io.icons && !frames.length) return undefined;
+            if (!icon || icon.cell !== t.cell || frames.some(f => f.sequence === icon.sequence)) continue;
+            const value = view.slots[t.cell % 8] ?? null;
+            frames.push({ ...icon, value, cleared });
+            const result = judge(frames, t.expected, buying);
+            const next = stock_range(view, s, action);
+            if (after) {
+                range = next ?? range;
+                if (icon.id === t.expected && next && next.lo > after.hi && next.lo === next.hi) break;
+            } else {
+                if (next) {
+                    range = range ? { lo: Math.min(range.lo, next.lo), hi: Math.max(range.hi, next.hi) } : next;
+                    count++;
+                }
+                if (result.kind === "EMPTY" || (result.kind === "OK"
+                    && (!result.id || (count >= 2 && range?.lo === range?.hi)))) break;
+                if (result.kind === "WRONG" && result.id && frames.length >= 3) break;
+                // 앞자리가 가려져 범위로만 읽히는 칸은 더 봐도 같다.
+                if (result.kind === "OK" && count >= 2 && frames.length >= 4) break;
+            }
+        }
+
+        let result = judge(frames, t.expected, buying);
+        // 산 직후 한두 장을 못 읽었어도 끝에 이어서 비어 있으면 빈 칸이다.
+        if (after && result.kind === "UNSURE") {
+            result = judge(frames.slice(-4), t.expected, buying);
+        }
+        const score = frames.length ? Math.max(...frames.map(v => t.expected === "RET" ? v.ret : v.tp)).toFixed(2) : "?";
+        this.io.log(`${t.name} · ${t.place} · ${result.kind} · 점수 ${score}`);
+        if (after) return { result, range };
+        const saved = await this.io.memory?.get(action);
+        if (saved && (saved !== t.key || result.kind === "OK" || result.kind === "WRONG")) {
+            await this.io.memory?.set(action, null);
+        }
+        if (result.kind === "WRONG") {
+            const other = result.id ? ` '${descriptions[result.id] ?? result.id}' 칸이에요.` : "";
+            throw new Error(`${t.place}에 ${t.name}${action === "scroll" ? "이" : "가"} 없어요.${other} 단축키 설정을 확인해 주세요`);
+        }
+        if (result.kind === "EMPTY") {
+            if (buying && saved === t.key) {
+                throw new Error(`지난번에 산 ${t.name}${action === "scroll" ? "이" : "가"} ${t.place}에 아직 없어요. 물건을 칸에 넣거나 단축키 설정에서 칸을 바꿔 주세요`);
+            }
+            return { result, range: { lo: 0, hi: 0 } };
+        }
+        if (result.kind === "UNSURE") {
+            const goods = stock_goods(s, action);
+            if (!this.warned.has(goods)) {
+                this.warned.add(goods);
+                this.io.warn?.(buying
+                    ? `${t.place}의 ${t.name} 그림을 확인하지 못해 이번에는 사지 않아요. 칸을 확인해 주세요`
+                    : `${t.place}이 ${t.name} 칸인지 확인하지 못했어요. 칸을 확인해 주세요`);
+            }
+        }
+        if (!result.id || count < 2) range = null;
+        return { result, range };
+    }
+
     private async _stock(
         action: StockAction,
         settings: TurnSettings
@@ -175,9 +263,41 @@ export class Supply {
     private async _after(
         action: StockAction,
         settings: TurnSettings,
-        before: SlotRange
+        before: SlotRange,
+        paid: boolean
     ): Promise<number | null> {
         const goods = stock_goods(settings, action);
+
+        const check = await this._inspect(action, settings, before);
+        if (check) {
+            const { result, range } = check;
+            const t = target(settings, action);
+            if (result.kind === "EMPTY" || result.kind === "WRONG") {
+                if (paid && result.kind === "EMPTY") await this.io.memory?.set(action, t.key);
+                const wrong = result.kind === "WRONG" && result.id
+                    ? ` '${descriptions[result.id] ?? result.id}' 칸이에요.` : "";
+                let message = `${t.name}${action === "scroll" ? "을" : "를"} `
+                    + `${paid ? "샀는데" : "사려고 했는데"} ${t.place}에 안 보여요.${wrong}`
+                    + " 단축키 설정을 확인해 주세요";
+                if (action === "scroll") {
+                    this.io.status("축순 확인 실패 → 말하는 섬 여관으로 이동");
+                    message += await this.io.shop.refuge() ? ". 말하는 섬 여관으로 이동했어요"
+                        : ". 여관 이동도 확인하지 못했어요";
+                }
+                throw new Error(message);
+            }
+            // 개수를 못 읽었으면 다음 턴에 다시 확인한다.
+            if (!range || range.lo !== range.hi) return null;
+            if (range.lo === 0) {
+                this.empty_after_buy.add(goods);
+                return null;
+            }
+            this.empty_after_buy.delete(goods);
+            if (result.kind === "UNSURE") {
+                this.io.log(`${t.name} 개수는 늘었지만 그림이 흐려요. 그대로 계속해요`);
+            }
+            return range.lo;
+        }
 
         await this.io.pause(before.lo === before.hi ? 300 : 800);
 
@@ -234,7 +354,8 @@ export class Supply {
         }
 
         const goods = stock_goods(settings, action);
-        const range = await this._stock(action, settings);
+        const check = await this._inspect(action, settings);
+        const range = check ? check.range : await this._stock(action, settings);
         const need = stock_need(settings, action, range);
 
         if (range && range.lo > 0) {
@@ -264,6 +385,7 @@ export class Supply {
         // 하나도 없을 때는 결제하지 못했으면 한 번 더 해 본다. 축순은 바로 여관으로 피한다.
         if (result.result === "RETRY" && range.hi === 0 && action !== "scroll") {
             this.io.log(`${LABELS[action]} 구매를 못 해 한 번 더 해요`);
+            if (check && (await this._inspect(action, settings))?.range?.hi !== 0) return;
             result = await this.io.shop.buy(goods, need);
 
             if (result.result === "RETRY") {
@@ -296,7 +418,7 @@ export class Supply {
             this.unsure.add(goods);
         }
 
-        const current = await this._after(action, settings, range);
+        const current = await this._after(action, settings, range, result.result === "OK");
 
         if (result.result === "UNSURE") {
             this.io.log(`${LABELS[action]} 구매 결과를 몰라 다시 사지 않아요`);
@@ -345,6 +467,11 @@ export class Supply {
         }
 
         // 결제 결과와 증가한 재고를 모두 확인한 경우에만 한 번 더 산다.
+        if (check) {
+            if (target(settings, action).key !== target(latest, action).key) return;
+            const verified = await this._inspect(action, latest);
+            if (verified?.range?.lo !== current || verified.range.hi !== current) return;
+        }
         const extra = await this.io.shop.buy(
             goods,
             Math.min(missing, action === "scroll" ? 9999 : 999),
@@ -356,7 +483,7 @@ export class Supply {
         }
 
         if (extra.result !== "RETRY") {
-            await this._after(action, latest, { lo: current, hi: current });
+            await this._after(action, latest, { lo: current, hi: current }, extra.result === "OK");
         }
     }
 
@@ -366,8 +493,19 @@ export class Supply {
     }
 
     async run(): Promise<void> {
+        this.skipped.clear();
+        if (this.first) {
+            const s = { ...this.io.settings() };
+            for (const action of ORDER) {
+                if (s[action] === NONE || (action === "tele" && s.tele_magic)
+                    || (action === "scroll" && s.route === "PC")) continue;
+                const check = await this._inspect(action, s);
+                if (check && !check.result.id && check.result.kind !== "EMPTY") this.skipped.add(action);
+            }
+            this.first = false;
+        }
         for (const action of ORDER) {
-            await this._buy(action);
+            if (!this.skipped.has(action)) await this._buy(action);
         }
     }
 
@@ -384,7 +522,7 @@ export class Supply {
             for (const action of ORDER) {
                 const settings = { ...this.io.settings() };
 
-                if (!stock_enabled(settings, action)) {
+                if (this.skipped.has(action) || !stock_enabled(settings, action)) {
                     continue;
                 }
 

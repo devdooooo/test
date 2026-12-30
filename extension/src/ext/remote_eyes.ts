@@ -1,3 +1,4 @@
+import { valid_icon } from "../core/slot_check.ts";
 import type {
     Eyes,
     Hit,
@@ -187,7 +188,8 @@ function list<T>(
 
 export function valid_slot_view(value: unknown): value is SlotView {
     if (!record(value)
-        || !fields(value, ["tab", "slots", ...["ranges", "travel"].filter(k => Object.hasOwn(value, k))])
+        || !fields(value, ["tab", "slots", ...["ranges", "travel", "icon"].filter(k => Object.hasOwn(value, k))])
+        || (Object.hasOwn(value, "icon") && !valid_icon(value.icon, value.tab))
         || (Object.hasOwn(value, "travel") && (!Array.isArray(value.travel)
             || value.travel.length !== 8 || !Array.from(value.travel).every(k =>
                 k === null || (value.tab !== null && ["home", "scroll", "spell"].includes(k)))))
@@ -525,9 +527,9 @@ export class RemoteEyes implements Eyes {
         );
     }
 
-    slots(timeout = REQUEST_MS, spellCell?: number): Promise<SlotView> {
+    slots(timeout = REQUEST_MS, spellCell?: number, iconCell?: number): Promise<SlotView> {
         return this.ask(
-            (id) => ({ action: "ask", id, kind: "slots", ...(spellCell === undefined ? {} : { spellCell }) }),
+            (id) => ({ action: "ask", id, kind: "slots", ...(iconCell === undefined ? {} : { iconCell }), ...(spellCell === undefined ? {} : { spellCell }) }),
             (value) => {
                 if (!valid_slot_view(value)) {
                     throw invalid();
@@ -538,6 +540,7 @@ export class RemoteEyes implements Eyes {
                     slots: Array.from<SlotValue>(value.slots)
                 };
 
+                if (value.icon) result.icon = { ...value.icon };
                 if (value.travel) result.travel = [...value.travel];
                 if (value.ranges) {
                     result.ranges = value.ranges.map((range) =>

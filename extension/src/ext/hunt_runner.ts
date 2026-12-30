@@ -11,6 +11,7 @@ import { retry_hunt_input } from "./hunt_retry.ts";
 import type { PageCommand } from "./protocol.ts";
 
 export interface HuntOptions {
+    warn?(message: string): void;
     clock: Clock;
     settings: TurnSettings;
     events?: HuntEvents;
@@ -95,6 +96,30 @@ export class HuntRunner {
         });
 
         this.cycle = new TurnCycle({
+            stock: {
+                icons: true,
+                warn: message => { if (options.current()) options.warn?.(message); },
+                memory: {
+                    async get(action) {
+                        const key = "empty_purchase_" + action;
+                        try {
+                            const value = (await chrome.storage.local.get(key))[key];
+                            return typeof value === "string" ? value : null;
+                        } catch {
+                            return null;
+                        }
+                    },
+                    async set(action, value) {
+                        const key = "empty_purchase_" + action;
+                        try {
+                            if (value === null) await chrome.storage.local.remove(key);
+                            else await chrome.storage.local.set({ [key]: value });
+                        } catch {
+                            options.report("구매 후 빈 칸 기록을 저장하지 못했어요", "log");
+                        }
+                    }
+                }
+            },
             eyes,
             hands,
             clock: options.clock,
