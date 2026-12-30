@@ -34,6 +34,7 @@ function Get-Todo($failure) {
         }
     }
     switch -Regex ($text) {
+        "연결된 파일" { return "바로가기(링크)가 아닌 실제 폴더를 열어 그 안의 update.cmd를 실행하세요." }
         "다른 업데이트가" { return "먼저 연 업데이트 창이 끝난 뒤 다시 실행하세요." }
         "복구가 끝나지" { return "백업 폴더를 지우지 말고, 새 ZIP의 내용을 이 폴더에 덮어쓰세요." }
         "기존 버전을 유지" { return "크롬을 닫고 1분 뒤에 다시 실행하세요." }

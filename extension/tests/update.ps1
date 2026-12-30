@@ -124,7 +124,7 @@ function Test-Todo {
     try {
         $out = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$link/update.ps1") -join "`n"
     } finally { [IO.Directory]::Delete($link) }
-    if ($out -notmatch "연결된 파일" -or $out -notmatch "할 일: 새 ZIP") { throw "연결 폴더 $out" }
+    if ($out -notmatch "연결된 파일" -or $out -notmatch "할 일: .*실제 폴더") { throw "연결 폴더 $out" }
     Write-Host "[통과] 연결 폴더 차단"
 
     # ZIP 안에서 실행하면 update.cmd만 따로 풀린다.
