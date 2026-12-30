@@ -19,6 +19,38 @@ const val PORTAL_OPEN_MS = 700L
 fun portalTapNow(free: Float, vis: Float, min: Float, okBefore: Boolean, clear: Boolean = false): Boolean =
     free >= min && (clear || okBefore || (free >= PORTAL_WIDE_FREE && vis >= PORTAL_WIDE_VIS))
 
+/** 먼저 누를 모서리 (포탈 가운데에서 좌우·위아래, 기준 화면 px). 눌리는 끝(좌우 105, 위 141, 아래 134)에서 40 넘게 안쪽 */
+const val PORTAL_CORNER_X = 62
+const val PORTAL_CORNER_Y = 90
+
+/**
+ * 누를 모서리 (가운데 기준 좌우·위아래). 비어 있고([open]) 아직 안 눌러 본([tried]) 곳이 없으면 null.
+ * 하얀 몹은 색으로 못 가려내서 가운데를 고르면 몹을 침 (Doo 12/30) → 가운데를 피해 모서리부터.
+ * 안 열렸으면 마지막에 누른 곳의 대각선 반대쪽, 아니면 몬스터 없는 원본 [clean]과 둘레 무늬가 가장 비슷한 곳.
+ * [gray] = 포탈을 감싸는 [w]×[h] 밝기 그림. 밤낮 밝기 차이는 전체 차이의 중간값을 빼서 맞춤
+ */
+fun portalCorner(gray: ByteArray, clean: ByteArray?, w: Int, h: Int, tried: List<Pair<Float, Float>>, open: (Int, Int) -> Boolean): Pair<Int, Int>? {
+    fun same(c: Pair<Int, Int>, t: Pair<Float, Float>) = Math.abs(c.first - t.first) <= 6 && Math.abs(c.second - t.second) <= 6
+    val all = listOf(-PORTAL_CORNER_X to PORTAL_CORNER_Y, PORTAL_CORNER_X to PORTAL_CORNER_Y, -PORTAL_CORNER_X to -PORTAL_CORNER_Y, PORTAL_CORNER_X to -PORTAL_CORNER_Y)
+    val left = all.filter { c -> open(w / 2 + c.first, h / 2 + c.second) && tried.none { same(c, it) } }
+    val across = tried.lastOrNull()?.let { t -> left.firstOrNull { same(it, -t.first to -t.second) } }
+    if (across != null || left.size < 2 || clean == null) return across ?: left.firstOrNull()
+    val hist = IntArray(511)
+    fun diff(i: Int) = (gray[i].toInt() and 255) - (clean[i].toInt() and 255)
+    for (i in 0 until w * h) hist[diff(i) + 255]++
+    var mid = 0; var acc = hist[0]
+    while (acc < w * h / 2) acc += hist[++mid]
+    val base = mid - 255
+    return left.minByOrNull { (cx, cy) ->
+        var sum = 0L; var cnt = 0
+        for (y in maxOf(0, h / 2 + cy - PORTAL_CORNER_LOOK)..minOf(h - 1, h / 2 + cy + PORTAL_CORNER_LOOK))
+            for (x in maxOf(0, w / 2 + cx - PORTAL_CORNER_LOOK)..minOf(w - 1, w / 2 + cx + PORTAL_CORNER_LOOK)) { sum += Math.abs(diff(y * w + x) - base); cnt++ }
+        sum.toDouble() / cnt
+    }
+}
+/** 모서리 둘레를 이만큼(반 너비) 원본과 비교 */
+const val PORTAL_CORNER_LOOK = 30
+
 /**
  * 흐린 이름표 아래에 진짜 일그러짐 몸통이 있는지. [rgb] = 이름표 기준 타원을 감싸는 [w]×[h] 그림 (한 점에 3바이트).
  * 흐리게 비교하면 글자가 없는 화면에서도 0.5를 넘는 곳이 늘 하나쯤 나옴 (녹화 1초 2장: 이름표 없는 장면 대부분에서 0.50~0.61) →

@@ -1834,7 +1834,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     /**
      * 공간의 일그러짐 열기 — 포탈 앞엔 적이 늘 기다리니 오래 머물지 않음 (Doo):
      *  1) 이름표로 포탈 자리를 잡고, 몬스터·캐릭터에 가린 곳(어두움·진한 색, 두 장이면 움직임도)을 뺀 뒤
-     *     눌리는 네모(원 밖 모서리도 눌림) 중에서 가림·끝에서 가장 먼 점을 고름 (Vision.portalPick)
+     *     눌리는 네모의 비어 있는 모서리를 먼저, 다 막혔으면 가림·끝에서 가장 먼 점을 고름 (Vision.portalPick)
      *  2) 이름표가 또렷하면 한 장만 보고 바로 누름. 흐리면 두 장 이상 보고 누름 (portalTapNow)
      *  3) 0.7초 안에 대화창 제목이 안 뜨면 그 자리는 빼고 다른 자리를 누름 (최대 3번, 약 4초)
      *  4) 그래도 안 되면 false → 바로 귀환 → 축순으로 다시 (최대 3번, run() 의 EntryFail)
@@ -1917,8 +1917,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 if (p0 == null && !f.clear) continue
                 val pk = withContext(Dispatchers.Default) {
                     // 안 열린 자리를 빼고, 남는 데가 없으면 그냥 가장 나은 자리
-                    val other = if (missed.isEmpty()) null else Vision.portalPick(p0?.img, p0?.lbl, f.img, f.lbl, missed)?.takeIf { it.free >= Vision.PT_MIN_FREE }
-                    other ?: Vision.portalPick(p0?.img, p0?.lbl, f.img, f.lbl)
+                    val other = if (missed.isEmpty()) null else Vision.portalPick(svc, p0?.img, p0?.lbl, f.img, f.lbl, missed)?.takeIf { it.free >= Vision.PT_MIN_FREE }
+                    other ?: Vision.portalPick(svc, p0?.img, p0?.lbl, f.img, f.lbl, tried = missed)
                 }
                 p0?.img?.release()
                 DLog.i("  누를 자리 ${Vision.last["PICK"]}")
