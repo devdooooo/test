@@ -1235,6 +1235,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             },
             tap = { x, y -> svc.tap(x, y) },
             received = { isNew(chatHits("BUFF_MSG"), base) },
+            green = { x, y ->
+                withContext(Dispatchers.Default) { Vision.buffGreen(svc, x, y) }
+            },
             clock = { now() },
             waitMs = { pause(it) },
             attempt = { n -> setStatus("새해 버프 · 깃발 확인 ($n/3)") }
@@ -1242,7 +1245,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         if (received) {
             EventLog.add(svc, EventLog.Kind.INFO, "새해 버프 받음")
         } else {
-            fail("깃발을 3번 확인했지만 새 버프 메시지가 없음")
+            fail("깃발을 3번 눌렀지만 효과와 채팅 문구가 없음")
         }
     }
 

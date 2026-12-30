@@ -1,11 +1,25 @@
 package com.devdooooo.hunt
 
-/** 깃발을 최대 세 번 누르고 새 버프 메시지를 확인한다. */
+/** RGB 배열에서 초록 효과에 해당하는 점의 비율을 구한다. */
+internal fun greenShare(px: FloatArray): Float {
+    val count = px.size / 3
+    if (count == 0) return 0f
+    var green = 0
+    for (i in 0 until count) {
+        val j = i * 3
+        val g = px[j + 1]
+        if (g - px[j] > 12f && g - px[j + 2] > 12f) green++
+    }
+    return green.toFloat() / count
+}
+
+/** 깃발을 최대 세 번 누르고 초록 효과나 새 버프 메시지를 확인한다. */
 internal suspend fun tryNewYearBuff(
     findFlag: suspend () -> Pair<Float, Float>?,
     fallback: () -> Pair<Float, Float>?,
     tap: suspend (Float, Float) -> Unit,
     received: suspend () -> Boolean,
+    green: suspend (Float, Float) -> Float?,
     clock: () -> Long,
     waitMs: suspend (Long) -> Unit,
     attempt: suspend (Int) -> Unit = {}
@@ -29,10 +43,32 @@ internal suspend fun tryNewYearBuff(
             continue
         }
 
-        tap(target.first, target.second)
+        // 다른 사람이 만든 초록 효과가 사라질 때까지 기다린다.
+        val (x, y) = target
+        val clearEnd = clock() + 3000L
+        var before = green(x, y)
+        while (before != null && before >= 0.03f) {
+            val remaining = clearEnd - clock()
+            if (remaining <= 0L) break
+            waitMs(minOf(250L, remaining))
+            before = green(x, y)
+        }
+        val useGreen = before != null && before < 0.03f
+
+        tap(x, y)
         val end = clock() + 3000L
+        var consecutive = 0
         while (clock() < end) {
             if (received()) return true
+            if (useGreen) {
+                val share = green(x, y)
+                consecutive = if (share != null && share >= 0.06f) {
+                    consecutive + 1
+                } else {
+                    0
+                }
+                if (consecutive >= 2) return true
+            }
             val remaining = end - clock()
             if (remaining > 0L) waitMs(minOf(250L, remaining))
         }

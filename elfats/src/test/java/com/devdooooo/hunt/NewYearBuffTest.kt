@@ -42,6 +42,8 @@ class NewYearBuffTest {
         var flag: Pair<Float, Float>? = 1110f to 220f
         var giran = true
         var successAt = 0
+        var greenAt: (Long) -> Float? = { 0f }
+        val tapTimes = mutableListOf<Long>()
         var fallbackCalls = 0
         val taps = mutableListOf<Pair<Float, Float>>()
         val checks = mutableListOf<Long>()
@@ -54,12 +56,14 @@ class NewYearBuffTest {
             },
             tap = { x, y ->
                 taps.add(x to y)
+                tapTimes.add(time)
                 flag = null
             },
             received = {
                 checks.add(time)
                 taps.size == successAt
             },
+            green = { _, _ -> greenAt(time) },
             clock = { time },
             waitMs = { time += it }
         )
@@ -112,6 +116,81 @@ class NewYearBuffTest {
         assertTrue(f.run())
         assertEquals(listOf(1170f to 240f), f.taps)
         assertEquals(1500L, f.time)
+    }
+
+    @Test
+    fun greenWithoutChatStopsAfterOneTap() = runBlocking {
+        val f = Fake()
+        f.greenAt = { if (it in 500L..2500L) 0.17f else 0f }
+        assertTrue(f.run())
+        assertEquals(listOf(0L), f.tapTimes)
+        assertEquals(750L, f.time)
+    }
+
+    @Test
+    fun waitForExistingGreenToDisappear() = runBlocking {
+        val f = Fake()
+        f.greenAt = {
+            when {
+                it < 1000L -> 0.03f
+                it < 1500L -> 0f
+                else -> 0.06f
+            }
+        }
+        assertTrue(f.run())
+        assertEquals(listOf(1000L), f.tapTimes)
+        assertEquals(1750L, f.time)
+    }
+
+    @Test
+    fun persistentGreenCannotProveSuccess() = runBlocking {
+        val f = Fake()
+        f.greenAt = { 0.42f }
+        assertFalse(f.run())
+        assertEquals(listOf(3000L, 9000L, 15000L), f.tapTimes)
+        assertEquals(18000L, f.time)
+    }
+
+    @Test
+    fun singleGreenFlashIsNotSuccess() = runBlocking {
+        val f = Fake()
+        f.greenAt = { if (it == 500L) 0.75f else 0f }
+        assertFalse(f.run())
+        assertEquals(3, f.taps.size)
+    }
+
+    @Test
+    fun unreadableBeforeTapUsesChatOnly() = runBlocking {
+        val f = Fake()
+        f.greenAt = { if (it == 0L) null else 0.42f }
+        f.successAt = 2
+        assertTrue(f.run())
+        assertEquals(listOf(0L, 6000L), f.tapTimes)
+    }
+
+    @Test
+    fun unreadableSampleBreaksConsecutiveGreen() = runBlocking {
+        val f = Fake()
+        f.greenAt = {
+            when (it) {
+                500L, 1000L -> 0.17f
+                750L -> null
+                else -> 0f
+            }
+        }
+        assertFalse(f.run())
+        assertEquals(3, f.taps.size)
+    }
+
+    @Test
+    fun greenShareMeasuresRgbPixels() {
+        val gray = floatArrayOf(100f, 100f, 100f)
+        val green = floatArrayOf(100f, 150f, 100f)
+        assertEquals(0f, greenShare(gray), 0f)
+        assertEquals(1f, greenShare(green), 0f)
+        assertEquals(0.5f, greenShare(gray + green), 0f)
+        assertEquals(0f, greenShare(floatArrayOf(100f, 112f, 100f)), 0f)
+        assertEquals(0f, greenShare(floatArrayOf(80f, 120f, 108f)), 0f)
     }
 
     @Test

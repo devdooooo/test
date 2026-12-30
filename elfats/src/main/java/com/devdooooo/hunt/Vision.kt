@@ -24,6 +24,13 @@ import kotlin.math.abs
 object Vision : VisionBase() {
     override val slotEdge = 4
 
+    /** 깃발 받침대의 초록 효과 비율. 화면을 읽지 못하면 null. */
+    fun buffGreen(ctx: Context, devX: Float, devY: Float): Float? {
+        val (cx, cy) = toCanon(devX, devY)
+        val px = colorAt(ctx, cx - 32f, cy - 6f, 60, 85) ?: return null
+        return greenShare(px)
+    }
+
     /** 지금 열린 퀵슬롯 탭과 F5~F12 에 든 것. 퀵슬롯이 안 보이거나 가려졌으면 null */
     fun board(ctx: Context): Board? {
         val tab = slotTab(ctx) ?: return null
