@@ -283,7 +283,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
 
     private var slotsChecked = false
 
-    /** 안전한 곳에서 시작마다 한 번만 확인해요. 칸을 직접 정하지 않은 키(위치 지정)는 그림을 보지 않아요. */
+    /** 안전한 곳에서 시작마다 한 번만 확인해요. 퀵슬롯 칸을 모르는 키(위치 지정, 안 씀)는 그림을 보지 않아요. */
     private suspend fun checkSlots() {
         if (slotsChecked) return
         val pr = p
