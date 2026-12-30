@@ -142,4 +142,6 @@ TASK-023: **사용자 지시 (2026-12-26 14:56)** · 안전장치. 긴급 정지
 
 | TASK-071 | PC 턴사냥: 사냥 설정을 6칸과 고급으로 다시 배치, 퀵 설정 없애고 사냥 중에도 바로 변경, 버튼 활성·비활성과 켜짐·꺼짐 구분, 탭 아래쪽, 릴리즈 (**사용자 지시 2026-12-30 "전부 작업해 릴리즈까지하고"**) | REVIEW | CODEX | extension/src, static, tests | codex/pc-live-settings 3e8e6ef, 태그 pc-manager-v0.6.30. Codex 작성, Claude 검토·수정·시험·업로드. 단위 656, 가짜 게임 사냥 38가지, 연결 16가지, 패널 시험 통과. 실제 크롬과 실게임 미검증 |
 
-다음에 쓸 번호: TASK-072, BUG-011
+| TASK-072 | 폰 ATS 매니저·폰 턴사냥: 소모품 칸 확인. 시작 전 빈 칸은 0개로 보고 구매, 확실히 다른 아이템이면 사기 전에 정지. 구매 뒤 아이콘과 개수를 함께 보고 비어 있거나 다른 아이템이면 알림 후 마을에서 정지, 다시 시작해도 그 칸이 그대로 비어 있으면 또 사지 않음. 릴리즈 (**사용자 지시 2026-12-30 "작업시작 하고 릴리즈까지해"**). PC판은 다른 작업 | IN_PROGRESS | CODEX | common SlotReader·HunterBase·PrefsBase, elfats·turnhunt Hunter | codex/slot-after-buy (hunt 900e8d6에서). Claude 검토·업로드 |
+
+다음에 쓸 번호: TASK-073, BUG-011
