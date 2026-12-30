@@ -1194,7 +1194,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         newYearBuff()
     }
 
-    /** 기란 새해 깃발. 실패해도 사냥은 계속한다. */
+    /** 기란 새해 깃발. 한 번 누르고 확인 없이 진행한다. 기란에 못 가도 사냥은 계속한다. */
     private suspend fun newYearBuff() {
         if (!p.newYearOn) return
 
