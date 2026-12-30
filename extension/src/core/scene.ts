@@ -23,6 +23,7 @@ import type { Peak, Work } from "./match.ts";
 import { pixel, pnm, resize } from "./pixels.ts";
 import type { Gray, Raster } from "./pixels.ts";
 import type { Place } from "./place.ts";
+import { portal_corner } from "./portal_corner.ts";
 import type { Point, Rect } from "./ports.ts";
 
 export const SHOP_NAMES = [
@@ -52,7 +53,7 @@ const COLOR_NAMES = [
 type ColorName = typeof COLOR_NAMES[number];
 type TemplateName = typeof GRAY_NAMES[number] | ColorName | "portal";
 type ShopName = typeof SHOP_NAMES[number];
-type ExtraName = ShopName | "portal" | "blue_potion" | "exp_recover"
+type ExtraName = ShopName | "portal" | "portal_clean" | "blue_potion" | "exp_recover"
     | `sq_${number}` | `ud_${number}`;
 
 export type SceneAssets =
@@ -467,6 +468,7 @@ function* choose_point(
     patch: PortalPatch,
     before: Uint8Array | null,
     avoid: readonly Point[],
+    clean: Gray | null,
     clock: TimeSlice
 ): Work<PortalView["pick"]> {
     const mask = new Uint8Array(PW * PH);
@@ -552,6 +554,18 @@ function* choose_point(
         }
     }
 
+    // 비어 있는 모서리를 먼저 누르고, 네 곳이 다 막혔을 때만 가장 안쪽 자리를 쓴다.
+    const corner = portal_corner(
+        { w: PW, h: PH, v: patch.gray }, clean,
+        avoid.map((point) => ({ x: point.x - 81, y: point.y - 188 })),
+        (x, y) => distance[y * PW + x]! >= 10
+    );
+    yield* checkpoint(clock);
+
+    if (corner) {
+        best = (HALF_H + corner.y) * PW + HALF_W + corner.x;
+    }
+
     return {
         x: patch.left + best % PW,
         y: patch.top + Math.floor(best / PW),
@@ -578,6 +592,7 @@ export class SceneReader {
     private recovery: ExpRecoverReader | null = null;
     private undead_source: UndeadSource | null = null;
     private previous: { at: number; gray: Uint8Array } | null = null;
+    private readonly clean: Gray | null;
 
     constructor(assets: SceneAssets, ats_center: Point = { x: 690, y: 740 }) {
         if (!Number.isInteger(ats_center.x) || !Number.isInteger(ats_center.y)
@@ -588,6 +603,7 @@ export class SceneReader {
 
         this.ats_center = { ...ats_center };
         this.assets = assets;
+        this.clean = assets.portal_clean ? pgm(assets.portal_clean) : null;
 
         for (const name of GRAY_NAMES) {
             const bytes = assets[name];
@@ -1126,7 +1142,9 @@ export class SceneReader {
 
                 const before = prior && at - prior.at >= 150
                     ? prior.gray : null;
-                const pick = yield* choose_point(patch, before, avoid, clock);
+                const pick = yield* choose_point(
+                    patch, before, avoid, this.clean, clock
+                );
 
                 if (!prior || at - prior.at >= 150 || at < prior.at) {
                     this.previous = { at, gray: patch.gray };

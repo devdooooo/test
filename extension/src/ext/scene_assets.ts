@@ -63,6 +63,7 @@ import sell_row2 from "../../static/reader/tpl/sell_row2.pgm";
 import sell_ok from "../../static/reader/tpl/sell_ok.pgm";
 import exp_recover from "../../static/reader/tpl/exp_recover.ppm";
 import blue_potion from "../../static/reader/tpl/blue_potion.pgm";
+import portal_clean from "../../static/reader/tpl/portal_clean.pgm";
 import sq_0 from "../../static/reader/tpl/sq_0.pgm";
 import sq_1 from "../../static/reader/tpl/sq_1.pgm";
 import sq_2 from "../../static/reader/tpl/sq_2.pgm";
@@ -151,6 +152,7 @@ export const SCENE_ASSETS: SceneAssets = {
     sell_ok,
     exp_recover,
     blue_potion,
+    portal_clean,
     sq_0, sq_1, sq_2, sq_3, sq_4,
     sq_5, sq_6, sq_7, sq_8, sq_9,
     ud_0, ud_1, ud_2, ud_3, ud_4, ud_5,
