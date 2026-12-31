@@ -1,7 +1,6 @@
 import {
     ACTIONS,
     LABELS,
-    LIMITS,
     allowed_turn_key,
     check_turn_settings,
     is_turn_tab,
@@ -94,6 +93,7 @@ const NUMBERS: readonly NumberRule[] = [
     { id: "teleIdleSec", label: "MP 안 줄면 텔레포트", field: "tele_idle_sec", min: 1, max: 60 },
     { id: "teleMaxSec", label: "텔레포트 최대 간격", field: "tele_max_sec", min: 0, max: 600 },
     { id: "tuGapMs", label: "턴 언데드 간격", field: "undead_gap_ms", min: 500, max: 10000 },
+    { id: "undeadRange", label: "턴 언데드 사정거리", field: "undead_range", min: 1, max: 3 },
     { id: "buffGap", label: "세트·버프 간격", field: "buff_gap_ms", min: 300, max: 10000 },
     { id: "scrollMin", label: "축순 구매 기준", field: "scroll_min", min: 0, max: 99999 },
     { id: "buyCount", label: "축순 유지", field: "scroll_keep", min: 1, max: 9999 },
@@ -197,7 +197,7 @@ export function to_shared(settings: TurnSettings): SharedSettings {
 }
 
 export function to_buttons(settings: TurnSettings): ProfileJson {
-    const buttons: ProfileJson = { pc_undead_range: settings.undead_range };
+    const buttons: ProfileJson = {};
 
     for (const action of ACTIONS) {
         const field: TabSetting = `${action}_tab`;
@@ -268,16 +268,6 @@ function read_buttons(
             } else {
                 skipped.add(`${LABELS[action]} 탭`);
             }
-        }
-    }
-
-    if (has(buttons, "pc_undead_range")) {
-        const value = buttons.pc_undead_range;
-        const [min, max] = LIMITS.undead_range;
-        if (typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max) {
-            settings.undead_range = value;
-        } else {
-            skipped.add("턴 언데드 사정거리");
         }
     }
 
