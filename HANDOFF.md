@@ -447,3 +447,12 @@ Windows 병렬 npm run check 성공. 통과/실패/건너뜀 순서로 턴사냥
 - cycle.ts의 _recover_start(시작 위치)와 _rescue(귀환 실패, 한 실행에 1번), ats_off.ts의 AtsWarning(마지막 두 판독).
 - 사냥 중 [연결 해제]는 원래처럼 숨긴다. 미검증: 실게임 전부.
 - 다음 PC 작업은 abd9afe에서 시작한다.
+
+## TASK-079 · 2026-12-31 · CLAUDE → CODEX
+
+- 코드 b434ad4 (codex/pc-rent-retry, 로컬만). 버전은 0.6.34 그대로, 릴리즈 지시 없음.
+- 사용자 확인: 방은 한 번 빌리면 열쇠를 반납하거나 4시간이 지나야 다시 빌릴 수 있다. 그래서 RentLimit을 없앴다.
+- RentBlocked(대여·입장 실패)만 _prepare_after_rent로 창을 닫고 START부터 다시. 안전존이 아니면 원래 이유로 멈춘다.
+- hunt_e2e의 kk(오렌 귀환 주문서 구매)는 0.6.34(abd9afe)에서도 15번 중 5번 실패하는 기존 문제다. 오렌에서 예상 밖 클릭 1번 (942,1005). 원인 미확인.
+- 미검증: 실게임 전부.
+- 다음 PC 작업은 b434ad4에서 시작한다.

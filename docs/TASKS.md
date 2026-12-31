@@ -151,5 +151,6 @@ TASK-023: **사용자 지시 (2026-12-26 14:56)** · 안전장치. 긴급 정지
 | TASK-076 | 폰 ATS 매니저: 소울+힐 세트 뒤 n초 + 1초(최대 3초) 동안 HP 기준 텔을 10%p 낮춰 보기, 1초 급감 감지 쉬기 0.5초 → 0.8초, 릴리즈 (**사용자 지시 2026-12-31 "릴리즈까지해"**) | REVIEW | CODEX | common DangerTele·HunterBase, elfats Hunter·ComboRules·SoulHeal | codex/soul-heal ee0bd27, ATS 매니저 0.72.1 배포 (hunt 8b245c8). Codex 작성, Claude 검토·시험·업로드. 시험 726·591건 통과. 턴사냥은 배포 안 함. 실게임 미검증 |
 | TASK-077 | 토큰 절약: 명령 결과 8,000자 제한, 묶음 작업과 모델 규칙(docs/TOKEN_POLICY.md), 폰 앱 빌드의 시험용 파일 내려받기 자동 재시도와 보관 (**사용자 지시 2026-12-31 "2~4번"**) | DONE | CLAUDE | | claude/ci-retry 3bfa7f0 (hunt 8b245c8에서 시작, 앱 코드 그대로) · hunt 병합, 두 앱 GitHub 빌드 성공 (턴사냥 258, ATS 249), 배포 안 함. 실제로 끊겼을 때의 재시도는 GitHub에서 미검증. 다음 폰 앱 작업은 hunt 3bfa7f0에서 시작 |
 | TASK-078 | PC 턴사냥: 시작 위치를 못 읽으면 말하는 두루마리로 오렌 이동, ATS가 꺼진 채 귀환 실패 시 오렌 이동 1회, 멈출 때 ATS 꺼짐 알림, 조용히 멈추던 경우 알림 (**사용자 지시 2026-12-31 "릴리즈까지"**) | REVIEW | CODEX | extension cycle·ats_off·stop_why·background·panel | codex/pc-ats-off abd9afe, PC 턴사냥 0.6.34 배포. Codex 작성, Claude 검토·업로드. 시험 699건 통과, 7건 건너뜀. 실게임 미검증 |
+| TASK-079 | PC 턴사냥: 방 대여 2번 제한 삭제, 방 대여가 안 되면 ESC로 창을 닫고 준비부터 다시, 한 바퀴 못 돌고 또 막히면 알림 뒤 정지 (**사용자 지시 2026-12-31 "작업 시작", 만들기와 시험까지**) | REVIEW | CODEX | extension cycle·inn_route·stop_why | codex/pc-rent-retry b434ad4 (로컬, 푸시 안 함). Codex 작성, Claude 검토. 단위 726건 통과, 7건 건너뜀. 릴리즈 지시 없음. 실게임 미검증 |
 
-다음에 쓸 번호: TASK-079, BUG-011
+다음에 쓸 번호: TASK-080, BUG-011
