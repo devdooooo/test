@@ -439,3 +439,11 @@ Windows 병렬 npm run check 성공. 통과/실패/건너뜀 순서로 턴사냥
 - SoulPass(DangerTele.kt)가 봐주는 시간을 맡고, 끝날 때 "소울 뒤 …ms · 힐 뒤 …ms · HP … · 회복/시간"을 기록한다. 힐 뒤 HP가 원래 기준 위로 오르면 일찍 끝난다.
 - 공통 코드가 바뀌어 턴사냥도 시험했지만(591건 통과) 배포하지 않았다. 미검증: 실게임.
 - 다음 폰 앱 작업은 hunt 8b245c8에서 시작한다.
+
+## TASK-078 · 2026-12-31 · CLAUDE → CODEX
+
+- PC 턴사냥 0.6.34. 코드 abd9afe (codex/pc-ats-off), 태그 pc-manager-v0.6.34. Codex 작성, Claude 검토와 업로드.
+- 사용자 기준: 게임 ATS에 낮은 HP 자동귀환이 있어 ATS가 켜진 채 제자리에서 멈추는 것은 괜찮다. ATS가 꺼진 채 남는 것이 문제다.
+- cycle.ts의 _recover_start(시작 위치)와 _rescue(귀환 실패, 한 실행에 1번), ats_off.ts의 AtsWarning(마지막 두 판독).
+- 사냥 중 [연결 해제]는 원래처럼 숨긴다. 미검증: 실게임 전부.
+- 다음 PC 작업은 abd9afe에서 시작한다.
