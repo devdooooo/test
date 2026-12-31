@@ -820,7 +820,7 @@ async function run() {
         ],
         turn_report: [{
             end: Date.now(),
-            turn_ms: 60000,
+            turn_ms: 60000, rest_ms: 10000,
             hunt_ms: 45000,
             gain: 0.1234, place: "그림자 신전 1층"
         }, {
@@ -847,6 +847,9 @@ async function run() {
 
     const places = () => panel.evaluate(`document.querySelector(".report-places").textContent`);
     assert.match(await places(), /그림자 신전 1층최고경험치\+0\.1234%턴성공률75%성공 3 · 실패 1시간당 \+7\.4040%/);
+    assert.ok((await places()).includes("시간당 +7.4040% (회복 포함)"));
+    assert.ok((await places()).includes("1회 평균 +0.1234% · 1회사냥 45초 + 회복 10초 + 이동 등 5초"));
+    assert.ok((await places()).includes("사냥 1분 30초 + 회복·이동 30초"));
     assert.match(await places(), /버림받은 자들의 땅:심연경험치\+0\.1000%턴성공률75%성공 30 · 실패 10/);
     assert.match(await places(), /그림자 신전 2층경험치—턴성공률판정 없음.*이전 기록 .* · 1회/);
     assert.equal(await panel.evaluate('document.querySelector(".report-filters [aria-pressed=true]").value'), "week");
@@ -891,7 +894,7 @@ async function run() {
 
     await click_text("닫기");
 
-    if (shots) {
+    if (shots && !process.argv.includes("--report-only")) {
         await mkdir(resolve(shots), { recursive: true });
 
         await switch_tab("home");

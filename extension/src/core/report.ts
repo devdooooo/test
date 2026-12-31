@@ -14,6 +14,7 @@ export interface Turn {
     first_end?: number;
     end: number;
     turn_ms: number;
+    rest_ms?: number;
     hunt_ms: number;
     gain: number;
     from?: Exp | null;
@@ -26,6 +27,7 @@ export interface ReportTotals {
     count: number;
     gain: number;
     turn_ms: number;
+    rest_ms?: number;
     hunt_ms: number;
     average_gain: number;
     average_turn_ms: number;
@@ -126,6 +128,7 @@ function read_turn(raw: unknown): Turn | null {
             && raw.first_end <= raw.end && day_start(raw.first_end) === day_start(raw.end)
             ? { first_end: raw.first_end } : {}),
         turn_ms,
+        ...(valid_ms(raw.rest_ms) && raw.rest_ms <= turn_ms ? { rest_ms: raw.rest_ms } : {}),
         hunt_ms,
         gain: raw.gain,
         from,
@@ -191,8 +194,10 @@ export function read_report(raw: unknown): Turn[] {
         list.sort((a, b) => a.end - b.end),
         (row) => row.count !== undefined,
         (row) => day_start(row.end) + ":" + (row.place ?? ""),
-        (a, b) => ({
+        ({ rest_ms, ...a }, b) => ({
             ...a,
+            ...(rest_ms !== undefined && b.rest_ms !== undefined
+                ? { rest_ms: rest_ms + b.rest_ms } : {}),
             first_end: Math.min(first_time(a), first_time(b)),
             end: b.end,
             turn_ms: a.turn_ms + b.turn_ms,
@@ -411,6 +416,7 @@ export function report_totals(list: readonly Turn[]): ReportTotals {
     let last = list[0];
     let gain = 0;
     let turn_ms = 0;
+    let rest_ms: number | undefined = 0;
     let hunt_ms = 0;
     let count = 0;
 
@@ -420,6 +426,8 @@ export function report_totals(list: readonly Turn[]): ReportTotals {
         count += turn.count ?? 1;
         gain += turn.gain;
         turn_ms += turn.turn_ms;
+        rest_ms = rest_ms !== undefined && turn.rest_ms !== undefined
+            ? rest_ms + turn.rest_ms : undefined;
         hunt_ms += turn.hunt_ms;
     }
 
@@ -428,6 +436,7 @@ export function report_totals(list: readonly Turn[]): ReportTotals {
         gain,
         turn_ms,
         hunt_ms,
+        ...(count && rest_ms !== undefined ? { rest_ms } : {}),
         average_gain: count > 0 ? gain / count : 0,
         average_turn_ms: count > 0 ? Math.floor(turn_ms / count) : 0,
         average_hunt_ms: count > 0 ? Math.floor(hunt_ms / count) : 0,

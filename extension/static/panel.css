@@ -2274,6 +2274,7 @@ body input.switch[type="checkbox"]:disabled {
 }
 
 .report-place small {
+    display: block;
     color: var(--sub);
     font-size: 13px;
 }

@@ -1,7 +1,7 @@
 import type { Turn } from "./report.ts";
 import { stop_why } from "./stop_why.ts";
 
-// 원본 로그는 최근 50판만, 요약 로그는 한 판에 JSON 한 줄로 계속 보관한다.
+// 원본 로그는 최근 50판만, 요약 로그는 이벤트마다 JSON 한 줄로 계속 보관한다.
 export const RAW_STORAGE = "raw_rounds";
 export const RAW_ROUNDS = 50;
 export const RAW_LINES = 3000;
@@ -31,6 +31,10 @@ export function turn_line(at: number, version: string, turn: number, report: Tur
         from: report?.from ?? null,
         to: report?.to ?? null
     });
+}
+
+export function rest_line(at: number, version: string, n: number, restMs: number, turnMs: number): string {
+    return JSON.stringify({ t: at, v: version, kind: "rest", n, restMs, turnMs });
 }
 
 export function stop_line(

@@ -490,7 +490,10 @@ function install_game(templates, token, size) {
                 state.has_key = false;
                 state.owned = false;
                 // 열쇠 없이 MP가 부족해진 귀환을 재현한다.
+            case "mp_slow":
             case "mp":
+                // 회복 도중 정지를 시험할 시간을 둔다.
+                state.slow_rest = mode === "mp_slow";
                 state.mp = 0;
                 mark("mp_low");
                 break;
@@ -1157,7 +1160,7 @@ function install_game(templates, token, size) {
 
             mark("recovered");
             draw();
-        }, 900);
+        }, state.slow_rest ? 15000 : 900);
     }
 
     window.addEventListener("keydown", (event) => {

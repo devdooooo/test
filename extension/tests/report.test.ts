@@ -349,3 +349,16 @@ test("하루 합계로 줄여도 사냥터별 성공률과 전체 요약을 보�
     assert.deepEqual(report_places([], "week", now, saved), report_places([], "week", now, rows));
     assert.equal(report_summary([], now, saved), report_summary([], now, rows));
 });
+
+test("회복 시간 검증과 하루 합산, 옛 기록 혼합", () => {
+    for (const rest_ms of [-1, 1.1, 600001, "1", null]) {
+        assert.deepEqual(read_report([{ ...turn(1), rest_ms }]), read_report([turn(1)]));
+    }
+    const list = Array.from({ length: REPORT_MAX + 5 }, (_, i) =>
+        ({ ...turn(i + 1), rest_ms: i }));
+    const rows = read_report(list);
+    assert.ok(rows.length < list.length);
+    assert.deepEqual(report_totals(rows), report_totals(list));
+    assert.equal(rows.reduce((n, t) => n + t.rest_ms!, 0), list.length * (list.length - 1) / 2);
+    assert.equal("rest_ms" in read_report([list[0], turn(2), ...list.slice(2)])[0]!, false);
+});

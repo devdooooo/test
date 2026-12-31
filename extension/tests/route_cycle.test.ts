@@ -1,3 +1,4 @@
+import type { Turn } from "../src/core/report.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { InputBlocked } from "../src/core/guard.ts";
@@ -264,12 +265,14 @@ function fixture(settings: Partial<TurnSettings> = {}) {
     }
 
     const undead_places: (string | undefined)[] = [];
+    const saved: Turn[] = [];
     const places: (string | undefined)[] = [];
     const cycle = new TurnCycle({
         events: {
             can_run: () => null,
             level: () => {},
             undead_done: total => undead_places.push(total.place),
+            rest_done: ({ report }) => { if (report) saved.push(report); },
             turn_done: ({ report }) => places.push(report?.place)
         },
         settings: {
@@ -320,7 +323,7 @@ function fixture(settings: Partial<TurnSettings> = {}) {
     const count = (name: string) =>
         s.keys.filter((item) => item.name === name).length;
 
-    return { s, cycle, count, eyes, places, undead_places };
+    return { s, cycle, count, eyes, saved, places, undead_places };
 }
 
 test("PC방 출발 직전 복구 표시가 생기면 말하는 두루마리를 쓰지 않는다", async () => {
@@ -804,9 +807,17 @@ for (const mode of ["고정", "닫힘", "HP 없음", "정지", "차단", "같은
 for (const retry of [false, true]) {
     test(retry ? "재준비 뒤 세는 판은 원래 사냥터로 남긴다" : "사냥 중 설정 변경은 다음 판부터 기록한다", async () => {
         const route = { turns: 2, place: 0 };
-        const { cycle, places, s, undead_places } = retry ? rent_retry() : fixture(route);
+        const { cycle, saved, places, s, undead_places } = retry ? rent_retry() : fixture(route);
         cycle["_exp"] = async () => ({ level: 45, pct: 15 });
         cycle["undead"].finish = end => ({ end, tries: 1, hit: 1, miss: 0, up: 1, same: 0 });
+        const durations: number[] = [];
+        const recover = cycle["_rest"].bind(cycle);
+        cycle["_rest"] = async (wait = true) => {
+            const start = s.time;
+            s.time += places.length * 2000;
+            await recover(wait);
+            if (places.length) durations.push(s.time - start);
+        };
         const hunt = cycle["_hunt"].bind(cycle);
         cycle["_hunt"] = async () => {
             // 가짜 오라클 목록도 다음 출발 때 새 사냥터를 보여 준다.
@@ -819,6 +830,8 @@ for (const retry of [false, true]) {
         assert.equal(cycle["settings"].place, 3);
         if (retry) assert.ok(s.logs.some(m => m.includes("창을 닫고 준비부터 다시")));
         assert.deepEqual(undead_places, places);
+        assert.deepEqual(saved.map(row => row.place), places);
+        assert.deepEqual(saved.map(row => row.rest_ms), durations);
         assert.deepEqual(places, retry ? ["버림받은 자들의 땅"]
             : ["버림받은 자들의 땅", "그림자 신전 2층"]);
     });
@@ -836,4 +849,115 @@ test("한 판 안에 사냥터가 섞이면 마지막 사냥터도 쓰지 않는
     assert.equal(cycle["hunt_place"], null);
     await cycle["_finish_turn"]();
     assert.deepEqual(places, [undefined]);
+});
+
+for (const mode of ["연속", "정지", "오류", "예약", "사망", "재준비"]) {
+    test("사냥 뒤 회복 시간과 저장 횟수 · " + mode, async () => {
+        const { cycle, saved, places, s } = mode === "재준비"
+            ? rent_retry(1) : fixture({ turns: 3 });
+        cycle["_exp"] = async () => ({ level: 45, pct: 15 });
+        const boundaries: number[] = [];
+        const rests: number[] = [];
+        const rest = cycle["_rest"].bind(cycle);
+        cycle["_rest"] = async (wait = true) => {
+            assert.equal(saved.length, rests.length);
+            const start = s.time;
+            if (!places.length) {
+                s.time += 7000;
+            } else {
+                s.time += places.length * 1000;
+                if (mode === "정지") {
+                    cycle.stop();
+                    assert.equal(saved.length, 1);
+                    s.time += 500;
+                    cycle["_check_stop"]();
+                }
+                if (mode === "오류") throw new Error("회복 오류");
+                if (mode === "예약") {
+                    cycle["settings"].stop_on = true;
+                    cycle["settings"].stop_at = 1;
+                    cycle["_check_stop"]();
+                }
+                if (mode === "사망") {
+                    cycle["death"].due = () => true;
+                    cycle["death"].feed = () => "DEAD";
+                    s.sequence++;
+                    await cycle["_pause"](10);
+                    assert.fail("사망 감지 실패");
+                }
+            }
+            await rest(wait);
+            if (places.length) rests.push(s.time - start);
+            boundaries.push(s.time);
+        };
+        let restarted = false;
+        cycle["_restart"] = async () => {
+            restarted = true;
+            s.time += 5000;
+            throw new Error("사망 종료");
+        };
+        const result = await cycle.run();
+        assert.equal(restarted, mode === "사망");
+        assert.equal(places.length, mode === "연속" ? 3 : 1, result.message);
+        assert.equal(saved.length, places.length);
+        if (mode === "연속" || mode === "재준비") {
+            assert.ok(result.ok, result.message);
+            assert.deepEqual(saved.map(t => t.rest_ms), rests);
+            assert.equal(saved.reduce((sum, t) => sum + t.turn_ms, 0),
+                boundaries.at(-1)! - boundaries[0]!);
+        } else {
+            assert.ok(saved[0]!.rest_ms! >= 1000 && saved[0]!.rest_ms! <= 1010);
+        }
+    });
+}
+
+async function interrupted_rest(turns: number) {
+    const { cycle, saved, places, s, eyes } = fixture({ turns });
+    cycle["_exp"] = async () => ({ level: 45, pct: 15 });
+    const rest = cycle["_rest"].bind(cycle);
+    let interrupted = false;
+    let departure = 0;
+    let expected = 0;
+    let end = 0;
+    cycle["_rest"] = async (wait = true) => {
+        if (!places.length) {
+            await rest(wait);
+            departure = s.time;
+        } else if (!interrupted) {
+            interrupted = true;
+            cycle["rest_outside"] = s.time;
+            s.time += 3100;
+            await cycle["_watch_zone"]({ ...eyes.look()!, zone: "NORMAL" });
+        } else {
+            const start = s.time;
+            await rest(wait);
+            if (places.length === 1) {
+                expected = 3100 + s.time - start;
+                end = s.time;
+            }
+        }
+    };
+    cycle["_handle_return"] = async () => {
+        assert.equal(saved.length, 0);
+        s.time += 500;
+        return "REST";
+    };
+    const result = await cycle.run();
+    assert.ok(result.ok, result.message);
+    assert.equal(saved.length, turns);
+    assert.ok(expected >= 3100);
+    assert.equal(saved[0]?.rest_ms, expected);
+    assert.equal(saved[0]?.turn_ms, end - departure);
+}
+
+test("회복 중 귀환 뒤 다시 REST에 오면 두 회복만 합산한다", () => interrupted_rest(2));
+test("마지막 목표 턴도 귀환 뒤 남은 회복을 포함한다", () => interrupted_rest(1));
+
+test("경험치를 읽지 못한 판은 턴만 세고 저장하지 않는다", async () => {
+    const { cycle, saved, places } = fixture();
+    cycle["_exp"] = async () => null;
+    const result = await cycle.run();
+    assert.ok(result.ok, result.message);
+    assert.equal(places.length, 1);
+    assert.deepEqual(saved, []);
 });

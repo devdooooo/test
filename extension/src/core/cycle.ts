@@ -37,6 +37,7 @@ const BIUS_POINT: Point = { x: 1303, y: 468 };
 
 export interface HuntEvents {
     undead_done?(total: UndeadTotal): void;
+    rest_done?(info: { turn: number; report: Turn | null; restMs: number; turnMs: number }): void;
     turn_done(info: { turn: number; report: Turn | null }): void;
     level(value: number): void;
     can_run(): string | null;
@@ -186,6 +187,8 @@ export class TurnCycle {
     private deaths = 0;
     private potion_next = 0;
     private turn_started = 0;
+    private pending_turn: { report: Turn | null; rest_ms: number; since: number | null } | null = null;
+    private before_departure = true;
     private hunt_started = 0;
     // undefined는 시작 전, null은 여러 사냥터를 거친 판이다.
     private hunt_place: string | null | undefined;
@@ -401,6 +404,7 @@ export class TurnCycle {
 
     stop(): void {
         this.stopped = true;
+        this._close_turn();
         this.slots.reset();
     }
 
@@ -1499,7 +1503,7 @@ export class TurnCycle {
 
         this.turns++;
         this.turn_allowed = false;
-        this.turn_started = now;
+        this.pending_turn = { report, rest_ms: 0, since: null };
         this.exp_start = null;
         this.hunt_started = 0;
         this.hunt_place = undefined;
@@ -1896,7 +1900,8 @@ export class TurnCycle {
         this.hunt_started = 0;
         this.hunt_place = undefined;
         this.hunt_ended = 0;
-        this.turn_started = this._now();
+        this.before_departure = true;
+        this.turn_started = Math.floor(this._now());
         this.turn_allowed = false;
         this.potion_next = 0;
         this.normal.reset();
@@ -1919,6 +1924,40 @@ export class TurnCycle {
         }
 
         return true;
+    }
+
+    // 여관 도착 때 센 판은 회복이 끝나거나 실행이 끊길 때 한 번만 확정한다.
+    private _close_turn(now = Math.floor(this._now())): void {
+        const pending = this.pending_turn;
+        if (!pending) return;
+        this.pending_turn = null;
+        const turnMs = Math.max(0, now - this.turn_started);
+        const restMs = Math.min(turnMs, pending.rest_ms
+            + (pending.since === null ? 0 : Math.max(0, now - pending.since)));
+        this.turn_started = now;
+        const report = pending.report
+            ? { ...pending.report, end: Date.now(), turn_ms: turnMs, rest_ms: restMs }
+            : null;
+        this.events?.rest_done?.({ turn: this.turns, report, restMs, turnMs });
+    }
+
+    private async _recover(wait_hp = true): Promise<void> {
+        const pending = this.pending_turn;
+        if (pending) pending.since = Math.floor(this._now());
+        try {
+            await this._rest(wait_hp);
+        } catch (error) {
+            // 귀환 요청으로 다시 REST에 들어갈 수 있다.
+            if (pending && pending.since !== null) {
+                pending.rest_ms += Math.max(0, Math.floor(this._now()) - pending.since);
+                pending.since = null;
+            }
+            throw error;
+        }
+        const now = Math.floor(this._now());
+        this._close_turn(now);
+        if (this.before_departure) this.turn_started = now;
+        this.before_departure = false;
     }
 
     private async _rest(wait_hp = true): Promise<void> {
@@ -3509,9 +3548,10 @@ export class TurnCycle {
             let close_rent: string | null = null;
             let retry_pending = false;
             let hunted = false;
-            this.turn_started = this._now();
+            this.turn_started = Math.floor(this._now());
 
-            while (!this._turns_done()) {
+            // 마지막 회복 도중 귀환했다면 턴을 다시 세지 않고 회복만 마친다.
+            while (!this._turns_done() || (this.pending_turn && this.phase === "REST")) {
                 this._check_stop();
 
                 try {
@@ -3534,17 +3574,17 @@ export class TurnCycle {
                                     // 이전 사냥을 뒤늦게 세어도 재시도는 허용하지 않는다.
                                     if (hunted) retry_pending = false;
                                     hunted = false;
+                                }
 
-                                    // 마지막 턴은 출발하지 않으므로 MP 회복과 세트 복귀만 한다.
-                                    if (this._turns_done()) {
-                                        await this._rest(false);
-                                        break;
-                                    }
+                                // 마지막 턴은 출발하지 않으므로 MP 회복과 세트 복귀만 한다.
+                                if (this._turns_done()) {
+                                    await this._recover(false);
+                                    break;
                                 }
 
                                 this._allow_turn();
                                 await this._resume_start();
-                                await this._rest();
+                                await this._recover();
 
                                 if (this.resume_reason) {
                                     await this._resume_hp();
@@ -3568,6 +3608,8 @@ export class TurnCycle {
                                 break;
 
                             case "GO":
+                                // 회복이 끊긴 뒤 바로 재출발하는 경우에도 이전 판을 닫는다.
+                                this._close_turn();
                                 // 물건을 산 뒤에는 그때 정한 경로로 출발한다.
                                 await this._go();
                                 this.phase = this.settings.route === "PC"
@@ -3639,6 +3681,7 @@ export class TurnCycle {
                     recovering_turn = false;
                     hunted = false;
                     close_rent = null;
+                    this._close_turn();
                     await this._restart();
                 }
             }
@@ -3651,6 +3694,7 @@ export class TurnCycle {
                 turns: this.turns
             };
         } catch (error) {
+            this._close_turn();
             if (error instanceof ScheduledReturn && !this.stopped) {
                 return await this._scheduled_return();
             }
@@ -3664,6 +3708,7 @@ export class TurnCycle {
 
             return { ok: false, message, turns: this.turns };
         } finally {
+            this._close_turn();
             this._end_guard();
             this.scenes = [];
         }

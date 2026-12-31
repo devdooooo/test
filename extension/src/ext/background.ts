@@ -1,5 +1,5 @@
 import { reload_reason } from "./updates.ts";
-import { RAW_LINES, stop_line, turn_line } from "../core/round_log.ts";
+import { RAW_LINES, rest_line, stop_line, turn_line } from "../core/round_log.ts";
 import { ATS_TITLE, ATS_WARNING } from "../core/ats_off.ts";
 import { stop_notice, stop_why } from "../core/stop_why.ts";
 import { save_round } from "./round_store.ts";
@@ -1275,6 +1275,8 @@ async function stop(
         log(message);
     }
 
+    // 정지 시 회복 중인 판을 현재 실행의 토큰으로 먼저 확정한다.
+    active_hunt?.stop();
     guard.stop();
     hunt = null;
     slot_scan?.stop();
@@ -1284,7 +1286,6 @@ async function stop(
         const at = Date.now();
         end_round(at, hunt_turns, stop_line(at, version, hunt_turns, message, completed));
         void chrome.storage.session.remove("hunting");
-        active_hunt.stop();
         hunt_status = message;
     }
 
@@ -1970,7 +1971,12 @@ function start_hunt(raw: TurnSettings): void {
                 }).catch(() => {
                     log("턴 사용 기록을 저장하지 못했어요.");
                 });
-
+            },
+            rest_done: ({ turn, report, restMs, turnMs }) => {
+                if (hunt !== runner || !guard.current(token)) return;
+                const at = Date.now();
+                void save_round(at, rest_line(at, version, turn, restMs, turnMs), null)
+                    .catch(() => log("회복 로그를 저장하지 못했어요."));
                 if (report) {
                     void save_report(report).catch(() => {
                         log("사냥 기록을 저장하지 못했어요.");

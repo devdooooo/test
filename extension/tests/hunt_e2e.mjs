@@ -53,6 +53,7 @@ let case_deadline = Infinity;
 const CASES = [
     ["ats", "사냥 전 턴스킬 초기화 후 수동 확인 대기"],
     ["a", "여관방에서 출발해 한 바퀴 완료"],
+    ["rest_stop", "회복 도중 정지 시 인증과 회복 로그는 각각 한 번"],
     ["b", "HP 부족 뒤 1초 안에 여관열쇠"],
     ["c", "사망창 뒤 입력 정지"],
     ["d", "축순이 없으면 구매 없이 정지"],
@@ -1167,6 +1168,7 @@ async function run() {
     });
 
     await run_case("a", async () => {
+        const before = fake_server.calls.length;
         await combat();
 
         const hunting = await wait_game(
@@ -1199,14 +1201,17 @@ async function run() {
         assert.equal(value.stage, "inn");
         assert.equal(value.mp, 100);
 
-        // 한 판 요약 한 줄, 마침 한 줄, 원본 로그가 저장된다.
+        // 여관 도착, 회복, 마침 각 한 줄, 원본 로그가 저장된다.
         const saved = await worker.evaluate(`chrome.storage.local.get(null).then((all) => ({
             rows: Object.keys(all).filter((key) => key.startsWith("round_log:"))
                 .flatMap((key) => all[key]),
             raw: all.raw_rounds ?? []
         }))`);
-        const rows = saved.rows.map((row) => JSON.parse(row)).slice(-2);
-        assert.deepEqual(rows.map((row) => row.kind), ["turn", "done"]);
+        const rows = saved.rows.map((row) => JSON.parse(row)).slice(-3);
+        assert.deepEqual(rows.map((row) => row.kind), ["turn", "rest", "done"]);
+        assert.equal(rows[1].n, rows[0].n);
+        assert.ok(rows[1].restMs > 0 && rows[1].turnMs >= rows[1].restMs);
+        assert.equal(fake_server.calls.slice(before).filter(op => op === "turn").length, 1);
         assert.ok(saved.raw.length >= 1 && saved.raw.length <= 50);
         assert.ok(saved.raw.some((round) => round.lines.length > 3));
         assert.ok(value.recovered_at >= at);
@@ -1227,6 +1232,24 @@ async function run() {
 
         check_inputs(value);
         await no_more_inputs(600);
+    });
+
+    await run_case("rest_stop", async () => {
+        const before = fake_server.calls.length;
+        await combat();
+        await wait_game(value => value.tele_count >= 1, "전투존 순간이동");
+        await trigger("mp_slow");
+        await wait_state(value => value.hunt_turns === 1 && value.hunting, "회복 시작", 12000);
+        await delay(300);
+        assert.equal((await game()).mp, 20);
+        await panel.evaluate('document.getElementById("stop").click()');
+        await stopped();
+        const rows = await worker.evaluate(`chrome.storage.local.get(null).then(all =>
+            Object.keys(all).filter(key => key.startsWith("round_log:")).sort()
+                .flatMap(key => all[key]).slice(-3).map(line => JSON.parse(line)))`);
+        assert.deepEqual(rows.map(row => row.kind), ["turn", "rest", "stop"]);
+        assert.ok(rows[1].restMs > 0 && rows[1].turnMs >= rows[1].restMs);
+        assert.equal(fake_server.calls.slice(before).filter(op => op === "turn").length, 1);
     });
 
     await run_case("b", async () => {

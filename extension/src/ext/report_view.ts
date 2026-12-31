@@ -77,9 +77,15 @@ async function open_report(): Promise<void> {
                 const bar = el("div", "report-bar");
                 bar.style.width = (best > 0 ? 100 * row.per_hour / best : 0) + "%";
                 track.append(bar);
-                item.append(el("div", "report-rate", "시간당 " + pct(row.per_hour)), track,
-                    el("small", "", "1회 평균 " + pct(row.average_gain) + " · "
-                        + report_duration(row.average_turn_ms) + " · " + row.count + "회"));
+                const other = Math.max(0, row.average_turn_ms - row.average_hunt_ms);
+                const rest = row.rest_ms === undefined ? null : Math.floor(row.rest_ms / row.count);
+                const detail = "사냥 " + report_duration(row.average_hunt_ms)
+                    + (rest === null ? " + 회복·이동 " + report_duration(other)
+                        : " + 회복 " + report_duration(rest)
+                            + " + 이동 등 " + report_duration(Math.max(0, other - rest)));
+                item.append(el("div", "report-rate", "시간당 " + pct(row.per_hour) + " (회복 포함)"), track,
+                    el("small", "", "1회 평균 " + pct(row.average_gain) + " · " + row.count + "회"),
+                    el("small", "", detail));
             }
             rows.append(item);
         }
