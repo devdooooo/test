@@ -486,6 +486,10 @@ function install_game(templates, token, size) {
         state.trigger_at = Date.now();
 
         switch (mode) {
+            case "mp_no_key":
+                state.has_key = false;
+                state.owned = false;
+                // 열쇠 없이 MP가 부족해진 귀환을 재현한다.
             case "mp":
                 state.mp = 0;
                 mark("mp_low");

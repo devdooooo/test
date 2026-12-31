@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { InputBlocked } from "../src/core/guard.ts";
+import { stop_why } from "../src/core/stop_why.ts";
 import { TurnCycle } from "../src/core/cycle.ts";
 import type { Eyes, Hit, ImageName, Look, SlotView } from "../src/core/eyes.ts";
 import type { SlotValue } from "../src/core/slots.ts";
@@ -14,7 +16,9 @@ function fixture(settings: Partial<TurnSettings> = {}) {
         sequence: 1,
         stage: "inn",
         tab: 1 as 1 | 2 | 3,
-        hp: 100,
+        hp: 100 as number | null,
+        stuck_quantity: false,
+        lose_key: false,
         mp: 100,
         ats: false,
         talk: "none" as SlotValue,
@@ -144,7 +148,10 @@ function fixture(settings: Partial<TurnSettings> = {}) {
     const eyes: Eyes = {
         ...extra_eyes,
         look: read,
-        next: async () => read(),
+        next: async () => {
+            s.sequence++;
+            return read();
+        },
         find,
         portal: async () => null,
         equip: async () => 1,
@@ -172,6 +179,7 @@ function fixture(settings: Partial<TurnSettings> = {}) {
             s.ats = !s.ats;
         } else if (name === "F11") {
             assert.equal(s.stage, "field");
+            if (s.lose_key) s.key = false;
             s.first_tele = s.time;
         } else if (name === "F10") {
             assert.equal(s.tab, 2);
@@ -190,6 +198,8 @@ function fixture(settings: Partial<TurnSettings> = {}) {
         } else if (name === "Escape") {
             if (s.stage === "dialog" || s.stage === "floor") {
                 change("oracle");
+            } else if (s.stage === "quantity" && !s.stuck_quantity) {
+                change("outside");
             } else if (s.stage === "rented") {
                 change("outside");
             }
@@ -552,3 +562,138 @@ test("여관열쇠가 빈 칸이면 위험할 때 1.5초 안에 귀환 주문서
     assert.equal(result.ok, true, result.message);
     assert.ok(home.at - inn.at <= 1500, String(home.at - inn.at));
 });
+
+test("셀레나를 못 찾으면 재준비 없이 멈춘다", async () => {
+    const { cycle, s } = fixture();
+    s.key = false;
+    s.keeper = false;
+    const result = await cycle.run();
+    assert.match(result.message, /셀레나/);
+    assert.equal(s.logs.some(m => m.includes("준비부터 다시")), false);
+});
+
+function rent_retry(turns = 1) {
+    const game = fixture({ turns });
+    game.s.key = false;
+    const limit = game.cycle["rent_limit"];
+    limit.take();
+    limit.take();
+    return game;
+}
+
+for (const urgent of [false, true]) {
+    test(`${urgent ? "긴급" : "일반"} 귀환 중 세 번째 확인 대신 창을 닫고 준비 후 다음 턴 진행`, async () => {
+        const { s, cycle, count } = rent_retry(2);
+        s.urgent = urgent;
+        let rescues = 0;
+        cycle["_rescue"] = async (reason) => {
+            rescues++;
+            return reason;
+        };
+        const result = await cycle.run();
+        assert.equal(result.ok, true, result.message);
+        assert.equal(rescues, 0);
+        assert.equal(result.turns, 2);
+        assert.equal(count("Alt+G"), 2);
+        assert.equal(s.paid, 1);
+        assert.deepEqual(s.keys.filter(k => k.stage === "quantity").map(k => k.name), ["Escape"]);
+        assert.equal(s.logs.filter(m => m.endsWith(" · 열린 창 닫기")).length, 2);
+        assert.ok(s.logs.includes("방 대여(아데나 사용) 1번째"));
+    });
+}
+
+test("마을 시작 중 재준비는 턴으로 세지 않는다", async () => {
+    const { cycle, s, count } = rent_retry();
+    s.stage = "outside";
+    const result = await cycle.run();
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.turns, 1);
+    assert.equal(count("Alt+G"), 1);
+    assert.equal(s.paid, 1);
+    assert.ok(s.logs.includes("방 대여 횟수 0부터"));
+});
+
+test("대여 창 뒤에 메뉴가 이어져도 사망 메뉴 반복으로 세지 않는다", async () => {
+    const { cycle, s, eyes } = rent_retry();
+    const find = eyes.find;
+    const escapes = () => s.keys.filter(k => k.name === "Escape" && k.stage === "outside").length;
+    eyes.find = async (name, timeout) => {
+        if (name === "menu_restart" && s.stage === "outside"
+            && s.logs.at(-1)?.includes("방 대여 창 닫기") && escapes() < 2) {
+            return [{ x: 10, y: 10, left: 5, top: 5, width: 10, height: 10, score: 1, yellow: true }];
+        }
+        return find(name, timeout);
+    };
+    const result = await cycle.run();
+    assert.equal(result.ok, true, result.message);
+    assert.ok(s.logs.includes("방 대여 창 닫힘 확인 · Escape 3번"));
+});
+
+test("재준비 뒤 마지막 턴을 세면 더 출발하지 않는다", async () => {
+    const { cycle, count } = rent_retry();
+    const result = await cycle.run();
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.turns, 1);
+    assert.equal(count("Alt+G"), 1);
+});
+
+test("새 사냥을 마치면 다시 준비할 수 있다", async () => {
+    const { cycle, s } = rent_retry(3);
+    s.lose_key = true;
+    const result = await cycle.run();
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.turns, 3);
+    assert.equal(s.logs.filter(m => m === "방 대여 횟수 0부터").length, 2);
+});
+
+test("이전 사냥만 센 뒤 다시 막히면 중단한다", async () => {
+    const { cycle, s } = rent_retry(2);
+    s.lose_key = true;
+    const finish = cycle["_finish_turn"].bind(cycle);
+    cycle["_finish_turn"] = async () => {
+        await finish();
+        cycle["rent_limit"].take();
+    };
+    const result = await cycle.run();
+    assert.equal(result.turns, 1);
+    assert.equal(result.message, "준비부터 다시 했지만 사냥을 한 바퀴도 못 돌고 또 방 대여에서 막혀 멈췄어요");
+    assert.equal(stop_why(result.message).title, "방 대여 문제");
+});
+
+for (const mode of ["고정", "닫힘", "HP 없음", "정지", "차단", "같은 화면"]) {
+    test(`대여 창 닫기 중 ${mode}`, async () => {
+        const { cycle, s, eyes } = rent_retry();
+        const next = eyes.next;
+        let frames = 0;
+        eyes.next = async (after, timeout) => {
+            if (s.logs.at(-1)?.includes("준비부터 다시 해요")) {
+                frames++;
+                if (mode === "고정") s.stuck_quantity = true;
+                if (mode === "닫힘") s.stage = "outside";
+                if (mode === "HP 없음") s.hp = null;
+                if (mode === "정지") cycle.stop();
+                if (mode === "차단") throw new InputBlocked("입력 차단");
+                if (mode === "같은 화면") return eyes.look();
+            }
+            return next(after, timeout);
+        };
+        const result = await cycle.run();
+        assert.equal(s.keys.filter(k => k.stage === "quantity").length, mode === "고정" ? 3 : 0);
+        if (mode === "닫힘") {
+            assert.equal(frames, 2);
+            assert.ok(s.logs.includes("방 대여 창 닫힘 확인 · Escape 0번"));
+            assert.equal(result.ok, true, result.message);
+        } else {
+            assert.equal(result.ok, false);
+            assert.equal(s.paid, 0);
+            if (mode === "고정") {
+                assert.equal(result.message, "방 대여 창이 ESC 3번에도 닫히지 않아 멈췄어요");
+                assert.equal(stop_why(result.message).title, "방 대여 문제");
+            }
+            if (mode === "HP 없음") assert.match(result.message, /HP/);
+            if (mode === "정지") assert.equal(result.message, "정지했어요");
+            if (mode === "차단") assert.equal(result.message, "입력 차단");
+            if (mode === "같은 화면") assert.match(result.message, /새 화면/);
+        }
+    });
+}

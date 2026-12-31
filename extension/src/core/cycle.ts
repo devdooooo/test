@@ -20,7 +20,7 @@ import {
 } from "./pc_route.ts";
 import type { TalkRouteOptions } from "./pc_route.ts";
 import { MEDI_MP, MpReserve, can_medi, mp_count } from "./mp_reserve.ts";
-import { InnRoute, RentLimit } from "./inn_route.ts";
+import { InnRoute, RentLimit, RentLimitExceeded } from "./inn_route.ts";
 import { Shop } from "./shop.ts";
 import { Supply, stock_enabled } from "./supply.ts";
 import { UndeadHunt } from "./undead_hunt.ts";
@@ -1052,6 +1052,74 @@ export class TurnCycle {
         }
 
         this.report("장비 세트 전환을 확인하지 못했어요", "log");
+    }
+
+    private async _prepare_after_rent(): Promise<void> {
+        this._end_guard();
+        this.starting_escape = true;
+        const unread = (): never => {
+            throw new Finish("HP를 확인하지 못해 방 대여 창을 닫지 않았어요");
+        };
+
+        try {
+            let sequence = this.eyes.look()?.sequence ?? this.last_sequence;
+            let clear = 0;
+            let escapes = 0;
+            while (clear < 2) {
+                const next = await this.eyes.next(sequence, 1500);
+                this._check_stop();
+                if (!next || next.sequence <= sequence) {
+                    throw new Finish("새 화면에서 방 대여 창을 확인하지 못했어요");
+                }
+                const r = await this._read(unread);
+                sequence = r.sequence;
+                let visible = false;
+                for (const name of ["qty_ok", "rent", "enter_room", "already",
+                    "rented", "menu_restart"] as const) {
+                    const hits = await this.eyes.find(name);
+                    this._check_stop();
+                    if (hits.length) {
+                        visible = true;
+                        break;
+                    }
+                }
+                if (!visible) {
+                    clear++;
+                    continue;
+                }
+
+                clear = 0;
+                if (escapes >= 3) {
+                    throw new Finish("방 대여 창이 ESC 3번에도 닫히지 않아 멈췄어요");
+                }
+                const latest = await this._read(unread);
+                if ((latest.hp ?? 0) <= 3) unread();
+                this._check_recovery(latest);
+                this._check_stop();
+                await this.hands.press("Escape");
+                this._check_stop();
+                this.report(`방 대여 창 닫기 · Escape ${++escapes}번`, "log");
+                sequence = (await this._pause(400)).sequence;
+            }
+            this.report(`방 대여 창 닫힘 확인 · Escape ${escapes}번`, "log");
+        } finally {
+            this.starting_escape = false;
+            this.death.reset();
+            this.death_sequence = -1;
+        }
+
+        this.rent_limit.reset();
+        this.report("방 대여 횟수 0부터", "log");
+        this.equipment = null;
+        this.entry_tries.reset();
+        this.normal.reset();
+        this.stray.reset();
+        this.town.reset();
+        this.undead.reset();
+        this.potion_next = 0;
+        this.scenes = [];
+        this.unchanged = 0;
+        this.phase = "START";
     }
 
     private async _close_start_windows(): Promise<void> {
@@ -3286,6 +3354,10 @@ export class TurnCycle {
                     continue;
                 }
 
+                if (error instanceof RentLimitExceeded) {
+                    error.count_turn = count_turn;
+                    throw error;
+                }
                 if (request instanceof ReturnRequest && request.route !== "town"
                     && error instanceof Error && !(error instanceof InputBlocked
                         || error instanceof ScheduledReturn || error instanceof Died)) {
@@ -3422,6 +3494,9 @@ export class TurnCycle {
             }
 
             let recovering_turn = false;
+            let close_rent = false;
+            let retry_pending = false;
+            let hunted = false;
             this.turn_started = this._now();
 
             while (!this._turns_done()) {
@@ -3429,6 +3504,10 @@ export class TurnCycle {
 
                 try {
                     try {
+                        if (close_rent) {
+                            await this._prepare_after_rent();
+                            close_rent = false;
+                        }
                         switch (this.phase) {
                             case "START":
                                 this._apply_route();
@@ -3440,6 +3519,9 @@ export class TurnCycle {
                                 if (recovering_turn) {
                                     await this._finish_turn();
                                     recovering_turn = false;
+                                    // 이전 사냥을 뒤늦게 세어도 재시도는 허용하지 않는다.
+                                    if (hunted) retry_pending = false;
+                                    hunted = false;
 
                                     // 마지막 턴은 출발하지 않으므로 MP 회복과 세트 복귀만 한다.
                                     if (this._turns_done()) {
@@ -3487,6 +3569,7 @@ export class TurnCycle {
                                 break;
 
                             case "HUNT":
+                                hunted = true;
                                 this.hunt_started = this._now();
 
                                 try {
@@ -3525,11 +3608,24 @@ export class TurnCycle {
                         }
                     }
                 } catch (error) {
+                    if (error instanceof RentLimitExceeded) {
+                        if (retry_pending) {
+                            throw new Finish("준비부터 다시 했지만 사냥을 한 바퀴도 못 돌고 또 방 대여에서 막혀 멈췄어요");
+                        }
+                        recovering_turn ||= this.phase === "BACK" || error.count_turn;
+                        this.report(`${error.message} · 창을 닫고 준비부터 다시 해요`, "log");
+                        hunted = false;
+                        retry_pending = true;
+                        close_rent = true;
+                        continue;
+                    }
                     if (!(error instanceof Died)) {
                         throw error;
                     }
 
                     recovering_turn = false;
+                    hunted = false;
+                    close_rent = false;
                     await this._restart();
                 }
             }

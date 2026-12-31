@@ -4,17 +4,25 @@ import type { Hit, Look } from "./eyes.ts";
 
 export class InnFailure extends Error {}
 
-export const RENT_LIMIT = "한 실행에서 방 대여는 2번까지만 할 수 있어요";
+export const RENT_LIMIT = "방을 2번 빌린 뒤 또 빌려야 해요";
+
+export class RentLimitExceeded extends InnFailure {
+    count_turn = false;
+}
 
 export class RentLimit {
     private count = 0;
 
     take(): number {
         if (this.count >= 2) {
-            throw new InnFailure(RENT_LIMIT);
+            throw new RentLimitExceeded(RENT_LIMIT);
         }
 
         return ++this.count;
+    }
+
+    reset(): void {
+        this.count = 0;
     }
 
     used(): number {

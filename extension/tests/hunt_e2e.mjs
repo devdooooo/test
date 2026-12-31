@@ -46,7 +46,7 @@ const TOKEN = randomUUID();
 const VIDEO = (process.env.HUNT_VIDEO ?? "1440x1080").split("x").map(Number);
 
 const STARTED = Date.now();
-const TOTAL_MS = 355000 + 16 * 40000;
+const TOTAL_MS = 355000 + 16 * 40000 + 120000;
 const DEADLINE = STARTED + TOTAL_MS;
 let case_deadline = Infinity;
 
@@ -69,6 +69,7 @@ const CASES = [
     ["l", "PC방 오라클로 한 바퀴 완료"],
     ["m", "축순 칸이 비어도 PC방 출발"],
     ["n", "오라클 흰 줄이면 선택 없이 정지"],
+    ["rent_retry", "세 번째 확인을 닫고 재준비 뒤 목표 턴 완료"],
     ["o", "여관열쇠 실패 뒤 방 대여 한 번으로 완료"],
     ["p", "이미 빌린 방은 대여 확인 없이 완료"],
     ["t", "마을에서 여관열쇠 빈 칸으로 시작해도 방을 빌려 출발"],
@@ -1737,6 +1738,26 @@ async function run() {
         assert.equal((await game()).rent_count, 1);
         check_inputs(await game());
     });
+
+    await run_case("rent_retry", () => with_turn_settings({ turns: 2 }, async () => {
+        await start("town_rent");
+        for (const paid of [1, 2]) {
+            await wait_game(
+                item => item.stage === "combat" && item.ats && item.rent_count === paid,
+                "대여 후 사냥 시작", 60000
+            );
+            await trigger("mp_no_key");
+        }
+        const result = await stopped(65000);
+        const value = await game();
+        assert.equal(result.halt?.completed, true);
+        assert.equal(result.hunt_turns, 2);
+        assert.equal(value.rent_count, 3);
+        assert.equal(value.rent_clicks, 4);
+        assert.equal(keys(value, "Escape").filter(k => k.stage === "quantity").length, 1);
+        assert.equal(value.stage, "inn");
+        check_inputs(value);
+    }));
 
     for (const [id, mode] of [["o", "rent"], ["p", "already"]]) {
         await run_case(id, async () => {
