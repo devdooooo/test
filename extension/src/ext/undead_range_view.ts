@@ -50,6 +50,6 @@ export function undead_range_view(): HTMLElement {
             </g>
             ${EXAMPLES.map(({ x, y }, i) => monster(x, y, i === 0)).join("")}
         </svg>
-        <figcaption>초록 칸 안에서 가까운 몬스터부터 써요. (내 캐릭터 키의 5배)</figcaption>`;
+        <figcaption>초록 칸 안에서 가까운 몬스터부터 써요.<br>사정거리는 내 캐릭터 키의 5배예요.</figcaption>`;
     return figure;
 }
