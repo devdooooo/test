@@ -587,7 +587,7 @@ function install_game(templates, token, size) {
             }
 
             if (i === 6 && state.slot === 2) {
-                value = state.tele_remaining;
+                value = document.getElementById("chat-cover")?.dataset.unreadable ? "00" : state.tele_remaining;
             }
 
             if (i === 7 && state.slot === 1) {

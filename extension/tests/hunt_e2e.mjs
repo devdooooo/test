@@ -77,6 +77,7 @@ const CASES = [
     ["s", "PC방 그림자 신전 심연에서 예상 못 한 층 창이면 정지"],
     ["slot_wrong", "다른 물건이면 결제 전 정지"],
     ["slot_empty", "구매 후 빈 칸이면 재시작해도 결제 차단"],
+    ["covered", "채팅창이 가려져도 구매 없이 사냥 시작"],
     ["u", "비우스 귀환 주문서 16개 구매"],
     ["kk", "사냥터에서 귀환 주문서 없이 시작하면 오렌에서 사고 다시 사냥"],
     ["v", "구매 합계 불일치 시 결제 없이 사냥"],
@@ -1969,6 +1970,38 @@ async function run() {
             "combat", "talk_key", "talk_town", "oren",
             "bius_click", "buy_missed", "buy_ok", "inn_key", "combat", "ats_on"
         ]);
+    });
+
+    await new_case("covered", { buy_tele: true, tele_min: 5, tele_keep: 20 }, async () => {
+        await start();
+        await page.evaluate(`(() => {
+            const rect = document.querySelector("video").getBoundingClientRect();
+            const cover = document.createElement("div");
+            cover.id = "chat-cover";
+            cover.dataset.unreadable = "1";
+            Object.assign(cover.style, {
+                position: "fixed", zIndex: "9999", width: "16px", height: "16px",
+                left: (rect.left + rect.width * 0.655 - 8) + "px",
+                top: (rect.top + rect.height * 0.931 - 8) + "px"
+            });
+            document.body.append(cover);
+        })()`);
+        try {
+            // 출발 전 단축키 검사는 수량을 읽을 수 있게 하고 채팅창은 계속 덮어 둔다.
+            await wait_state(value => value.logs.some(item =>
+                item.message.includes("순간이동 개수를 확실히 읽지 못해")), "구매 건너뛰기", 30000);
+            await page.evaluate('delete document.getElementById("chat-cover").dataset.unreadable');
+            await wait_hunting("채팅창 가려짐 뒤 사냥 시작");
+            const value = await game();
+            const logs = (await state()).logs.map(item => item.message);
+            assert.ok(logs.some(message => message.includes("채팅창 자리를 다른 화면이 가려")), JSON.stringify(logs));
+            assert.ok(logs.some(message => message.includes("순간이동 개수를 확실히 읽지 못해")));
+            assert.equal(value.buy_clicks, 0);
+            ordered(value.history.map(item => item.name), ["book", "double", "portal_click", "ats_on"]);
+        } finally {
+            await page.evaluate('document.getElementById("chat-cover").remove()');
+            await stop_if_running();
+        }
     });
 
     for (const [id, mode] of [["u", "buy"], ["v", "buy_wrong"]]) {

@@ -1,3 +1,4 @@
+import { BLOCK, InputBlocked } from "../src/core/guard.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -317,3 +318,88 @@ test("0개인데 결제하지 못하면 한 번 더 해 보고 멈춘다", async
     await assert.rejects(supply.run(), /0개인데 사지 못해/);
     assert.equal(tries, 2);
 });
+
+function covered_fixture() {
+    const f = fixture();
+    const logs: string[] = [];
+    f.settings.buy_tele = f.settings.buy_scroll = false;
+    f.settings.buy_home = true;
+    f.settings.home_min = 5;
+    f.settings.home_keep = 50;
+    f.io.log = message => logs.push(message);
+    f.io.clear = async () => { throw new InputBlocked(BLOCK.covered); };
+    return { ...f, logs };
+}
+
+test("수량 확인 자리가 가려지면 다시 읽지 않고 구매를 건너뛴다", async () => {
+    const { io, supply, s, logs } = covered_fixture();
+    let reads = 0;
+    io.slots = async cell => {
+        if (cell === undefined) reads++;
+        return { tab: s.tab, slots: Array(8).fill(null) };
+    };
+    await supply.run();
+    assert.equal(reads, 4);
+    assert.ok(logs.includes("채팅창 자리를 다른 화면이 가려 커서를 치우지 못했어요 · 그대로 계속해요"));
+    assert.match(logs.at(-1)!, /개수를 확실히 읽지 못해 구매를 건너뛰어요/);
+    assert.equal(s.calls.length, 0);
+});
+
+test("커서를 못 치운 흐린 그림은 여섯 번 읽어도 다른 물건이나 빈 칸으로 보지 않는다", async () => {
+    const { io, supply, s, logs } = covered_fixture();
+    let reads = 0;
+    io.slots = async cell => {
+        if (s.tab === 1) reads++;
+        return {
+            tab: s.tab, slots: Array(8).fill("none"),
+            icon: { cell: cell!, sequence: s.time, at: s.time, id: null, score: 0, ret: 0, tp: 0 }
+        };
+    };
+    await supply.run();
+    assert.equal(reads, 6);
+    assert.ok(logs.some(line => line.includes("UNSURE")));
+    assert.equal(s.calls.length, 0);
+});
+
+for (const icons of [false, true]) {
+    test(`커서 치우기에서 다른 차단과 일반 오류는 전파한다 · 그림 ${icons}`, async () => {
+        for (const error of [
+            ...[BLOCK.focus, BLOCK.stream, BLOCK.other_device, BLOCK.stopped, BLOCK.cancelled]
+                .map(reason => new InputBlocked(reason)),
+            new Error(BLOCK.covered)
+        ]) {
+            const { io, supply, s } = covered_fixture();
+            io.icons = icons;
+            io.slots = async () => ({ tab: s.tab, slots: Array(8).fill(null) });
+            io.clear = async () => { throw error; };
+            await assert.rejects(supply.run(), caught => caught === error);
+            assert.equal(s.calls.length, 0);
+        }
+    });
+
+    test(`결제 뒤 가려지면 추가로 사지 않는다 · 그림 ${icons}`, async () => {
+        const { io, supply, s, logs } = covered_fixture();
+        const slots = io.slots;
+        s.partial = true;
+        let covered = false;
+        io.clear = async () => {
+            covered = true;
+            throw new InputBlocked(BLOCK.covered);
+        };
+        io.slots = async cell => {
+            const view = await slots();
+            if (s.tab !== 1) return view;
+            const visible = !s.calls.length || covered;
+            return {
+                ...view,
+                slots: visible ? view.slots : Array(8).fill(null),
+                ranges: visible ? view.ranges : undefined,
+                icon: icons ? { cell: cell!, sequence: s.time, at: s.time,
+                    id: "RET", score: 1, ret: 1, tp: 0 } : undefined
+            };
+        };
+        await supply.run();
+        assert.ok(logs.some(line => line.includes("채팅창 자리를")));
+        assert.equal(s.calls.length, 1);
+    });
+}

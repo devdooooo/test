@@ -1,3 +1,4 @@
+import { BLOCK, InputBlocked } from "./guard.ts";
 import { descriptions, judge, target, type Sample } from "./slot_check.ts";
 import type { Look, SlotRange, SlotView } from "./eyes.ts";
 import type { TurnSettings } from "./turn_settings.ts";
@@ -117,11 +118,24 @@ export class Supply {
     private readonly warned = new Set<Goods>();
     private readonly skipped = new Set<StockAction>();
 
+    private async _clear_cursor(): Promise<boolean> {
+        if (!this.io.clear) return false;
+        try {
+            await this.io.clear();
+            return true;
+        } catch (error) {
+            if (!(error instanceof InputBlocked) || error.message !== BLOCK.covered) throw error;
+            this.io.log("채팅창 자리를 다른 화면이 가려 커서를 치우지 못했어요 · 그대로 계속해요");
+            return false;
+        }
+    }
+
     private async _inspect(action: StockAction, s: TurnSettings, after?: SlotRange) {
         const t = target(s, action);
         const buying = stock_enabled(s, action) && s[`${action}_min`] !== 0;
         const frames: Sample[] = [];
         let cleared = false;
+        let covered = false;
         let range: SlotRange | null = null;
         let count = 0;
         const started = Date.now();
@@ -129,8 +143,8 @@ export class Supply {
         for (let i = 0; i < (after ? 12 : 6); i++) {
             if (after && Date.now() - started >= 5700) break;
             if (i === 3 && this.io.clear) {
-                await this.io.clear();
-                cleared = true;
+                cleared = await this._clear_cursor();
+                covered = !cleared;
             }
             await this.io.pause(i ? 500 : 300);
             const view = await this.io.slots(t.cell);
@@ -166,7 +180,12 @@ export class Supply {
         }
         const score = frames.length ? Math.max(...frames.map(v => t.expected === "RET" ? v.ret : v.tp)).toFixed(2) : "?";
         this.io.log(`${t.name} · ${t.place} · ${result.kind} · 점수 ${score}`);
-        if (after) return { result, range };
+        // 결제 뒤 커서를 치우지 못했다면 남은 수량으로 추가 구매하지 않는다.
+        if (after) {
+            // 0개 또는 증가 없음이 확인되면 기존 재구매 차단을 유지한다.
+            if (covered && range && range.lo > after.hi) range = null;
+            return { result, range };
+        }
         const saved = await this.io.memory?.get(action);
         if (saved && (saved !== t.key || result.kind === "OK" || result.kind === "WRONG")) {
             await this.io.memory?.set(action, null);
@@ -206,7 +225,7 @@ export class Supply {
 
         // 커서가 퀵슬롯 위에 있으면 물건 설명이 개수를 가린다.
         this.io.log(`${LABELS[action]} 개수를 못 읽음 → 채팅창을 눌러 커서를 치우고 다시 확인`);
-        await this.io.clear();
+        if (!await this._clear_cursor()) return null;
         return this._read_stock(action, settings);
     }
 
