@@ -2308,11 +2308,13 @@ body input.switch[type="checkbox"]:disabled {
     padding: 7px 0;
     text-align: center;
     border-radius: 8px;
-    background: var(--field);
+    border: 1px solid #B9CBC0;
+    background: white;
     font-weight: 700;
 }
 
 .range-options input:checked + span {
+    border-color: var(--accent);
     background: var(--accent);
     color: white;
 }
