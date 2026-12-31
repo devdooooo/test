@@ -6,6 +6,7 @@ import type { Look } from "../src/core/eyes.ts";
 function fixture(fail_sample = false) {
     const s = {
         time: 1000,
+        range: 3,
         ats: true,
         due: false,
         danger: false,
@@ -39,6 +40,7 @@ function fixture(fail_sample = false) {
         enabled: () => true,
         due: () => s.due,
         gap: () => 1000,
+        range: () => s.range,
         sample: async () => {
             if (fail_sample) throw new Error("화면 없음");
             return { glow: s.clicks.length ? 150 : 0, exp: null };
@@ -65,6 +67,18 @@ function fixture(fail_sample = false) {
 
     return { s, hunt };
 }
+
+test("사냥 중 늘린 사정거리는 다음 찾기부터 적용된다", async () => {
+    const { s, hunt } = fixture();
+    s.range = 2;
+    await hunt.step();
+    s.time += 1000;
+    assert.equal(await hunt.step(), false);
+    s.range = 3;
+    s.time += 1000;
+    assert.equal(await hunt.step(), true);
+    assert.deepEqual(s.clicks, [800, 1000]);
+});
 
 test("입력이 끝난 대상만 기록하고 판독 오류는 실패로 세지 않는다", async () => {
     for (const fail of [true, false]) {

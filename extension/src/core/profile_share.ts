@@ -1,6 +1,7 @@
 import {
     ACTIONS,
     LABELS,
+    LIMITS,
     allowed_turn_key,
     check_turn_settings,
     is_turn_tab,
@@ -196,7 +197,7 @@ export function to_shared(settings: TurnSettings): SharedSettings {
 }
 
 export function to_buttons(settings: TurnSettings): ProfileJson {
-    const buttons: ProfileJson = {};
+    const buttons: ProfileJson = { pc_undead_range: settings.undead_range };
 
     for (const action of ACTIONS) {
         const field: TabSetting = `${action}_tab`;
@@ -267,6 +268,16 @@ function read_buttons(
             } else {
                 skipped.add(`${LABELS[action]} 탭`);
             }
+        }
+    }
+
+    if (has(buttons, "pc_undead_range")) {
+        const value = buttons.pc_undead_range;
+        const [min, max] = LIMITS.undead_range;
+        if (typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max) {
+            settings.undead_range = value;
+        } else {
+            skipped.add("턴 언데드 사정거리");
         }
     }
 

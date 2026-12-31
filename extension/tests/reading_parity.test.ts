@@ -449,9 +449,9 @@ test("언데드의 옅은 무늬와 너무 먼 자리를 제외한다", () => {
     const next = { x: 1000, y: 390, score: 0.9 };
     const far = { x: 1300, y: 390, score: 0.99 };
 
-    assert.deepEqual(pick_undead([far, next, near], []), near);
-    assert.deepEqual(pick_undead([far, next, near], [near]), next);
-    assert.equal(pick_undead([far], []), null);
+    assert.deepEqual(pick_undead([far, next, near], [], 3), near);
+    assert.deepEqual(pick_undead([far, next, near], [near], 3), next);
+    assert.equal(pick_undead([far], [], 3), null);
 });
 
 test("언데드 판독기를 바꿀 수 있다", () => {

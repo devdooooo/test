@@ -1,4 +1,4 @@
-import { ME_X, ME_Y, RANGE } from "./undead_range.ts";
+import { ME_X, ME_Y, range_px } from "./undead_range.ts";
 import {
     checkpoint, half_gray, label_candidates, luminance,
     refine_labels, TimeSlice
@@ -14,8 +14,10 @@ export interface UndeadSource {
 
 export function pick_undead(
     all: readonly UndeadSpot[],
-    tried: readonly Point[]
+    tried: readonly Point[],
+    multiplier: number
 ): UndeadSpot | null {
+    const radius = range_px(multiplier);
     let best: UndeadSpot | null = null;
     let distance = Infinity;
 
@@ -28,7 +30,7 @@ export function pick_undead(
 
         const d = Math.hypot(spot.x - ME_X, spot.y - ME_Y);
 
-        if (d <= RANGE && d < distance) {
+        if (d <= radius && d < distance) {
             distance = d;
             best = spot;
         }

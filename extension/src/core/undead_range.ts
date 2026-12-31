@@ -1,7 +1,10 @@
 export const ME_X = 720;
 export const ME_Y = 390;
 export const CHARACTER_HEIGHT = 108;
-export const RANGE = CHARACTER_HEIGHT * 5;
+
+export function range_px(multiplier: number): number {
+    return CHARACTER_HEIGHT * multiplier;
+}
 
 export const OUTPUT_COLS = 83;
 export const OUTPUT_ROWS = 44;

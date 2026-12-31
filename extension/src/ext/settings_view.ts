@@ -923,18 +923,46 @@ export function install_settings_view(
     num(tele, "tele_max_sec", "길어도", "초마다 이동 (0 = 끔)", "초");
 
     const undead = fold(hunt, "undead", "턴 언데드",
-        (s) => `${ms_text(s.undead_gap_ms)}초 간격`, "undead_on", true);
+        (s) => `${ms_text(s.undead_gap_ms)}초 간격 · ${s.undead_range}배`, "undead_on", true);
 
     num(undead, "undead_gap_ms", "'선택받지 못한 자'에게", "초 간격", "초");
 
-    const range_view = undead_range_view();
-    undead.append(range_view);
+    const range_group = el("div");
+    const options = el("div", "range-options");
+    options.setAttribute("role", "radiogroup");
+    options.setAttribute("aria-label", "사정거리");
+    const radios = [1, 2, 3].map((value) => {
+        const label = el("label");
+        const radio = el("input");
+        radio.type = "radio";
+        radio.name = "undead-range";
+        radio.value = String(value);
+        radio.addEventListener("change", () => {
+            if (radio.checked) {
+                edit("undead_range", (next) => { next.undead_range = value; });
+            }
+        });
+        label.append(radio, el("span", "", `${value}배`));
+        options.append(label);
+        return radio;
+    });
+    range_group.append(el("strong", "", "사정거리"), options);
+    undead.append(range_group);
+    let drawn_range = 0;
 
     const undead_hint = hint("단축키 탭에서 턴 언데드 칸을 지정해 주세요.");
     undead.append(undead_hint);
 
     draws.push((s) => {
-        range_view.hidden = !s.undead_on;
+        range_group.hidden = !s.undead_on;
+        for (const radio of radios) {
+            radio.checked = Number(radio.value) === s.undead_range;
+        }
+        if (drawn_range !== s.undead_range) {
+            range_group.querySelector("figure")?.remove();
+            range_group.append(undead_range_view(s.undead_range));
+            drawn_range = s.undead_range;
+        }
         undead_hint.hidden = s.undead !== NONE;
     });
 

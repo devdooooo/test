@@ -290,6 +290,7 @@ export class TurnCycle {
         this.undead = new UndeadHunt({
             now: () => this._now(),
             gap: () => this.settings.undead_gap_ms,
+            range: () => this.settings.undead_range,
             enabled: () => this.settings.undead_on
                 && this.settings.undead !== NONE,
             due: () => this._loop_due(),

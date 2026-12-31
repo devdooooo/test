@@ -110,6 +110,7 @@ export const PROFILE_ITEMS: readonly ProfileItem[] = [
     prof_num("tele_idle_sec", "MP 안 줄면 텔레포트", "초"),
     prof_num("tele_max_sec", "텔레포트 최대 간격", "초"),
     prof_switch("undead_on", "턴 언데드"),
+    prof_num("undead_range", "턴 언데드 사정거리", "배"),
     prof_num("undead_gap_ms", "턴 언데드 간격", "ms"),
     prof_switch("sell_nalppa", "날빠 판매"),
     prof_switch("sell_mamul", "마물의 기운 판매"),

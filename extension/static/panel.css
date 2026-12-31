@@ -2284,6 +2284,44 @@ body input.switch[type="checkbox"]:disabled {
     background: var(--accent);
 }
 
+.range-options {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 5px;
+    margin-top: 6px;
+}
+
+.range-options label {
+    position: relative;
+    cursor: pointer;
+}
+
+.range-options input {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+}
+
+.range-options span {
+    display: block;
+    padding: 7px 0;
+    text-align: center;
+    border-radius: 8px;
+    background: var(--field);
+    font-weight: 700;
+}
+
+.range-options input:checked + span {
+    background: var(--accent);
+    color: white;
+}
+
+.range-options input:focus-visible + span {
+    outline: 2px solid var(--dark);
+    outline-offset: 1px;
+}
+
 .undead-range {
     margin: 10px 0;
     color: var(--sub);
