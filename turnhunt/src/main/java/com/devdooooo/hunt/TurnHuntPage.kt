@@ -126,14 +126,15 @@ abstract class TurnHuntPage : HuntPage() {
 
         val undead = detail(group, "turn_undead", "턴 언데드",
             power({ p.turnUndead }) { p.turnUndead = it },
-            "'선택받지 못한 자'에게 사용해요.",
+            "내 주위를 돌아가며 턴 언데드를 써요.",
             warning = { missingKey(Spot.TURN_UNDEAD, "턴 언데드", p.turnUndead) }) {
-            if (p.turnUndead) "${msToSec(p.tuGapMs)}초 간격" else "꺼짐"
+            if (p.turnUndead) "${p.undeadRing}범위 · ${msToSec(p.undeadSpinMs)}초" else "꺼짐"
         }.body
-        sentence(undead, "'선택받지 못한 자'에게",
-            numberField("턴 언데드 사용 간격", p.tuGapMs, decimal = true) {
-                p.tuGapMs = it.coerceIn(500, 10000)
-            }, "초 간격")
+        choice(undead, listOf("1범위", "2범위"), p.undeadRing - 1) { p.undeadRing = it + 1 }
+        sentence(undead, if (p.undeadRing == 1) "바로 옆 8방향" else "바로 옆과 한 칸 바깥까지")
+        sentence(undead, numberField("턴 언데드 사용 간격", p.undeadSpinMs, decimal = true) {
+            p.undeadSpinMs = it.coerceIn(300, 1000)
+        }, "초마다 한 자리씩")
     }
 
     protected fun returnSettings() {

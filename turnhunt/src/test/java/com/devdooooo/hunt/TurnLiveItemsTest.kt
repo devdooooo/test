@@ -200,36 +200,41 @@ class TurnLiveItemsTest {
     fun turnGapShowsSecondsAndSavesMilliseconds() {
         val p = prefs()
         p.turnUndead = false
-        p.tuGapMs = 1000
+        p.undeadSpinMs = 500
         p.maxTurns = 0
         val items = App.liveItems(p)
         val d = draft(items, p)
         val on = items.indexOfFirst { it.name == "턴 언데드" }
+        val ring = items.indexOfFirst { it.name == "턴 언데드 범위" }
+        assertFalse(d.visible(items, ring))
         val gap = items.indexOfFirst { it.name == "턴 언데드 간격" }
         val turns = items.indexOfFirst { it.name == "최대 턴" }
         assertTrue(on >= 0 && gap >= 0 && turns >= 0)
         val kind = items[gap].kind as LiveKind.Num
-        assertEquals(500, kind.min)
-        assertEquals(10000, kind.max)
+        assertEquals(300, kind.min)
+        assertEquals(1000, kind.max)
         assertEquals(100, kind.step)
         assertFalse(d.visible(items, gap))
         d.put(on, 1)
         assertTrue(d.visible(items, gap))
+        assertTrue(d.visible(items, ring))
+        d.put(ring, 1)
         d.step(gap, 1)
-        assertEquals(1100, d[gap])
-        assertEquals("${msToSec(1100)}초", kind.display(d[gap]))
+        assertEquals(600, d[gap])
+        assertEquals("${msToSec(600)}초", kind.display(d[gap]))
         d.put(on, 0)
         assertFalse(d.visible(items, gap))
         d.put(on, 1)
-        assertEquals(1100, d[gap])
+        assertEquals(600, d[gap])
         assertEquals("무제한", (items[turns].kind as LiveKind.Num).display(0))
         d.put(turns, 4)
         assertFalse(p.turnUndead)
-        assertEquals(1000, p.tuGapMs)
+        assertEquals(500, p.undeadSpinMs)
         assertEquals(0, p.maxTurns)
-        assertEquals(3, save(items, d, p))
+        assertEquals(4, save(items, d, p))
+        assertEquals(2, p.undeadRing)
         assertTrue(p.turnUndead)
-        assertEquals(1100, p.tuGapMs)
+        assertEquals(600, p.undeadSpinMs)
         assertEquals(4, p.maxTurns)
     }
 
@@ -254,7 +259,7 @@ class TurnLiveItemsTest {
         assertEquals(listOf(
             "HP 낮으면 텔레포트", "텔레포트 HP", "1초 HP 감소 텔레포트",
             "공격 알림 텔레포트", "MP 안 줄면 텔레포트", "텔레포트 최대 간격",
-            "턴 언데드", "턴 언데드 간격"
+            "턴 언데드", "턴 언데드 범위", "턴 언데드 간격"
         ), items.liveIndexes(LiveGroup.HUNT).map { items[it].name })
         assertEquals(listOf(
             "사망 후 재개", "사망 후 대기", "비상 귀환 후 재개",

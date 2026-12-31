@@ -250,6 +250,13 @@ abstract class TapService : AccessibilityService() {
     /** 멈춰 있고 퍼플 게임 화면에 이 앱의 바가 보임 (위치 편집 중 아님) */
     internal fun idleOnGame() = bar != null && !hunter.running && !hideNow && !editor.isOpen && canTapNow()
 
+    // 메인 스레드에서 현재 보이는 플로팅 창만 확인한다.
+    internal fun barCovers(x: Float, y: Float): Boolean = barViews.any { view ->
+        if (!view.isShown) return@any false
+        val pos = IntArray(2)
+        view.getLocationOnScreen(pos)
+        x >= pos[0] && x < pos[0] + view.width && y >= pos[1] && y < pos[1] + view.height
+    }
     fun tapSpot(s: Spot) {
         val scr = Util.screenSize(this)
         val p = Prefs(this)

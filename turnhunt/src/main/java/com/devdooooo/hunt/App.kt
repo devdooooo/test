@@ -40,7 +40,8 @@ object App : AppSpec {
             profNum(Prefs::teleIdleSec, "MP 안 줄면 텔레포트", 1..60, "초"),
             profNum(Prefs::teleMaxSec, "텔레포트 최대 간격", 0..600, "초"),
             profSwitch(Prefs::turnUndead, "턴 언데드"),
-            profNum(Prefs::tuGapMs, "턴 언데드 간격", 500..10000, "ms"),
+            profNum(Prefs::undeadRing, "턴 언데드 범위", 1..2),
+            profNum(Prefs::undeadSpinMs, "턴 언데드 간격", 300..1000, "ms"),
             profSwitch(Prefs::sellNalppa, "날빠 판매"),
             profSwitch(Prefs::sellMamul, "마물의 기운 판매"),
             profNum(Prefs::buffGap, "세트·버프 간격", 300..10000, "ms"),
@@ -83,9 +84,15 @@ object App : AppSpec {
             if (d[undead] == 1) liveKeyHint(p, "턴 언데드", Spot.TURN_UNDEAD) else null
         }))
         add(LiveItem(
+            "턴 언데드 범위", true, LiveKind.Pick(listOf("1범위", "2범위")),
+            { it.undeadRing - 1 }, { q, v -> q.undeadRing = v + 1 },
+            group = LiveGroup.HUNT, order = 70, lead = "범위",
+            visible = { d -> d[undead] == 1 }
+        ))
+        add(LiveItem(
             "턴 언데드 간격", true,
-            LiveKind.Num(500, 10000, step = 100, show = { "${msToSec(it)}초" }),
-            { it.tuGapMs }, { q, v -> q.tuGapMs = v },
+            LiveKind.Num(300, 1000, step = 100, show = { "${msToSec(it)}초" }),
+            { it.undeadSpinMs }, { q, v -> q.undeadSpinMs = v },
             group = LiveGroup.HUNT,
             order = 70,
             lead = "간격",

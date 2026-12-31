@@ -152,10 +152,10 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
     var retKeep: Int get() = i("retKeep", 20); set(v) = pi("retKeep", v)
     /** PC방: 축순 대신 말하는 섬 여관 앞 '오라클(PC방 던전 안내인)'으로 바로 이동 */
     var pcRoom: Boolean get() = b("pcRoom", false); set(v) = pb("pcRoom", v)
-    /** ATS 끝나고 귀환할 때 무게가 50% 이상이면 오렌 잡화상(비우스)에서 날빠 판매 후 여관으로 */
-    /** ATS 사냥 중 '선택받지 못한 자'가 보이면 턴 언데드(F5) → 그 몬스터 터치 */
     var turnUndead: Boolean get() = b("turnUndead", false); set(v) = pb("turnUndead", v)
-    var tuGapMs: Int get() = i("tuGapMs", 1000); set(v) = pi("tuGapMs", v)
+    var undeadRing: Int get() = i("undeadRing", 1); set(v) = pi("undeadRing", v)
+    var undeadSpinMs: Int get() = i("undeadSpinMs", 500); set(v) = pi("undeadSpinMs", v)
+    /** ATS 끝나고 귀환할 때 무게가 50% 이상이면 오렌 잡화상(비우스)에서 날빠 판매 후 여관으로 */
     var sellNalppa: Boolean get() = b("sellNalppa", false); set(v) = pb("sellNalppa", v)
     /** 날빠 팔 때 '마물의 기운'도 같이 판매 */
     var sellMamul: Boolean get() = b("sellMamul", true); set(v) = pb("sellMamul", v)

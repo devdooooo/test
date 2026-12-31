@@ -1,6 +1,7 @@
 package com.devdooooo.hunt
 
 import android.os.SystemClock
+import kotlinx.coroutines.async
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -161,6 +162,16 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         }
     }
 
+    private fun readTurnIcon() = Cuts.gray(Cuts.SLOTS)?.releasing { mat ->
+        val gray = ByteArray(324 * 160)
+        if (mat.get(0, 0, gray) == gray.size) TurnIcon.read(gray) else null
+    }
+
+    private suspend fun turnCooldown() = withContext(Dispatchers.Default) {
+        Cuts.need(Cuts.SLOTS)
+        if (Vision.init(svc)) readTurnIcon() else null
+    }
+
     private suspend fun lookUndead() {
         if (rateOff) return
         val r = CaptureService.reading
@@ -174,10 +185,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             val sample = withContext(Dispatchers.Default) {
                 if (!Vision.init(svc)) return@withContext null
                 val seq = Cuts.frames
-                val active = Cuts.gray(Cuts.SLOTS)?.releasing { mat ->
-                    val gray = ByteArray(324 * 160)
-                    if (mat.get(0, 0, gray) == gray.size) TurnIcon.read(gray) else null
-                }
+                val active = readTurnIcon()
                 val exp = Vision.readExpNow(svc)
                 if (seq == Cuts.frames) active to exp else null
             }
@@ -2006,13 +2014,53 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         var lastMp = -1
         Cuts.need(Cuts.SLOTS)
         Cuts.need(Cuts.EXP)
-        var lastTu = 0L; UndeadEye.reset()
-        var tus = 0
-        if (pr.turnUndead) {
-            Cuts.need(Cuts.EXP)
-            Cuts.need(Cuts.WORLD)
+        val spin = UndeadSpin()
+        var lastLow = -500L
+        var lastSample = realNow()
+        fun eligible() = pr.turnUndead && pr.key(Spot.TURN_UNDEAD) != Key.NONE &&
+            UndeadSpin.field(CaptureService.reading, pr.hpReturn, pr.mpReturn) &&
+            !huntLoopDue(pr.loopOnNow, pr.loopMinNow, huntStartAt, now())
+        fun tab() = if (inSlot(Spot.TURN_UNDEAD, pr.key(Spot.TURN_UNDEAD))) keyHit(fKey(pr.slotTab)) else null
+        fun remaining() = spin.remaining(realNow(), pr.undeadSpinMs)
+        fun covered(x: Float, y: Float) = svc.live.covers(x, y) || svc.barCovers(x, y)
+        fun target() = spin.next(pr.undeadRing) { cx, cy ->
+            val (x, y) = Vision.toDev(cx, cy)
+            if (covered(x, y)) null else Hit(x, y, 1.0, cx, cy)
         }
-        val tried = ArrayList<Triple<Float, Float, Long>>()   // 최근 턴 건 자리 (기준 좌표, 시각) → 다른 대상 먼저
+        // 제스처 완료를 기다리는 동안에도 HP 감시를 계속한다.
+        suspend fun touch(h: Hit): Boolean = kotlinx.coroutines.coroutineScope {
+            if (covered(h.x, h.y) || !svc.canTapNow()) return@coroutineScope false
+            val sent = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { svc.buyTap(h.x, h.y) }
+            while (!sent.isCompleted) pause(10)
+            sent.await() == "완료"
+        }
+        suspend fun trySpin() {
+            if (!eligible() || remaining() > TAB_GAP) return
+            val k = pr.key(Spot.TURN_UNDEAD)
+            if (k != Key.POS && keyHit(k) == null && !searching) locateKeys(full = true)
+            val key = if (k == Key.POS) {
+                val scr = Util.screenSize(svc)
+                Hit(pr.px(Spot.TURN_UNDEAD, scr.x), pr.py(Spot.TURN_UNDEAD, scr.y), 1.0)
+            } else keyHit(k) ?: return
+            fun ready(): Boolean {
+                checkUrgent()
+                return eligible() && pr.key(Spot.TURN_UNDEAD) == k && svc.canTapNow()
+            }
+            if (!ready() || target() == null || turnCooldown() == true) return
+            tab()?.let {
+                val at = realNow()
+                if (!touch(it)) return
+                pause((TAB_GAP - (realNow() - at)).coerceAtLeast(0))
+            }
+            if (remaining() > 0) return
+            if (realNow() - lastSample >= 100) {
+                lookUndead()
+                lastSample = realNow()
+            }
+            spin.cast(::realNow, { pr.undeadSpinMs }, turnCooldown(), ::ready,
+                { target() != null && touch(key) }, ::pause,
+                { target()?.let { touch(it) } == true })
+        }
         var lastLog = 0L
         var lastDrop = now()
         var teles = 0
@@ -2033,10 +2081,24 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         svc.live.sync()
         while (true) try {
             val sampleStart = now()
-            pause(230)
+            if (!eligible()) {
+                pause(230)
+                lookUndead()
+                pause((500L - (now() - sampleStart)).coerceAtLeast(1L))
+            } else {
+                // 탭 준비 시간까지 거꾸로 계산하고, 설정 변경은 기다리는 중에도 반영한다.
+                while (true) {
+                    val left = minOf(230L - (realNow() - lastSample),
+                        remaining() - (if (tab() != null) TAB_GAP else 0L))
+                    if (left <= 0) {
+                        if (now() == sampleStart) pause(10)
+                        break
+                    }
+                    pause(minOf(left, 50L))
+                }
+            }
             lookUndead()
-            pause((500L - (now() - sampleStart)).coerceAtLeast(1L))
-            lookUndead()
+            lastSample = realNow()
             val r0 = CaptureService.reading
             // 게임 화면을 계속 못 읽음 (세로 화면·다른 앱·퍼플 끊김) → 60초면 멈춤
             if (r0 == null || (r0.zone == Zone.UNKNOWN && !(r0.ats && r0.atsTime) && r0.hp == 0)) {
@@ -2046,7 +2108,6 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             val r = r0 ?: continue
             if (r === last) continue
             last = r
-            if (pr.turnUndead) Cuts.need(Cuts.WORLD)
             if (p.debugNow) debugTeleSeen()
             if (now() - lastLog > 3000) { lastLog = now(); DLog.i("  사냥 판독 ${r.text()} 텔포$teles") }
             setStatus("턴 ${turn + 1} · 사냥 · MP ${r.mp}% HP ${r.hp}%${if (r.ats) "" else " · ATS 꺼짐"}${if (teleOn) " · 텔레포트 $teles" else ""}",
@@ -2079,7 +2140,11 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 setStatus("순간이동 주문서 0개 → 귀환 후 구매")
                 return
             }
-            if (r.mp <= pr.mpReturn) { if (++lowMp >= 3) { setStatus("MP 부족 → 귀환"); return } } else lowMp = 0
+            if (r.mp > pr.mpReturn) lowMp = 0
+            else if (lowMp == 0 || now() - lastLow >= 500) {
+                lastLow = now()
+                if (++lowMp >= 3) { setStatus("MP 부족 → 귀환"); return }
+            }
 
             // 에틴(상대가 데려온 방해 몬스터)이 보이면 텔레포트
             val seen = ettin.check(now(), lastTele, teleOn && r.ats && inAts, now() - lastTele >= 1500)
@@ -2091,23 +2156,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 continue
             }
 
-            // ATS 보조: '선택받지 못한 자'가 보이면 턴 언데드(F5) → 그 몬스터 터치. 실패해도 그만 (대상 아니면 MP 안 듦)
-            if (pr.turnUndead && r.ats && inAts && now() - lastTu >= pr.tuGapMs) {
-                if (huntTimeReturn(pr)) return
-                // 캐릭터(화면 가운데) 가까운 것부터, 방금 건 자리는 3초 동안 빼고 → 바로 다음 대상
-                tried.removeAll { now() - it.third > 3000 }
-                val all = withContext(Dispatchers.Default) { Vision.findUndeads(svc) }
-                    .filterNot { svc.live.covers(it.x, it.y) }
-                val u = UndeadEye.pick(all, tried)
-                if (u != null && press(Spot.TURN_UNDEAD, 100)) {
-                    svc.tap(u.x, u.y)
-                    tried += Triple(u.left, u.top, now())
-                    lastTu = now(); tus++
-                    if (tus % 10 == 1) DLog.i("  턴 언데드 ${tus}회 (%.2f @%.0f,%.0f)".format(u.score, u.x, u.y))
-                    pause(250)   // [시간 필요] 스킬 시전 시간
-                    lookUndead()
-                }
-            }
+            if (huntTimeReturn(pr)) return
+            if (eligible()) withContext(Dispatchers.Main.immediate) { trySpin() }
 
             // 턴 언데드가 꺼져 있거나 시전 조건이 안 맞아도 시간 귀환 확인
             if (huntTimeReturn(pr)) return

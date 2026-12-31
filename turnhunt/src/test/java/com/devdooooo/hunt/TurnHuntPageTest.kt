@@ -84,15 +84,34 @@ class TurnHuntPageTest {
         val c = g.openHunt("턴 언데드")
         fun enter(raw: String, expected: Int) {
             g.type(c, "턴 언데드 사용 간격", raw)
-            check(Prefs(app).tuGapMs == expected)
+            check(Prefs(app).undeadSpinMs == expected)
         }
-        enter("1.5", 1500)
-        check("1.5초 간격" in g.texts(c))
-        enter("", 1500)
-        enter("0.1", 500)
-        check("0.5초 간격" in g.texts(c))
-        enter("15", 10000)
+        enter("0.6", 600)
+        check("1범위 · 0.6초" in g.texts(c))
+        enter("", 600)
+        enter("0.1", 300)
+        check("1범위 · 0.3초" in g.texts(c))
+        enter("15", 1000)
         g.fold(c, "턴 언데드")
-        check("10초 간격" in g.texts(c))
+        check("1범위 · 1초" in g.texts(c))
+    }
+
+    @Test fun spinProfile() {
+        app.getSharedPreferences("cfg", 0).edit().clear()
+            .putInt("tuGapMs", 1000).putInt("undeadRange", 3).putBoolean("turnUndead", true).commit()
+        val p = Prefs(app)
+        check(p.turnUndead && p.undeadRing == 1 && p.undeadSpinMs == 500)
+        p.undeadRing = 2
+        p.undeadSpinMs = 300
+        val shared = Profile.shared(p)
+        check(!shared.has("tuGapMs") && !shared.has("undeadRange"))
+        check(shared.getInt("undeadRing") == 2 && shared.getInt("undeadSpinMs") == 300)
+        p.undeadRing = 1
+        p.undeadSpinMs = 500
+        check(Profile.apply(app, shared, null))
+        val old = org.json.JSONObject().put("tuGapMs", 1000).put("undeadRange", 1)
+        check(Profile.apply(app, old, null))
+        check(Profile.apply(app, old.put("undeadRing", 3).put("undeadSpinMs", 299), null))
+        check(p.undeadRing == 2 && p.undeadSpinMs == 300)
     }
 }
