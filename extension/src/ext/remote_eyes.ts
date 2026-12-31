@@ -9,7 +9,7 @@ import type {
 } from "../core/eyes.ts";
 import type { Point } from "../core/ports.ts";
 import type {
-    SlotView, ExpView, PotionState, UndeadSpot,
+    SlotView, ExpView, PotionState,
     UserTemplate, UserTemplateName
 } from "../core/eyes.ts";
 import { valid_template } from "../core/user_templates.ts";
@@ -284,14 +284,6 @@ function read_bytes(value: unknown, length: number): Uint8Array | null {
     }
 
     return bytes;
-}
-
-function undead_spot(value: unknown): value is UndeadSpot {
-    return record(value)
-        && fields(value, ["x", "y", "score"])
-        && finite(value.x, 0, WIDTH - 1)
-        && finite(value.y, 0, 849)
-        && finite(value.score, 0, 1);
 }
 
 // 사냥을 다시 시작해도 지난 요청 번호를 재사용하지 않는다.
@@ -740,20 +732,6 @@ export class RemoteEyes implements Eyes {
                     || !(exp.level === null || integer(exp.level, 1, 99))
                     || !finite(exp.pct, 0, 100)) throw invalid();
                 return { glow: value.glow, exp: { level: exp.level, pct: exp.pct } };
-            },
-            timeout
-        );
-    }
-
-    undead(timeout = REQUEST_MS): Promise<UndeadSpot[]> {
-        return this.ask(
-            (id) => ({ action: "ask", id, kind: "undead" }),
-            (value) => {
-                if (!list(value, 256, undead_spot)) {
-                    throw invalid();
-                }
-
-                return value.map(({ x, y, score }) => ({ x, y, score }));
             },
             timeout
         );

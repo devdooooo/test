@@ -58,8 +58,8 @@ export interface TurnSettings {
     sell_nalppa: boolean;
     sell_mamul: boolean;
     undead_on: boolean;
-    undead_gap_ms: number;
-    undead_range: number;
+    undead_spin_ms: number;
+    undead_ring: number;
     potion_on: boolean;
     set_swap: boolean;
     buff_gap_ms: number;
@@ -139,8 +139,8 @@ export const DEFAULT_TURN_SETTINGS: Readonly<TurnSettings> = Object.freeze({
     sell_nalppa: false,
     sell_mamul: true,
     undead_on: false,
-    undead_gap_ms: 1000,
-    undead_range: 3,
+    undead_spin_ms: 500,
+    undead_ring: 1,
     potion_on: false,
     set_swap: false,
     buff_gap_ms: 1500,
@@ -309,8 +309,8 @@ export const LIMITS: Readonly<Record<
     tele_keep: [1, 999],
     home_min: [0, 99999],
     home_keep: [1, 999],
-    undead_gap_ms: [500, 10000],
-    undead_range: [1, 3],
+    undead_spin_ms: [300, 1000],
+    undead_ring: [1, 2],
     buff_gap_ms: [300, 10000],
     talk_wait_ms: [1000, 20000],
     last_level: [0, 200]
@@ -398,7 +398,7 @@ export function check_turn_settings(raw: unknown): CheckedTurnSettings {
             continue;
         }
 
-        if (name === "place" || name === "other_place" || name === "undead_range") {
+        if (name === "place" || name === "other_place" || name === "undead_ring") {
             if (value >= min && value <= max) {
                 settings[name] = value;
             }

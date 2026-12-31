@@ -84,7 +84,6 @@ const page = await build({
         ".pgm": "binary",
         ".ppm": "binary",
         ".bin": "binary",
-        ".f16": "binary"
     }
 });
 

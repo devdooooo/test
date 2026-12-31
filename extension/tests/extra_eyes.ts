@@ -2,7 +2,7 @@ import type { Eyes } from "../src/core/eyes.ts";
 
 export const extra_eyes: Pick<Eyes,
     "shop_qty" | "unit_price" | "buy_total" | "exp" | "weight"
-    | "shop_list" | "blue_potion" | "exp_recover" | "undead"
+    | "shop_list" | "blue_potion" | "exp_recover"
     | "crop_template"
 > = {
     shop_qty: async () => null,
@@ -13,6 +13,5 @@ export const extra_eyes: Pick<Eyes,
     shop_list: async () => null,
     blue_potion: async () => "UNKNOWN",
     exp_recover: async () => false,
-    undead: async () => [],
     crop_template: async () => null
 };

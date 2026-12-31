@@ -2292,7 +2292,7 @@ body input.switch[type="checkbox"]:disabled {
 
 .range-options {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(2, 1fr);
     gap: 5px;
     margin-top: 6px;
 }
@@ -2328,22 +2328,4 @@ body input.switch[type="checkbox"]:disabled {
 .range-options input:focus-visible + span {
     outline: 2px solid var(--dark);
     outline-offset: 1px;
-}
-
-.undead-range {
-    margin: 10px 0;
-    color: var(--sub);
-    font-size: 12px;
-    line-height: 1.5;
-    text-align: center;
-    word-break: keep-all;
-}
-
-.undead-range svg {
-    display: block;
-    width: 100%;
-    max-width: 360px;
-    margin: 0 auto 6px;
-    border: 1px solid var(--line);
-    border-radius: 4%;
 }

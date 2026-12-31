@@ -292,20 +292,31 @@ export class TurnCycle {
 
         this.undead = new UndeadHunt({
             now: () => this._now(),
-            gap: () => this.settings.undead_gap_ms,
-            range: () => this.settings.undead_range,
+            gap: () => this.settings.undead_spin_ms,
+            range: () => this.settings.undead_ring,
             enabled: () => this.settings.undead_on
                 && this.settings.undead !== NONE,
             due: () => this._loop_due(),
-            read: () => this._read(),
+            read: async () => {
+                const r = await this._read();
+                this._check_recovery(r);
+                return r;
+            },
             pause: (ms) => this._pause(ms),
-            find: () => this.eyes.undead(),
             useCooldown: true,
             passive: () => this.eyes.ats_sample?.(100) ?? Promise.resolve(null),
             sample: (point) => this.eyes.undead_sample?.(point, 150) ?? Promise.resolve(null),
             prepare: () => this._prepare_slot("undead"),
-            press: () => this._key(this.settings.undead),
-            click: (point) => this._click(point)
+            press: async () => {
+                this._check_stop();
+                await this.hands.press(this.settings.undead);
+                this._check_stop();
+            },
+            click: async (point) => {
+                this._check_stop();
+                await this.hands.click(point, 1);
+                this._check_stop();
+            }
         });
     }
 
@@ -2746,17 +2757,22 @@ export class TurnCycle {
         let outside: number | null = null;
         let ats_off: number | null = null;
         let ats_retry = 0;
+        let spinning = false;
         let unread_mp: number | null = null;
 
         while (true) {
             try {
-                // MP가 모자라 보이면 빨리 다시 확인한다.
                 const sampleStart = this._now();
-                if (low_mp === 0 && this.eyes.ats_sample) {
+                // MP 부족은 기존대로 새 화면을 120ms 간격으로 확인한다.
+                const wait = () => {
+                    const left = (low_mp > 0 ? 120 : 500) - (this._now() - sampleStart);
+                    return spinning && !low_mp ? Math.min(left, this.undead.delay()) : left;
+                };
+                if (this.eyes.ats_sample && wait() > 230) {
                     const mid = await this._pause(230);
                     await this.undead.observe_ats(mid);
                 }
-                const r = await this._pause(low_mp > 0 ? 120 : Math.max(1, 500 - (this._now() - sampleStart)));
+                const r = await this._pause(Math.max(1, wait()));
 
                 if (r.sequence === last_sequence) {
                     continue;
@@ -2822,10 +2838,14 @@ export class TurnCycle {
                     return;
                 }
 
-                if (low_mp === 0 && r.mp !== null
+                spinning = low_mp === 0 && r.mp !== null
                     && r.ats && on_field(r)
-                    && this.settings.undead_on && this.settings.undead !== NONE) {
-                    if (await this.undead.step()) {
+                    && this.settings.undead_on && this.settings.undead !== NONE;
+                if (spinning) {
+                    if (await this.undead.step((look) =>
+                        (look.hp ?? 0) > this.settings.hp_return
+                        && !(this.settings.hp_tele_on && this.guard?.tele_pending)
+                        && !reserve.low(look, this._now()))) {
                         continue;
                     }
                 }

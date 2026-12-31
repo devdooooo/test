@@ -27,7 +27,7 @@ test("폰 저장 이름과 정수 형식을 사용한다", () => {
         buy_home: true,
         home_clan: true,
         undead_on: true,
-        undead_gap_ms: 800,
+        undead_spin_ms: 800,
         turns: 0
     };
 
@@ -42,7 +42,7 @@ test("폰 저장 이름과 정수 형식을 사용한다", () => {
     assert.equal(shared.retOn, 1);
     assert.equal(shared.retClan, 1);
     assert.equal(shared.turnUndead, 1);
-    assert.equal(shared.tuGapMs, 800);
+    assert.equal(shared.undeadSpinMs, 800);
     assert.equal(shared.maxTurns, 0);
 
     assert.ok(Object.values(shared).every(Number.isInteger));

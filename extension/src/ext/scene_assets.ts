@@ -74,18 +74,6 @@ import sq_6 from "../../static/reader/tpl/sq_6.pgm";
 import sq_7 from "../../static/reader/tpl/sq_7.pgm";
 import sq_8 from "../../static/reader/tpl/sq_8.pgm";
 import sq_9 from "../../static/reader/tpl/sq_9.pgm";
-import ud_0 from "../../static/reader/tpl/ud_0.pgm";
-import ud_1 from "../../static/reader/tpl/ud_1.pgm";
-import ud_2 from "../../static/reader/tpl/ud_2.pgm";
-import ud_3 from "../../static/reader/tpl/ud_3.pgm";
-import ud_4 from "../../static/reader/tpl/ud_4.pgm";
-import ud_5 from "../../static/reader/tpl/ud_5.pgm";
-import ud_6 from "../../static/reader/tpl/ud_6.pgm";
-import ud_7 from "../../static/reader/tpl/ud_7.pgm";
-import ud_8 from "../../static/reader/tpl/ud_8.pgm";
-import ud_9 from "../../static/reader/tpl/ud_9.pgm";
-import ud_10 from "../../static/reader/tpl/ud_10.pgm";
-import ud_11 from "../../static/reader/tpl/ud_11.pgm";
 
 import type { SceneAssets } from "../core/scene.ts";
 
@@ -155,6 +143,4 @@ export const SCENE_ASSETS: SceneAssets = {
     portal_clean,
     sq_0, sq_1, sq_2, sq_3, sq_4,
     sq_5, sq_6, sq_7, sq_8, sq_9,
-    ud_0, ud_1, ud_2, ud_3, ud_4, ud_5,
-    ud_6, ud_7, ud_8, ud_9, ud_10, ud_11
 };

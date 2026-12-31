@@ -91,6 +91,7 @@ const CASES = [
     ["bb", "사냥 중 귀환 HP 저장 즉시 적용"],
     ["cc", "트리아 시장에서 축순 27개 구매 뒤 사냥"],
     ["dd", "출발 전 F1 탭 버프 두 개를 설정 간격으로 사용"],
+    ["ee", "턴 언데드 1범위 순환"],
     ["ff", "HP 비상 귀환과 회복 뒤 한 번만 사냥 재개"],
     ["gg", "두 화면에서 왼쪽 HP 판독과 한 바퀴 완료"],
     ["hh", "오른쪽 화면 선택과 HP 40% 판독"],
@@ -2490,8 +2491,26 @@ async function run() {
         check_inputs(value);
     });
 
-    // ee는 보류한다. 제공된 코드만으로 GPU 모델 사용 여부와
-    // ud_* 그림에서 몬스터 클릭 좌표를 구하는 규칙을 확인할 수 없다.
+    await new_case("ee", { undead_on: true, undead_ring: 1, undead_spin_ms: 300 }, async () => {
+        await start("spin");
+        await wait_hunting("턴 언데드 사냥 시작");
+        const targets = value => downs(value).filter(i => i.type === "mousedown"
+            && i.stage === "combat" && i.y >= 310 && i.y <= 470);
+        const value = await wait_game(v => targets(v).length >= 9, "1범위 한 바퀴", 15000);
+        await stop_if_running();
+        assert.ok(keys(value, "F5").length >= 9);
+        check_inputs(value);
+        // 화면을 줄여 보여서 좌표가 1픽셀 다를 수 있다.
+        const spots = [
+            [720, 315], [780, 358], [828, 390], [780, 422], [720, 465],
+            [660, 422], [612, 390], [660, 358], [720, 315]
+        ];
+        targets(value).slice(0, 9).forEach((i, n) => assert.ok(
+            Math.abs(i.x - spots[n][0]) <= 1 && Math.abs(i.y - spots[n][1]) <= 1,
+            `${n}번째 자리 ${i.x},${i.y}`));
+        const at = targets(value).slice(0, 9).map(i => i.at);
+        console.log("턴 언데드 0.3초 실제 간격(ms)", at.slice(1).map((t, n) => t - at[n]).join(" "));
+    });
 
     await new_case("ff", {
         urgent_resume: true,

@@ -15,7 +15,6 @@ import type { SceneAssets } from "../src/core/scene.ts";
 import { ScreenReader } from "../src/core/reader.ts";
 import { SlotFont, SlotNet, sure_blank } from "../src/core/slots.ts";
 import { list_moved, LIST_SIZE } from "../src/core/shop_reading.ts";
-import { pick_undead } from "../src/core/undead.ts";
 import { valid_template, valid_templates } from "../src/core/user_templates.ts";
 import { RemoteEyes, valid_slot_view } from "../src/ext/remote_eyes.ts";
 import { valid_scene_ask } from "../src/ext/protocol.ts";
@@ -38,7 +37,6 @@ const names = [
     "equip1", "equip2", "zone_safe", "zone_combat_c",
     "exp_recover", "blue_potion", "yes_no2",
     ...Array.from({ length: 10 }, (_, i) => `sq_${i}`),
-    ...Array.from({ length: 12 }, (_, i) => `ud_${i}`)
 ];
 
 const assets = Object.fromEntries(names.map((name) => [
@@ -194,7 +192,7 @@ test("상점 그림을 PC 좌표에서 찾는다", () => {
     assert.deepEqual(TAP_OFFSETS.yes_no, { x: 36, y: 12 });
     assert.deepEqual(TAP_OFFSETS.buy_btn, { x: 38, y: 15 });
 
-    for (const name of ["exp_recover", "blue_potion", "sq_0", "ud_11"]) {
+    for (const name of ["exp_recover", "blue_potion", "sq_0"]) {
         assert.equal(IMAGE_NAMES.some((item) => item === name), false);
     }
 });
@@ -407,71 +405,6 @@ test("경험치 복구 표시는 위쪽 버프 줄에서만 찾는다", () => {
 
     assert.equal(finish(scene.exp_recover(outside)), false);
     assert.equal(finish(scene.exp_recover(frame(0))), false);
-});
-
-test("언데드 그림을 절반 크기에서 찾고 내 캐릭터는 뺀다", () => {
-    const scene = new SceneReader(assets);
-    const image = frame(20);
-    const tpl = pgm(assets.ud_0!);
-
-    assert.equal(tpl.w, 90);
-    assert.equal(tpl.h, 67);
-
-    paste(image, tpl, 310, 220, 2);
-    paste(image, tpl, 630, 324, 2);
-
-    const all = finish(scene.undead(image));
-
-    assert.ok(all.some((p) =>
-        Math.abs(p.x - 400) <= 4 && Math.abs(p.y - 287) <= 4
-    ));
-
-    assert.equal(all.some((p) =>
-        Math.abs(p.x - 720) < 50 && Math.abs(p.y - 390) < 70
-    ), false);
-
-    for (let i = 0; i < all.length; i++) {
-        for (const other of all.slice(i + 1)) {
-            assert.ok(Math.abs(all[i]!.x - other.x) >= 70
-                || Math.abs(all[i]!.y - other.y) >= 70);
-        }
-    }
-});
-
-test("언데드의 옅은 무늬와 너무 먼 자리를 제외한다", () => {
-    const scene = new SceneReader(assets);
-    const image = frame(100);
-
-    paste(image, pgm(assets.ud_0!), 310, 220, 2, 0.02, 100);
-    assert.deepEqual(finish(scene.undead(image)), []);
-
-    const near = { x: 800, y: 390, score: 0.8 };
-    const next = { x: 1000, y: 390, score: 0.9 };
-    const far = { x: 1300, y: 390, score: 0.99 };
-
-    assert.deepEqual(pick_undead([far, next, near], [], 3), near);
-    assert.deepEqual(pick_undead([far, next, near], [near], 3), next);
-    assert.equal(pick_undead([far], [], 3), null);
-});
-
-test("언데드 판독기를 바꿀 수 있다", () => {
-    const scene = new SceneReader(assets);
-    let calls = 0;
-
-    scene.set_undead_source({
-        *read() {
-            calls++;
-            return [{ x: 300, y: 250, score: 0.95 }];
-        }
-    });
-
-    const image = frame();
-
-    finish(scene.look(image, 100, 1));
-    assert.equal(calls, 0);
-
-    assert.equal(finish(scene.undead(image)).length, 1);
-    assert.equal(calls, 1);
 });
 
 test("앞자리의 약한 흰 획은 빈칸으로 인정하지 않는다", () => {
@@ -738,10 +671,6 @@ test("원격 판독의 새 요청과 응답을 연결한다", async () => {
     answer(null);
     assert.equal(await recover, null);
 
-    const targets = eyes.undead();
-    answer([{ x: 500, y: 300, score: 0.75 }]);
-    assert.deepEqual(await targets, [{ x: 500, y: 300, score: 0.75 }]);
-
     const passive = eyes.ats_sample();
     assert.equal(sent.at(-1)!.kind, "ats_sample");
     const observation = { light: Array(32).fill(0), exp: { level: 40, pct: 7.57 } };
@@ -792,9 +721,6 @@ test("새 판독의 잘못된 응답을 거절한다", async () => {
     await reject(eyes.ats_sample(), { light: [], exp: null });
     await reject(eyes.undead_sample(point), { glow: 24001, exp: null });
     await reject(eyes.undead_sample(point), { glow: 100, exp: { level: 20, pct: -1 } });
-    await reject(eyes.undead(), [{ x: 1440, y: 2, score: 0.9 }]);
-    await reject(eyes.undead(), [{ x: 1, y: 2, score: 1.1 }]);
-    await reject(eyes.undead(), [{ x: 1, y: 2, score: 0.9, extra: 1 }]);
     await reject(eyes.crop_template("rent", point), {
         w: 2, h: 2, v: [0, 1, 2, 256]
     });

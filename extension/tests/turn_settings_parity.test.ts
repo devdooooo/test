@@ -68,11 +68,11 @@ test("새 기능 기본값이 맞는다", () => {
         s.scroll_min, s.scroll_keep,
         s.tele_min, s.tele_keep,
         s.home_min, s.home_keep,
-        s.undead_gap_ms, s.buff_gap_ms,
+        s.undead_spin_ms, s.buff_gap_ms,
         s.talk_wait_ms, s.last_level, s.turns
     ], [
         20, 60, 0, 10, 1, 100, 20, 100, 5, 20,
-        1000, 1500, 3000, 0, 0
+        500, 1500, 3000, 0, 0
     ]);
 });
 
@@ -193,7 +193,7 @@ test("숫자와 문자열을 섞은 저장값은 해당 항목만 기본값으�
         scroll_keep: 250,
         buy_tele: "false",
         death_resume: 0,
-        undead_gap_ms: 500.5,
+        undead_spin_ms: 500.5,
         last_level: NaN,
         buff1: 5,
         potion_tab: 3,
@@ -208,7 +208,7 @@ test("숫자와 문자열을 섞은 저장값은 해당 항목만 기본값으�
     assert.equal(settings.scroll_keep, 250);
     assert.equal(settings.buy_tele, true);
     assert.equal(settings.death_resume, true);
-    assert.equal(settings.undead_gap_ms, 1000);
+    assert.equal(settings.undead_spin_ms, 500);
     assert.equal(settings.last_level, 0);
     assert.equal(settings.buff1, NONE);
     assert.equal(settings.potion_tab, "F3");

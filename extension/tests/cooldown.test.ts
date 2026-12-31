@@ -42,7 +42,7 @@ test("ATS 자동 시전은 MP가 그대로여도 쿨타임으로만 집계", asy
     const hunt = new UndeadHunt({
         useCooldown:true, now:()=>t, gap:()=>1000, enabled:()=>false, due:()=>false,
         passive:async()=>({cooldown:active, exp:{level:40,pct}, light:[]}),
-        read:no, prepare:no, pause:no, find:no, press:no, click:no
+        read:no, prepare:no, pause:no, press:no, click:no
     });
     for (const running of [false,false,true,true,false]) {
         active=running;

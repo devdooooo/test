@@ -70,7 +70,6 @@ class FakeGame implements Eyes, Hands {
     readonly shop_list = extra_eyes.shop_list;
     readonly blue_potion = extra_eyes.blue_potion;
     exp_recover = extra_eyes.exp_recover;
-    readonly undead = extra_eyes.undead;
     readonly crop_template = extra_eyes.crop_template;
     readonly clock = new FakeClock();
     readonly inputs: InputRecord[] = [];
@@ -2989,4 +2988,34 @@ test("시작 복구 중 HP 위험으로 요청한 귀환은 빈 칸으로 처리
     await assert.rejects(cycle["_start"](), (error: unknown) =>
         error instanceof Error && "route" in error && error.route === "urgent");
     assert.equal(game.count("F12"), 0);
+});
+
+for (const gap of [300, 500, 1000]) {
+    test(`턴 언데드 키 주기 ${gap}ms와 MP 부족 확인 간격`, async () => {
+        const game = new FakeGame();
+        game.drain = false;
+        Object.assign(game, { ats_sample: async () => ({ cooldown: false, exp: null, light: [] }) });
+        let count = 0;
+        game.on_input = (g, name) => {
+            if (name === "F5" && ++count === 5) g.r.mp = 5;
+        };
+        const result = await game.cycle({ undead_on: true, undead_spin_ms: gap }).run();
+        assert.ok(result.ok, result.message);
+        const keys = game.inputs.filter(i => i.name === "F5").map(i => i.at);
+        assert.equal(keys.length, 5);
+        assert.deepEqual(keys.slice(1).map((at, i) => at - keys[i]!), Array(4).fill(gap));
+        assert.ok(game.inputs.find(i => i.name === "F10")!.at - keys[4]! >= 240);
+    });
+}
+
+test("0.3초 간격으로 키를 누른 뒤 HP 급락 시 클릭보다 귀환이 먼저다", async () => {
+    const game = new FakeGame();
+    game.drain = false;
+    game.on_input = (g, name) => {
+        if (name === "F5") g.r.hp = 15;
+    };
+    await game.cycle({ undead_on: true, undead_spin_ms: 300, urgent_resume: false }).run();
+    assert.ok(game.names().includes("F5"));
+    assert.ok(game.names().includes("F10"));
+    assert.ok(!game.names().includes("클릭(720,315)×1"));
 });

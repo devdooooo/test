@@ -3,14 +3,12 @@ import {
     is_user_template_name, USER_TEMPLATE_NAMES
 } from "./eyes.ts";
 import type {
-    PotionState, UndeadSpot, UserTemplate,
+    PotionState, UserTemplate,
     UserTemplateName, UserTemplates
 } from "./eyes.ts";
 import { valid_templates } from "./user_templates.ts";
 import { shop_list, shop_qty, read_weight } from "./shop_reading.ts";
 import { blue_potion, ExpRecoverReader } from "./buff_reading.ts";
-import { PictureUndead } from "./undead.ts";
-import type { UndeadSource } from "./undead.ts";
 import { game_crop, pgm } from "./pixels.ts";
 import type {
     Hit, ImageName, Look, MenuLine, PortalView, Zone
@@ -54,7 +52,7 @@ type ColorName = typeof COLOR_NAMES[number];
 type TemplateName = typeof GRAY_NAMES[number] | ColorName | "portal";
 type ShopName = typeof SHOP_NAMES[number];
 type ExtraName = ShopName | "portal" | "portal_clean" | "blue_potion" | "exp_recover"
-    | `sq_${number}` | `ud_${number}`;
+    | `sq_${number}`;
 
 export type SceneAssets =
     Record<Exclude<TemplateName, ShopName | "portal">, Uint8Array>
@@ -590,7 +588,6 @@ export class SceneReader {
     private quantity: Gray[] | null = null;
     private potion: Gray | null = null;
     private recovery: ExpRecoverReader | null = null;
-    private undead_source: UndeadSource | null = null;
     private previous: { at: number; gray: Uint8Array } | null = null;
     private readonly clean: Gray | null;
 
@@ -783,32 +780,6 @@ export class SceneReader {
         }
 
         return yield* this.recovery.read(image);
-    }
-
-    set_undead_source(source: UndeadSource | null): void {
-        this.undead_source = source;
-    }
-
-    *undead(image: Raster): Work<UndeadSpot[]> {
-        check_frame(image);
-
-        if (!this.undead_source) {
-            const templates: Gray[] = [];
-
-            for (let i = 0; i < 12; i++) {
-                const bytes = this.assets[`ud_${i}`];
-
-                if (!bytes) {
-                    return [];
-                }
-
-                templates.push(pgm(bytes));
-            }
-
-            this.undead_source = new PictureUndead(templates);
-        }
-
-        return yield* this.undead_source.read(image);
     }
 
     private *read_zone(image: Raster, clock: TimeSlice): Work<Zone> {

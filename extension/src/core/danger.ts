@@ -39,6 +39,10 @@ export class DangerTele {
         this.min_ms = min_ms;
     }
 
+    get pending(): boolean {
+        return this.drop_hits > 0 || this.fall_hits > 0 || (this.low > 0 && this.fired_hp < 0);
+    }
+
     get since(): number {
         return this.since_value;
     }
@@ -207,6 +211,10 @@ export class DangerTele {
 }
 
 export class HuntGuard {
+    get tele_pending(): boolean {
+        return this.tele.pending;
+    }
+
     private readonly home_pct: number;
     private readonly home_hits: number;
     private readonly tele: DangerTele;

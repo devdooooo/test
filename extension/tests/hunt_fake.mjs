@@ -1286,6 +1286,10 @@ function install_game(templates, token, size) {
                 break;
 
             case "F5":
+                if (state.mode === "spin" && state.slot === 2 && state.stage === "combat" && state.ats) {
+                    mark("undead");
+                    return;
+                }
                 if (!state.potion_mode || state.slot !== 3
                     || state.stage !== "inn") {
                     state.unexpected.push(item);
@@ -1486,6 +1490,12 @@ function install_game(templates, token, size) {
         record(event, { x, y, count: event.detail });
 
         video.focus({ preventScroll: true });
+
+        if (state.mode === "spin" && state.stage === "combat" && state.ats
+            && Math.abs(x - 720) <= 110 && Math.abs(y - 390) <= 76) {
+            mark("spin");
+            return;
+        }
 
         if (state.stage === "death" && state.mode === "resume") {
             if (!inside("menu_restart", x, y)) {

@@ -267,7 +267,13 @@ export class TurnSlots {
 
     async prepare(action: TurnAction, urgent = false): Promise<void> {
         if (uses_tab(this.settings, action)) {
-            await this.select(action_tab(this.settings, action), urgent);
+            const tab = action_tab(this.settings, action);
+            // 매번 현재 탭을 판독하고, 일치할 때만 재선택과 120ms 대기를 생략한다.
+            if (action === "undead" && (await this.sample(60))?.tab === tab_number(tab)) {
+                this.remember(tab);
+                return;
+            }
+            await this.select(tab, urgent);
         }
     }
 

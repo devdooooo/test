@@ -73,8 +73,8 @@ export function range_message(name: keyof TurnSettings): string {
         tele_keep: "순간이동 유지 수량은 1부터 999까지 입력해 주세요.",
         home_min: "귀환 주문서 구매 기준은 0부터 99999까지 입력해 주세요.",
         home_keep: "귀환 주문서 유지 수량은 1부터 999까지 입력해 주세요.",
-        undead_range: "턴 언데드 사정거리는 1배부터 3배까지 선택해 주세요.",
-        undead_gap_ms: "턴 언데드 간격은 500부터 10000ms까지 입력해 주세요.",
+        undead_ring: "턴 언데드 범위는 1범위부터 2범위까지 선택해 주세요.",
+        undead_spin_ms: "턴 언데드 간격은 0.3초부터 1초까지 입력해 주세요.",
         buff_gap_ms: "세트·버프 간격은 300부터 10000ms까지 입력해 주세요.",
         talk_wait_ms: "두루마리 이동 대기는 1000부터 20000ms까지 입력해 주세요.",
         last_level: "레벨은 0부터 200까지 입력해 주세요."

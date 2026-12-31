@@ -24,7 +24,6 @@ import {
 } from "./scene_work.ts";
 import { SlotIconReader } from "./slot_icon_reader.ts";
 import { travel_icon } from "../core/travel_icon.ts";
-import { UndeadModel } from "./undead_model.ts";
 import { undead_glow } from "../core/undead_rate.ts";
 
 import { bookmark_top } from "../core/bookmark.ts";
@@ -80,7 +79,6 @@ export class SceneWorker {
     private readonly waiters = new Set<FrameWaiter>();
 
     private icons: SlotIconReader | null = null;
-    private readonly undead = new UndeadModel();
     private memory = new ZoneMemory();
     private frame_value: Frame | null = null;
     private generation = 0;
@@ -150,7 +148,6 @@ export class SceneWorker {
         this.reset();
         this.icons?.close();
         this.icons = null;
-        this.undead.close();
         this.canvas.width = 1;
         this.canvas.height = 1;
     }
@@ -448,9 +445,6 @@ export class SceneWorker {
                     // 비활성 탭에서도 타이머 지연이 수십 번 누적되지 않게 한다.
                     return run_work(this.reader.exp_recover(image), current, yield_recovery);
 
-                case "undead":
-                    return await this.undead.read(image)
-                        ?? await run(this.reader.undead(image));
 
                 case "crop_template":
                     return run(this.reader.crop_template(

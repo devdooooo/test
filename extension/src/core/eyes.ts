@@ -24,10 +24,6 @@ export interface ExpView {
 
 export type PotionState = "ON" | "OFF" | "UNKNOWN";
 
-export interface UndeadSpot extends Point {
-    score: number;
-}
-
 export const USER_TEMPLATE_NAMES = [
     "bookmark", "opt_land", "opt_abyss", "opt_step", "talk_inn", "innkeeper",
     "rent", "enter_room", "talk_tria", "talk_town", "portal"
@@ -186,7 +182,6 @@ export interface Eyes {
     shop_list(timeout?: number): Promise<Uint8Array | null>;
     blue_potion(timeout?: number): Promise<PotionState>;
     exp_recover(timeout?: number): Promise<boolean | null>;
-    undead(timeout?: number): Promise<UndeadSpot[]>;
     undead_sample?(point: Point, timeout?: number): Promise<import("./undead_rate.ts").UndeadSample | null>;
     crop_template(
         name: UserTemplateName,

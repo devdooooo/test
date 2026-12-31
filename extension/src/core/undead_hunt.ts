@@ -1,6 +1,6 @@
-import type { Look, UndeadSpot } from "./eyes.ts";
+import { TOWNS } from "./place.ts";
+import type { Look } from "./eyes.ts";
 import type { Point } from "./ports.ts";
-import { pick_undead } from "./undead.ts";
 import { UndeadRate } from "./undead_rate.ts";
 import { AtsRate } from "./ats_rate.ts";
 import { CooldownRate } from "./cooldown.ts";
@@ -10,26 +10,35 @@ import type { UndeadSample } from "./undead_rate.ts";
 export interface UndeadIo {
     now(): number;
     gap(): number;
-    range(): number;
+    range?(): number;
     enabled(): boolean;
     due(): boolean;
     read(): Promise<Look>;
     pause(ms: number): Promise<Look>;
-    find(): Promise<UndeadSpot[]>;
     sample?(point: Point): Promise<UndeadSample | null>;
     passive?(): Promise<AtsSample | null>;
     useCooldown?: boolean;
     prepare(): Promise<void>;
-    press(): Promise<void>;
+    press(): Promise<void | boolean>;
     click(point: Point): Promise<void>;
 }
 
-interface Tried extends Point {
-    at: number;
-}
+const inner = [
+    [0, -75], [60, -32], [108, 0], [60, 32],
+    [0, 75], [-60, 32], [-108, 0], [-60, -32]
+];
+const wide = [
+    ...inner,
+    [0, -108], [108, -54], [216, 0], [108, 54],
+    [0, 108], [-108, 54], [-216, 0], [-108, -54],
+    ...inner,
+    [54, -81], [162, -27], [162, 27], [54, 81],
+    [-54, 81], [-162, 27], [-162, -27], [-54, -81]
+];
 
 function available(r: Look): boolean {
-    return r.ats && !r.town_combat && r.zone !== "SAFE"
+    return r.place !== "INN" && (r.place == null || !TOWNS.has(r.place))
+        && r.ats && !r.town_combat && r.zone !== "SAFE"
         && (r.zone === "COMBAT" || r.zone === "UNKNOWN" || r.ats_time)
         && r.hp !== null && r.hp > 3;
 }
@@ -37,7 +46,9 @@ function available(r: Look): boolean {
 export class UndeadHunt {
     private readonly io: UndeadIo;
     private last = -Infinity;
-    private tried: Tried[] = [];
+    private index = 0;
+    private ring = 1;
+    private busy = false;
     private rate = new UndeadRate();
     private auto = new AtsRate();
     private cooldown = new CooldownRate();
@@ -51,7 +62,8 @@ export class UndeadHunt {
         this.auto = new AtsRate();
         this.rate = new UndeadRate();
         this.last = -Infinity;
-        this.tried = [];
+        this.index = 0;
+        this.busy = false;
     }
 
     private async sample(point: Point): Promise<UndeadSample | null> {
@@ -80,7 +92,9 @@ export class UndeadHunt {
         if (this.io.useCooldown) {
             if (!available(r)) { this.cooldown.resetEdge(); return; }
             try {
+                this.busy = false;
                 const sample = await this.io.passive?.();
+                this.busy = sample?.cooldown === true;
                 this.cooldown.observe(at, sample?.cooldown ?? null, sample?.exp ?? null);
             } catch {
                 // 통계 판독 실패로 사냥을 중단하지 않는다.
@@ -117,53 +131,38 @@ export class UndeadHunt {
         return result;
     }
 
-    async step(): Promise<boolean> {
+    delay(): number {
+        if (!this.io.enabled() || this.io.due()) return 500;
+        if (this.busy) return 120;
+        return Math.max(0, this.last + this.io.gap() - this.io.now());
+    }
+
+    async step(enough: (r: Look) => boolean = () => true): Promise<boolean> {
         const io = this.io;
-
-        if (!io.enabled() || io.due() || io.now() - this.last < io.gap()
-            || !available(await io.read())) {
-            return false;
-        }
-
-        this.tried = this.tried.filter((p) => io.now() - p.at <= 3000);
-
-        const target = pick_undead(await io.find(), this.tried, io.range());
-
-        if (!target || !io.enabled() || io.due()
-            || !available(await io.read())) {
-            return false;
-        }
+        const ready = (r: Look) => io.enabled() && !io.due()
+            && available(r) && r.mp !== null && enough(r);
+        if (this.delay() > 0 || !ready(await io.read())) return false;
 
         await io.prepare();
-        const before = io.useCooldown ? null : await this.sample(target);
-        const ready = await io.read();
+        const r = await io.read();
+        if (!ready(r)) return false;
+        await this.observe_ats(r);
+        if (this.delay() > 0 || !ready(await io.read())) return false;
 
-        if (!io.enabled() || io.due() || !available(ready)) {
-            return false;
+        const at = io.now();
+        if (await io.press() === false) return false;
+        this.last = at;
+        if (!ready(await io.pause(100))) return false;
+
+        const ring = io.range?.() ?? 1;
+        if (this.ring !== ring) {
+            this.index = 0;
+            this.ring = ring;
         }
-
-        await io.press();
-
-        const r = await io.pause(100);
-
-        if (!io.enabled() || io.due() || !available(r)) {
-            return false;
-        }
-
-        await io.click(target);
-        this.last = io.now();
-        this.auto.interrupt(this.last);
-        if (!io.useCooldown) this.rate.tap(this.last, target, ready.mp, before);
-
-        this.tried.push({
-            x: target.x,
-            y: target.y,
-            at: this.last
-        });
-
-        const after = await io.pause(250);
-        if (io.useCooldown) await this.observe_ats(after);
-        else await this.observe(after);
+        const points = ring === 1 ? inner : wide;
+        const [dx, dy] = points[this.index]!;
+        await io.click({ x: 720 + dx!, y: 390 + dy! });
+        this.index = (this.index + 1) % points.length;
         return true;
     }
 }

@@ -8,7 +8,7 @@ import type {
 } from "../core/eyes.ts";
 import type { Clock, Point } from "../core/ports.ts";
 import type {
-    SlotView, ExpView, PotionState, UndeadSpot,
+    SlotView, ExpView, PotionState,
     UserTemplate, UserTemplateName
 } from "../core/eyes.ts";
 import { BLOCK, InputBlocked } from "../core/guard.ts";
@@ -192,10 +192,6 @@ export class HuntEyes implements Eyes {
     undead_sample(point: Point, timeout = 150) {
         this.check();
         return this.eyes.undead_sample?.(point, timeout) ?? Promise.resolve(null);
-    }
-
-    undead(timeout?: number): Promise<UndeadSpot[]> {
-        return this.ask((ms) => this.eyes.undead(ms), timeout);
     }
 
     crop_template(

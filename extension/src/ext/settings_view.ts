@@ -1,4 +1,3 @@
-import { undead_range_view } from "./undead_range_view.ts";
 import { schedule_label } from "../core/scheduled_stop.ts";
 import {
     DEFAULT_TURN_SETTINGS,
@@ -923,15 +922,15 @@ export function install_settings_view(
     num(tele, "tele_max_sec", "길어도", "초마다 이동 (0 = 끔)", "초");
 
     const undead = fold(hunt, "undead", "턴 언데드",
-        (s) => `${ms_text(s.undead_gap_ms)}초 간격 · ${s.undead_range}배`, "undead_on", true);
+        (s) => `${s.undead_ring}범위 · ${ms_text(s.undead_spin_ms)}초`, "undead_on", true);
 
-    num(undead, "undead_gap_ms", "'선택받지 못한 자'에게", "초 간격", "초");
+    undead.append(hint("내 주위를 돌아가며 턴 언데드를 써요."));
 
     const range_group = el("div");
     const options = el("div", "range-options");
     options.setAttribute("role", "radiogroup");
-    options.setAttribute("aria-label", "사정거리");
-    const radios = [1, 2, 3].map((value) => {
+    options.setAttribute("aria-label", "범위");
+    const radios = [1, 2].map((value) => {
         const label = el("label");
         const radio = el("input");
         radio.type = "radio";
@@ -939,16 +938,17 @@ export function install_settings_view(
         radio.value = String(value);
         radio.addEventListener("change", () => {
             if (radio.checked) {
-                edit("undead_range", (next) => { next.undead_range = value; });
+                edit("undead_ring", (next) => { next.undead_ring = value; });
             }
         });
-        label.append(radio, el("span", "", `${value}배`));
+        label.append(radio, el("span", "", `${value}범위`));
         options.append(label);
         return radio;
     });
-    range_group.append(el("strong", "", "사정거리"), options);
+    const detail = hint("");
+    range_group.append(el("strong", "", "범위"), options, detail);
     undead.append(range_group);
-    let drawn_range = 0;
+    num(undead, "undead_spin_ms", "", "초마다 한 자리씩", "초");
 
     const undead_hint = hint("단축키 탭에서 턴 언데드 칸을 지정해 주세요.");
     undead.append(undead_hint);
@@ -956,13 +956,9 @@ export function install_settings_view(
     draws.push((s) => {
         range_group.hidden = !s.undead_on;
         for (const radio of radios) {
-            radio.checked = Number(radio.value) === s.undead_range;
+            radio.checked = Number(radio.value) === s.undead_ring;
         }
-        if (drawn_range !== s.undead_range) {
-            range_group.querySelector("figure")?.remove();
-            range_group.append(undead_range_view(s.undead_range));
-            drawn_range = s.undead_range;
-        }
+        detail.textContent = s.undead_ring === 1 ? "바로 옆 8방향" : "바로 옆과 한 칸 바깥까지";
         undead_hint.hidden = s.undead !== NONE;
     });
 

@@ -15,7 +15,7 @@ test("ATS 단독 사냥에서 반복된 MP 감소 후 판정하며 입력은 보
     const hunt = new UndeadHunt({
         now: () => time, enabled: () => false, due: () => false, gap: () => 1000,
         passive: async () => sample(pct), read: forbidden, prepare: forbidden, pause: forbidden,
-        find: forbidden, press: forbidden, click: forbidden
+        press: forbidden, click: forbidden
     });
     for (const [mp, exp] of [[90, 10], [87, 10.01], [87, 10.01], [83, 10.01], [83, 10.01]] as const) {
         pct = exp;
