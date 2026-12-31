@@ -153,5 +153,6 @@ TASK-023: **사용자 지시 (2026-12-26 14:56)** · 안전장치. 긴급 정지
 | TASK-078 | PC 턴사냥: 시작 위치를 못 읽으면 말하는 두루마리로 오렌 이동, ATS가 꺼진 채 귀환 실패 시 오렌 이동 1회, 멈출 때 ATS 꺼짐 알림, 조용히 멈추던 경우 알림 (**사용자 지시 2026-12-31 "릴리즈까지"**) | REVIEW | CODEX | extension cycle·ats_off·stop_why·background·panel | codex/pc-ats-off abd9afe, PC 턴사냥 0.6.34 배포. Codex 작성, Claude 검토·업로드. 시험 699건 통과, 7건 건너뜀. 실게임 미검증 |
 | TASK-079 | PC 턴사냥: 방 대여 2번 제한 삭제, 방 대여가 안 되면 ESC로 창을 닫고 준비부터 다시, 한 바퀴 못 돌고 또 막히면 알림 뒤 정지 (**사용자 지시 2026-12-31 "작업 시작", 만들기와 시험까지**) | REVIEW | CODEX | extension cycle·inn_route·stop_why | codex/pc-rent-retry b434ad4, PC 턴사냥 0.6.35 배포. Codex 작성, Claude 검토. 단위 726건 통과, 7건 건너뜀. 실게임 미검증 |
 | TASK-080 | PC 턴사냥: 순간이동 개수를 다시 보려는 채팅창 클릭 자리가 가려지면 멈추지 않고 구매만 건너뛰기, 0.6.35 릴리즈 (**사용자 지시 2026-12-31 "둘다릴리즈까지"**) | REVIEW | CODEX | extension supply | codex/pc-rent-retry 16df521, 태그 pc-manager-v0.6.35. Codex 작성, Claude 검토·업로드. 시험 732건 통과, 7건 건너뜀. 실게임 미검증 |
+| TASK-081 | PC 턴사냥: 사냥 기록 팝업 키우기, 사냥터별 효율 (**사용자 지시 2027-01-01**, 만들기와 시험까지, 릴리즈 지시 없음) | IN_PROGRESS | CODEX | extension report·round_log·cycle·report_view·panel.css | codex/pc-report-place, 16df521에서 시작 |
 
-다음에 쓸 번호: TASK-081, BUG-011
+다음에 쓸 번호: TASK-082, BUG-011
