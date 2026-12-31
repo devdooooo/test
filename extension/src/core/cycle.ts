@@ -1193,6 +1193,7 @@ export class TurnCycle {
                 } catch (error) {
                     if (!(error instanceof StartChanged)) throw error;
                     this._end_guard();
+                    await this._close_start_windows();
                     r = await this._read();
                 }
             }

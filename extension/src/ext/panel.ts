@@ -491,7 +491,7 @@ function refresh_buttons(): void {
     );
 
     start_button.textContent = running ? "연결됨" : "연결";
-    disconnect_button.hidden = !running || (working && !current?.hunting) || state_unknown;
+    disconnect_button.hidden = !running || working || state_unknown;
     disconnect_button.disabled = disconnect_button.hidden;
 
     const multiple = current?.capturing === true

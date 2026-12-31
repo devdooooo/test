@@ -1334,7 +1334,8 @@ async function run() {
         await delay(1000);
         await trigger("ats_off");
         await delay(650);
-        await disconnect();
+        assert.equal(await panel.evaluate('document.getElementById("disconnect").hidden'), true);
+        await command({ action: "disconnect" });
         const result = await stopped(5000);
         assert.equal(result.halt?.kind, "emergency");
         assert.equal(result.halt?.reason, "[연결 해제]를 눌러 사냥을 멈췄어요.");

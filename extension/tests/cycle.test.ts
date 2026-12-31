@@ -2909,7 +2909,22 @@ test("시작 두루마리 칸 준비 중 ATS가 켜지면 사냥 분기로 복�
     };
     cycle["slots"].field_start = async () => {};
     assert.equal(await cycle["_start"](), "HUNT");
-    assert.deepEqual(game.names(), ["Escape", "Escape"]);
+    assert.deepEqual(game.names(), ["Escape", "Escape", "Escape", "Escape"]);
+});
+
+test("두루마리 목록이 열린 채 COMBAT을 읽으면 목록을 닫고 사냥한다", async () => {
+    const { game, cycle } = unknown_start();
+    cycle["slots"].talk = async () => {
+        game.dialog = "bookmark";
+        game.r.zone = "COMBAT";
+        game.r.zone_seen = true;
+        game.advance();
+    };
+    cycle["slots"].field_start = async () => {
+        assert.equal(game.dialog, "none");
+    };
+    assert.equal(await cycle["_start"](), "HUNT");
+    assert.equal(game.dialog, "none");
 });
 
 test("시작 복구 중 입력 차단은 귀환을 시도하지 않는다", async () => {
