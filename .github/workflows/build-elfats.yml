@@ -42,6 +42,14 @@ jobs:
             exit 1
           fi
           echo "$KEYSTORE_B64" | tr -d ' \n\r' | base64 -d > ~/ks/autotapper.jks
+      # 시험용 안드로이드 파일: 한 번 받은 것을 보관해 다시 쓰고, 없으면 끊겨도 여러 번 다시 받는다
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('tools/fetch_robolectric.sh') }}
+      - name: Fetch test files with retry
+        continue-on-error: true
+        run: bash tools/fetch_robolectric.sh
       - name: Build release APK
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
