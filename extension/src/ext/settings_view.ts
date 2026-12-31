@@ -1,3 +1,4 @@
+import { undead_range_view } from "./undead_range_view.ts";
 import { schedule_label } from "../core/scheduled_stop.ts";
 import {
     DEFAULT_TURN_SETTINGS,
@@ -926,10 +927,14 @@ export function install_settings_view(
 
     num(undead, "undead_gap_ms", "'선택받지 못한 자'에게", "초 간격", "초");
 
+    const range_view = undead_range_view();
+    undead.append(range_view);
+
     const undead_hint = hint("단축키 탭에서 턴 언데드 칸을 지정해 주세요.");
     undead.append(undead_hint);
 
     draws.push((s) => {
+        range_view.hidden = !s.undead_on;
         undead_hint.hidden = s.undead !== NONE;
     });
 

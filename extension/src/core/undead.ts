@@ -1,3 +1,4 @@
+import { ME_X, ME_Y, RANGE } from "./undead_range.ts";
 import {
     checkpoint, half_gray, label_candidates, luminance,
     refine_labels, TimeSlice
@@ -10,10 +11,6 @@ import type { UndeadSpot } from "./eyes.ts";
 export interface UndeadSource {
     read(image: Raster): Work<UndeadSpot[]>;
 }
-
-const ME_X = 720;
-const ME_Y = 390;
-const RANGE = 108 * 5;
 
 export function pick_undead(
     all: readonly UndeadSpot[],

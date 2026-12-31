@@ -2283,3 +2283,21 @@ body input.switch[type="checkbox"]:disabled {
     border-radius: 2px;
     background: var(--accent);
 }
+
+.undead-range {
+    margin: 10px 0;
+    color: var(--sub);
+    font-size: 12px;
+    line-height: 1.5;
+    text-align: center;
+    word-break: keep-all;
+}
+
+.undead-range svg {
+    display: block;
+    width: 100%;
+    max-width: 360px;
+    margin: 0 auto 6px;
+    border: 1px solid var(--line);
+    border-radius: 4%;
+}

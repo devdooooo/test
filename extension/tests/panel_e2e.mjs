@@ -616,6 +616,43 @@ async function run() {
     `), "false");
 
     await fold("턴 언데드", true);
+    const range_visible = () => panel.evaluate(`
+        [...document.querySelectorAll(".undead-range svg, .undead-range figcaption")]
+            .map(el => el.getClientRects().length > 0)
+    `);
+    assert.deepEqual(await range_visible(), [false, false]);
+    await click("#setting-undead_on");
+    await wait_setting("undead_on", true);
+    assert.deepEqual(await range_visible(), [true, true]);
+    await resize_panel(360);
+    await delay(350);
+    const clip = await panel.evaluate(`(async () => {
+        const card = document.querySelector('[data-card="undead"]');
+        card.scrollIntoView({ block: "center", behavior: "instant" });
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+        const { x, y, width, height } = card.getBoundingClientRect();
+        const label = card.querySelector("svg[role=img] text");
+        if (parseFloat(getComputedStyle(label).fontSize) * label.getScreenCTM().a < 11) {
+            throw new Error("사정거리 글자가 너무 작습니다.");
+        }
+        if (card.scrollWidth > card.clientWidth || x < 0 || x + width > innerWidth) {
+            throw new Error("턴 언데드 카드가 가로로 넘칩니다.");
+        }
+        return { x: x + scrollX, y: y + scrollY, width, height, scale: 1 };
+    })()`);
+    if (shots) {
+        await mkdir(resolve(shots), { recursive: true });
+        const result = await panel.send("Page.captureScreenshot", {
+            format: "png", clip
+        });
+        const png = Buffer.from(result.data, "base64");
+        assert.ok(Math.abs(png.readUInt32BE(16) - clip.width * 2) <= 2);
+        await writeFile(join(resolve(shots), "undead_range.png"), png);
+    }
+    await resize_panel(412);
+    await click("#setting-undead_on");
+    await wait_setting("undead_on", false);
+    assert.deepEqual(await range_visible(), [false, false]);
     await set_input("#setting-undead_gap_ms", "1.234");
     await wait_setting("undead_gap_ms", 1234);
 
