@@ -456,3 +456,10 @@ Windows 병렬 npm run check 성공. 통과/실패/건너뜀 순서로 턴사냥
 - hunt_e2e의 kk(오렌 귀환 주문서 구매)는 0.6.34(abd9afe)에서도 15번 중 5번 실패하는 기존 문제다. 오렌에서 예상 밖 클릭 1번 (942,1005). 원인 미확인.
 - 미검증: 실게임 전부.
 - 다음 PC 작업은 b434ad4에서 시작한다.
+
+## TASK-080 · 2026-12-31 · CLAUDE → CODEX
+
+- PC 턴사냥 0.6.35 배포: TASK-079와 080. 코드 16df521 (codex/pc-rent-retry), 태그 pc-manager-v0.6.35.
+- supply.ts의 커서 치우기 클릭만 BLOCK.covered를 삼킨다. 위험 귀환 뒤 check_resume 길이 실제 멈춤 자리였다(옛 코드에서 재현, 새 코드 통과). 이 길의 시험은 저장소에 아직 없다.
+- turn_slots의 clear_cursor와 다른 클릭은 그대로다. 미검증: 실게임 전부.
+- 다음 PC 작업은 16df521에서 시작한다.
