@@ -20,22 +20,22 @@ test("옛 설정과 잘못된 사정거리는 3배, 공유 코드에서는 기�
         assert.equal(checked.error, null);
         assert.equal(checked.settings.undead_range, 3);
         assert.equal(checked.settings.undead_gap_ms, 1250);
-        const result = from_shared(now, {}, value === undefined ? {} : { pc_undead_range: value });
+        const result = from_shared(now, value === undefined ? {} : { undeadRange: value });
         assert.equal(result.settings.undead_range, 2);
         assert.deepEqual(result.skipped, value === undefined ? [] : ["턴 언데드 사정거리"]);
     }
 });
 
-test("사냥 중 변경과 PC 버튼 공유 왕복", () => {
+test("사냥 중 변경과 폰과 같은 이름의 공유 값 왕복", () => {
     for (const undead_range of [1, 2, 3]) {
         const now = { ...DEFAULT_TURN_SETTINGS };
         const { settings, error } = check_live_patch(now, { undead_range }, true);
         assert.equal(error, null);
         assert.equal(settings.undead_range, undead_range);
         const shared = to_shared(settings);
-        assert.equal("pc_undead_range" in shared, false);
-        assert.equal(to_buttons(settings).pc_undead_range, undead_range);
-        assert.equal(from_shared(now, shared, to_buttons(settings)).settings.undead_range, undead_range);
+        assert.equal(shared.undeadRange, undead_range);
+        assert.equal("pc_undead_range" in to_buttons(settings), false);
+        assert.equal(from_shared(now, shared).settings.undead_range, undead_range);
     }
 });
 
