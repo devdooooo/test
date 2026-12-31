@@ -131,6 +131,12 @@ export class UndeadHunt {
         return result;
     }
 
+    /** 지금까지의 판정. 세는 중인 값은 건드리지 않는다. */
+    live(): { hit: number; miss: number } {
+        const { hit = 0, miss = 0 } = this.cooldown.total(0) ?? {};
+        return { hit, miss };
+    }
+
     delay(): number {
         if (!this.io.enabled() || this.io.due()) return 500;
         if (this.busy) return 120;

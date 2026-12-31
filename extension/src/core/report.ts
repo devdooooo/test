@@ -34,6 +34,17 @@ export interface Turn {
     count?: number;
 }
 
+/** 아직 끝나지 않은 판. 기록에 저장하지 않고 화면에만 보여 준다. */
+export interface LiveTurn {
+    phase: "ready" | "hunt" | "back" | "rest";
+    place: string | null;
+    hunt_ms: number;
+    rest_ms: number;
+    gain: number | null;
+    hit: number;
+    miss: number;
+}
+
 export interface ReportTotals {
     modern: boolean;
     hourly: HourData;

@@ -1,4 +1,5 @@
 import { AtsWarning } from "../core/ats_off.ts";
+import type { LiveTurn } from "../core/report.ts";
 import { TurnCycle } from "../core/cycle.ts";
 import type { CycleResult, Hands, HuntEvents } from "../core/cycle.ts";
 import { TYPE_KEYS } from "../core/keys.ts";
@@ -193,6 +194,10 @@ export class HuntRunner {
         if (!this.stopped && this.options.current()) {
             this.cycle.update(settings);
         }
+    }
+
+    live(): LiveTurn | null {
+        return this.stopped ? null : this.cycle.live();
     }
 
     receive(message: unknown): void {

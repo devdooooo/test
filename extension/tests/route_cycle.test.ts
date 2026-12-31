@@ -963,3 +963,52 @@ test("경험치를 읽지 못한 판은 턴만 세고 저장하지 않는다", a
     assert.equal(places.length, 1);
     assert.deepEqual(saved, []);
 });
+
+test("지금 판은 이미 읽은 값으로만 보이고 사냥 순서를 바꾸지 않는다", async () => {
+    async function play(watch: boolean) {
+        const { cycle, saved, s, eyes } = fixture({ turns: 2 });
+        const seen: NonNullable<ReturnType<typeof cycle.live>>[] = [];
+        let reads = 0;
+        let samples = 0;
+        cycle["_exp"] = async () => ({ level: 45, pct: reads++ % 2 ? 15.7 : 15 });
+        Object.assign(eyes, {
+            ats_sample: async () => {
+                samples++;
+                // 세 번째 값은 한 번만 잘못 읽힌 값이다.
+                const pct = samples === 3 ? 60 : samples < 3 ? 15 : 15.5;
+                return { cooldown: samples % 2 === 0, exp: { level: 45, pct }, light: [] };
+            }
+        });
+        assert.equal(cycle.live(), null);
+        const pause = cycle["_pause"].bind(cycle);
+        cycle["_pause"] = async (ms: number) => {
+            const look = await pause(ms);
+            if (watch) seen.push(cycle.live()!);
+            return look;
+        };
+        const result = await cycle.run();
+        assert.ok(result.ok, result.message);
+        cycle.stop();
+        assert.equal(cycle.live(), null);
+        return { seen, saved, samples, keys: s.keys, time: s.time };
+    }
+
+    const { seen, ...watched } = await play(true);
+    const { seen: none, ...plain } = await play(false);
+    const strip = (value: typeof plain) => ({ ...value, saved: value.saved.map(({ end, ...row }) => row) });
+    assert.equal(none.length, 0);
+    assert.deepEqual(strip(watched), strip(plain));
+
+    const phases = seen.map((row) => row.phase).filter((phase, i, all) => phase !== all[i - 1]);
+    assert.deepEqual(phases.slice(0, 4), ["ready", "hunt", "back", "rest"]);
+    const hunts = seen.filter((row) => row.phase === "hunt");
+    assert.ok(hunts.every((row) => row.gain === null || row.gain < 1), "잘못 읽은 값이 보임");
+    assert.ok(hunts.some((row) => row.gain !== null && Math.abs(row.gain - 0.5) < 0.001));
+    assert.ok(hunts.at(-1)!.hunt_ms > hunts[0]!.hunt_ms);
+    assert.ok(hunts.some((row) => row.hit + row.miss > 0));
+    const back = seen.find((row) => row.phase === "back")!;
+    const rests = seen.filter((row) => row.phase === "rest");
+    assert.ok(rests.every((row) => Math.abs(row.gain! - 0.7) < 0.001 && row.place));
+    assert.deepEqual([rests[0]!.hit, rests[0]!.miss], [back.hit, back.miss]);
+    assert.equal(rests[0]!.hunt_ms, watched.saved[0]!.hunt_ms);
+});

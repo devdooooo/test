@@ -2198,6 +2198,10 @@ body input.switch[type="checkbox"]:disabled {
     #report-dialog .report-text {
         order: -1;
     }
+
+    #report-dialog .report-live {
+        order: -2;
+    }
 }
 
 .report-places h3 {
@@ -2243,6 +2247,25 @@ body input.switch[type="checkbox"]:disabled {
     padding: 2px 7px;
     border-radius: 10px;
     font-size: 12px;
+}
+
+.report-live {
+    grid-column: 1 / -1;
+    margin: 0;
+    border: 2px solid var(--accent);
+}
+
+.report-live[hidden] {
+    display: none;
+}
+
+.live-phase {
+    margin-left: 8px;
+    padding: 2px 7px;
+    border-radius: 10px;
+    font-size: 12px;
+    color: white;
+    background: var(--accent);
 }
 
 .report-metrics {

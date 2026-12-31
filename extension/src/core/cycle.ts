@@ -30,7 +30,7 @@ import {
     EntryTries, ENTRY_AGAIN_MS, ENTRY_LIMIT, ENTRY_REST_MS
 } from "./hunt_loop.ts";
 import { exp_gain, exp_lost, exp_vote } from "./report.ts";
-import type { Exp, Turn, UndeadTotal } from "./report.ts";
+import type { Exp, LiveTurn, Turn, UndeadTotal } from "./report.ts";
 
 // 폰의 비우스 자리(1753, 468)와 같다. PC 화면 캡처에서도 이름표 바로 아래다.
 const BIUS_POINT: Point = { x: 1303, y: 468 };
@@ -189,6 +189,11 @@ export class TurnCycle {
     private turn_started = 0;
     private pending_turn: { report: Turn | null; rest_ms: number; since: number | null } | null = null;
     private before_departure = true;
+    // 화면 표시용. 사냥 판단에는 쓰지 않는다.
+    private live_exp: Exp | null = null;
+    private live_seen: Exp | null = null;
+    private live_rate = { hit: 0, miss: 0 };
+    private live_done: LiveTurn | null = null;
     private hunt_started = 0;
     // undefined는 시작 전, null은 여러 사냥터를 거친 판이다.
     private hunt_place: string | null | undefined;
@@ -304,7 +309,11 @@ export class TurnCycle {
             },
             pause: (ms) => this._pause(ms),
             useCooldown: true,
-            passive: () => this.eyes.ats_sample?.(100) ?? Promise.resolve(null),
+            passive: async () => {
+                const sample = await this.eyes.ats_sample?.(100) ?? null;
+                this._note_live_exp(sample?.exp ?? null);
+                return sample;
+            },
             sample: (point) => this.eyes.undead_sample?.(point, 150) ?? Promise.resolve(null),
             prepare: () => this._prepare_slot("undead"),
             press: async () => {
@@ -418,6 +427,49 @@ export class TurnCycle {
         this.stopped = true;
         this._close_turn();
         this.slots.reset();
+    }
+
+    // 한 번 잘못 읽은 값이 보이지 않게, 연달아 같은 값일 때만 쓴다.
+    private _note_live_exp(value: Exp | null): void {
+        if (value && this.live_seen && value.pct === this.live_seen.pct
+            && value.level === this.live_seen.level) {
+            this.live_exp = value;
+        }
+        this.live_seen = value;
+    }
+
+    /** 진행 중인 판. 이미 읽은 값만 돌려주고 화면을 새로 읽지 않는다. */
+    live(): LiveTurn | null {
+        if (!this.started || this.stopped) return null;
+
+        const now = this._now();
+        const pending = this.pending_turn;
+
+        if (pending && this.live_done) {
+            return {
+                ...this.live_done,
+                rest_ms: Math.max(0, Math.floor(pending.rest_ms
+                    + (pending.since === null ? 0 : now - pending.since)))
+            };
+        }
+
+        const place = PORTAL_PLACES[this.settings.place] ?? null;
+
+        if (this.hunt_started === 0) {
+            return { phase: "ready", place, hunt_ms: 0, rest_ms: 0, gain: null, hit: 0, miss: 0 };
+        }
+
+        const ended = this.hunt_ended >= this.hunt_started;
+
+        return {
+            phase: ended ? "back" : "hunt",
+            place,
+            hunt_ms: Math.max(0, Math.floor((ended ? this.hunt_ended : now) - this.hunt_started)),
+            rest_ms: 0,
+            gain: this.exp_start && this.live_exp
+                ? exp_gain(this.exp_start, this.live_exp) : null,
+            ...(ended ? this.live_rate : this.undead.live())
+        };
     }
 
     private _now(): number {
@@ -1486,6 +1538,8 @@ export class TurnCycle {
 
     private _start_hunt(): string | null {
         this.hunt_started = this._now();
+        this.live_exp = null;
+        this.live_seen = null;
         const place = PORTAL_PLACES[this.settings.place] ?? null;
         this.hunt_place = this.hunt_place === undefined || this.hunt_place === place
             ? place : null;
@@ -1513,6 +1567,8 @@ export class TurnCycle {
             }
             : null;
 
+        const live = this.live();
+        this.live_done = live && { ...live, phase: "rest", gain };
         this.turns++;
         this.turn_allowed = false;
         this.pending_turn = { report, rest_ms: 0, since: null };
@@ -3651,6 +3707,7 @@ export class TurnCycle {
                                     await this._hunt();
                                 } finally {
                                     this.hunt_ended = this._now();
+                                    this.live_rate = this.undead.live();
                                     const total = this.undead.finish(Date.now());
                                     if (total) this.events?.undead_done?.(place ? { ...total, place } : total);
                                 }

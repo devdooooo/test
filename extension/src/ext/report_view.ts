@@ -7,6 +7,7 @@ import {
     hourly_text,
     report_duration,
     report_places,
+    type LiveTurn,
     type ReportRange,
     report_summary
 } from "../core/report.ts";
@@ -22,13 +23,50 @@ import {
     send
 } from "./ui.ts";
 
-async function open_report(): Promise<void> {
-    const stored = await chrome.storage.local.get([REPORT_STORAGE, UNDEAD_STORAGE]);
-    let list = read_report(stored[REPORT_STORAGE]);
+const PHASES = {
+    ready: "출발 준비 중",
+    hunt: "사냥 중",
+    back: "귀환 중",
+    rest: "회복 중"
+} as const;
 
-    let undead = read_undead(stored[UNDEAD_STORAGE]);
+function live_card(live: LiveTurn): HTMLElement[] {
+    const name = el("strong", "", "지금 판");
+    name.append(el("span", "live-phase", PHASES[live.phase]));
+    const place = el("small", "", live.place ?? "사냥터 확인 중");
+
+    if (live.phase === "ready") return [name, place];
+
+    const metrics = el("div", "report-metrics");
+    const gain = el("div");
+    const rate = el("div");
+    const judged = live.hit + live.miss;
+    gain.append(el("small", "", "경험치"),
+        el("b", "", live.gain === null ? "—" : pct(live.gain)));
+    rate.append(el("small", "", "턴성공률"),
+        el("b", "", judged ? Math.round(100 * live.hit / judged) + "%" : "판정 없음"),
+        el("small", "", "성공 " + live.hit + " · 실패 " + live.miss));
+    metrics.append(gain, rate);
+
+    return [name, place, metrics, el("div", "report-rate", "사냥 " + report_duration(live.hunt_ms)
+        + (live.phase === "rest" ? " + 회복 " + report_duration(live.rest_ms) : ""))];
+}
+
+async function open_report(): Promise<void> {
+    let list: ReturnType<typeof read_report> = [];
+    let undead: ReturnType<typeof read_undead> = [];
+
+    async function load(): Promise<void> {
+        const stored = await chrome.storage.local.get([REPORT_STORAGE, UNDEAD_STORAGE]);
+        list = read_report(stored[REPORT_STORAGE]);
+        undead = read_undead(stored[UNDEAD_STORAGE]);
+    }
+
+    await load();
     const popup = modal("📊 사냥 기록");
-    const text = el("pre", "report-text", report_summary(list, Date.now(), undead));
+    const text = el("pre", "report-text");
+    const current = el("section", "report-place report-live");
+    current.hidden = true;
 
     let armed = false;
 
@@ -36,8 +74,8 @@ async function open_report(): Promise<void> {
     const places = el("section", "report-places");
     const filters = el("div", "report-filters");
     const rows = el("div");
-    const now = Date.now();
     let range: ReportRange = "week";
+    let drawn = 0;
     for (const [key, label] of [["today", "오늘"], ["week", "7일"], ["all", "전체"]] as const) {
         const control = button(label, () => {
             range = key;
@@ -51,6 +89,11 @@ async function open_report(): Promise<void> {
         for (const control of filters.querySelectorAll("button")) {
             control.setAttribute("aria-pressed", String(control.value === range));
         }
+        const now = Date.now();
+        drawn = Math.floor(now / 60_000);
+        const summary = report_summary(list, now, undead);
+        // 같은 글이면 그대로 두어 드래그한 선택이 풀리지 않게 한다.
+        if (text.textContent !== summary) text.textContent = summary;
         rows.replaceChildren();
         const groups = report_places(list, range, now, undead);
         const modern = groups.some(row => row.place && row.modern);
@@ -96,8 +139,41 @@ async function open_report(): Promise<void> {
     places.append(el("h3", "", "사냥터별 효율"), filters, rows,
         hint("레벨이 다르면 %만으로 비교하기 어려워요"),
         hint("시간당은 사냥 + 회복 시간 기준이에요. 회복 시간이 평균에서 크게 벗어난 판은 평균으로 계산해요."));
-    popup.body.append(places, text);
+    popup.body.append(current, places, text);
     render();
+
+    // 판이 저장되면 고른 기간, 스크롤, 지우기 확인 상태를 둔 채 숫자만 다시 그린다.
+    const changed = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+        if (area === "local" && (REPORT_STORAGE in changes || UNDEAD_STORAGE in changes)) {
+            void load().then(render).catch(() => undefined);
+        }
+    };
+    let asking = false;
+
+    async function tick(): Promise<void> {
+        // 날짜와 최근 60분 기준이 넘어가도 맞게 1분마다 다시 계산한다.
+        if (Math.floor(Date.now() / 60_000) !== drawn) render();
+        if (asking) return;
+        asking = true;
+
+        try {
+            const { live } = await send({ action: "report_live" });
+            current.hidden = !live;
+            current.replaceChildren(...(live ? live_card(live) : []));
+        } catch {
+            current.hidden = true;
+        } finally {
+            asking = false;
+        }
+    }
+
+    chrome.storage.onChanged.addListener(changed);
+    const timer = setInterval(() => void tick(), 1000);
+    popup.dialog.addEventListener("close", () => {
+        clearInterval(timer);
+        chrome.storage.onChanged.removeListener(changed);
+    }, { once: true });
+    void tick();
 
     const clear = button("기록 지우기", async () => {
         if (!armed) {
@@ -111,7 +187,6 @@ async function open_report(): Promise<void> {
         list = [];
         undead = [];
         render();
-        text.textContent = report_summary([]);
         armed = false;
         clear.textContent = "기록 지우기";
         notice("기록을 지웠어요");

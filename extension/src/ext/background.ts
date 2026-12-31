@@ -2131,7 +2131,7 @@ async function read_slot_book(token: number): Promise<SlotBook> {
     }
 }
 
-type ExtraReply = Pick<PanelReply, "profile" | "message" | "image">;
+type ExtraReply = Pick<PanelReply, "profile" | "message" | "image" | "live">;
 
 async function handle_service(
     action: PanelAction
@@ -2276,6 +2276,9 @@ async function handle_service(
 
             return { message: result.msg };
         }
+
+        case "report_live":
+            return { live: hunt?.live() ?? null };
 
         case "report_clear":
             await save_report(null);

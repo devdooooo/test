@@ -1237,14 +1237,25 @@ async function run() {
 
     await run_case("rest_stop", async () => {
         const before = fake_server.calls.length;
+        const live = () => panel.evaluate(`chrome.runtime.sendMessage({
+            to: "background", action: "report_live" }).then(reply => reply.live)`);
+        assert.equal(await live(), null);
         await combat();
         await wait_game(value => value.tele_count >= 1, "전투존 순간이동");
+        await wait_for(async () => (await live())?.phase === "hunt", "지금 판 사냥 중");
+        const first = await live();
+        await delay(300);
+        assert.ok((await live()).hunt_ms > first.hunt_ms);
         await trigger("mp_slow");
         await wait_state(value => value.hunt_turns === 1 && value.hunting, "회복 시작", 12000);
         await delay(300);
         assert.equal((await game()).mp, 20);
+        const resting = await live();
+        assert.equal(resting.phase, "rest");
+        assert.ok(resting.rest_ms > 0);
         await panel.evaluate('document.getElementById("stop").click()');
         await stopped();
+        assert.equal(await live(), null);
         const rows = await worker.evaluate(`chrome.storage.local.get(null).then(all =>
             Object.keys(all).filter(key => key.startsWith("round_log:")).sort()
                 .flatMap(key => all[key]).slice(-3).map(line => JSON.parse(line)))`);

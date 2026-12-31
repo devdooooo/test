@@ -11,6 +11,7 @@ import type { VideoSide } from "../core/video_selection.ts";
 import type { StreamStatus } from "../core/stream_watch.ts";
 import type { TestResult } from "../core/tabtest.ts";
 import type { ReadingReport } from "../core/reader.ts";
+import type { LiveTurn } from "../core/report.ts";
 import type {
     ImageName, Look, UserTemplateName, UserTemplates
 } from "../core/eyes.ts";
@@ -260,6 +261,7 @@ export type PanelAction =
     | { action: "profile_undo" }
     | { action: "report_problem"; note: string }
     | { action: "report_clear" }
+    | { action: "report_live" }
     | { action: "crop_image"; name: string; ratio: Point }
     | { action: "images" }
     | { action: "start"; emulate: boolean }
@@ -308,6 +310,8 @@ export interface PanelReply {
     slot_book?: SlotBook;
     profile?: ProfileResponses[ProfileOperation];
     message?: string;
+    /** report_live의 답. 사냥 중이 아니면 null */
+    live?: LiveTurn | null;
     image?: StoredImage;
     license_required?: boolean;
 }

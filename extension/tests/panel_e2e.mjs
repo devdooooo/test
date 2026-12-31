@@ -895,7 +895,7 @@ async function run() {
             const section = dialog.querySelector(".report-places").getBoundingClientRect();
             const color = state => getComputedStyle(dialog.querySelector("[aria-pressed=" + state + "]")).backgroundColor;
             if (color(true) === color(false)) throw new Error("선택한 기간의 색이 같아요");
-            const old = dialog.querySelector(".report-place").parentElement.lastElementChild;
+            const old = dialog.querySelector(".report-places .report-place").parentElement.lastElementChild;
             if (innerWidth >= 440 && old.getBoundingClientRect().bottom > body.getBoundingClientRect().bottom) {
                 throw new Error("이전 기록이 화면 밖에 있어요");
             }
@@ -915,7 +915,56 @@ async function run() {
     await click(".report-filters [value=all]");
     assert.match(await places(), /이전 기록 .* · 2회/);
     assert.match(await places(), /중단 사냥터.*시간당 —/);
+    // 창을 연 채로 판이 저장되어도 고른 기간, 스크롤, 지우기 확인이 그대로다.
+    assert.equal(await panel.evaluate('document.querySelector(".report-live").hidden'), true);
     await click("#report-clear");
+    const kept = () => panel.evaluate(`(() => {
+        const body = document.querySelector("#report-dialog .popup-body");
+        return [document.querySelector(".report-filters [aria-pressed=true]").value,
+            document.querySelector("#report-clear").textContent, body.scrollTop];
+    })()`);
+    await panel.evaluate('document.querySelector("#report-dialog .popup-body").scrollTop = 120');
+    const before_save = await kept();
+    assert.deepEqual(before_save, ["all", "한 번 더 누르면 지움", 120]);
+    await panel.evaluate(`chrome.storage.local.get("turn_report").then(({ turn_report }) =>
+        chrome.storage.local.set({ turn_report: [...turn_report, {
+            end: Date.now(), turn_ms: 60000, hunt_ms: 45000, rest_ms: 10000,
+            gain: 0.2, place: "그림자 신전:심연"
+        }] }))`);
+    await wait_for(async () => /그림자 신전:심연최고경험치\+0\.2000%/.test(await places()), "저장된 판 자동 갱신");
+    assert.ok(await panel.evaluate('document.querySelector(".report-text").textContent.includes("+0.3234% · 2회")'));
+    assert.deepEqual(await kept(), before_save);
+
+    // 진행 중인 판은 가짜 답으로 화면만 확인한다.
+    await panel.evaluate(`(() => {
+        const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+        window.live_turn = { phase: "hunt", place: "버림받은 자들의 땅:심연",
+            hunt_ms: 83000, rest_ms: 0, gain: 0.0512, hit: 7, miss: 2 };
+        chrome.runtime.sendMessage = (message) => message.action === "report_live"
+            ? Promise.resolve({ ok: true, live: window.live_turn }) : send(message);
+    })()`);
+    const live_text = () => panel.evaluate('(card => card.hidden ? "" : card.textContent)(document.querySelector(".report-live"))');
+    await wait_for(async () => await live_text()
+        === "지금 판사냥 중버림받은 자들의 땅:심연경험치+0.0512%턴성공률78%성공 7 · 실패 2사냥 1분 23초", "지금 판 칸");
+    for (const width of [1000, 440, 360]) {
+        await resize_panel(width);
+        await panel.evaluate('document.querySelector("#report-dialog .popup-body").scrollTop = 0');
+        assert.deepEqual(await panel.evaluate(`(() => {
+            const body = document.querySelector("#report-dialog .popup-body");
+            const top = (name) => body.querySelector(name).getBoundingClientRect();
+            return [body.scrollWidth - body.clientWidth,
+                top(".report-live").bottom <= top(".report-places").top,
+                top(".report-live").bottom <= top(".report-text").top];
+        })()`), [0, true, true]);
+        if (width === 1000) await shot("report_live_wide", width);
+        if (width === 440) await shot("report_live_narrow", width);
+    }
+    await resize_panel(412);
+    await panel.evaluate('Object.assign(window.live_turn, { phase: "rest", rest_ms: 41000 })');
+    await wait_for(async () => (await live_text()).endsWith("사냥 1분 23초 + 회복 41초"), "회복 중 표시");
+    await panel.evaluate('window.live_turn = null');
+    await wait_for(async () => await live_text() === "", "사냥이 끝나면 지금 판 숨김");
+
     await click("#report-clear");
 
     await wait_for(() => panel.evaluate(`
