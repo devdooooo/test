@@ -819,6 +819,12 @@ async function run() {
                 tries: 2, hit: 0, miss: 0, up: 0, same: 0 }
         ],
         turn_report: [{
+            end: Date.now() - 86400000, turn_ms: 120000, hunt_ms: 90000,
+            gain: 0.05, rest_ms: 20000, place: "그림자 신전 2층"
+        }, {
+            end: Date.now() - 86400000, turn_ms: 120000, hunt_ms: 90000,
+            gain: 0.05, rest_ms: 1000, rest_cut: true, place: "그림자 신전 2층"
+        }, {
             end: Date.now(),
             turn_ms: 60000, rest_ms: 10000,
             hunt_ms: 45000,
@@ -832,6 +838,9 @@ async function run() {
         }, {
             end: Date.now() - 86400000 * 10, turn_ms: 60000, hunt_ms: 45000,
             gain: 0.2
+        }, {
+            end: Date.now() - 86400000 * 10, turn_ms: 60000, hunt_ms: 45000,
+            gain: 0.2, place: "중단 사냥터", rest_ms: 3000, rest_cut: true
         }]
     })`);
 
@@ -846,13 +855,16 @@ async function run() {
     `));
 
     const places = () => panel.evaluate(`document.querySelector(".report-places").textContent`);
-    assert.match(await places(), /그림자 신전 1층최고경험치\+0\.1234%턴성공률75%성공 3 · 실패 1시간당 \+7\.4040%/);
-    assert.ok((await places()).includes("시간당 +7.4040% (회복 포함)"));
-    assert.ok((await places()).includes("1회 평균 +0.1234% · 1회사냥 45초 + 회복 10초 + 이동 등 5초"));
-    assert.ok((await places()).includes("사냥 1분 30초 + 회복·이동 30초"));
+    assert.match(await places(), /그림자 신전 1층최고경험치\+0\.1234%턴성공률75%성공 3 · 실패 1시간당 \+8\.0771%/);
+    assert.ok((await places()).includes("시간당 +8.0771%"));
+    assert.ok((await places()).includes("1회 평균 +0.1234% · 1회사냥 45초 + 회복 10초"));
+    assert.ok((await places()).includes("사냥 1분 30초 + 회복 20초회복 시간 1판 보정"));
     assert.match(await places(), /버림받은 자들의 땅:심연경험치\+0\.1000%턴성공률75%성공 30 · 실패 10/);
-    assert.match(await places(), /그림자 신전 2층경험치—턴성공률판정 없음.*이전 기록 .* · 1회/);
+    assert.match(await places(), /그림자 신전 2층경험치\+0\.1000%턴성공률판정 없음.*시간당 \+3\.0000% \(이전 방식\).*이전 기록 .* · 1회/);
     assert.equal(await panel.evaluate('document.querySelector(".report-filters [aria-pressed=true]").value'), "week");
+    assert.ok((await places()).includes("시간당은 사냥 + 회복 시간 기준이에요."));
+    assert.equal(await panel.evaluate('document.querySelectorAll(".report-bar").length'), 2);
+    assert.ok(await panel.evaluate('document.querySelector(".report-text").textContent.includes("■ 시간당 (사냥 + 회복)")'));
     if (shots) await mkdir(resolve(shots), { recursive: true });
     for (const width of [1000, 440, 360]) {
         await resize_panel(width);
@@ -882,6 +894,7 @@ async function run() {
     assert.match(await places(), /그림자 신전 1층경험치.*그림자 신전 2층경험치—턴성공률/);
     await click(".report-filters [value=all]");
     assert.match(await places(), /이전 기록 .* · 2회/);
+    assert.match(await places(), /중단 사냥터.*시간당 —/);
     await click("#report-clear");
     await click("#report-clear");
 

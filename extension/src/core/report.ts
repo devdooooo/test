@@ -8,7 +8,18 @@ export interface Exp {
     pct: number;
 }
 
+interface HourData {
+    count: number;
+    gain: number;
+    hunt: number;
+    rest: number;
+    corrected: number;
+}
+
 export interface Turn {
+    rest_cut?: true;
+    /** 하루 합계의 시간당 계산용 값. 실제 회복 시간은 rest_ms에 보존한다. */
+    hourly?: HourData;
     place?: string;
     /** 하루 합계에서 첫 판의 종료 시각 */
     first_end?: number;
@@ -24,6 +35,8 @@ export interface Turn {
 }
 
 export interface ReportTotals {
+    modern: boolean;
+    hourly: HourData;
     count: number;
     gain: number;
     turn_ms: number;
@@ -128,7 +141,12 @@ function read_turn(raw: unknown): Turn | null {
             && raw.first_end <= raw.end && day_start(raw.first_end) === day_start(raw.end)
             ? { first_end: raw.first_end } : {}),
         turn_ms,
-        ...(valid_ms(raw.rest_ms) && raw.rest_ms <= turn_ms ? { rest_ms: raw.rest_ms } : {}),
+        ...(valid_ms(raw.rest_ms) && raw.rest_ms <= turn_ms ? {
+            rest_ms: raw.rest_ms,
+            ...(raw.rest_cut === true ? { rest_cut: true as const } : {}),
+            ...(valid_ms(raw.count) && raw.count > 0 && valid_hour(raw.hourly, raw.count)
+                ? { hourly: raw.hourly } : {})
+        } : {}),
         hunt_ms,
         gain: raw.gain,
         from,
@@ -175,6 +193,51 @@ function compact<T extends { end: number }>(
     return [...days.values(), ...recent].sort((a, b) => a.end - b.end);
 }
 
+function valid_hour(value: unknown, count: number): value is HourData {
+    if (!value || typeof value !== "object") return false;
+    const h = value as HourData;
+    return valid_ms(h.count) && h.count <= count && valid_ms(h.corrected)
+        && h.corrected <= h.count && valid_ms(h.hunt) && Number.isFinite(h.rest)
+        && h.rest >= 0 && Number.isFinite(h.gain);
+}
+
+function empty_hour(): HourData {
+    return { count: 0, gain: 0, hunt: 0, rest: 0, corrected: 0 };
+}
+
+function add_hour(a: HourData, b: HourData): HourData {
+    return { count: a.count + b.count, gain: a.gain + b.gain, hunt: a.hunt + b.hunt,
+        rest: a.rest + b.rest, corrected: a.corrected + b.corrected };
+}
+
+// 기간을 자르기 전에 사냥터별 상세 기록으로 한 번만 기준을 만든다.
+function recovery_model(list: readonly Turn[]) {
+    const samples = new Map<string | undefined, number[]>();
+    for (const row of list) {
+        if (row.count || row.rest_cut || row.rest_ms === undefined) continue;
+        const values = samples.get(row.place) ?? [];
+        values.push(row.rest_ms);
+        samples.set(row.place, values);
+    }
+    const rules = new Map<string | undefined, { normal: number; unusual: (ms: number) => boolean }>();
+    const mean = (values: number[]) => values.reduce((sum, v) => sum + v, 0) / values.length;
+    for (const [place, values] of samples) {
+        const m = mean(values);
+        const sd = Math.sqrt(mean(values.map(v => (v - m) ** 2)));
+        const unusual = (ms: number) => values.length >= 10 && sd > 0 && Math.abs(ms - m) > 2 * sd;
+        rules.set(place, { normal: mean(values.filter(v => !unusual(v))), unusual });
+    }
+    return (row: Turn): HourData => {
+        if (row.hourly) return row.hourly;
+        if (row.rest_ms === undefined) return empty_hour();
+        const rule = rules.get(row.place);
+        const adjust = !row.count && (row.rest_cut || rule?.unusual(row.rest_ms));
+        if (adjust && !rule) return empty_hour();
+        return { count: row.count ?? 1, gain: row.gain, hunt: row.hunt_ms,
+            rest: adjust && rule ? rule.normal : row.rest_ms, corrected: adjust ? 1 : 0 };
+    };
+}
+
 export function read_report(raw: unknown): Turn[] {
     if (!Array.isArray(raw)) {
         return [];
@@ -190,14 +253,16 @@ export function read_report(raw: unknown): Turn[] {
         }
     }
 
+    if (list.length <= REPORT_MAX) return list.sort((a, b) => a.end - b.end);
+    const hour = recovery_model(list);
     return compact(
         list.sort((a, b) => a.end - b.end),
         (row) => row.count !== undefined,
-        (row) => day_start(row.end) + ":" + (row.place ?? ""),
-        ({ rest_ms, ...a }, b) => ({
+        (row) => day_start(row.end) + ":" + (row.rest_ms !== undefined) + ":" + (row.place ?? ""),
+        (a, b) => ({
             ...a,
-            ...(rest_ms !== undefined && b.rest_ms !== undefined
-                ? { rest_ms: rest_ms + b.rest_ms } : {}),
+            ...(a.rest_ms !== undefined && b.rest_ms !== undefined
+                ? { rest_ms: a.rest_ms + b.rest_ms, hourly: add_hour(hour(a), hour(b)) } : {}),
             first_end: Math.min(first_time(a), first_time(b)),
             end: b.end,
             turn_ms: a.turn_ms + b.turn_ms,
@@ -207,7 +272,11 @@ export function read_report(raw: unknown): Turn[] {
             to: b.to ?? null,
             count: (a.count ?? 1) + (b.count ?? 1)
         }),
-        (row) => ({ ...row, first_end: row.end, count: 1 })
+        (row) => {
+            const { rest_cut, ...data } = row;
+            return { ...data, first_end: row.end, count: 1,
+                ...(row.rest_ms !== undefined ? { hourly: hour(row) } : {}) };
+        }
     );
 }
 
@@ -388,6 +457,7 @@ export function report_places(
     undead: readonly UndeadTotal[] = []
 ) {
     const start = range === "all" ? 0 : day_start(now, range === "week" ? -6 : 0);
+    const hour = recovery_model(list);
     const groups = new Map<string | null, Turn[]>();
     for (const turn of list) {
         if (turn.end < start) continue;
@@ -405,13 +475,16 @@ export function report_places(
         rates.set(row.place, records);
     }
     return Array.from(groups, ([place, rows]) => ({
-        place, ...report_totals(rows), rate: rate_totals(place ? rates.get(place) ?? [] : [])
+        place, ...report_totals(rows, hour), rate: rate_totals(place ? rates.get(place) ?? [] : [])
     }))
         .sort((a, b) => Number(!a.place) - Number(!b.place)
-            || Number(!a.count) - Number(!b.count) || b.per_hour - a.per_hour);
+            || Number(!a.count) - Number(!b.count) || Number(b.modern) - Number(a.modern)
+            || Number(!a.hourly.count) - Number(!b.hourly.count) || b.per_hour - a.per_hour);
 }
 
-export function report_totals(list: readonly Turn[]): ReportTotals {
+export function report_totals(list: readonly Turn[], hour = recovery_model(list)): ReportTotals {
+    let hourly = empty_hour();
+    let modern = false;
     let first = list[0];
     let last = list[0];
     let gain = 0;
@@ -424,6 +497,10 @@ export function report_totals(list: readonly Turn[]): ReportTotals {
         if (!first || first_time(turn) < first_time(first)) first = turn;
         if (!last || turn.end >= last.end) last = turn;
         count += turn.count ?? 1;
+        if (turn.rest_ms !== undefined) {
+            modern = true;
+            hourly = add_hour(hourly, hour(turn));
+        }
         gain += turn.gain;
         turn_ms += turn.turn_ms;
         rest_ms = rest_ms !== undefined && turn.rest_ms !== undefined
@@ -431,7 +508,9 @@ export function report_totals(list: readonly Turn[]): ReportTotals {
         hunt_ms += turn.hunt_ms;
     }
 
+    const duration = modern ? hourly.hunt + hourly.rest : turn_ms;
     return {
+        modern, hourly,
         count,
         gain,
         turn_ms,
@@ -440,11 +519,16 @@ export function report_totals(list: readonly Turn[]): ReportTotals {
         average_gain: count > 0 ? gain / count : 0,
         average_turn_ms: count > 0 ? Math.floor(turn_ms / count) : 0,
         average_hunt_ms: count > 0 ? Math.floor(hunt_ms / count) : 0,
-        per_hour: turn_ms > 0 ? gain * 3_600_000 / turn_ms : 0,
+        per_hour: duration > 0 ? (modern ? hourly.gain : gain) * 3_600_000 / duration : 0,
         hunt_per_hour: hunt_ms > 0 ? gain * 3_600_000 / hunt_ms : 0,
         from: first?.from ?? null,
         to: last?.to ?? null
     };
+}
+
+export function hourly_text(total: ReportTotals): string {
+    if (!total.count || (total.modern && !total.hourly.count)) return "—";
+    return pct(total.per_hour) + (total.modern ? "" : " (이전 방식)");
 }
 
 export function per_hour(list: readonly Turn[]): number {
@@ -459,12 +543,13 @@ export function report_groups(
     const today_start = day_start(now);
     const week_start = day_start(now, -6);
 
+    const model = recovery_model(turns);
     const today = report_totals(
-        turns.filter((turn) => turn.end >= today_start)
+        turns.filter((turn) => turn.end >= today_start), model
     );
 
     const week = report_totals(
-        turns.filter((turn) => turn.end >= week_start)
+        turns.filter((turn) => turn.end >= week_start), model
     );
 
     const days: ReportDay[] = [];
@@ -478,7 +563,7 @@ export function report_groups(
         );
 
         if (rows.length > 0) {
-            days.push({ start, ...report_totals(rows) });
+            days.push({ start, ...report_totals(rows, model) });
         }
     }
 
@@ -598,7 +683,7 @@ export function report_summary(
     }
 
     const recent_span = exp_span(last.from, last.to);
-    const recovery = Math.max(0, last.turn_ms - last.hunt_ms);
+    const recovery = last.rest_ms ?? Math.max(0, last.turn_ms - last.hunt_ms);
 
     lines.push("■ 1회당");
     lines.push(`  평균 ${pct(base.average_gain)}  (${base_name} ${base.count}회)`);
@@ -614,13 +699,13 @@ export function report_summary(
         ""
     );
 
-    lines.push("■ 시간당 (회복 시간 포함)");
+    lines.push("■ 시간당 (사냥 + 회복)");
 
     if (today.count > 0) {
-        lines.push(`  오늘 ${pct(today.per_hour)}`);
+        lines.push(`  오늘 ${hourly_text(today)}`);
     }
 
-    lines.push(`  7일 ${pct(week.per_hour)}`);
+    lines.push(`  7일 ${hourly_text(week)}`);
 
     if (week.hunt_ms > 0) {
         lines.push(`  (사냥 시간만 ${pct(week.hunt_per_hour)})`);

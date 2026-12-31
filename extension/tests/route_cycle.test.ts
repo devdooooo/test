@@ -903,9 +903,11 @@ for (const mode of ["연속", "정지", "오류", "예약", "사망", "재준비
         if (mode === "연속" || mode === "재준비") {
             assert.ok(result.ok, result.message);
             assert.deepEqual(saved.map(t => t.rest_ms), rests);
+            assert.ok(saved.every(t => !t.rest_cut));
             assert.equal(saved.reduce((sum, t) => sum + t.turn_ms, 0),
                 boundaries.at(-1)! - boundaries[0]!);
         } else {
+            assert.equal(saved[0]?.rest_cut, true);
             assert.ok(saved[0]!.rest_ms! >= 1000 && saved[0]!.rest_ms! <= 1010);
         }
     });

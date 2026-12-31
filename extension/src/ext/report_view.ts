@@ -4,6 +4,7 @@ import {
     read_undead,
     read_report,
     pct,
+    hourly_text,
     report_duration,
     report_places,
     type ReportRange,
@@ -52,7 +53,10 @@ async function open_report(): Promise<void> {
         }
         rows.replaceChildren();
         const groups = report_places(list, range, now, undead);
-        const best = groups[0]?.per_hour ?? 0;
+        const modern = groups.some(row => row.place && row.modern);
+        const ranked = groups.filter(row => row.place && row.count && row.modern === modern
+            && (!modern || row.hourly.count));
+        const best = ranked[0]?.per_hour ?? 0;
         if (!groups[0]?.place) rows.append(hint("다음 사냥부터 사냥터별로 기록돼요"));
         for (const row of groups) {
             if (!row.place) {
@@ -61,7 +65,7 @@ async function open_report(): Promise<void> {
             }
             const item = el("div", "report-place");
             const name = el("strong", "", row.place);
-            if (row.count && row === groups[0] && groups[1]?.place && groups[1].count > 0) name.append(el("span", "best", "최고"));
+            if (ranked.length > 1 && row === ranked[0]) name.append(el("span", "best", "최고"));
             const metrics = el("div", "report-metrics");
             const gain = el("div");
             gain.append(el("small", "", "경험치"), el("b", "", row.count ? pct(row.gain) : "—"));
@@ -77,22 +81,21 @@ async function open_report(): Promise<void> {
                 const bar = el("div", "report-bar");
                 bar.style.width = (best > 0 ? 100 * row.per_hour / best : 0) + "%";
                 track.append(bar);
-                const other = Math.max(0, row.average_turn_ms - row.average_hunt_ms);
-                const rest = row.rest_ms === undefined ? null : Math.floor(row.rest_ms / row.count);
-                const detail = "사냥 " + report_duration(row.average_hunt_ms)
-                    + (rest === null ? " + 회복·이동 " + report_duration(other)
-                        : " + 회복 " + report_duration(rest)
-                            + " + 이동 등 " + report_duration(Math.max(0, other - rest)));
-                item.append(el("div", "report-rate", "시간당 " + pct(row.per_hour) + " (회복 포함)"), track,
-                    el("small", "", "1회 평균 " + pct(row.average_gain) + " · " + row.count + "회"),
-                    el("small", "", detail));
+                item.append(el("div", "report-rate", "시간당 " + hourly_text(row)));
+                if (ranked.includes(row)) item.append(track);
+                item.append(el("small", "", "1회 평균 " + pct(row.average_gain) + " · " + row.count + "회"));
+                const { count, hunt, rest, corrected } = row.hourly;
+                if (count) item.append(el("small", "", "사냥 " + report_duration(Math.floor(hunt / count))
+                    + " + 회복 " + report_duration(Math.floor(rest / count))));
+                if (corrected) item.append(el("small", "report-adjust", "회복 시간 " + corrected + "판 보정"));
             }
             rows.append(item);
         }
     }
 
     places.append(el("h3", "", "사냥터별 효율"), filters, rows,
-        hint("레벨이 다르면 %만으로 비교하기 어려워요"));
+        hint("레벨이 다르면 %만으로 비교하기 어려워요"),
+        hint("시간당은 사냥 + 회복 시간 기준이에요. 회복 시간이 평균에서 크게 벗어난 판은 평균으로 계산해요."));
     popup.body.append(places, text);
     render();
 

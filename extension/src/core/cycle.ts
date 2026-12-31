@@ -1927,7 +1927,7 @@ export class TurnCycle {
     }
 
     // 여관 도착 때 센 판은 회복이 끝나거나 실행이 끊길 때 한 번만 확정한다.
-    private _close_turn(now = Math.floor(this._now())): void {
+    private _close_turn(now = Math.floor(this._now()), cut = true): void {
         const pending = this.pending_turn;
         if (!pending) return;
         this.pending_turn = null;
@@ -1936,7 +1936,7 @@ export class TurnCycle {
             + (pending.since === null ? 0 : Math.max(0, now - pending.since)));
         this.turn_started = now;
         const report = pending.report
-            ? { ...pending.report, end: Date.now(), turn_ms: turnMs, rest_ms: restMs }
+            ? { ...pending.report, end: Date.now(), turn_ms: turnMs, rest_ms: restMs, ...(cut ? { rest_cut: true as const } : {}) }
             : null;
         this.events?.rest_done?.({ turn: this.turns, report, restMs, turnMs });
     }
@@ -1955,7 +1955,7 @@ export class TurnCycle {
             throw error;
         }
         const now = Math.floor(this._now());
-        this._close_turn(now);
+        this._close_turn(now, false);
         if (this.before_departure) this.turn_started = now;
         this.before_departure = false;
     }

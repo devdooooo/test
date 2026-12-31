@@ -9,6 +9,7 @@ import {
     exp_text,
     exp_vote,
     pct,
+    hourly_text,
     read_report,
     read_undead,
     report_duration,
@@ -190,7 +191,7 @@ test("기록 표시 문구와 줄바꿈이 맞는다", () => {
     assert.ok(text.includes("■ 지금  Lv.45 11.0000%"));
     assert.ok(text.includes("■ 1회당\n  평균 +1.0000%  (오늘 1회)"));
     assert.ok(text.includes("사냥 8분 0초 + 회복 2분 0초"));
-    assert.ok(text.includes("■ 시간당 (회복 시간 포함)\n  오늘 +6.0000%"));
+    assert.ok(text.includes("■ 시간당 (사냥 + 회복)\n  오늘 +6.0000%"));
     assert.ok(text.includes("  (사냥 시간만 +7.5000%)"));
     assert.ok(text.includes("■ 일간 (오늘 12/27(일))"));
     assert.ok(text.includes("■ 주간 (최근 7일)"));
@@ -360,5 +361,69 @@ test("회복 시간 검증과 하루 합산, 옛 기록 혼합", () => {
     assert.ok(rows.length < list.length);
     assert.deepEqual(report_totals(rows), report_totals(list));
     assert.equal(rows.reduce((n, t) => n + t.rest_ms!, 0), list.length * (list.length - 1) / 2);
-    assert.equal("rest_ms" in read_report([list[0], turn(2), ...list.slice(2)])[0]!, false);
+    const mixed = read_report([list[0], turn(2), ...list.slice(2)]).filter(t => t.count);
+    assert.equal(mixed.length, 2);
+    assert.equal(mixed.find(t => t.rest_ms === undefined)?.count, 1);
+    assert.equal(mixed.find(t => t.rest_ms !== undefined)?.rest_ms, 9);
+});
+
+test("시간당은 이동을 빼고 회복만 반영하며 옛 기록은 따로 계산한다", () => {
+    const row = { ...turn(1), rest_ms: 20000 };
+    const rate = report_totals([row]).per_hour;
+    assert.equal(report_totals([{ ...row, turn_ms: 900000 }, turn(2, 5)]).per_hour, rate);
+    assert.ok(report_totals([{ ...row, rest_ms: 40000 }]).per_hour < rate);
+    assert.equal(hourly_text(report_totals([turn(1)])), "+6.0000% (이전 방식)");
+});
+
+test("모집단 기준 양쪽 이상치, 9판, 동일값", () => {
+    const rows = Array.from({ length: 10 }, (_, i) => ({ ...turn(i + 1), rest_ms: 10000 }));
+    assert.equal(report_totals(rows).hourly.corrected, 0);
+    rows[0]!.rest_ms = 0;
+    rows[1]!.rest_ms = 20000;
+    assert.equal(report_totals(rows.slice(0, 9)).hourly.corrected, 0);
+    const total = report_totals(rows);
+    assert.equal(total.hourly.corrected, 2);
+    assert.equal(total.hourly.rest, 100000);
+    assert.equal(total.gain, 10);
+});
+
+test("기간 밖 표본과 사냥터별 중단 보정", () => {
+    const now = Date.now();
+    const cut = { ...turn(now), rest_ms: 1, rest_cut: true as const };
+    assert.equal(hourly_text(report_totals([cut])), "—");
+    const history = [{ ...turn(now - 864000000), rest_ms: 10000 }, cut,
+        { ...cut, place: "가" }, { ...turn(now - 864000000), place: "가", rest_ms: 20000 }];
+    for (const range of ["today", "week", "all"] as const) {
+        const [a, b] = report_places(history, range, now);
+        assert.equal(a!.hourly.rest / a!.hourly.count, 20000);
+        assert.equal(b!.hourly.rest / b!.hourly.count, 10000);
+    }
+    assert.equal(report_groups(history, now).today.hourly.rest, 30000);
+});
+
+test("반복 압축과 재저장에도 중단 제외와 이전 방식 분리 유지", () => {
+    const list: Turn[] = [turn(1), { ...turn(2, 5), place: "나", rest_ms: 1, rest_cut: true },
+        { ...turn(3), rest_ms: 1, rest_cut: true }];
+    let saved = list.slice();
+    for (let i = 0; i < 530; i++) {
+        const row = { ...turn(i + 4), rest_ms: 20000 };
+        list.push(row);
+        saved = add_report(saved, row);
+        if (list.length > REPORT_MAX) {
+            assert.deepEqual(report_totals(saved), report_totals(list));
+            assert.deepEqual(read_report(JSON.parse(JSON.stringify(saved))), saved);
+        }
+    }
+    assert.equal(saved.filter(t => t.count).length, 3);
+});
+
+test("압축 시 보정한 이상치와 소수 평균은 고정하고 상세 표본에서 뺀다", () => {
+    const rows = Array.from({ length: 10 }, (_, i) =>
+        ({ ...turn(i + 1), rest_ms: i === 0 ? 0 : i === 1 ? 10001 : 10000 }));
+    const list = [...rows, ...Array.from({ length: 491 }, (_, i) => turn(i + 11))];
+    const saved = read_report(list);
+    assert.equal(saved[0]?.rest_ms, 0);
+    assert.equal(saved[0]?.hourly?.rest, 90001 / 9);
+    assert.deepEqual(report_totals(saved), report_totals(list));
+    assert.deepEqual(read_report(saved), saved);
 });
