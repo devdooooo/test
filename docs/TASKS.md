@@ -154,5 +154,6 @@ TASK-023: **사용자 지시 (2026-12-26 14:56)** · 안전장치. 긴급 정지
 | TASK-079 | PC 턴사냥: 방 대여 2번 제한 삭제, 방 대여가 안 되면 ESC로 창을 닫고 준비부터 다시, 한 바퀴 못 돌고 또 막히면 알림 뒤 정지 (**사용자 지시 2026-12-31 "작업 시작", 만들기와 시험까지**) | REVIEW | CODEX | extension cycle·inn_route·stop_why | codex/pc-rent-retry b434ad4, PC 턴사냥 0.6.35 배포. Codex 작성, Claude 검토. 단위 726건 통과, 7건 건너뜀. 실게임 미검증 |
 | TASK-080 | PC 턴사냥: 순간이동 개수를 다시 보려는 채팅창 클릭 자리가 가려지면 멈추지 않고 구매만 건너뛰기, 0.6.35 릴리즈 (**사용자 지시 2026-12-31 "둘다릴리즈까지"**) | REVIEW | CODEX | extension supply | codex/pc-rent-retry 16df521, 태그 pc-manager-v0.6.35. Codex 작성, Claude 검토·업로드. 시험 732건 통과, 7건 건너뜀. 실게임 미검증 |
 | TASK-081 | PC 턴사냥: 사냥 기록 팝업 키우기, 사냥터별 효율 (**사용자 지시 2027-01-01**, 만들기와 시험까지, 릴리즈 지시 없음) | REVIEW | CODEX | extension report·round_log·cycle·report_view·panel.css | codex/pc-report-place 87d66a1, 태그 pc-manager-v0.6.36, PC 턴사냥 0.6.36 배포 (사용자 지시 2027-01-01 "릴리즈까지해"). 판마다 사냥터 저장, 사냥터별 경험치·턴성공률·시간당 표시. Codex 작성, Claude 검토. 시험 801건 통과, 7건 건너뜀. 실게임 미검증 |
+| TASK-082 | PC 턴사냥: 사냥 뒤 엠틱 회복 시간을 그 판에 넣어 시간당 경험치 계산 (**사용자 지시 2027-01-01**, 만들기와 시험까지, 릴리즈 지시 없음) | IN_PROGRESS | CODEX | extension cycle·report·round_log·background·report_view | codex/pc-report-rest, 87d66a1에서 시작 |
 
-다음에 쓸 번호: TASK-082, BUG-011
+다음에 쓸 번호: TASK-083, BUG-011
