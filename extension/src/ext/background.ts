@@ -1,5 +1,6 @@
 import { reload_reason } from "./updates.ts";
 import { RAW_LINES, stop_line, turn_line } from "../core/round_log.ts";
+import { ATS_TITLE, ATS_WARNING } from "../core/ats_off.ts";
 import { stop_notice, stop_why } from "../core/stop_why.ts";
 import { save_round } from "./round_store.ts";
 import {
@@ -574,9 +575,11 @@ function notify(message: string, title = "두두 PC 매니저", stay = false): v
 function show_halt(
     kind: Halt["kind"],
     message: string,
-    completed = false
+    completed = false,
+    ats_off = false
 ): void {
     halt = {
+        ats_off,
         kind,
         reason: message,
         at: Date.now(),
@@ -1251,6 +1254,10 @@ async function detach_debugger(id: number): Promise<boolean> {
     }
 }
 
+function direct_stop(message: string, idle: string, close_capture = false): Promise<void> {
+    return hunt ? stop(message, true, close_capture, "emergency") : stop(idle, false, close_capture);
+}
+
 async function stop(
     message: string,
     alert = false,
@@ -1260,6 +1267,8 @@ async function stop(
 ): Promise<void> {
     const was_running = guard.state === "running";
     const active_hunt = hunt;
+    const danger = !completed && active_hunt?.warning.danger === true;
+    if (danger) log(ATS_WARNING);
 
     if (active_hunt) {
         // 판별 로그의 마지막 줄에 멈춘 이유를 남긴다.
@@ -1288,7 +1297,7 @@ async function stop(
 
     // 입력 중이 아니었으면 새로고침 같은 일로 경고하지 않는다.
     if (halt_kind === "emergency" || (halt_kind === "auto" && was_running)) {
-        show_halt(halt_kind, message, completed);
+        show_halt(halt_kind, message, completed, danger);
     }
 
     if (close_capture) {
@@ -1311,7 +1320,11 @@ async function stop(
         log(message);
     }
 
-    if (alert) {
+    if (danger && (alert || message === EMERGENCY_MESSAGE)) {
+        notify(ATS_WARNING + "\n" + stop_notice(message), ATS_TITLE, true);
+    } else if (message === EMERGENCY_MESSAGE) {
+        notify(message);
+    } else if (alert) {
         if (completed) {
             notify(message, "턴사냥 완료");
         } else if (was_running) {
@@ -2373,7 +2386,7 @@ async function handle_panel(action: PanelAction): Promise<SlotBook | void> {
     }
 
     if (action.action === "disconnect") {
-        await stop("입력 연결을 해제했어요.");
+        await direct_stop("[연결 해제]를 눌러 사냥을 멈췄어요.", "입력 연결을 해제했어요.");
         return;
     }
 
@@ -2651,6 +2664,8 @@ function check_health(): void {
     }
 }
 
+const OTHER_GAME_STOP = "다른 게임 탭에서 확장 아이콘을 눌러 사냥을 멈췄어요.";
+
 async function activate(
     tab: chrome.tabs.Tab,
     stream_promise: Promise<string> | null
@@ -2665,7 +2680,8 @@ async function activate(
         await ready;
 
         if (!is_game_url(tab.url) || tab.id === undefined) {
-            await stop("퍼플온 리니지 클래식 게임 탭에서 눌러 주세요.", false, true);
+            await direct_stop("게임이 아닌 탭에서 확장 아이콘을 눌러 사냥을 멈췄어요.",
+                "퍼플온 리니지 클래식 게임 탭에서 눌러 주세요.", true);
             return;
         }
 
@@ -2681,7 +2697,7 @@ async function activate(
             throw new InputBlocked("화면 받기 권한을 다시 확인해 주세요.");
         }
 
-        await stop("화면을 준비하고 있습니다.", false, true);
+        await direct_stop(OTHER_GAME_STOP, "화면을 준비하고 있습니다.", true);
         await ensure_offscreen();
 
         session++;
@@ -2741,7 +2757,12 @@ async function activate(
         }
     } catch {
         await ready;
-        await stop("화면을 받지 못했습니다. 게임 탭에서 다시 눌러 주세요.", true, true);
+        if (hunt && stream_promise && tab.id !== target_id) {
+            // 다른 탭의 캡처 권한을 받지 못해도 직접 정지한 이유를 남긴다.
+            await stop(OTHER_GAME_STOP, true, true, "emergency");
+        } else {
+            await stop("화면을 받지 못했습니다. 게임 탭에서 다시 눌러 주세요.", true, true);
+        }
     } finally {
         launching = false;
         await open_panel().catch(() => undefined);
@@ -2774,7 +2795,7 @@ async function recover(): Promise<void> {
     if (previous.hunting === true) {
         await chrome.storage.session.remove("hunting");
 
-        const message = "크롬이 확장 프로그램을 다시 시작해서 사냥이 멈췄어요. 화면 연결을 다시 해 주세요.";
+        const message = "크롬이 확장 프로그램을 다시 시작해서 사냥이 멈췄어요. ATS가 켜져 있는지 확인해 주세요. 화면 연결을 다시 해 주세요.";
 
         show_halt("auto", message);
         log(message);
@@ -2840,8 +2861,6 @@ chrome.commands.onCommand.addListener((command) => {
         if (already_stopping) {
             log(EMERGENCY_MESSAGE);
         }
-
-        notify(EMERGENCY_MESSAGE);
     }
 });
 

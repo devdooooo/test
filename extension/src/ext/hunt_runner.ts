@@ -1,3 +1,4 @@
+import { AtsWarning } from "../core/ats_off.ts";
 import { TurnCycle } from "../core/cycle.ts";
 import type { CycleResult, Hands, HuntEvents } from "../core/cycle.ts";
 import { TYPE_KEYS } from "../core/keys.ts";
@@ -27,6 +28,7 @@ export interface HuntOptions {
 }
 
 export class HuntRunner {
+    readonly warning = new AtsWarning();
     private readonly options: HuntOptions;
     private readonly eyes: RemoteEyes;
     private readonly cycle: TurnCycle;
@@ -196,6 +198,7 @@ export class HuntRunner {
     receive(message: unknown): void {
         if (!this.stopped && this.options.current()) {
             this.eyes.receive(message);
+            this.warning.observe(this.eyes.look());
         }
     }
 

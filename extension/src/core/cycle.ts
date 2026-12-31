@@ -1,5 +1,6 @@
 import type { Clock, Point } from "./ports.ts";
 import { CHAT_POINT } from "./geometry.ts";
+import { ats_off_outside, OREN_RESULT } from "./ats_off.ts";
 import { TOWNS } from "./place.ts";
 import type { Eyes, Hit, ImageName, Look, MenuLine } from "./eyes.ts";
 import { InputBlocked } from "./guard.ts";
@@ -69,6 +70,7 @@ type Route = "urgent" | "move" | "normal" | "town" | "portal"
     | "fatal" | "time" | "frozen" | "depleted" | "slot" | "trouble";
 
 class Finish extends Error {}
+class StartChanged extends Error {}
 class ScheduledReturn extends Error {}
 
 class ReturnRequest extends Error {
@@ -204,6 +206,8 @@ export class TurnCycle {
 
     private phase: Phase = "START";
     private stopped = false;
+    private rescue_used = false;
+    private recovery: "start" | "rescue" | null = null;
     private started = false;
     private turns = 0;
     private away_ms = 0;
@@ -849,15 +853,26 @@ export class TurnCycle {
         }
     }
 
+    // 탭 준비나 목록 탐색 중에도 위치와 ATS가 달라질 수 있다.
+    private _check_recovery(r: Look): void {
+        if (!this.recovery) return;
+        if (this.recovery === "start" && (r.zone !== "UNKNOWN" || r.ats)) {
+            throw new StartChanged();
+        }
+        if ((r.hp ?? 0) <= 3 || (this.recovery === "rescue" && !ats_off_outside(r))) {
+            throw new Finish("복구 입력 직전 화면이 달라졌어요");
+        }
+    }
+
     private async _key(key: string): Promise<void> {
-        await this._read();
+        this._check_recovery(await this._read());
         this._check_stop();
         await this.hands.press(key);
         this._check_stop();
     }
 
     private async _click(point: Point, times: 1 | 2 = 1): Promise<void> {
-        await this._read();
+        this._check_recovery(await this._read());
         this._check_stop();
         await this.hands.click({ x: point.x, y: point.y }, times);
         this._check_stop();
@@ -951,6 +966,8 @@ export class TurnCycle {
                 || r.mp === null || r.mp >= this.settings.mp_full)) {
                 return false;
             }
+
+            this._check_recovery(r);
 
             const time = this._now();
 
@@ -1154,18 +1171,32 @@ export class TurnCycle {
             if (first.zone === "NORMAL") {
                 throw new Finish(PC_NORMAL_START);
             }
-
-            if (first.zone === "UNKNOWN" && !first.ats) {
-                throw new Finish("시작 위치를 읽지 못했어요");
-            }
         }
 
         this._status("열린 창 닫기");
         await this._close_start_windows();
 
         await this._wait_for(3000, (r) => r.zone !== "UNKNOWN");
-        const r = await this._read();
+        let r = await this._read();
 
+        if (r.zone === "UNKNOWN" && !r.ats && (r.hp ?? 0) > 3) {
+            this.report("시작 위치를 읽지 못했어요 · 새 화면 확인", "log");
+            if (!await this.eyes.next(r.sequence, 1500)) {
+                this._check_stop();
+                throw new Finish("새 화면에서 시작 위치를 읽지 못했어요");
+            }
+            r = await this._read();
+            if (r.zone === "UNKNOWN" && !r.ats && (r.hp ?? 0) > 3) {
+                try {
+                    await this._recover_start();
+                    return this._town_start(true);
+                } catch (error) {
+                    if (!(error instanceof StartChanged)) throw error;
+                    this._end_guard();
+                    r = await this._read();
+                }
+            }
+        }
         if (r.zone === "UNKNOWN" && !r.ats) {
             throw new Finish("시작 위치를 읽지 못했어요");
         }
@@ -1205,6 +1236,38 @@ export class TurnCycle {
         }
 
         return "HUNT";
+    }
+
+    private async _recover_start(): Promise<void> {
+        this._start_guard();
+        this.recovery = "start";
+        try {
+            let reason = "말하는 두루마리 키가 없어요";
+            if (this.settings.talk !== NONE) {
+                this.report("시작 위치 복구 · 오렌 이동 시도", "log");
+                try {
+                    if (await this._shopping(() => this.shop.to_oren())) {
+                        this._end_guard();
+                        this.report("시작 위치 복구 · 오렌 도착", "log");
+                        return;
+                    }
+                    reason = "말하는 두루마리로 오렌에 가지 못했어요";
+                } catch (error) {
+                    if (!(error instanceof SlotFailure
+                        || (error instanceof ReturnRequest && error.route === "slot"))) throw error;
+                    reason = error.message;
+                }
+            }
+            this.report(reason + " · 귀환 시도", "log");
+            if (!await this._returning(() => this._home(true))) {
+                const message = reason + ". 귀환도 확인하지 못했어요";
+                this.report(message, "log");
+                throw new Finish(message);
+            }
+            this.report("시작 위치 복구 · 귀환 확인", "log");
+        } finally {
+            this.recovery = null;
+        }
     }
 
     private async _town_start(to_inn: boolean, oracle = false): Promise<Phase> {
@@ -2823,6 +2886,7 @@ export class TurnCycle {
 
         const latest = await this._read();
 
+        if (this.recovery === "rescue" && !ats_off_outside(latest)) return;
         if (!this.settings.hp_tele_on
             || latest.zone !== "COMBAT" || latest.town_combat
             || latest.place === "TALK" || latest.hp === null
@@ -3221,9 +3285,66 @@ export class TurnCycle {
                     continue;
                 }
 
+                if (request instanceof ReturnRequest && request.route !== "town"
+                    && error instanceof Error && !(error instanceof InputBlocked
+                        || error instanceof ScheduledReturn || error instanceof Died)) {
+                    const message = await this._rescue(error.message);
+                    if (message !== error.message) throw new Finish(message);
+                }
                 throw error;
             }
         }
+    }
+
+    private async _rescue(reason: string): Promise<string> {
+        this._check_stop();
+        if (this.rescue_used || this.settings.talk === NONE || this.settings_error
+            || this.events?.can_run()) return reason;
+
+        const eligible = (r: Look | null): r is Look =>
+            this._fresh(r) && ats_off_outside(r) && (r.hp ?? 0) > 3;
+        const first = this.eyes.look();
+        if (!eligible(first)) return reason;
+
+        const failure = (error: unknown) => {
+            this._check_stop();
+            if (error instanceof InputBlocked || error instanceof Died
+                || error instanceof ScheduledReturn) throw error;
+            this.report("귀환 후 오렌 이동 오류 · " + String(error), "log");
+        };
+        const previous = this.homing;
+        try {
+            const second = await this.eyes.next(first.sequence, 1500);
+            this._check_stop();
+            if (!eligible(second) || second.sequence <= first.sequence
+                || !eligible(this.eyes.look())) return reason;
+
+            this.rescue_used = true;
+            this.homing = true;
+            this.recovery = "rescue";
+            this.report("귀환 실패 · ATS 꺼짐 확인, 오렌 이동 시도", "log");
+            const moved = await this._shopping(async () => {
+                try {
+                    await this._escape_before_talk();
+                } catch (error) {
+                    failure(error);
+                }
+                this._check_stop();
+                return eligible(this.eyes.look()) && this.shop.to_oren();
+            });
+            this._check_stop();
+            if (moved) {
+                this.report(OREN_RESULT, "log");
+                return reason + "\n" + OREN_RESULT;
+            }
+            this.report("귀환 실패 후 오렌 이동 미확인", "log");
+        } catch (error) {
+            failure(error);
+        } finally {
+            this.homing = previous;
+            this.recovery = null;
+        }
+        return reason;
     }
 
     /** turns 0은 무제한이다. */
@@ -3281,8 +3402,8 @@ export class TurnCycle {
             }
         }
         this._check_stop();
-        return arrived() ? success() : result(false,
-            "예약 귀환 실패 · 5회 시도 후 마을을 확인하지 못했어요. 캐릭터 위치와 귀환 주문서를 확인하세요.");
+        return arrived() ? success() : result(false, await this._rescue(
+            "예약 귀환 실패 · 5회 시도 후 마을을 확인하지 못했어요. 캐릭터 위치와 귀환 주문서를 확인하세요."));
     }
 
     async run(): Promise<CycleResult> {

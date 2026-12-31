@@ -1,3 +1,5 @@
+import { OREN_RESULT } from "./ats_off.ts";
+
 export interface StopWhy {
     /** 한눈에 보는 원인 */
     title: string;
@@ -8,7 +10,7 @@ export interface StopWhy {
 // 위에서부터 처음 맞는 줄을 쓴다. 폰 앱의 StopWhy.kt와 같은 순서와 뜻을 유지한다.
 const RULES: readonly (readonly [RegExp, string, string])[] = [
     [/인증|🔑/, "인증 문제", "홈의 인증에서 남은 기간을 확인해 주세요."],
-    [/긴급 정지|정지 단추|정지 버튼/, "직접 정지", "준비되면 다시 시작하세요."],
+    [/긴급 정지|\[연결 해제\]|탭에서 확장 아이콘을 눌러|정지 단추|정지 버튼/, "직접 정지", "준비되면 다시 시작하세요."],
     [/경험치가 줄|경험치 복구가 필요/, "경험치 손실",
         "아덴 성당에서 경험치를 복구한 뒤 다시 시작해 주세요."],
     [/경험치 복구 표시/, "경험치 확인 실패",
@@ -22,6 +24,7 @@ const RULES: readonly (readonly [RegExp, string, string])[] = [
         "사냥터 설정과 포탈 앞 상황을 확인해 주세요."],
     [/이용 시간|사냥터 밖/, "이용 시간 종료 또는 사냥터 이탈",
         "남은 ATS 시간과 캐릭터 위치를 확인해 주세요."],
+    [/크롬이 확장 프로그램을 다시 시작/, "게임 화면 문제", "퍼플온 화면을 다시 연결해 주세요."],
     [/ATS/, "ATS 문제", "ATS 단추와 남은 ATS 시간을 확인해 주세요."],
     [/칸|단축키|키를 정해|키 자리/, "단축키 설정 문제",
         "단축키 화면의 탭과 키가 게임과 같은지 확인해 주세요."],
@@ -40,6 +43,9 @@ const RULES: readonly (readonly [RegExp, string, string])[] = [
 ];
 
 export function stop_why(message: string): StopWhy {
+    if (message.endsWith("\n" + OREN_RESULT)) {
+        message = message.slice(0, -OREN_RESULT.length - 1);
+    }
     // "30초 동안 오류…" 같은 글에서는 실제 원인이 뒤에 붙는다.
     const cause = /마지막 (?:오류|문제): ([\s\S]+)$/.exec(message)?.[1];
 

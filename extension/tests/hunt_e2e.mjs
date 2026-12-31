@@ -57,6 +57,8 @@ const CASES = [
     ["c", "사망창 뒤 입력 정지"],
     ["d", "축순이 없으면 구매 없이 정지"],
     ["e", "같은 그림이 계속 오면 변화 없음 정지"],
+    ["icons", "사냥 중 다른 탭 아이콘과 대기 중 무알림"],
+    ["disconnect", "사냥 중 연결 해제 알림"],
     ["f", "사냥 도중 긴급 정지"],
     ["g", "노멀존 3초 뒤 귀환"],
     ["h", "사냥 중 입력 시험과 직접 입력 거절"],
@@ -1317,8 +1319,37 @@ async function run() {
         await no_more_inputs(600);
     });
 
+    await run_case("disconnect", async () => {
+        await combat();
+        await wait_game((item) => history_count(item, "tele") > 0, "ATS 켜짐 판독 뒤 순간이동");
+        await worker.evaluate(`(() => {
+            const create = chrome.notifications.create;
+            globalThis.last_notice = null;
+            chrome.notifications.create = (options) => {
+                globalThis.last_notice = options;
+                return create(options);
+            };
+        })()`);
+        // 입장 직후의 ATS 확인이 끝난 다음 사냥 중 꺼짐을 재현한다.
+        await delay(1000);
+        await trigger("ats_off");
+        await delay(650);
+        await disconnect();
+        const result = await stopped(5000);
+        assert.equal(result.halt?.kind, "emergency");
+        assert.equal(result.halt?.reason, "[연결 해제]를 눌러 사냥을 멈췄어요.");
+        assert.equal(result.halt.ats_off, true);
+        assert.equal(result.ui.title, "⚠ ATS 꺼짐 · 바로 확인");
+        const notice = await worker.evaluate("globalThis.last_notice");
+        assert.equal(notice.title, result.ui.title);
+        assert.match(notice.message, /^마지막으로 본 화면.*[\s\S]*연결 해제[\s\S]*할 일/);
+        await no_more_inputs(500);
+    });
+
     await run_case("f", async () => {
         await combat();
+        // 모의 게임에서 ATS를 켠 직후에는 마지막 판독이 아직 꺼짐일 수 있다.
+        await wait_game((item) => history_count(item, "tele") > 0, "ATS 켜짐 판독 뒤 순간이동");
 
         const supported = await worker.evaluate(
             `typeof chrome.commands.onCommand.dispatch === "function"`
@@ -2679,6 +2710,46 @@ async function run() {
             "선택한 화면이 사라진 뒤 입력이 발생했습니다.");
 
         await no_more_inputs(400);
+    });
+
+    await run_case("icons", async () => {
+        // 다른 탭이 없는 시험 환경에서 탭 변경 이벤트와 캡처 거절을 재현한다.
+        await worker.evaluate(`(() => {
+            const create = chrome.notifications.create;
+            globalThis.icon_notices = [];
+            chrome.notifications.create = (options) => {
+                globalThis.icon_notices.push(options);
+                return create(options);
+            };
+        })()`);
+        await start();
+        await worker.evaluate(`chrome.action.onClicked.dispatch({ id: 0, url: "about:blank" })`);
+        const first = await stopped(5000);
+        assert.equal(first.halt.kind, "emergency");
+        assert.match(first.halt.reason, /게임이 아닌 탭/);
+        assert.equal(first.halt.ats_off, false);
+        await delay(400);
+        await worker.evaluate(`chrome.action.onClicked.dispatch({ id: 0, url: "about:blank" })`);
+        await delay(500);
+        assert.equal(await worker.evaluate("globalThis.icon_notices.length"), 1);
+        await worker.evaluate(`(async () => {
+            const [tab] = await chrome.tabs.query({ url: "https://purpleon.plaync.com/*" });
+            chrome.action.onClicked.dispatch(tab);
+        })()`);
+        await wait_state((s) => s.capturing && s.video_reader && s.stats.fps > 5,
+            "모의 게임 다시 연결", 8000);
+        await start();
+        await worker.evaluate(`(() => {
+            chrome.tabCapture.getMediaStreamId = async () => { throw new Error("시험용 거절"); };
+            chrome.action.onClicked.dispatch({ id: 0, url: ${JSON.stringify(GAME_URL)} });
+        })()`);
+        const second = await stopped(5000);
+        assert.equal(second.halt.kind, "emergency");
+        assert.match(second.halt.reason, /다른 게임 탭/);
+        const notices = await worker.evaluate("globalThis.icon_notices");
+        assert.equal(notices.length, 2);
+        assert.match(notices[0].message, /게임이 아닌 탭/);
+        assert.match(notices[1].message, /다른 게임 탭/);
     });
 }
 

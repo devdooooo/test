@@ -1,6 +1,7 @@
 import { install_updates, reload_reason } from "./updates.ts";
 import { KEYS } from "../core/keys.ts";
 import { halt_beeps } from "../core/halt_sound.ts";
+import { ATS_TITLE } from "../core/ats_off.ts";
 import { stop_why } from "../core/stop_why.ts";
 import type { SoundState } from "../core/halt_sound.ts";
 import { place_label } from "../core/place.ts";
@@ -490,7 +491,7 @@ function refresh_buttons(): void {
     );
 
     start_button.textContent = running ? "연결됨" : "연결";
-    disconnect_button.hidden = !running || working || state_unknown;
+    disconnect_button.hidden = !running || (working && !current?.hunting) || state_unknown;
     disconnect_button.disabled = disconnect_button.hidden;
 
     const multiple = current?.capturing === true
@@ -552,10 +553,9 @@ function render_halt(state: PanelState): void {
         return;
     }
 
-    const title = halt.completed
-        ? "턴사냥 완료"
-        : halt.kind === "emergency"
-            ? "긴급 정지됨" : "자동으로 멈춤";
+    const title = halt.ats_off ? ATS_TITLE
+        : halt.completed ? "턴사냥 완료"
+        : halt.kind === "emergency" ? "긴급 정지됨" : "자동으로 멈춤";
 
     box.dataset.completed = String(halt.completed === true);
 

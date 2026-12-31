@@ -32,3 +32,15 @@ test("뒤에 붙은 실제 원인을 먼저 보고, 모르는 글도 안내한�
     assert.equal(stop_why("???").title, "예상하지 못한 문제");
     assert.match(stop_notice("ATS가 자꾸 꺼져요"), /^ATS가 자꾸 꺼져요\n할 일: /);
 });
+
+test("두루마리로 옮긴 결과를 붙여도 귀환 원인과 할 일 유지", () => {
+    const cause = "HP 위험. 귀환을 확인하지 못했어요";
+    assert.deepEqual(stop_why(cause + "\n그 뒤 말하는 두루마리로 오렌에 옮기고 멈췄어요"), stop_why(cause));
+});
+
+test("연결 해제와 다른 탭 아이콘은 직접 정지", () => {
+    for (const reason of ["[연결 해제]를 눌러", "게임이 아닌 탭에서 확장 아이콘을 눌러",
+        "다른 게임 탭에서 확장 아이콘을 눌러"]) {
+        assert.equal(stop_why(reason + " 사냥을 멈췄어요.").title, "직접 정지");
+    }
+});

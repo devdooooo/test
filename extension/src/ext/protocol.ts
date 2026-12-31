@@ -212,6 +212,7 @@ export interface LogEntry {
 }
 
 export interface Halt {
+    ats_off?: boolean;
     kind: "emergency" | "auto";
     reason: string;
     at: number;

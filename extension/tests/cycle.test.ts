@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { AtsWarning } from "../src/core/ats_off.ts";
+import { SlotFailure } from "../src/core/turn_slots.ts";
 import { TurnCycle } from "../src/core/cycle.ts";
 import type { Hands } from "../src/core/cycle.ts";
 import { extra_eyes } from "./extra_eyes.ts";
@@ -1572,7 +1574,7 @@ test("InputBlocked는 재시도와 귀환 없이 끝낸다", async () => {
     assert.equal(game.count("F10"), 0);
 });
 
-test("시작 존이 UNKNOWN이고 ATS가 꺼져 있으면 준비 입력 뒤 멈춘다", async () => {
+test("축순 경로에서 시작 위치 미확인과 두루마리 키 없음은 귀환으로 복구한다", async () => {
     const game = new FakeGame();
 
     game.r.zone = "UNKNOWN";
@@ -1580,10 +1582,11 @@ test("시작 존이 UNKNOWN이고 ATS가 꺼져 있으면 준비 입력 뒤 멈�
     game.r.place = null;
     game.r.black = 0;
 
-    const result = await game.cycle().run();
-
-    assert.equal(result.ok, false);
-    assert.deepEqual(game.names(), ["Escape", "Escape"]);
+    const cycle = game.cycle({ talk: NONE });
+    cycle["_town_start"] = async () => "REST";
+    assert.equal(await cycle["_start"](), "REST");
+    assert.equal(game.count("F12"), 1);
+    assert.equal(game.count("F8"), 0);
 });
 
 test("시작할 때 이미 전투존이면 이동과 입장을 건너뛴다", async () => {
@@ -2730,4 +2733,245 @@ test("출발 전 HP를 계속 읽지 못하면 종료한다", async () => {
     cycle["slots"].departure = async () => {};
     await assert.rejects(cycle["_go"](), /HP를 계속 읽지 못했어요/);
     assert.equal(game.count("F6"), 0);
+});
+
+function unknown_start() {
+    const game = new FakeGame();
+    Object.assign(game.r, { zone: "UNKNOWN", zone_seen: false, place: null, black: 0 });
+    const cycle = game.cycle({ route: "PC" });
+    cycle["_town_start"] = async (inn) => {
+        assert.equal(inn, true);
+        assert.equal(cycle["guard"], null);
+        return "REST";
+    };
+    return { game, cycle };
+}
+
+for (const mode of ["오렌", "이동 실패", "빈 칸", "키 없음", "귀환 실패"]) {
+    test("PC 시작 위치 미확인 · " + mode, async () => {
+        const { game, cycle } = unknown_start();
+        let homes = 0;
+        if (mode === "키 없음") cycle["settings"].talk = NONE;
+        cycle["slots"].talk = async () => { throw new SlotFailure("빈 칸"); };
+        cycle["shop"].to_oren = async () => {
+            assert.ok(cycle["guard"] && cycle["shopping"]);
+            if (mode === "빈 칸") await cycle["_prepare_slot"]("talk");
+            return mode === "오렌";
+        };
+        cycle["_home"] = async (urgent) => {
+            assert.ok(urgent && cycle["homing"]);
+            homes++;
+            return mode !== "귀환 실패";
+        };
+        if (mode === "귀환 실패") {
+            await assert.rejects(cycle["_start"](), /오렌.*귀환도 확인하지 못했어요/);
+        } else {
+            assert.equal(await cycle["_start"](), "REST");
+        }
+        assert.equal(homes, mode === "오렌" ? 0 : 1);
+        assert.ok(game.clock.time >= 6000);
+    });
+}
+
+test("PC 시작 직전 새 화면에서 마을을 읽으면 이동하지 않는다", async () => {
+    const { game, cycle } = unknown_start();
+    const next = game.next.bind(game);
+    game.next = async (after, timeout) => {
+        if (timeout === 1500) game.safe(false);
+        return next(after, timeout);
+    };
+    assert.equal(await cycle["_start"](), "REST");
+    assert.deepEqual(game.names(), ["Escape", "Escape"]);
+});
+
+for (const missing of ["화면", "HP"]) {
+    test("PC 시작 때 " + missing + " 없으면 복구 입력 없음", async () => {
+        const { game, cycle } = unknown_start();
+        if (missing === "화면") game.disconnected = true;
+        else game.r.hp = null;
+        // 영상 연결 종료는 확장이 감지해 사이클을 정지시킨다.
+        if (missing === "화면") {
+            game.on_tick = () => { if (game.clock.time >= 3000) cycle.stop(); };
+        }
+        const result = await cycle.run();
+        assert.equal(result.ok, false);
+        assert.match(result.message, missing === "화면" ? /정지/ : /HP를 계속 읽지/);
+        assert.deepEqual(game.names(), []);
+    });
+}
+
+test("귀환 실패 후 탈출 오류에도 오렌은 한 번만 시도", async () => {
+    const game = new FakeGame();
+    game.normal();
+    const cycle = game.cycle();
+    let calls = 0;
+    cycle["_escape_before_talk"] = async () => { throw new SlotFailure("순간이동"); };
+    cycle["shop"].to_oren = async () => {
+        assert.ok(cycle["homing"] && cycle["shopping"]);
+        calls++;
+        return true;
+    };
+    assert.match(await cycle["_rescue"]("HP 위험"), /HP 위험.*\n그 뒤 말하는 두루마리/);
+    assert.equal(await cycle["_rescue"]("원인"), "원인");
+    assert.equal(calls, 1);
+});
+
+test("귀환 후 두루마리 오류는 원인 유지, 입력 차단은 전달", async () => {
+    for (const error of [new SlotFailure("칸"), new Error("오류"), new InputBlocked("차단")]) {
+        const game = new FakeGame();
+        game.normal();
+        const cycle = game.cycle();
+        cycle["shop"].to_oren = async () => { throw error; };
+        const result = cycle["_rescue"]("원인");
+        if (error instanceof InputBlocked) await assert.rejects(result, /차단/);
+        else assert.equal(await result, "원인");
+    }
+});
+
+test("귀환 후 두 번째 화면이 없거나 안전하거나 HP가 낮으면 입력 금지", async () => {
+    for (const change of [null, { ats: true }, { zone: "SAFE" }, { town_combat: true },
+        { place: "OREN" }, { place: "INN" }, { hp: null }, { hp: 3 }]) {
+        const game = new FakeGame();
+        game.normal();
+        const cycle = game.cycle();
+        if (!change) game.stale = true;
+        else game.on_tick = () => { Object.assign(game.r, change); };
+        assert.equal(await cycle["_rescue"]("원인"), "원인");
+        assert.equal(cycle["rescue_used"], false);
+        assert.deepEqual(game.names(), []);
+    }
+});
+
+test("예약 귀환 5회 실패 뒤 오렌에 가도 실패 원인과 예약 시각 유지", async () => {
+    const game = new FakeGame();
+    game.normal();
+    const cycle = game.cycle();
+    cycle["slots"].read_view = async () => null;
+    cycle["shop"].to_oren = async () => true;
+    const result = await cycle["_scheduled_return"]();
+    assert.equal(result.ok, false);
+    assert.match(result.message, /예약 귀환 실패.*\n그 뒤 말하는 두루마리/);
+    assert.equal(result.scheduled_at, cycle["settings"].stop_at);
+});
+
+test("ATS 위험은 다른 두 판독이 필요하고 마을, 여관, ATS 켜짐에서 해제", () => {
+    const game = new FakeGame();
+    game.normal();
+    for (const safe of [{ place: "OREN" }, { place: "INN" }, { ats: true },
+        { zone: "SAFE" }, { town_combat: true }]) {
+        const warning = new AtsWarning();
+        warning.observe(game.look());
+        warning.observe(game.look());
+        assert.equal(warning.danger, false);
+        game.advance();
+        warning.observe(game.look());
+        assert.equal(warning.danger, true);
+        game.advance();
+        warning.observe(Object.assign({ ...game.r }, safe));
+        assert.equal(warning.danger, false);
+    }
+});
+
+for (const route of ["move", "frozen"]) {
+    test(route + " 귀환 칸 오류도 공통 오렌 복구 뒤 정지", async () => {
+        const game = new FakeGame();
+        game.normal();
+        const cycle = game.cycle();
+        cycle["_slot"] = async () => { throw new SlotFailure("귀환 칸 확인 실패"); };
+        cycle["shop"].to_oren = async () => true;
+
+        if (route === "move") {
+            cycle["phase"] = "GO";
+            cycle["moving_hp"] = 100;
+            game.r.hp = 10;
+        } else {
+            cycle["_start_guard"]();
+            cycle["unchanged"] = 1;
+            cycle["scenes"] = [{
+                ...game.r, at: -4000, sequence: 0, thumb: await game.thumb()
+            }];
+        }
+        const watch = route === "move" ? cycle["_watch_zone"](game.r)
+            : cycle["_watch_scenes"](game.r);
+        const request = await watch.catch((error) => error);
+        assert.equal(request.route, route);
+        await assert.rejects(cycle["_resolve_request"](request),
+            /귀환 칸 확인 실패\n그 뒤 말하는 두루마리/);
+        assert.equal(cycle["rescue_used"], true);
+    });
+}
+
+test("시작 두루마리 칸 준비 중 ATS가 켜지면 사냥 분기로 복귀", async () => {
+    const { game, cycle } = unknown_start();
+    cycle["slots"].talk = async () => {
+        game.r.ats = true;
+        game.advance();
+    };
+    cycle["slots"].field_start = async () => {};
+    assert.equal(await cycle["_start"](), "HUNT");
+    assert.deepEqual(game.names(), ["Escape", "Escape"]);
+});
+
+test("시작 복구 중 입력 차단은 귀환을 시도하지 않는다", async () => {
+    const { game, cycle } = unknown_start();
+    cycle["shop"].to_oren = async () => { throw new InputBlocked("입력 차단"); };
+    await assert.rejects(cycle["_start"](), InputBlocked);
+    assert.deepEqual(game.names(), ["Escape", "Escape"]);
+});
+
+test("귀환 실패 때 인증과 설정 오류, 정지, ATS 켜짐, 키 없음은 복구 금지", async () => {
+    for (const mode of ["인증", "설정", "정지", "ATS", "키 없음"]) {
+        const game = new FakeGame();
+        game.normal();
+        const cycle = game.cycle(mode === "설정" ? { route: "PC", talk: NONE } : {});
+        if (mode === "인증") cycle["events"] = { can_run: () => "인증 실패" };
+        if (mode === "설정") cycle["settings"].talk = "F8";
+        if (mode === "정지") cycle.stop();
+        if (mode === "ATS") game.r.ats = true;
+        if (mode === "키 없음") cycle["settings"].talk = NONE;
+        if (mode === "정지") await assert.rejects(cycle["_rescue"]("원인"), /정지/);
+        else assert.equal(await cycle["_rescue"]("원인"), "원인");
+        assert.equal(cycle["rescue_used"], false);
+        assert.deepEqual(game.names(), []);
+    }
+});
+
+test("PC 시작 위치가 노멀존이거나 HP가 3 이하면 복구하지 않는다", async () => {
+    for (const normal of [true, false]) {
+        const { game, cycle } = unknown_start();
+        if (normal) game.normal();
+        else game.r.hp = 3;
+        const result = await cycle.run();
+        assert.equal(result.ok, false);
+        assert.equal(game.count("F8") + game.count("F12"), 0);
+        if (normal) assert.deepEqual(game.names(), []);
+    }
+});
+
+test("귀환 실패 후 칸 준비 중 ATS가 켜지면 두루마리를 누르지 않는다", async () => {
+    const game = new FakeGame();
+    game.normal();
+    const cycle = game.cycle();
+    cycle["slots"].talk = async () => {
+        game.r.ats = true;
+        game.advance();
+    };
+    assert.equal(await cycle["_rescue"]("원인"), "원인");
+    assert.equal(cycle["rescue_used"], true);
+    assert.deepEqual(game.names(), []);
+});
+
+test("시작 복구 중 HP 위험으로 요청한 귀환은 빈 칸으로 처리하지 않는다", async () => {
+    const { cycle, game } = unknown_start();
+    cycle["shop"].to_oren = async () => {
+        for (let i = 0; i < 5; i++) {
+            game.r.hp = 12;
+            await game.clock.wait(50);
+            await cycle["_read"]();
+        }
+        return true;
+    };
+    await assert.rejects(cycle["_start"](), (error: unknown) =>
+        error instanceof Error && "route" in error && error.route === "urgent");
+    assert.equal(game.count("F12"), 0);
 });

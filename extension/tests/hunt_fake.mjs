@@ -509,6 +509,11 @@ function install_game(templates, token, size) {
                 mark("death");
                 break;
 
+            case "ats_off":
+                state.ats = false;
+                mark("ats_off");
+                break;
+
             case "live_hp":
                 state.hp = 70;
                 mark("live_hp");
