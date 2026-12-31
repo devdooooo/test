@@ -2289,3 +2289,61 @@ body input.switch[type="checkbox"]:disabled {
 .report-place small.report-adjust {
     font-size: 11px;
 }
+
+.range-options {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 5px;
+    margin-top: 6px;
+}
+
+.range-options label {
+    position: relative;
+    cursor: pointer;
+}
+
+.range-options input {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+}
+
+.range-options span {
+    display: block;
+    padding: 7px 0;
+    text-align: center;
+    border-radius: 8px;
+    border: 1px solid #B9CBC0;
+    background: white;
+    font-weight: 700;
+}
+
+.range-options input:checked + span {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: white;
+}
+
+.range-options input:focus-visible + span {
+    outline: 2px solid var(--dark);
+    outline-offset: 1px;
+}
+
+.undead-range {
+    margin: 10px 0;
+    color: var(--sub);
+    font-size: 12px;
+    line-height: 1.5;
+    text-align: center;
+    word-break: keep-all;
+}
+
+.undead-range svg {
+    display: block;
+    width: 100%;
+    max-width: 360px;
+    margin: 0 auto 6px;
+    border: 1px solid var(--line);
+    border-radius: 4%;
+}

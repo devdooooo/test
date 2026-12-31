@@ -10,6 +10,7 @@ import type { UndeadSample } from "./undead_rate.ts";
 export interface UndeadIo {
     now(): number;
     gap(): number;
+    range(): number;
     enabled(): boolean;
     due(): boolean;
     read(): Promise<Look>;
@@ -126,7 +127,7 @@ export class UndeadHunt {
 
         this.tried = this.tried.filter((p) => io.now() - p.at <= 3000);
 
-        const target = pick_undead(await io.find(), this.tried);
+        const target = pick_undead(await io.find(), this.tried, io.range());
 
         if (!target || !io.enabled() || io.due()
             || !available(await io.read())) {

@@ -1,3 +1,4 @@
+import { MIN_X, MIN_Y, OUTPUT_COLS, STEP } from "./undead_range.ts";
 import type { Raster } from "./pixels.ts";
 
 export interface ConvShape {
@@ -36,8 +37,7 @@ export interface Spot {
 
 export const INPUT_COLS = 720;
 export const INPUT_ROWS = 424;
-export const OUTPUT_COLS = 83;
-export const OUTPUT_ROWS = 44;
+export { OUTPUT_COLS, OUTPUT_ROWS } from "./undead_range.ts";
 
 // 폰의 0.9f와 같은 값으로 비교한다.
 export const THRESHOLD = Math.fround(0.9);
@@ -314,8 +314,8 @@ export function spots(
     const found: Spot[] = [];
 
     for (const i of indices) {
-        const x = (i % cols) * 16 + 64;
-        const y = Math.floor(i / cols) * 16 + 80;
+        const x = (i % cols) * STEP + MIN_X;
+        const y = Math.floor(i / cols) * STEP + MIN_Y;
 
         if (!found.some((spot) =>
             Math.abs(spot.x - x) < 70 && Math.abs(spot.y - y) < 90
