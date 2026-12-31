@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { InputBlocked } from "../src/core/guard.ts";
 import { stop_why } from "../src/core/stop_why.ts";
+import { SlotFailure } from "../src/core/turn_slots.ts";
 import { TurnCycle } from "../src/core/cycle.ts";
 import type { Eyes, Hit, ImageName, Look, SlotView } from "../src/core/eyes.ts";
 import type { SlotValue } from "../src/core/slots.ts";
@@ -18,6 +19,7 @@ function fixture(settings: Partial<TurnSettings> = {}) {
         tab: 1 as 1 | 2 | 3,
         hp: 100 as number | null,
         stuck_quantity: false,
+        deny_entry: false,
         lose_key: false,
         mp: 100,
         ats: false,
@@ -130,6 +132,10 @@ function fixture(settings: Partial<TurnSettings> = {}) {
             return [hit(800, 300, 62, 88)];
         }
 
+        if (name === "enter_room" && s.stage === "keeper" && s.deny_entry) {
+            return [hit(60, 390)];
+        }
+
         if (name === "rent" && s.stage === "keeper") {
             return [hit(60, 320)];
         }
@@ -200,7 +206,7 @@ function fixture(settings: Partial<TurnSettings> = {}) {
                 change("oracle");
             } else if (s.stage === "quantity" && !s.stuck_quantity) {
                 change("outside");
-            } else if (s.stage === "rented") {
+            } else if (s.stage === "rented" || s.stage === "keeper") {
                 change("outside");
             }
         }
@@ -246,7 +252,7 @@ function fixture(settings: Partial<TurnSettings> = {}) {
         } else if (s.stage === "outside") {
             change("keeper");
         } else if (s.stage === "keeper") {
-            change("quantity");
+            change(s.deny_entry && p.y === 403 ? "outside" : "quantity");
         } else if (s.stage === "quantity") {
             assert.deepEqual(p, { x: 620, y: 436 });
             s.paid++;
@@ -512,7 +518,7 @@ for (const urgent of [false, true]) {
             assert.equal(count("F8"), 2);
             assert.equal(s.paid, 1);
             assert.equal(s.stage, "inn");
-            assert.ok(s.logs.includes("방 대여(아데나 사용) 1번째"));
+            assert.ok(s.logs.includes("방 대여(아데나 사용)"));
         });
 }
 
@@ -563,26 +569,120 @@ test("여관열쇠가 빈 칸이면 위험할 때 1.5초 안에 귀환 주문서
     assert.ok(home.at - inn.at <= 1500, String(home.at - inn.at));
 });
 
-test("셀레나를 못 찾으면 재준비 없이 멈춘다", async () => {
-    const { cycle, s } = fixture();
-    s.key = false;
-    s.keeper = false;
+for (const mode of ["셀레나", "선택지 없음", "여러 개", "위치 변경", "완료 글", "입장 실패"]) {
+    test(mode + " 문제 뒤 창을 닫고 한 번만 재준비한다", async () => {
+        const { cycle, s, eyes } = fixture();
+        s.key = false;
+        const find = eyes.find;
+        let rents = 0;
+        const retry = () => s.logs.some(m => m.includes("창을 닫고 준비부터 다시"));
+        eyes.find = async (name, timeout) => {
+            const hits = await find(name, timeout);
+            if (retry()) {
+                s.deny_entry = false;
+                if (mode === "완료 글" && name === "already" && s.stage === "quantity") {
+                    s.key = true;
+                    return find("qty_ok");
+                }
+                return hits;
+            }
+            if (mode === "셀레나" && name === "innkeeper") return [];
+            if (name === "rent" && hits.length) {
+                if (mode === "선택지 없음") return [];
+                if (mode === "여러 개") return [...hits, ...hits];
+                if (mode === "위치 변경" && ++rents === 2) return [];
+            }
+            if (name === "rented" && hits.length) {
+                s.key = false;
+                if (mode === "완료 글") return [];
+                s.deny_entry = mode === "입장 실패";
+            }
+            return hits;
+        };
+        const result = await cycle.run();
+        assert.equal(result.ok, true, result.message);
+        assert.equal(s.logs.filter(m => m.includes("창을 닫고 준비부터 다시")).length, 1);
+        assert.equal(s.logs.filter(m => m.endsWith(" · 열린 창 닫기")).length, 2);
+        if (mode === "완료 글") {
+            assert.equal(s.paid, 1);
+            assert.ok(s.logs.some(m => m.includes("이미 빌린 방")));
+        }
+        if (mode === "입장 실패") assert.ok(s.logs.some(m => m.includes("여관 방에 들어가지 못했어요")));
+    });
+}
+
+for (const mode of ["단축키", "입력 차단", "정지"]) {
+    test("셀레나 대화 중 " + mode + " 시 재준비하지 않는다", async () => {
+        const { cycle, s, eyes } = fixture();
+        s.key = false;
+        const find = eyes.find;
+        eyes.find = async (name, timeout) => {
+            if (name === "qty_ok" && s.stage === "quantity") {
+                if (mode === "단축키") throw new SlotFailure("단축키 확인 실패");
+                if (mode === "입력 차단") throw new InputBlocked("입력 차단");
+                cycle.stop();
+            }
+            return find(name, timeout);
+        };
+        const result = await cycle.run();
+        assert.equal(result.ok, false);
+        assert.ok(result.message.includes(mode), result.message);
+        assert.equal(s.paid, 0);
+        assert.equal(s.logs.some(m => m.includes("준비부터 다시")), false);
+    });
+}
+
+for (const combat of [false, true]) {
+    test("창을 닫은 뒤 " + (combat ? "마을 전투 중이면" : "일반 지역이면") + " 원인 보존", async () => {
+        const { cycle, s, eyes } = rent_retry();
+        const read = eyes.look;
+        eyes.look = () => {
+            const r = read()!;
+            if (s.logs.at(-1)?.includes("방 대여 창 닫기")) {
+                return { ...r, zone: combat ? "SAFE" : "NORMAL", town_combat: combat };
+            }
+            return r;
+        };
+        const result = await cycle.run();
+        assert.equal(result.ok, false);
+        assert.match(result.message, /방 대여 확인 단추/);
+        assert.equal(s.logs.filter(m => m.endsWith(" · 열린 창 닫기")).length, 1);
+    });
+}
+
+test("열쇠를 잃을 때마다 한 실행에서 세 번 대여하고 재준비하지 않는다", async () => {
+    const { cycle, s } = fixture({ turns: 3 });
+    s.lose_key = true;
     const result = await cycle.run();
-    assert.match(result.message, /셀레나/);
+    assert.equal(result.ok, true, result.message);
+    assert.equal(s.paid, 3);
     assert.equal(s.logs.some(m => m.includes("준비부터 다시")), false);
 });
 
-function rent_retry(turns = 1) {
+function rent_retry(turns = 1, repeat_after = 0) {
     const game = fixture({ turns });
-    game.s.key = false;
-    const limit = game.cycle["rent_limit"];
-    limit.take();
-    limit.take();
+    const { s, eyes } = game;
+    s.key = false;
+    const find = eyes.find;
+    let blocked = true;
+    eyes.find = async (name, timeout) => {
+        if (s.logs.at(-1)?.includes("창을 닫고 준비부터 다시")) blocked = false;
+        if (name === "qty_ok" && s.stage === "quantity" && blocked) return [];
+        return find(name, timeout);
+    };
+    if (repeat_after) {
+        let completed = 0;
+        const finish = game.cycle["_finish_turn"].bind(game.cycle);
+        game.cycle["_finish_turn"] = async () => {
+            await finish();
+            blocked = ++completed === repeat_after;
+        };
+    }
     return game;
 }
 
 for (const urgent of [false, true]) {
-    test(`${urgent ? "긴급" : "일반"} 귀환 중 세 번째 확인 대신 창을 닫고 준비 후 다음 턴 진행`, async () => {
+    test(`${urgent ? "긴급" : "일반"} 귀환 중 확인 미검출로 창을 닫고 준비 후 다음 턴 진행`, async () => {
         const { s, cycle, count } = rent_retry(2);
         s.urgent = urgent;
         let rescues = 0;
@@ -598,7 +698,7 @@ for (const urgent of [false, true]) {
         assert.equal(s.paid, 1);
         assert.deepEqual(s.keys.filter(k => k.stage === "quantity").map(k => k.name), ["Escape"]);
         assert.equal(s.logs.filter(m => m.endsWith(" · 열린 창 닫기")).length, 2);
-        assert.ok(s.logs.includes("방 대여(아데나 사용) 1번째"));
+        assert.ok(s.logs.includes("방 대여(아데나 사용)"));
     });
 }
 
@@ -610,7 +710,7 @@ test("마을 시작 중 재준비는 턴으로 세지 않는다", async () => {
     assert.equal(result.turns, 1);
     assert.equal(count("Alt+G"), 1);
     assert.equal(s.paid, 1);
-    assert.ok(s.logs.includes("방 대여 횟수 0부터"));
+    assert.ok(s.logs.some(m => m.includes("창을 닫고 준비부터 다시")));
 });
 
 test("대여 창 뒤에 메뉴가 이어져도 사망 메뉴 반복으로 세지 않는다", async () => {
@@ -638,25 +738,20 @@ test("재준비 뒤 마지막 턴을 세면 더 출발하지 않는다", async (
 });
 
 test("새 사냥을 마치면 다시 준비할 수 있다", async () => {
-    const { cycle, s } = rent_retry(3);
+    const { cycle, s } = rent_retry(4, 2);
     s.lose_key = true;
     const result = await cycle.run();
     assert.equal(result.ok, true, result.message);
-    assert.equal(result.turns, 3);
-    assert.equal(s.logs.filter(m => m === "방 대여 횟수 0부터").length, 2);
+    assert.equal(result.turns, 4);
+    assert.equal(s.logs.filter(m => m.includes("창을 닫고 준비부터 다시")).length, 2);
 });
 
 test("이전 사냥만 센 뒤 다시 막히면 중단한다", async () => {
-    const { cycle, s } = rent_retry(2);
+    const { cycle, s } = rent_retry(2, 1);
     s.lose_key = true;
-    const finish = cycle["_finish_turn"].bind(cycle);
-    cycle["_finish_turn"] = async () => {
-        await finish();
-        cycle["rent_limit"].take();
-    };
     const result = await cycle.run();
     assert.equal(result.turns, 1);
-    assert.equal(result.message, "준비부터 다시 했지만 사냥을 한 바퀴도 못 돌고 또 방 대여에서 막혀 멈췄어요");
+    assert.equal(result.message, "준비부터 다시 했지만 사냥을 한 바퀴도 못 돌고 또 방 대여에서 막혀 멈췄어요. 마지막 문제: 방 대여 확인 단추를 두 화면에서 확인하지 못했어요. 아데나를 쓰지 않았어요");
     assert.equal(stop_why(result.message).title, "방 대여 문제");
 });
 

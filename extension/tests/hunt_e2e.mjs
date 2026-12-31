@@ -69,7 +69,7 @@ const CASES = [
     ["l", "PC방 오라클로 한 바퀴 완료"],
     ["m", "축순 칸이 비어도 PC방 출발"],
     ["n", "오라클 흰 줄이면 선택 없이 정지"],
-    ["rent_retry", "세 번째 확인을 닫고 재준비 뒤 목표 턴 완료"],
+    ["rent_retry", "한 실행에서 세 번 대여하고 재준비 없이 목표 턴 완료"],
     ["o", "여관열쇠 실패 뒤 방 대여 한 번으로 완료"],
     ["p", "이미 빌린 방은 대여 확인 없이 완료"],
     ["t", "마을에서 여관열쇠 빈 칸으로 시작해도 방을 빌려 출발"],
@@ -1753,8 +1753,8 @@ async function run() {
         assert.equal(result.halt?.completed, true);
         assert.equal(result.hunt_turns, 2);
         assert.equal(value.rent_count, 3);
-        assert.equal(value.rent_clicks, 4);
-        assert.equal(keys(value, "Escape").filter(k => k.stage === "quantity").length, 1);
+        assert.equal(value.rent_clicks, 3);
+        assert.equal(keys(value, "Escape").filter(k => k.stage === "quantity").length, 0);
         assert.equal(value.stage, "inn");
         check_inputs(value);
     }));

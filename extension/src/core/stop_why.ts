@@ -49,7 +49,8 @@ export function stop_why(message: string): StopWhy {
         message = message.slice(0, -OREN_RESULT.length - 1);
     }
     // "30초 동안 오류…" 같은 글에서는 실제 원인이 뒤에 붙는다.
-    const cause = /마지막 (?:오류|문제): ([\s\S]+)$/.exec(message)?.[1];
+    const cause = message.startsWith("준비부터 다시 했지만 사냥을 한 바퀴도 못 돌고 또 방 대여")
+        ? undefined : /마지막 (?:오류|문제): ([\s\S]+)$/.exec(message)?.[1];
 
     for (const text of cause ? [cause, message] : [message]) {
         const rule = RULES.find(([pattern]) => pattern.test(text));

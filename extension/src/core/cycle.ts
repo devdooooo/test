@@ -20,7 +20,7 @@ import {
 } from "./pc_route.ts";
 import type { TalkRouteOptions } from "./pc_route.ts";
 import { MEDI_MP, MpReserve, can_medi, mp_count } from "./mp_reserve.ts";
-import { InnRoute, RentLimit, RentLimitExceeded } from "./inn_route.ts";
+import { InnRoute, RentBlocked } from "./inn_route.ts";
 import { Shop } from "./shop.ts";
 import { Supply, stock_enabled } from "./supply.ts";
 import { UndeadHunt } from "./undead_hunt.ts";
@@ -172,7 +172,6 @@ export class TurnCycle {
     private readonly settings_error: string | null;
     private readonly report: CycleOptions["report"];
     private readonly slots: TurnSlots;
-    private readonly rent_limit = new RentLimit();
     private readonly events: HuntEvents | undefined;
     private readonly shop: Shop;
     private readonly supply: Supply;
@@ -1054,7 +1053,7 @@ export class TurnCycle {
         this.report("장비 세트 전환을 확인하지 못했어요", "log");
     }
 
-    private async _prepare_after_rent(): Promise<void> {
+    private async _prepare_after_rent(reason: string): Promise<void> {
         this._end_guard();
         this.starting_escape = true;
         const unread = (): never => {
@@ -1085,6 +1084,9 @@ export class TurnCycle {
                 }
                 if (!visible) {
                     clear++;
+                    if (clear === 2 && (r.zone !== "SAFE" || r.town_combat)) {
+                        throw new Finish(reason);
+                    }
                     continue;
                 }
 
@@ -1108,8 +1110,6 @@ export class TurnCycle {
             this.death_sequence = -1;
         }
 
-        this.rent_limit.reset();
-        this.report("방 대여 횟수 0부터", "log");
         this.equipment = null;
         this.entry_tries.reset();
         this.normal.reset();
@@ -2987,7 +2987,6 @@ export class TurnCycle {
 
             const route = new InnRoute({
                 ...this._talk_options(),
-                limit: this.rent_limit,
                 room: (r) => r.place === "INN" || in_room(r),
                 inn: async () => {
                     await this._slot("inn");
@@ -3354,7 +3353,7 @@ export class TurnCycle {
                     continue;
                 }
 
-                if (error instanceof RentLimitExceeded) {
+                if (error instanceof RentBlocked) {
                     error.count_turn = count_turn;
                     throw error;
                 }
@@ -3494,7 +3493,7 @@ export class TurnCycle {
             }
 
             let recovering_turn = false;
-            let close_rent = false;
+            let close_rent: string | null = null;
             let retry_pending = false;
             let hunted = false;
             this.turn_started = this._now();
@@ -3505,8 +3504,8 @@ export class TurnCycle {
                 try {
                     try {
                         if (close_rent) {
-                            await this._prepare_after_rent();
-                            close_rent = false;
+                            await this._prepare_after_rent(close_rent);
+                            close_rent = null;
                         }
                         switch (this.phase) {
                             case "START":
@@ -3608,15 +3607,15 @@ export class TurnCycle {
                         }
                     }
                 } catch (error) {
-                    if (error instanceof RentLimitExceeded) {
+                    if (error instanceof RentBlocked) {
                         if (retry_pending) {
-                            throw new Finish("준비부터 다시 했지만 사냥을 한 바퀴도 못 돌고 또 방 대여에서 막혀 멈췄어요");
+                            throw new Finish("준비부터 다시 했지만 사냥을 한 바퀴도 못 돌고 또 방 대여에서 막혀 멈췄어요. 마지막 문제: " + error.message);
                         }
                         recovering_turn ||= this.phase === "BACK" || error.count_turn;
                         this.report(`${error.message} · 창을 닫고 준비부터 다시 해요`, "log");
                         hunted = false;
                         retry_pending = true;
-                        close_rent = true;
+                        close_rent = error.message;
                         continue;
                     }
                     if (!(error instanceof Died)) {
@@ -3625,7 +3624,7 @@ export class TurnCycle {
 
                     recovering_turn = false;
                     hunted = false;
-                    close_rent = false;
+                    close_rent = null;
                     await this._restart();
                 }
             }

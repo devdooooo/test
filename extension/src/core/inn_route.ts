@@ -4,34 +4,11 @@ import type { Hit, Look } from "./eyes.ts";
 
 export class InnFailure extends Error {}
 
-export const RENT_LIMIT = "방을 2번 빌린 뒤 또 빌려야 해요";
-
-export class RentLimitExceeded extends InnFailure {
+export class RentBlocked extends InnFailure {
     count_turn = false;
 }
 
-export class RentLimit {
-    private count = 0;
-
-    take(): number {
-        if (this.count >= 2) {
-            throw new RentLimitExceeded(RENT_LIMIT);
-        }
-
-        return ++this.count;
-    }
-
-    reset(): void {
-        this.count = 0;
-    }
-
-    used(): number {
-        return this.count;
-    }
-}
-
 export interface InnRouteOptions extends TalkRouteOptions {
-    limit: RentLimit;
     inn(): Promise<void>;
     room(look: Look): boolean;
 }
@@ -79,7 +56,7 @@ export class InnRoute extends TalkRoute<InnRouteOptions> {
             const keeper = await this.keeper(i === 0 ? 9000 : 4000);
 
             if (!keeper) {
-                throw new InnFailure("말하는 섬 여관 앞에서 셀레나를 찾지 못했어요");
+                throw new RentBlocked("말하는 섬 여관 앞에서 셀레나를 찾지 못했어요");
             }
 
             o.log(`셀레나 ${i + 1}/3 · 일치도 ${keeper.score.toFixed(2)} · 위치 ${keeper.x},${keeper.y}`);
@@ -95,7 +72,7 @@ export class InnRoute extends TalkRoute<InnRouteOptions> {
                 if (r.sequence <= sequence) continue;
                 sequence = r.sequence;
                 const rents = name === "rent" ? await this.find("rent") : [];
-                if (rents.length > 1) throw new InnFailure("방 대여 선택지가 여러 개라 누르지 않았어요");
+                if (rents.length > 1) throw new RentBlocked("방 대여 선택지가 여러 개라 누르지 않았어요");
                 if (rents[0]) return { name: "rent", hit: rents[0] };
                 const entries = await this.find("enter_room");
                 const entry = entries.length === 1 ? entries[0] : undefined;
@@ -114,7 +91,7 @@ export class InnRoute extends TalkRoute<InnRouteOptions> {
             }
         }
 
-        throw new InnFailure(name === "rent"
+        throw new RentBlocked(name === "rent"
             ? "셀레나 클릭 후 방 대여 선택지를 확인하지 못했어요. 이미지 설정과 대화창을 확인해 주세요"
             : "셀레나 대화창에서 방 또는 홀로 들어간다를 찾지 못했어요");
     }
@@ -131,7 +108,7 @@ export class InnRoute extends TalkRoute<InnRouteOptions> {
         await o.click(current[0]!);
         o.check();
         if (!await this.wait_room(6000)) {
-            throw new InnFailure("여관 방에 들어가지 못했어요. 마을에서 멈췄어요");
+            throw new RentBlocked("여관 방에 들어가지 못했어요. 마을에서 멈췄어요");
         }
     }
 
@@ -201,26 +178,25 @@ export class InnRoute extends TalkRoute<InnRouteOptions> {
 
             const look = await o.read();
 
-            if (look.hp === null || look.hp <= 3 || o.now() >= end) {
+            if (look.hp === null || look.hp <= 3) {
                 throw new InnFailure("대여 확인 직전에 화면을 확인하지 못했어요");
             }
 
+            if (o.now() >= end) break;
             if (this.confirmed) {
                 throw new InnFailure("이번 귀환에서 이미 대여 확인을 눌렀어요");
             }
 
             o.check();
 
-            // 입력 응답이 끊겨도 다시 결제하지 않도록 보내기 전에 차감한다.
-            const count = o.limit.take();
             this.confirmed = true;
-            o.log(`방 대여(아데나 사용) ${count}번째`);
+            o.log("방 대여(아데나 사용)");
             o.check();
 
             await this.tap(fresh[0]!, 30, 16);
 
             if (!await this.hit("rented", 4000)) {
-                throw new InnFailure(
+                throw new RentBlocked(
                     "대여 확인을 눌렀지만 완료 글을 못 봤어요. 다시 누르지 않았어요"
                 );
             }
@@ -228,7 +204,7 @@ export class InnRoute extends TalkRoute<InnRouteOptions> {
             return;
         }
 
-        throw new InnFailure(
+        throw new RentBlocked(
             "방 대여 확인 단추를 두 화면에서 확인하지 못했어요. 아데나를 쓰지 않았어요"
         );
     }
@@ -295,7 +271,7 @@ export class InnRoute extends TalkRoute<InnRouteOptions> {
             && candidates[0]!.score >= 0.90 ? candidates[0] : null;
 
         if (!fresh) {
-            throw new InnFailure("방 대여 선택지가 바뀌어 누르지 않았어요");
+            throw new RentBlocked("방 대여 선택지가 바뀌어 누르지 않았어요");
         }
 
         o.log(`방 대여 · 일치도 ${fresh.score.toFixed(3)} · 위치 ${fresh.x},${fresh.y}`);

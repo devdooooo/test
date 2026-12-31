@@ -1,15 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { InnRoute, RentLimit, RENT_LIMIT } from "../src/core/inn_route.ts";
+import { InnFailure, InnRoute, RentBlocked } from "../src/core/inn_route.ts";
 import type { Hit, ImageName, Look } from "../src/core/eyes.ts";
 
-function fixture(limit = new RentLimit()) {
+function fixture() {
     const s = {
         time: 0,
         sequence: 1,
         stage: "town",
         already: false,
         keeper: true,
+        travel: true,
+        hp: 100 as number | null,
+        unsafe_entry: false,
         rent_visible: true,
         keeper_rival: false,
         entry_visible: true,
@@ -41,11 +44,11 @@ function fixture(limit = new RentLimit()) {
         return {
             at: s.time,
             sequence: s.sequence,
-            hp: 100,
+            hp: s.hp,
             mp: 5,
             zone: "SAFE",
             zone_seen: true,
-            town_combat: false,
+            town_combat: s.unsafe_entry && s.inn > 0,
             place: s.stage === "room" ? "INN"
                 : s.stage === "town" ? "OREN" : "TALK",
             other_place: false,
@@ -71,7 +74,7 @@ function fixture(limit = new RentLimit()) {
     async function find(name: ImageName): Promise<Hit[]> {
         check();
 
-        if (name === "talk_inn" && s.stage === "list") {
+        if (name === "talk_inn" && s.travel && s.stage === "list") {
             return [hit(70, 120, 132, 80)];
         }
 
@@ -120,7 +123,6 @@ function fixture(limit = new RentLimit()) {
     }
 
     const route = new InnRoute({
-        limit,
         now: () => s.time,
         check,
         read: async () => read(),
@@ -175,14 +177,14 @@ function fixture(limit = new RentLimit()) {
         log: (message) => s.log.push(message)
     });
 
-    return { s, route, limit };
+    return { s, route };
 }
 
 test("대여가 안 보이고 입장만 보이면 결제와 입장을 모두 차단한다", async () => {
     const { s, route } = fixture();
     s.keeper_rival = true;
     s.rent_visible = false;
-    await assert.rejects(route.run(), /방 대여 선택지/);
+    await assert.rejects(route.run(), (e) => e instanceof RentBlocked && /방 대여 선택지/.test(e.message));
     assert.deepEqual([s.rent, s.ok, s.enter], [0, 0, 0]);
 });
 
@@ -197,12 +199,12 @@ test("선택지를 못 찾으면 세 번만 시도하고 결제하지 않는다"
 test("홀과 방 대여 후보가 둘이면 결제하지 않는다", async () => {
     const { s, route } = fixture();
     s.two_rents = true;
-    await assert.rejects(route.run(), /여러 개/);
+    await assert.rejects(route.run(), (e) => e instanceof RentBlocked && /여러 개/.test(e.message));
     assert.equal(s.rent + s.ok, 0);
 });
 
 test("열쇠 실패 뒤 방 대여 한 번과 방 진입", async () => {
-    const { s, route, limit } = fixture();
+    const { s, route } = fixture();
 
     await route.run();
 
@@ -210,50 +212,20 @@ test("열쇠 실패 뒤 방 대여 한 번과 방 진입", async () => {
     assert.equal(s.rent, 1);
     assert.equal(s.ok, 1);
     assert.equal(s.inn, 1);
-    assert.equal(limit.used(), 1);
-    assert.ok(s.log.includes("방 대여(아데나 사용) 1번째"));
+    assert.ok(s.log.includes("방 대여(아데나 사용)"));
 
     await assert.rejects(route.run(), /이미 실행/);
     assert.equal(s.ok, 1);
 });
 
 test("이미 빌린 방은 확인 입력과 아데나 사용이 없다", async () => {
-    const { s, route, limit } = fixture();
+    const { s, route } = fixture();
 
     s.already = true;
     await route.run();
 
     assert.equal(s.stage, "room");
     assert.equal(s.ok, 0);
-    assert.equal(limit.used(), 0);
-});
-
-test("한 실행에서 세 번째 대여 확인은 누르지 않는다", async () => {
-    const limit = new RentLimit();
-
-    await fixture(limit).route.run();
-    await fixture(limit).route.run();
-
-    const third = fixture(limit);
-
-    await assert.rejects(third.route.run(), { message: RENT_LIMIT });
-    assert.equal(third.s.ok, 0);
-    assert.equal(limit.used(), 2);
-});
-
-test("대여 한도를 썼어도 이미 빌린 방에는 들어간다", async () => {
-    const limit = new RentLimit();
-
-    limit.take();
-    limit.take();
-
-    const { s, route } = fixture(limit);
-    s.already = true;
-
-    await route.run();
-
-    assert.equal(s.ok, 0);
-    assert.equal(s.stage, "room");
 });
 
 test("확인 단추가 한 화면에만 있으면 누르지 않는다", async () => {
@@ -261,7 +233,7 @@ test("확인 단추가 한 화면에만 있으면 누르지 않는다", async ()
 
     s.single = true;
 
-    await assert.rejects(route.run(), /두 화면/);
+    await assert.rejects(route.run(), (e) => e instanceof RentBlocked && /두 화면/.test(e.message));
     assert.equal(s.ok, 0);
 });
 
@@ -270,7 +242,7 @@ test("다른 창의 0.69 확인 단추는 거절한다", async () => {
 
     s.weak = true;
 
-    await assert.rejects(route.run(), /두 화면/);
+    await assert.rejects(route.run(), (e) => e instanceof RentBlocked && /두 화면/.test(e.message));
     assert.equal(s.ok, 0);
 });
 
@@ -279,7 +251,7 @@ test("셀레나가 없으면 다른 좌표를 누르지 않는다", async () => 
 
     s.keeper = false;
 
-    await assert.rejects(route.run(), /셀레나/);
+    await assert.rejects(route.run(), (e) => e instanceof RentBlocked && /셀레나/.test(e.message));
     assert.equal(s.rent, 0);
     assert.equal(s.ok, 0);
 });
@@ -295,13 +267,36 @@ test("대여 확인 중 정지하면 추가 입력이 없다", async () => {
 });
 
 test("완료 글이 없어도 대여 확인을 다시 누르지 않는다", async () => {
-    const { s, route, limit } = fixture();
+    const { s, route } = fixture();
 
     s.receipt = false;
 
-    await assert.rejects(route.run(), /완료 글/);
+    await assert.rejects(route.run(), (e) => e instanceof RentBlocked && /완료 글/.test(e.message));
     assert.equal(s.ok, 1);
-    assert.equal(limit.used(), 1);
+});
+
+for (const mode of ["이동", "HP", "입장 안전"]) {
+    test(mode + " 확인 실패는 재준비 대상에서 제외한다", async () => {
+        const { s, route } = fixture();
+        if (mode === "이동") s.travel = false;
+        if (mode === "HP") s.hp = null;
+        if (mode === "입장 안전") {
+            s.key_works = false;
+            s.unsafe_entry = true;
+        }
+        await assert.rejects(route.run(), (e) => e instanceof InnFailure && !(e instanceof RentBlocked));
+        assert.equal(s.enter, 0);
+    });
+}
+
+test("이미 빌린 방에서 열쇠와 입장이 모두 실패하면 재준비 대상이다", async () => {
+    const { s, route } = fixture();
+    s.already = true;
+    s.key_works = false;
+    s.enter_works = false;
+    await assert.rejects(route.run(), RentBlocked);
+    assert.equal(s.ok, 0);
+    assert.equal(s.enter, 1);
 });
 
 test("빌린 열쇠로 안 되면 셀레나에게 방 입장을 요청한다", async () => {
@@ -322,7 +317,7 @@ test("방 또는 홀로 들어간다도 실패하면 마을에 멈춘다", async
     s.key_works = false;
     s.enter_works = false;
 
-    await assert.rejects(route.run(), /마을에서 멈췄어요/);
+    await assert.rejects(route.run(), (e) => e instanceof RentBlocked && /마을에서 멈췄어요/.test(e.message));
     assert.equal(s.enter, 1);
     assert.equal(s.ok, 1);
 });
