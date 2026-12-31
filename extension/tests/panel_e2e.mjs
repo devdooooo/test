@@ -815,7 +815,7 @@ async function run() {
             { end: Date.now(), place: "그림자 신전 1층", tries: 5, hit: 3, miss: 1, up: 2, same: 2 },
             { end: Date.now() - 86400000, place: "버림받은 자들의 땅:심연",
                 tries: 40, hit: 30, miss: 10, up: 30, same: 10 },
-            { end: Date.now() - 86400000, place: "그림자 신전 2층",
+            { end: Date.now(), place: "그림자 신전 2층",
                 tries: 2, hit: 0, miss: 0, up: 0, same: 0 }
         ],
         turn_report: [{
@@ -876,6 +876,7 @@ async function run() {
     await click(".report-filters [value=today]");
     assert.doesNotMatch(await places(), /최고|버림받은|이전 기록/);
     assert.match(await places(), /그림자 신전/);
+    assert.match(await places(), /그림자 신전 1층경험치.*그림자 신전 2층경험치—턴성공률/);
     await click(".report-filters [value=all]");
     assert.match(await places(), /이전 기록 .* · 2회/);
     await click("#report-clear");

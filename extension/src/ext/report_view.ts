@@ -61,7 +61,7 @@ async function open_report(): Promise<void> {
             }
             const item = el("div", "report-place");
             const name = el("strong", "", row.place);
-            if (row.count && row === groups[0] && groups[1]?.place) name.append(el("span", "best", "최고"));
+            if (row.count && row === groups[0] && groups[1]?.place && groups[1].count > 0) name.append(el("span", "best", "최고"));
             const metrics = el("div", "report-metrics");
             const gain = el("div");
             gain.append(el("small", "", "경험치"), el("b", "", row.count ? pct(row.gain) : "—"));
