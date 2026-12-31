@@ -379,8 +379,9 @@ function first_time(turn: Turn): number {
 export type ReportRange = "today" | "week" | "all";
 
 export function report_places(
-    list: readonly Turn[], range: ReportRange, now: number = Date.now()
-): (ReportTotals & { place: string | null })[] {
+    list: readonly Turn[], range: ReportRange, now: number = Date.now(),
+    undead: readonly UndeadTotal[] = []
+) {
     const start = range === "all" ? 0 : day_start(now, range === "week" ? -6 : 0);
     const groups = new Map<string | null, Turn[]>();
     for (const turn of list) {
@@ -390,8 +391,19 @@ export function report_places(
         rows.push(turn);
         groups.set(place, rows);
     }
-    return Array.from(groups, ([place, rows]) => ({ place, ...report_totals(rows) }))
-        .sort((a, b) => Number(!a.place) - Number(!b.place) || b.per_hour - a.per_hour);
+    const rates = new Map<string, UndeadTotal[]>();
+    for (const row of rate_rows(undead, start, now)) {
+        if (!row.place) continue;
+        if (!groups.has(row.place)) groups.set(row.place, []);
+        const records = rates.get(row.place) ?? [];
+        records.push(row);
+        rates.set(row.place, records);
+    }
+    return Array.from(groups, ([place, rows]) => ({
+        place, ...report_totals(rows), rate: rate_totals(place ? rates.get(place) ?? [] : [])
+    }))
+        .sort((a, b) => Number(!a.place) - Number(!b.place)
+            || Number(!a.count) - Number(!b.count) || b.per_hour - a.per_hour);
 }
 
 export function report_totals(list: readonly Turn[]): ReportTotals {
@@ -476,6 +488,7 @@ function total_text(total: ReportTotals): string {
 }
 
 export interface UndeadTotal {
+    place?: string;
     cooldown?: boolean;
     auto?: number;
     flashes?: number;
@@ -494,12 +507,14 @@ export function read_undead(raw: unknown): UndeadTotal[] {
     const list = raw.filter((r): r is UndeadTotal =>
         is_record(r) && valid_ms(r.end) && valid_ms(r.tries) && r.tries > 0
         && valid_ms(r.hit) && valid_ms(r.miss) && r.hit + r.miss <= r.tries
-        && valid_ms(r.up) && valid_ms(r.same) && r.up + r.same <= r.tries);
+        && valid_ms(r.up) && valid_ms(r.same) && r.up + r.same <= r.tries)
+        .map<UndeadTotal>(({ place, ...row }) => typeof place === "string" && place.length <= 40 && place.trim()
+            ? { ...row, place: place.trim() } : row);
 
     return compact(
         list,
         (row) => row.day === true,
-        (row) => `${day_start(row.end)}:${row.cooldown === true}`,
+        (row) => `${day_start(row.end)}:${row.cooldown === true}:${row.place ?? ""}`,
         (a, b) => ({
             ...a,
             end: Math.max(a.end, b.end),
@@ -517,17 +532,26 @@ export function read_undead(raw: unknown): UndeadTotal[] {
     );
 }
 
-function turn_rate(records: readonly UndeadTotal[], start: number, end: number): string {
-    let hit = 0, miss = 0, tries = 0;
+function rate_rows(records: readonly UndeadTotal[], start: number, end: number) {
     const cooldown = records.some(r => r.cooldown === true);
+    return records.filter(r => (!cooldown || r.cooldown === true) && r.end >= start && r.end <= end);
+}
+
+function rate_totals(records: readonly UndeadTotal[]) {
+    let hit = 0, miss = 0, tries = 0;
     for (const r of records) {
-        if (cooldown && r.cooldown !== true) continue;
-        if (r.end < start || r.end > end) continue;
         tries += r.tries;
         hit += r.hit;
         miss += r.miss;
     }
-    const value = hit + miss ? `${Math.round(100 * hit / (hit + miss))}%` : "판정 자료 없음";
+    return { hit, miss, tries, percent: hit + miss ? Math.round(100 * hit / (hit + miss)) : null };
+}
+
+function turn_rate(records: readonly UndeadTotal[], start: number, end: number): string {
+    const rows = rate_rows(records, start, end);
+    const cooldown = rows[0]?.cooldown === true;
+    const { hit, miss, tries, percent } = rate_totals(rows);
+    const value = percent === null ? "판정 자료 없음" : percent + "%";
     const detail = cooldown && tries ? ` (시행 ${tries} · 성공 ${hit} · 실패 ${miss} · 미판정 ${tries-hit-miss})` : "";
     return `  턴성공률 : ${value}${detail}`;
 }

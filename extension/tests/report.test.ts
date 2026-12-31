@@ -319,3 +319,33 @@ test("자정과 6일 전을 포함하고 회복 포함 효율순으로 정렬하
     assert.deepEqual(report_places(rows, "week", now).map(row => row.place), ["가", "나", "다", null]);
     assert.equal(report_places(rows, "all", now).at(-1)?.count, 2);
 });
+
+test("턴성공률은 전체에서 쿨타임 방식을 골라 사냥터별로 집계한다", () => {
+    const end = new Date(2027, 0, 1, 12).getTime();
+    const row = { end, tries: 5, hit: 3, miss: 1, up: 3, same: 1 };
+    const turns = [{ ...turn(end), place: "가" }];
+    const rows = read_undead([
+        { ...row, place: "가" },
+        { ...row, place: " 나 ", cooldown: true },
+        { ...row, place: "다", cooldown: true, hit: 0, miss: 0 },
+        ...[undefined, 42, "  ", "라".repeat(41)].map(place => ({ ...row, cooldown: true, place }))
+    ]);
+    assert.equal(rows.length, 7);
+    assert.deepEqual(report_places(turns, "today", end, rows).map(r =>
+        [r.place, r.count, r.rate.percent, r.rate.tries]),
+        [["가", 1, null, 0], ["나", 0, 75, 5], ["다", 0, null, 5]]);
+    assert.equal(report_places([], "today", end, [rows[0]!])[0]?.rate.percent, 75);
+    assert.deepEqual(report_places([], "today", end, [rows[0]!, { ...rows[1]!, end: end - 86400000 }]), []);
+});
+
+test("하루 합계로 줄여도 사냥터별 성공률과 전체 요약을 보존한다", () => {
+    const now = new Date(2027, 0, 1, 12).getTime();
+    const rows = Array.from({ length: 600 }, (_, i) => ({
+        end: now - 599 + i, tries: 5, hit: i % 2 ? 3 : 0, miss: 1, up: 1, same: 1,
+        cooldown: true, place: i % 2 ? "가" : "나"
+    }));
+    const saved = read_undead(rows);
+    assert.equal(saved.length, 502);
+    assert.deepEqual(report_places([], "week", now, saved), report_places([], "week", now, rows));
+    assert.equal(report_summary([], now, saved), report_summary([], now, rows));
+});

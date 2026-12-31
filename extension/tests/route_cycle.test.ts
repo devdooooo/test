@@ -263,11 +263,13 @@ function fixture(settings: Partial<TurnSettings> = {}) {
         }
     }
 
+    const undead_places: (string | undefined)[] = [];
     const places: (string | undefined)[] = [];
     const cycle = new TurnCycle({
         events: {
             can_run: () => null,
             level: () => {},
+            undead_done: total => undead_places.push(total.place),
             turn_done: ({ report }) => places.push(report?.place)
         },
         settings: {
@@ -318,7 +320,7 @@ function fixture(settings: Partial<TurnSettings> = {}) {
     const count = (name: string) =>
         s.keys.filter((item) => item.name === name).length;
 
-    return { s, cycle, count, eyes, places };
+    return { s, cycle, count, eyes, places, undead_places };
 }
 
 test("PC방 출발 직전 복구 표시가 생기면 말하는 두루마리를 쓰지 않는다", async () => {
@@ -802,8 +804,9 @@ for (const mode of ["고정", "닫힘", "HP 없음", "정지", "차단", "같은
 for (const retry of [false, true]) {
     test(retry ? "재준비 뒤 세는 판은 원래 사냥터로 남긴다" : "사냥 중 설정 변경은 다음 판부터 기록한다", async () => {
         const route = { turns: 2, place: 0 };
-        const { cycle, places, s } = retry ? rent_retry() : fixture(route);
+        const { cycle, places, s, undead_places } = retry ? rent_retry() : fixture(route);
         cycle["_exp"] = async () => ({ level: 45, pct: 15 });
+        cycle["undead"].finish = end => ({ end, tries: 1, hit: 1, miss: 0, up: 1, same: 0 });
         const hunt = cycle["_hunt"].bind(cycle);
         cycle["_hunt"] = async () => {
             // 가짜 오라클 목록도 다음 출발 때 새 사냥터를 보여 준다.
@@ -815,6 +818,7 @@ for (const retry of [false, true]) {
         assert.ok(result.ok, result.message);
         assert.equal(cycle["settings"].place, 3);
         if (retry) assert.ok(s.logs.some(m => m.includes("창을 닫고 준비부터 다시")));
+        assert.deepEqual(undead_places, places);
         assert.deepEqual(places, retry ? ["버림받은 자들의 땅"]
             : ["버림받은 자들의 땅", "그림자 신전 2층"]);
     });

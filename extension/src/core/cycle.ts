@@ -1468,11 +1468,12 @@ export class TurnCycle {
         this._check_place();
     }
 
-    private _start_hunt(): void {
+    private _start_hunt(): string | null {
         this.hunt_started = this._now();
         const place = PORTAL_PLACES[this.settings.place] ?? null;
         this.hunt_place = this.hunt_place === undefined || this.hunt_place === place
             ? place : null;
+        return place;
     }
 
     private async _finish_turn(): Promise<void> {
@@ -3579,21 +3580,22 @@ export class TurnCycle {
                                 this.phase = "HUNT";
                                 break;
 
-                            case "HUNT":
+                            case "HUNT": {
                                 hunted = true;
-                                this._start_hunt();
+                                const place = this._start_hunt();
 
                                 try {
                                     await this._hunt();
                                 } finally {
                                     this.hunt_ended = this._now();
                                     const total = this.undead.finish(Date.now());
-                                    if (total) this.events?.undead_done?.(total);
+                                    if (total) this.events?.undead_done?.(place ? { ...total, place } : total);
                                 }
 
                                 this.ready = false;
                                 this.phase = "BACK";
                                 break;
+                            }
 
                             case "BACK":
                                 await this._sell_before_back();

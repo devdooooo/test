@@ -25,8 +25,9 @@ async function open_report(): Promise<void> {
     const stored = await chrome.storage.local.get([REPORT_STORAGE, UNDEAD_STORAGE]);
     let list = read_report(stored[REPORT_STORAGE]);
 
+    let undead = read_undead(stored[UNDEAD_STORAGE]);
     const popup = modal("📊 사냥 기록");
-    const text = el("pre", "report-text", report_summary(list, Date.now(), read_undead(stored[UNDEAD_STORAGE])));
+    const text = el("pre", "report-text", report_summary(list, Date.now(), undead));
 
     let armed = false;
 
@@ -50,7 +51,7 @@ async function open_report(): Promise<void> {
             control.setAttribute("aria-pressed", String(control.value === range));
         }
         rows.replaceChildren();
-        const groups = report_places(list, range, now);
+        const groups = report_places(list, range, now, undead);
         const best = groups[0]?.per_hour ?? 0;
         if (!groups[0]?.place) rows.append(hint("다음 사냥부터 사냥터별로 기록돼요"));
         for (const row of groups) {
@@ -60,12 +61,26 @@ async function open_report(): Promise<void> {
             }
             const item = el("div", "report-place");
             const name = el("strong", "", row.place);
-            if (row === groups[0] && groups[1]?.place) name.append(el("span", "best", "최고"));
-            const bar = el("div", "report-bar");
-            bar.style.width = (best > 0 ? 100 * row.per_hour / best : 0) + "%";
-            item.append(name, el("div", "report-rate", "시간당 " + pct(row.per_hour)),
-                el("small", "", "1회 평균 " + pct(row.average_gain) + " · "
-                    + report_duration(row.average_turn_ms) + " · " + row.count + "회"), bar);
+            if (row.count && row === groups[0] && groups[1]?.place) name.append(el("span", "best", "최고"));
+            const metrics = el("div", "report-metrics");
+            const gain = el("div");
+            gain.append(el("small", "", "경험치"), el("b", "", row.count ? pct(row.gain) : "—"));
+            const rate = el("div");
+            const { percent, hit, miss } = row.rate;
+            rate.append(el("small", "", "턴성공률"),
+                el("b", "", percent === null ? "판정 없음" : percent + "%"),
+                el("small", "", "성공 " + hit + " · 실패 " + miss));
+            metrics.append(gain, rate);
+            item.append(name, metrics);
+            if (row.count) {
+                const track = el("div", "report-track");
+                const bar = el("div", "report-bar");
+                bar.style.width = (best > 0 ? 100 * row.per_hour / best : 0) + "%";
+                track.append(bar);
+                item.append(el("div", "report-rate", "시간당 " + pct(row.per_hour)), track,
+                    el("small", "", "1회 평균 " + pct(row.average_gain) + " · "
+                        + report_duration(row.average_turn_ms) + " · " + row.count + "회"));
+            }
             rows.append(item);
         }
     }
@@ -85,6 +100,7 @@ async function open_report(): Promise<void> {
         await send({ action: "report_clear" });
 
         list = [];
+        undead = [];
         render();
         text.textContent = report_summary([]);
         armed = false;

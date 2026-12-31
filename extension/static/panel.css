@@ -2214,6 +2214,13 @@ body input.switch[type="checkbox"]:disabled {
     min-width: 0;
 }
 
+#report-dialog .report-filters [aria-pressed="false"] {
+    color: var(--dark);
+    background: var(--field);
+    border: 1px solid var(--line);
+    box-shadow: none;
+}
+
 #report-dialog [aria-pressed="true"],
 .report-place .best {
     color: white;
@@ -2221,7 +2228,9 @@ body input.switch[type="checkbox"]:disabled {
 }
 
 .report-place {
-    margin: 10px 0;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+    margin: 12px 0;
     padding: 12px;
     border: 1px solid var(--line);
     border-radius: 14px;
@@ -2235,11 +2244,33 @@ body input.switch[type="checkbox"]:disabled {
     font-size: 12px;
 }
 
-.report-rate {
-    margin: 5px 0;
+.report-metrics {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin: 8px 0;
+}
+
+.report-metrics b {
+    display: block;
     color: var(--dark);
-    font-size: 20px;
+    font-size: clamp(18px, 5vw, 22px);
+}
+
+.report-metrics > div + div {
+    padding-left: 10px;
+    border-left: 1px solid var(--line);
+}
+
+.report-rate {
     font-weight: bold;
+    font-size: 14px;
+}
+
+.report-track {
+    margin: 5px 0;
+    background: var(--line);
+    border-radius: 2px;
 }
 
 .report-place small {
@@ -2251,5 +2282,4 @@ body input.switch[type="checkbox"]:disabled {
     height: 4px;
     border-radius: 2px;
     background: var(--accent);
-    margin-top: 10px;
 }

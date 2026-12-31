@@ -811,7 +811,13 @@ async function run() {
     assert.ok(!server.reports[0].log.includes("data:image"));
 
     await panel.evaluate(`chrome.storage.local.set({
-        undead_report: [{ end: Date.now(), tries: 5, hit: 3, miss: 1, up: 2, same: 2 }],
+        undead_report: [
+            { end: Date.now(), place: "그림자 신전 1층", tries: 5, hit: 3, miss: 1, up: 2, same: 2 },
+            { end: Date.now() - 86400000, place: "버림받은 자들의 땅:심연",
+                tries: 40, hit: 30, miss: 10, up: 30, same: 10 },
+            { end: Date.now() - 86400000, place: "그림자 신전 2층",
+                tries: 2, hit: 0, miss: 0, up: 0, same: 0 }
+        ],
         turn_report: [{
             end: Date.now(),
             turn_ms: 60000,
@@ -819,10 +825,13 @@ async function run() {
             gain: 0.1234, place: "그림자 신전 1층"
         }, {
             end: Date.now() - 86400000, turn_ms: 120000, hunt_ms: 90000,
-            gain: 0.1, place: "버림받은 자들의 땅"
+            gain: 0.1, place: "버림받은 자들의 땅:심연"
+        }, {
+            end: Date.now() - 86400000 * 2, turn_ms: 60000, hunt_ms: 45000,
+            gain: 0.5
         }, {
             end: Date.now() - 86400000 * 10, turn_ms: 60000, hunt_ms: 45000,
-            gain: 0.5
+            gain: 0.2
         }]
     })`);
 
@@ -837,7 +846,9 @@ async function run() {
     `));
 
     const places = () => panel.evaluate(`document.querySelector(".report-places").textContent`);
-    assert.match(await places(), /그림자 신전 1층최고시간당 \+7\.4040%.*버림받은 자들의 땅/);
+    assert.match(await places(), /그림자 신전 1층최고경험치\+0\.1234%턴성공률75%성공 3 · 실패 1시간당 \+7\.4040%/);
+    assert.match(await places(), /버림받은 자들의 땅:심연경험치\+0\.1000%턴성공률75%성공 30 · 실패 10/);
+    assert.match(await places(), /그림자 신전 2층경험치—턴성공률판정 없음.*이전 기록 .* · 1회/);
     assert.equal(await panel.evaluate('document.querySelector(".report-filters [aria-pressed=true]").value'), "week");
     if (shots) await mkdir(resolve(shots), { recursive: true });
     for (const width of [1000, 440, 360]) {
@@ -847,6 +858,12 @@ async function run() {
             const body = dialog.querySelector(".popup-body");
             const summary = dialog.querySelector(".report-text").getBoundingClientRect();
             const section = dialog.querySelector(".report-places").getBoundingClientRect();
+            const color = state => getComputedStyle(dialog.querySelector("[aria-pressed=" + state + "]")).backgroundColor;
+            if (color(true) === color(false)) throw new Error("선택한 기간의 색이 같아요");
+            const old = dialog.querySelector(".report-place").parentElement.lastElementChild;
+            if (innerWidth >= 440 && old.getBoundingClientRect().bottom > body.getBoundingClientRect().bottom) {
+                throw new Error("이전 기록이 화면 밖에 있어요");
+            }
             return [dialog.offsetWidth, body.scrollWidth - body.clientWidth,
                 dialog.scrollWidth - dialog.clientWidth, summary.left < section.left,
                 section.bottom <= summary.top];
@@ -860,7 +877,7 @@ async function run() {
     assert.doesNotMatch(await places(), /최고|버림받은|이전 기록/);
     assert.match(await places(), /그림자 신전/);
     await click(".report-filters [value=all]");
-    assert.match(await places(), /이전 기록 .* · 1회/);
+    assert.match(await places(), /이전 기록 .* · 2회/);
     await click("#report-clear");
     await click("#report-clear");
 
