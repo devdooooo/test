@@ -263,7 +263,13 @@ function fixture(settings: Partial<TurnSettings> = {}) {
         }
     }
 
+    const places: (string | undefined)[] = [];
     const cycle = new TurnCycle({
+        events: {
+            can_run: () => null,
+            level: () => {},
+            turn_done: ({ report }) => places.push(report?.place)
+        },
         settings: {
             route: "PC",
             place: 0,
@@ -312,7 +318,7 @@ function fixture(settings: Partial<TurnSettings> = {}) {
     const count = (name: string) =>
         s.keys.filter((item) => item.name === name).length;
 
-    return { s, cycle, count, eyes };
+    return { s, cycle, count, eyes, places };
 }
 
 test("PC방 출발 직전 복구 표시가 생기면 말하는 두루마리를 쓰지 않는다", async () => {
@@ -792,3 +798,38 @@ for (const mode of ["고정", "닫힘", "HP 없음", "정지", "차단", "같은
         }
     });
 }
+
+for (const retry of [false, true]) {
+    test(retry ? "재준비 뒤 세는 판은 원래 사냥터로 남긴다" : "사냥 중 설정 변경은 다음 판부터 기록한다", async () => {
+        const route = { turns: 2, place: 0 };
+        const { cycle, places, s } = retry ? rent_retry() : fixture(route);
+        cycle["_exp"] = async () => ({ level: 45, pct: 15 });
+        const hunt = cycle["_hunt"].bind(cycle);
+        cycle["_hunt"] = async () => {
+            // 가짜 오라클 목록도 다음 출발 때 새 사냥터를 보여 준다.
+            route.place = 3;
+            cycle.update({ place: route.place });
+            return hunt();
+        };
+        const result = await cycle.run();
+        assert.ok(result.ok, result.message);
+        assert.equal(cycle["settings"].place, 3);
+        if (retry) assert.ok(s.logs.some(m => m.includes("창을 닫고 준비부터 다시")));
+        assert.deepEqual(places, retry ? ["버림받은 자들의 땅"]
+            : ["버림받은 자들의 땅", "그림자 신전 2층"]);
+    });
+}
+
+test("한 판 안에 사냥터가 섞이면 마지막 사냥터도 쓰지 않는다", async () => {
+    const { cycle, places } = fixture();
+    cycle["_exp"] = async () => ({ level: 45, pct: 15 });
+    cycle["exp_start"] = { level: 45, pct: 10 };
+    for (const place of [0, 3, 3]) {
+        cycle.update({ place });
+        cycle["_apply_route"]();
+        cycle["_start_hunt"]();
+    }
+    assert.equal(cycle["hunt_place"], null);
+    await cycle["_finish_turn"]();
+    assert.deepEqual(places, [undefined]);
+});

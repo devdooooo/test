@@ -2170,3 +2170,86 @@ body input.switch[type="checkbox"]:disabled {
         transition: none;
     }
 }
+
+#report-dialog {
+    width: min(920px, 100vw - 16px);
+    max-height: 94dvh;
+    font-size: 15px;
+}
+
+#report-dialog .popup-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: max-content;
+    gap: 18px;
+    overflow-wrap: anywhere;
+}
+
+#report-dialog .report-text {
+    font-size: 15px;
+    margin: 0;
+}
+
+@media (min-width: 760px) {
+    #report-dialog .popup-body {
+        grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    }
+
+    #report-dialog .report-text {
+        order: -1;
+    }
+}
+
+.report-places h3 {
+    margin: 0 0 10px;
+}
+
+.report-filters {
+    display: flex;
+    gap: 6px;
+}
+
+.report-filters button {
+    flex: 1;
+    min-width: 0;
+}
+
+#report-dialog [aria-pressed="true"],
+.report-place .best {
+    color: white;
+    background: var(--accent);
+}
+
+.report-place {
+    margin: 10px 0;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--field);
+}
+
+.report-place .best {
+    margin-left: 8px;
+    padding: 2px 7px;
+    border-radius: 10px;
+    font-size: 12px;
+}
+
+.report-rate {
+    margin: 5px 0;
+    color: var(--dark);
+    font-size: 20px;
+    font-weight: bold;
+}
+
+.report-place small {
+    color: var(--sub);
+    font-size: 13px;
+}
+
+.report-bar {
+    height: 4px;
+    border-radius: 2px;
+    background: var(--accent);
+    margin-top: 10px;
+}

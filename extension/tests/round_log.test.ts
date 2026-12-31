@@ -24,11 +24,13 @@ test("원본 로그는 최근 50판만 남긴다", () => {
 test("요약 로그는 한 판에 JSON 한 줄이다", () => {
     const at = new Date(2026, 11, 29).getTime();
     const line = turn_line(at, "0.6.24", 3, {
-        end: at, turn_ms: 600000, hunt_ms: 480000, gain: 0.12,
+        end: at, place: "신전", turn_ms: 600000, hunt_ms: 480000, gain: 0.12,
         from: { level: 45, pct: 10 }, to: { level: 45, pct: 10.12 }
     });
 
     assert.equal(line.includes("\n"), false);
+    assert.equal(JSON.parse(line).place, "신전");
+    assert.equal(JSON.parse(turn_line(at, "0.6.24", 4, null)).place, null);
     assert.equal(JSON.parse(line).gain, 0.12);
     assert.equal(JSON.parse(turn_line(at, "0.6.24", 4, null)).gain, null);
     assert.equal(summary_key(at), "round_log:2026-12");

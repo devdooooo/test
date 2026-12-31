@@ -13,6 +13,7 @@ import {
     read_undead,
     report_duration,
     report_groups,
+    report_places,
     report_log_line,
     report_summary,
     report_totals
@@ -278,4 +279,43 @@ test("턴 언데드 기록도 오래된 것은 하루 합계로 줄인다", () =
     assert.equal(kept.length, 501);
     assert.equal(kept.reduce((sum, r) => sum + r.tries, 0), 2400);
     assert.equal(kept[0]?.hit, 200);
+});
+
+test("옛 판과 폰 기록, 하루 합계는 살리고 잘못된 사냥터만 버린다", () => {
+    const rows = read_report([turn(1), { end: 2, turnMs: 20, huntMs: 10, gain: 1 },
+        { ...turn(3), count: 7 },
+        ...[null, 42, "", "   ", "가".repeat(41)].map(place => ({ ...turn(4), place }))]);
+    assert.equal(rows.length, 8);
+    assert.ok(rows.every(row => !("place" in row)));
+    assert.equal(report_places(rows, "all")[0]?.count, 14);
+});
+
+test("두 사냥터를 번갈아 압축하고 다시 읽어도 시작과 끝 및 합계가 같다", () => {
+    const now = new Date(2027, 0, 1, 12).getTime();
+    const rows = Array.from({ length: 701 }, (_, i) => ({
+        ...turn(now - 701 + i, i % 2 + 1), place: i % 2 ? "가" : "나",
+        from: { level: 45, pct: i / 10 }, to: { level: 45, pct: (i + 1) / 10 }
+    }));
+    const kept = add_report(read_report(rows.slice(0, -1)), rows.at(-1)!);
+    const saved = read_report(JSON.parse(JSON.stringify(kept)));
+    assert.equal(saved.length, 502);
+    const expected = report_totals(rows);
+    const groups = report_groups(saved, now);
+    assert.deepEqual(groups.today, expected);
+    assert.deepEqual(groups.week, expected);
+    assert.deepEqual(groups.days, [{ start: new Date(2027, 0, 1).getTime(), ...expected }]);
+    assert.deepEqual(report_places(saved, "week", now), report_places(rows, "week", now));
+});
+
+test("자정과 6일 전을 포함하고 회복 포함 효율순으로 정렬하며 이름 없는 판은 마지막이다", () => {
+    const now = new Date(2027, 0, 15).getTime();
+    const week = new Date(2027, 0, 9).getTime();
+    const rows = [turn(week - 1, 30), { ...turn(week, 2), place: "가" },
+        { ...turn(now - 1, 3), turn_ms: 1800000, place: "나" },
+        { ...turn(now), turn_ms: 0, place: "다" }, turn(now, 40)];
+    const today = report_places(rows, "today", now);
+    assert.deepEqual(today.map(row => row.place), ["다", null]);
+    assert.equal(today[0]?.per_hour, 0);
+    assert.deepEqual(report_places(rows, "week", now).map(row => row.place), ["가", "나", "다", null]);
+    assert.equal(report_places(rows, "all", now).at(-1)?.count, 2);
 });

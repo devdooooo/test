@@ -3,6 +3,10 @@ import {
     UNDEAD_STORAGE,
     read_undead,
     read_report,
+    pct,
+    report_duration,
+    report_places,
+    type ReportRange,
     report_summary
 } from "../core/report.ts";
 import { raw_log_text, summary_text } from "./round_store.ts";
@@ -19,7 +23,7 @@ import {
 
 async function open_report(): Promise<void> {
     const stored = await chrome.storage.local.get([REPORT_STORAGE, UNDEAD_STORAGE]);
-    const list = read_report(stored[REPORT_STORAGE]);
+    let list = read_report(stored[REPORT_STORAGE]);
 
     const popup = modal("📊 사냥 기록");
     const text = el("pre", "report-text", report_summary(list, Date.now(), read_undead(stored[UNDEAD_STORAGE])));
@@ -27,7 +31,49 @@ async function open_report(): Promise<void> {
     let armed = false;
 
     popup.dialog.id = "report-dialog";
-    popup.body.append(text);
+    const places = el("section", "report-places");
+    const filters = el("div", "report-filters");
+    const rows = el("div");
+    const now = Date.now();
+    let range: ReportRange = "week";
+    for (const [key, label] of [["today", "오늘"], ["week", "7일"], ["all", "전체"]] as const) {
+        const control = button(label, () => {
+            range = key;
+            render();
+        });
+        control.value = key;
+        filters.append(control);
+    }
+
+    function render(): void {
+        for (const control of filters.querySelectorAll("button")) {
+            control.setAttribute("aria-pressed", String(control.value === range));
+        }
+        rows.replaceChildren();
+        const groups = report_places(list, range, now);
+        const best = groups[0]?.per_hour ?? 0;
+        if (!groups[0]?.place) rows.append(hint("다음 사냥부터 사냥터별로 기록돼요"));
+        for (const row of groups) {
+            if (!row.place) {
+                rows.append(hint("이전 기록 (사냥터 정보 없음) · " + row.count + "회"));
+                continue;
+            }
+            const item = el("div", "report-place");
+            const name = el("strong", "", row.place);
+            if (row === groups[0] && groups[1]?.place) name.append(el("span", "best", "최고"));
+            const bar = el("div", "report-bar");
+            bar.style.width = (best > 0 ? 100 * row.per_hour / best : 0) + "%";
+            item.append(name, el("div", "report-rate", "시간당 " + pct(row.per_hour)),
+                el("small", "", "1회 평균 " + pct(row.average_gain) + " · "
+                    + report_duration(row.average_turn_ms) + " · " + row.count + "회"), bar);
+            rows.append(item);
+        }
+    }
+
+    places.append(el("h3", "", "사냥터별 효율"), filters, rows,
+        hint("레벨이 다르면 %만으로 비교하기 어려워요"));
+    popup.body.append(places, text);
+    render();
 
     const clear = button("기록 지우기", async () => {
         if (!armed) {
@@ -38,6 +84,8 @@ async function open_report(): Promise<void> {
 
         await send({ action: "report_clear" });
 
+        list = [];
+        render();
         text.textContent = report_summary([]);
         armed = false;
         clear.textContent = "기록 지우기";

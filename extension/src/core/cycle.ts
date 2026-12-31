@@ -187,6 +187,8 @@ export class TurnCycle {
     private potion_next = 0;
     private turn_started = 0;
     private hunt_started = 0;
+    // undefined는 시작 전, null은 여러 사냥터를 거친 판이다.
+    private hunt_place: string | null | undefined;
     private hunt_ended = 0;
     private exp_start: Exp | null = null;
     /** 마을에서 마지막으로 읽은 경험치 */
@@ -1466,6 +1468,13 @@ export class TurnCycle {
         this._check_place();
     }
 
+    private _start_hunt(): void {
+        this.hunt_started = this._now();
+        const place = PORTAL_PLACES[this.settings.place] ?? null;
+        this.hunt_place = this.hunt_place === undefined || this.hunt_place === place
+            ? place : null;
+    }
+
     private async _finish_turn(): Promise<void> {
         const from = this.exp_start;
         const to = await this._exp();
@@ -1475,6 +1484,7 @@ export class TurnCycle {
 
         const report: Turn | null = from && to && gain !== null
             ? {
+                ...(this.hunt_place ? { place: this.hunt_place } : {}),
                 end: Date.now(),
                 turn_ms: Math.max(0, Math.floor(now - this.turn_started)),
                 hunt_ms: Math.max(0, Math.floor(
@@ -1491,6 +1501,7 @@ export class TurnCycle {
         this.turn_started = now;
         this.exp_start = null;
         this.hunt_started = 0;
+        this.hunt_place = undefined;
         this.hunt_ended = 0;
 
         this.events?.turn_done({ turn: this.turns, report });
@@ -1882,6 +1893,7 @@ export class TurnCycle {
         this.entry_tries.reset();
         this.exp_start = null;
         this.hunt_started = 0;
+        this.hunt_place = undefined;
         this.hunt_ended = 0;
         this.turn_started = this._now();
         this.turn_allowed = false;
@@ -2669,7 +2681,7 @@ export class TurnCycle {
         await this._ensure_ats();
         await this._switch_set(1);
 
-        this.hunt_started = this._now();
+        this._start_hunt();
         this.exp_start = await this._exp();
         this._note_level(this.exp_start);
         this.undead.reset();
@@ -3569,7 +3581,7 @@ export class TurnCycle {
 
                             case "HUNT":
                                 hunted = true;
-                                this.hunt_started = this._now();
+                                this._start_hunt();
 
                                 try {
                                     await this._hunt();

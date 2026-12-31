@@ -1,6 +1,6 @@
 export const REPORT_STORAGE = "turn_report";
 export const UNDEAD_STORAGE = "undead_report";
-// 한 판씩 자세히 남기는 개수. 더 오래된 판은 하루 합계 한 줄로 줄인다.
+// 한 판씩 자세히 남기는 개수. 더 오래된 판은 사냥터별 하루 합계로 줄인다.
 export const REPORT_MAX = 500;
 
 export interface Exp {
@@ -9,6 +9,9 @@ export interface Exp {
 }
 
 export interface Turn {
+    place?: string;
+    /** 하루 합계에서 첫 판의 종료 시각 */
+    first_end?: number;
     end: number;
     turn_ms: number;
     hunt_ms: number;
@@ -117,6 +120,11 @@ function read_turn(raw: unknown): Turn | null {
 
     return {
         end: raw.end,
+        ...(typeof raw.place === "string" && raw.place.length <= 40 && raw.place.trim()
+            ? { place: raw.place.trim() } : {}),
+        ...(valid_ms(raw.count) && raw.count > 0 && valid_ms(raw.first_end)
+            && raw.first_end <= raw.end && day_start(raw.first_end) === day_start(raw.end)
+            ? { first_end: raw.first_end } : {}),
         turn_ms,
         hunt_ms,
         gain: raw.gain,
@@ -182,17 +190,19 @@ export function read_report(raw: unknown): Turn[] {
     return compact(
         list.sort((a, b) => a.end - b.end),
         (row) => row.count !== undefined,
-        (row) => String(day_start(row.end)),
+        (row) => day_start(row.end) + ":" + (row.place ?? ""),
         (a, b) => ({
+            ...a,
+            first_end: Math.min(first_time(a), first_time(b)),
             end: b.end,
             turn_ms: a.turn_ms + b.turn_ms,
             hunt_ms: a.hunt_ms + b.hunt_ms,
             gain: a.gain + b.gain,
-            from: a.from ?? null,
+            from: (first_time(a) <= first_time(b) ? a : b).from ?? null,
             to: b.to ?? null,
             count: (a.count ?? 1) + (b.count ?? 1)
         }),
-        (row) => ({ ...row, count: 1 })
+        (row) => ({ ...row, first_end: row.end, count: 1 })
     );
 }
 
@@ -362,13 +372,39 @@ function day_text(time: number): string {
     return `${date.getMonth() + 1}/${date.getDate()}(${week[date.getDay()]})`;
 }
 
+function first_time(turn: Turn): number {
+    return turn.first_end ?? turn.end;
+}
+
+export type ReportRange = "today" | "week" | "all";
+
+export function report_places(
+    list: readonly Turn[], range: ReportRange, now: number = Date.now()
+): (ReportTotals & { place: string | null })[] {
+    const start = range === "all" ? 0 : day_start(now, range === "week" ? -6 : 0);
+    const groups = new Map<string | null, Turn[]>();
+    for (const turn of list) {
+        if (turn.end < start) continue;
+        const place = turn.place ?? null;
+        const rows = groups.get(place) ?? [];
+        rows.push(turn);
+        groups.set(place, rows);
+    }
+    return Array.from(groups, ([place, rows]) => ({ place, ...report_totals(rows) }))
+        .sort((a, b) => Number(!a.place) - Number(!b.place) || b.per_hour - a.per_hour);
+}
+
 export function report_totals(list: readonly Turn[]): ReportTotals {
+    let first = list[0];
+    let last = list[0];
     let gain = 0;
     let turn_ms = 0;
     let hunt_ms = 0;
     let count = 0;
 
     for (const turn of list) {
+        if (!first || first_time(turn) < first_time(first)) first = turn;
+        if (!last || turn.end >= last.end) last = turn;
         count += turn.count ?? 1;
         gain += turn.gain;
         turn_ms += turn.turn_ms;
@@ -385,8 +421,8 @@ export function report_totals(list: readonly Turn[]): ReportTotals {
         average_hunt_ms: count > 0 ? Math.floor(hunt_ms / count) : 0,
         per_hour: turn_ms > 0 ? gain * 3_600_000 / turn_ms : 0,
         hunt_per_hour: hunt_ms > 0 ? gain * 3_600_000 / hunt_ms : 0,
-        from: list[0]?.from ?? null,
-        to: list[list.length - 1]?.to ?? null
+        from: first?.from ?? null,
+        to: last?.to ?? null
     };
 }
 

@@ -24,6 +24,7 @@ export function turn_line(at: number, version: string, turn: number, report: Tur
         v: version,
         kind: "turn",
         n: turn,
+        place: report?.place ?? null,
         turnMs: report?.turn_ms ?? null,
         huntMs: report?.hunt_ms ?? null,
         gain: report?.gain ?? null,

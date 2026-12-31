@@ -398,7 +398,7 @@ async function check_license(mode, predicate) {
     }, `${mode} 인증 확인`);
 }
 
-async function shot(name) {
+async function shot(name, width = 412) {
     if (!shots) {
         return;
     }
@@ -419,7 +419,7 @@ async function shot(name) {
 
     const png = Buffer.from(result.data, "base64");
 
-    assert.equal(png.readUInt32BE(16), 824);
+    assert.equal(png.readUInt32BE(16), width * 2);
     assert.equal(png.readUInt32BE(20), 1830);
 
     await writeFile(join(resolve(shots), `${name}.png`), png);
@@ -816,7 +816,13 @@ async function run() {
             end: Date.now(),
             turn_ms: 60000,
             hunt_ms: 45000,
-            gain: 0.1234
+            gain: 0.1234, place: "그림자 신전 1층"
+        }, {
+            end: Date.now() - 86400000, turn_ms: 120000, hunt_ms: 90000,
+            gain: 0.1, place: "버림받은 자들의 땅"
+        }, {
+            end: Date.now() - 86400000 * 10, turn_ms: 60000, hunt_ms: 45000,
+            gain: 0.5
         }]
     })`);
 
@@ -830,12 +836,39 @@ async function run() {
         document.querySelector(".report-text").textContent.includes("+0.1234%")
     `));
 
+    const places = () => panel.evaluate(`document.querySelector(".report-places").textContent`);
+    assert.match(await places(), /그림자 신전 1층최고시간당 \+7\.4040%.*버림받은 자들의 땅/);
+    assert.equal(await panel.evaluate('document.querySelector(".report-filters [aria-pressed=true]").value'), "week");
+    if (shots) await mkdir(resolve(shots), { recursive: true });
+    for (const width of [1000, 440, 360]) {
+        await resize_panel(width);
+        const layout = await panel.evaluate(`(() => {
+            const dialog = document.querySelector("#report-dialog");
+            const body = dialog.querySelector(".popup-body");
+            const summary = dialog.querySelector(".report-text").getBoundingClientRect();
+            const section = dialog.querySelector(".report-places").getBoundingClientRect();
+            return [dialog.offsetWidth, body.scrollWidth - body.clientWidth,
+                dialog.scrollWidth - dialog.clientWidth, summary.left < section.left,
+                section.bottom <= summary.top];
+        })()`);
+        assert.deepEqual(layout, [Math.min(920, width - 16), 0, 0, width >= 760, width < 760]);
+        if (width === 1000) await shot("report_popup_wide", width);
+        if (width === 440) await shot("report_popup_narrow", width);
+    }
+    await resize_panel(412);
+    await click(".report-filters [value=today]");
+    assert.doesNotMatch(await places(), /최고|버림받은|이전 기록/);
+    assert.match(await places(), /그림자 신전/);
+    await click(".report-filters [value=all]");
+    assert.match(await places(), /이전 기록 .* · 1회/);
     await click("#report-clear");
     await click("#report-clear");
 
     await wait_for(() => panel.evaluate(`
         document.querySelector(".report-text").textContent.includes("아직 기록이 없어요")
     `), "기록 지우기");
+    assert.match(await places(), /다음 사냥부터 사냥터별로 기록돼요/);
+    assert.doesNotMatch(await places(), /그림자|이전 기록/);
     assert.deepEqual(await panel.evaluate(`chrome.storage.local.get("undead_report").then(r => r.undead_report)`), []);
 
     await click_text("닫기");
