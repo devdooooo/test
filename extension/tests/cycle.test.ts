@@ -3166,3 +3166,18 @@ test("존을 모르면 남은시간이 보일 때까지 첫 텔을 누르지 않
     await game.cycle()["_first_tele"](game.r);
     assert.equal(game.count("F11"), 0);
 });
+
+test("획득 판독 실패는 사냥을 계속하고 이름만 보인 안내는 한 번만 남긴다", async () => {
+    const game = new FakeGame();
+    let reads = 0;
+    Object.assign(game, { pickup: async () => {
+        if (++reads === 1) throw new Error("읽기 실패");
+        return { nalppa: 0, mamul: 0, strange: true };
+    } });
+    game.drain = false;
+    game.on_tick = g => { if (reads >= 3) g.drain = true; };
+    const result = await game.cycle().run();
+    assert.equal(result.ok, true, result.message);
+    assert.ok(reads >= 3);
+    assert.equal(game.reports.filter(s => s.includes("‘획득’")).length, 1);
+});

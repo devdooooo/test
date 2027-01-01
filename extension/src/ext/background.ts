@@ -1951,6 +1951,9 @@ function start_hunt(raw: TurnSettings): void {
         settings: checked.settings,
 
         events: {
+            pickup_done: row => {
+                void save_report(row).catch(() => log("획득 기록을 저장하지 못했어요."));
+            },
             undead_done: (total) => {
                 log(`턴 쿨타임 ${total.tries}회 · 성공 ${total.hit} 실패 ${total.miss} 미판정 ${total.tries-total.hit-total.miss}`);
                 void save_report(total).catch(() => log("턴 언데드 기록을 저장하지 못했어요."));
@@ -2282,6 +2285,7 @@ async function handle_service(
             return { live: hunt?.live() ?? null };
 
         case "report_clear":
+            hunt?.clear_pickups();
             await save_report(null);
             return { message: "기록을 지웠어요" };
 

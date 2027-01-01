@@ -929,23 +929,25 @@ async function run() {
     await panel.evaluate(`chrome.storage.local.get("turn_report").then(({ turn_report }) =>
         chrome.storage.local.set({ turn_report: [...turn_report, {
             end: Date.now(), turn_ms: 60000, hunt_ms: 45000, rest_ms: 10000,
-            gain: 0.2, place: "그림자 신전:심연"
+            gain: 0.2, nalppa: 4, mamul: 3, place: "그림자 신전:심연"
         }] }))`);
     await wait_for(async () => /그림자 신전:심연최고경험치\+0\.2000%/.test(await places()), "저장된 판 자동 갱신");
     assert.ok(await panel.evaluate('document.querySelector(".report-text").textContent.includes("+0.3234% · 2회")'));
+    assert.match(await places(), /날빠 4 · 마물 3/);
+    assert.ok(await panel.evaluate('document.querySelector(".report-text").textContent.includes("날빠 4 · 마물 3")'));
     assert.deepEqual(await kept(), before_save);
 
     // 진행 중인 판은 가짜 답으로 화면만 확인한다.
     await panel.evaluate(`(() => {
         const send = chrome.runtime.sendMessage.bind(chrome.runtime);
         window.live_turn = { phase: "hunt", place: "버림받은 자들의 땅:심연",
-            hunt_ms: 83000, rest_ms: 0, gain: 0.0512, hit: 7, miss: 2 };
+            hunt_ms: 83000, rest_ms: 0, gain: 0.0512, nalppa: 1, mamul: 2, hit: 7, miss: 2 };
         chrome.runtime.sendMessage = (message) => message.action === "report_live"
             ? Promise.resolve({ ok: true, live: window.live_turn }) : send(message);
     })()`);
     const live_text = () => panel.evaluate('(card => card.hidden ? "" : card.textContent)(document.querySelector(".report-live"))');
     await wait_for(async () => await live_text()
-        === "지금 판사냥 중버림받은 자들의 땅:심연경험치+0.0512%턴성공률78%성공 7 · 실패 2사냥 1분 23초", "지금 판 칸");
+        === "지금 판사냥 중버림받은 자들의 땅:심연날빠 1 · 마물 2경험치+0.0512%턴성공률78%성공 7 · 실패 2사냥 1분 23초", "지금 판 칸");
     for (const width of [1000, 440, 360]) {
         await resize_panel(width);
         await panel.evaluate('document.querySelector("#report-dialog .popup-body").scrollTop = 0');

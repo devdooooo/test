@@ -630,6 +630,14 @@ export class RemoteEyes implements Eyes {
         );
     }
 
+    pickup(fresh: boolean) {
+        return this.ask(id => ({ action: "ask", id, kind: fresh ? "pickup_start" : "pickup" }), value => {
+            if (!record(value) || !integer(value.nalppa, 0, 792) || !integer(value.mamul, 0, 792)
+                || typeof value.strange !== "boolean") throw invalid();
+            return { nalppa: value.nalppa, mamul: value.mamul, strange: value.strange };
+        });
+    }
+
     meat(timeout = REQUEST_MS): Promise<import("../core/meat_reading.ts").MeatView> {
         return this.ask(id => ({ action: "ask", id, kind: "meat" }), value => {
             if (!record(value) || !integer(value.sequence, 0, Number.MAX_SAFE_INTEGER)

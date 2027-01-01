@@ -65,7 +65,7 @@ function bar_pixels(crop: Crop, x: number, y: number, w: number) {
 }
 
 export class ScreenReader {
-    private readonly pixel: PixelFont;
+    readonly pixel: PixelFont;
     private readonly places: PlaceReader;
     private readonly slots: SlotFont;
 

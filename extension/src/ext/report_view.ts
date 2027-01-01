@@ -5,6 +5,7 @@ import {
     read_report,
     pct,
     hourly_text,
+    loot_text,
     report_duration,
     report_places,
     type LiveTurn,
@@ -48,7 +49,7 @@ function live_card(live: LiveTurn): HTMLElement[] {
         el("small", "", "성공 " + live.hit + " · 실패 " + live.miss));
     metrics.append(gain, rate);
 
-    return [name, place, metrics, el("div", "report-rate", "사냥 " + report_duration(live.hunt_ms)
+    return [name, place, el("small", "", loot_text(live)), metrics, el("div", "report-rate", "사냥 " + report_duration(live.hunt_ms)
         + (live.phase === "rest" ? " + 회복 " + report_duration(live.rest_ms) : ""))];
 }
 
@@ -132,6 +133,7 @@ async function open_report(): Promise<void> {
                     + " + 회복 " + report_duration(Math.floor(rest / count))));
                 if (corrected) item.append(el("small", "report-adjust", "회복 시간 " + corrected + "판 보정"));
             }
+            item.append(el("small", "", loot_text(row)));
             rows.append(item);
         }
     }

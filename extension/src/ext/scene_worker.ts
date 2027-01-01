@@ -1,3 +1,5 @@
+import pickup from "../../static/reader/pickup.pgm";
+import { PickupReader } from "../core/pickup.ts";
 import sheet from "../../static/reader/slot_icons.ppm";
 import glow from "../../static/reader/slot_glow.pgm";
 import { SlotIdentity } from "../core/slot_identity.ts";
@@ -78,6 +80,7 @@ export class SceneWorker {
     private readonly failed: () => void;
     private readonly waiters = new Set<FrameWaiter>();
 
+    private chat?: PickupReader;
     private icons: SlotIconReader | null = null;
     private memory = new ZoneMemory();
     private frame_value: Frame | null = null;
@@ -414,6 +417,14 @@ export class SceneWorker {
             }
 
             const { image, at } = frame;
+
+            if (message.kind === "pickup" || message.kind === "pickup_start") {
+                if (!this.chat || message.kind === "pickup_start") {
+                    this.chat = new PickupReader(pgm(pickup), this.screen.pixel);
+                }
+                const crop = game_crop(image, { x: 0, y: 0, width: SCENE_WIDTH, height: SCENE_HEIGHT });
+                return run_work(this.chat.feed(crop(700, 944, 460, 120)), current, yield_recovery);
+            }
 
             switch (message.kind) {
 

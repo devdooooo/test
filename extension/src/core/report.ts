@@ -16,7 +16,19 @@ interface HourData {
     corrected: number;
 }
 
-export interface Turn {
+interface Loot {
+    nalppa?: number;
+    mamul?: number;
+}
+
+export function loot_text(row: Loot): string {
+    return "날빠 " + (row.nalppa ?? 0) + " · 마물 " + (row.mamul ?? 0);
+}
+
+export interface Turn extends Loot {
+    /** 사냥 중 임시 합계를 판 종료 때 교체한다. */
+    pickup_id?: number;
+    pickup_only?: true;
     rest_cut?: true;
     /** 하루 합계의 시간당 계산용 값. 실제 회복 시간은 rest_ms에 보존한다. */
     hourly?: HourData;
@@ -35,7 +47,7 @@ export interface Turn {
 }
 
 /** 아직 끝나지 않은 판. 기록에 저장하지 않고 화면에만 보여 준다. */
-export interface LiveTurn {
+export interface LiveTurn extends Loot {
     phase: "ready" | "hunt" | "back" | "rest";
     place: string | null;
     hunt_ms: number;
@@ -45,7 +57,7 @@ export interface LiveTurn {
     miss: number;
 }
 
-export interface ReportTotals {
+export interface ReportTotals extends Loot {
     modern: boolean;
     hourly: HourData;
     count: number;
@@ -146,6 +158,10 @@ function read_turn(raw: unknown): Turn | null {
 
     return {
         end: raw.end,
+        ...(valid_ms(raw.nalppa) ? { nalppa: raw.nalppa } : {}),
+        ...(valid_ms(raw.mamul) ? { mamul: raw.mamul } : {}),
+        ...(raw.pickup_only === true ? { pickup_only: true as const,
+            ...(valid_ms(raw.pickup_id) ? { pickup_id: raw.pickup_id } : {}) } : {}),
         ...(typeof raw.place === "string" && raw.place.length <= 40 && raw.place.trim()
             ? { place: raw.place.trim() } : {}),
         ...(valid_ms(raw.count) && raw.count > 0 && valid_ms(raw.first_end)
@@ -269,7 +285,7 @@ export function read_report(raw: unknown): Turn[] {
     return compact(
         list.sort((a, b) => a.end - b.end),
         (row) => row.count !== undefined,
-        (row) => day_start(row.end) + ":" + (row.rest_ms !== undefined) + ":" + (row.place ?? ""),
+        (row) => day_start(row.end) + ":" + !!row.pickup_only + ":" + (row.rest_ms !== undefined) + ":" + (row.place ?? ""),
         (a, b) => ({
             ...a,
             ...(a.rest_ms !== undefined && b.rest_ms !== undefined
@@ -278,6 +294,8 @@ export function read_report(raw: unknown): Turn[] {
             end: b.end,
             turn_ms: a.turn_ms + b.turn_ms,
             hunt_ms: a.hunt_ms + b.hunt_ms,
+            nalppa: (a.nalppa ?? 0) + (b.nalppa ?? 0),
+            mamul: (a.mamul ?? 0) + (b.mamul ?? 0),
             gain: a.gain + b.gain,
             from: (first_time(a) <= first_time(b) ? a : b).from ?? null,
             to: b.to ?? null,
@@ -295,7 +313,9 @@ export function add_report(
     list: readonly Turn[],
     turn: Turn
 ): Turn[] {
-    return read_report([...list, turn]);
+    const prior = turn.pickup_id === undefined ? list
+        : list.filter(row => !row.pickup_only || row.pickup_id !== turn.pickup_id);
+    return read_report([...prior, turn]);
 }
 
 /** 경험치가 줄었는지. 레벨업이나 레벨 판독 실수로 볼 수 있으면 false다. */
@@ -496,8 +516,9 @@ export function report_places(
 export function report_totals(list: readonly Turn[], hour = recovery_model(list)): ReportTotals {
     let hourly = empty_hour();
     let modern = false;
-    let first = list[0];
-    let last = list[0];
+    let first: Turn | undefined;
+    let last: Turn | undefined;
+    let nalppa = 0, mamul = 0;
     let gain = 0;
     let turn_ms = 0;
     let rest_ms: number | undefined = 0;
@@ -505,6 +526,9 @@ export function report_totals(list: readonly Turn[], hour = recovery_model(list)
     let count = 0;
 
     for (const turn of list) {
+        nalppa += turn.nalppa ?? 0;
+        mamul += turn.mamul ?? 0;
+        if (turn.pickup_only) continue;
         if (!first || first_time(turn) < first_time(first)) first = turn;
         if (!last || turn.end >= last.end) last = turn;
         count += turn.count ?? 1;
@@ -521,7 +545,7 @@ export function report_totals(list: readonly Turn[], hour = recovery_model(list)
 
     const duration = modern ? hourly.hunt + hourly.rest : turn_ms;
     return {
-        modern, hourly,
+        modern, hourly, nalppa, mamul,
         count,
         gain,
         turn_ms,
@@ -579,7 +603,7 @@ export function report_groups(
     }
 
     return {
-        last: turns[turns.length - 1] ?? null,
+        last: turns.filter(t => !t.pickup_only).at(-1) ?? null,
         base: today.count > 0 ? today : week,
         base_name: today.count > 0 ? "오늘" : "7일",
         today,
@@ -678,6 +702,10 @@ export function report_summary(
     const note = undead.some(r => r.cooldown) ? "턴 언데드 쿨타임 시작당 1회, 경험치가 오르면 성공입니다. 미판정과 이전 방식 기록은 제외합니다. 시간당은 최근 60분입니다." : "이전 방식의 추정 기록입니다. 시간당은 최근 60분 기준입니다.";
 
     if (last === null) {
+        if (days.length) {
+            return ["■ 일간 (오늘)", loot_text(today), daily, "", "■ 주간 (최근 7일)", loot_text(week), weekly,
+                ...days.map(d => day_text(d.start) + "  " + loot_text(d))].join("\n");
+        }
         if (latest >= day_start(now, -6)) {
             return ["■ 1회당", recent, "", "■ 시간당", hour, "", "■ 일간 (오늘)", daily,
                 "", "■ 주간 (최근 7일)", weekly, "", note].join("\n");
@@ -724,7 +752,7 @@ export function report_summary(
 
     lines.push(hour, "", `■ 일간 (오늘 ${day_text(now)})`);
     lines.push(`  ${total_text(today)}`);
-    lines.push(daily);
+    lines.push("  " + loot_text(today), daily);
 
     const today_span = exp_span(today.from, today.to);
 
@@ -734,10 +762,10 @@ export function report_summary(
 
     lines.push("", "■ 주간 (최근 7일)");
     lines.push(`  합계 ${total_text(week)}`);
-    lines.push(weekly);
+    lines.push("  " + loot_text(week), weekly);
 
     for (const day of days) {
-        lines.push(`  ${day_text(day.start)}  ${total_text(day)}`);
+        lines.push(`  ${day_text(day.start)}  ${total_text(day)} · ${loot_text(day)}`);
 
         const span = exp_span(day.from, day.to);
 

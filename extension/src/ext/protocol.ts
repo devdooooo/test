@@ -49,7 +49,7 @@ export type SceneAsk =
     | {
         action: "ask";
         id: number;
-        kind: "buy_total" | "exp" | "weight" | "shop_list" | "meat" | "entry_fast" | "entry_normal"
+        kind: "pickup" | "pickup_start" | "buy_total" | "exp" | "weight" | "shop_list" | "meat" | "entry_fast" | "entry_normal"
             | "blue_potion" | "exp_recover" | "ats_sample" | "bookmark_top" | "ats_setup";
     }
     | {
@@ -158,6 +158,8 @@ export function valid_scene_ask(value: unknown): value is SceneAsk {
         case "bookmark_top":
         case "entry_fast":
         case "entry_normal":
+        case "pickup":
+        case "pickup_start":
         case "meat":
         case "weight":
         case "shop_list":

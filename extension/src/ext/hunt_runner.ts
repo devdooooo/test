@@ -196,6 +196,10 @@ export class HuntRunner {
         }
     }
 
+    clear_pickups(): void {
+        this.cycle.clear_pickups();
+    }
+
     live(): LiveTurn | null {
         return this.stopped ? null : this.cycle.live();
     }

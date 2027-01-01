@@ -160,6 +160,7 @@ export interface MenuLine {
 }
 
 export interface Eyes {
+    pickup?(fresh: boolean): Promise<import("./pickup.ts").Picked>;
     meat?(timeout?: number): Promise<import("./meat_reading.ts").MeatView>;
     entry_scan?(enabled: boolean): Promise<void>;
     bookmark_top?(timeout?: number): Promise<Point | null>;

@@ -1246,6 +1246,13 @@ async function run() {
         const first = await live();
         await delay(300);
         assert.ok((await live()).hunt_ms > first.hunt_ms);
+        await trigger("chat_before");
+        await delay(1200);
+        await trigger("chat_after");
+        await wait_for(async () => {
+            const row = await live();
+            return row?.nalppa === 1 && row.mamul === 3;
+        }, "채팅 획득 실시간 판독", 6000);
         await trigger("mp_slow");
         await wait_state(value => value.hunt_turns === 1 && value.hunting, "회복 시작", 12000);
         await delay(300);
@@ -1253,9 +1260,14 @@ async function run() {
         const resting = await live();
         assert.equal(resting.phase, "rest");
         assert.ok(resting.rest_ms > 0);
+        assert.equal(resting.nalppa, 1);
+        assert.equal(resting.mamul, 3);
         await panel.evaluate('document.getElementById("stop").click()');
         await stopped();
         assert.equal(await live(), null);
+        await wait_for(async () => worker.evaluate(`chrome.storage.local.get("turn_report").then(
+            ({ turn_report }) => turn_report?.reduce((n, t) => n + (t.mamul ?? 0), 0) === 3)`),
+            "정지 뒤 마물 세 개만 보존");
         const rows = await worker.evaluate(`chrome.storage.local.get(null).then(all =>
             Object.keys(all).filter(key => key.startsWith("round_log:")).sort()
                 .flatMap(key => all[key]).slice(-3).map(line => JSON.parse(line)))`);

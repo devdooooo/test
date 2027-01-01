@@ -427,3 +427,35 @@ test("압축 시 보정한 이상치와 소수 평균은 고정하고 상세 표
     assert.deepEqual(report_totals(saved), report_totals(list));
     assert.deepEqual(read_report(saved), saved);
 });
+
+test("끊긴 판의 획득만 보존하고 판이 끝나면 중복 없이 교체", () => {
+    const now = Date.now();
+    const part = { end: now, place: "신전", turn_ms: 0, hunt_ms: 0, gain: 0,
+        pickup_id: now, pickup_only: true as const, nalppa: 1, mamul: 2 };
+    const list = add_report(add_report([], part), { ...part, nalppa: 4 });
+    assert.equal(list.length, 1);
+    const groups = report_groups(list, now);
+    assert.equal(groups.today.count, 0);
+    assert.equal(groups.today.nalppa, 4);
+    assert.equal(groups.week.mamul, 2);
+    assert.equal(groups.days[0]?.nalppa, 4);
+    assert.equal(report_places(list, "today", now)[0]?.mamul, 2);
+    assert.match(report_summary(list, now), /날빠 4 · 마물 2/);
+    const done = add_report(list, { ...turn(now), pickup_id: now, nalppa: 4, mamul: 2 });
+    assert.equal(done.length, 1);
+    assert.equal(report_groups(done, now).today.count, 1);
+    assert.equal(report_groups(done, now).week.nalppa, 4);
+    assert.equal(report_groups(done, now).today.mamul, 2);
+});
+
+test("일별로 줄인 획득과 옛 판, 중단한 판의 사냥 횟수", () => {
+    const now = new Date(2027, 0, 1, 12).getTime();
+    const rows = Array.from({ length: REPORT_MAX + 12 }, (_, i) => ({
+        ...turn(now + i), nalppa: 2, mamul: 1, ...(i < 2 ? { pickup_only: true as const } : {})
+    }));
+    const list = read_report([turn(now), ...rows]);
+    const groups = report_groups(read_report(list), now + 1000);
+    assert.equal(groups.today.nalppa, rows.length * 2);
+    assert.equal(groups.days[0]?.mamul, rows.length);
+    assert.equal(groups.week.count, rows.length - 1);
+});

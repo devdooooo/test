@@ -37,6 +37,7 @@ import type { Exp, LiveTurn, Turn, UndeadTotal } from "./report.ts";
 const BIUS_POINT: Point = { x: 1303, y: 468 };
 
 export interface HuntEvents {
+    pickup_done?(row: Turn): void;
     undead_done?(total: UndeadTotal): void;
     rest_done?(info: { turn: number; report: Turn | null; restMs: number; turnMs: number }): void;
     turn_done(info: { turn: number; report: Turn | null }): void;
@@ -202,6 +203,12 @@ export class TurnCycle {
     private live_exp: Exp | null = null;
     private live_seen: Exp | null = null;
     private live_rate = { hit: 0, miss: 0 };
+    private loot = { nalppa: 0, mamul: 0 };
+    private pickup_id = 0;
+    private pickup_busy = false;
+    private pickup_fresh = true;
+    private pickup_warned = false;
+    private pickup_next = 0;
     private live_done: LiveTurn | null = null;
     private hunt_started = 0;
     // undefined는 시작 전, null은 여러 사냥터를 거친 판이다.
@@ -474,6 +481,7 @@ export class TurnCycle {
         const ended = this.hunt_ended >= this.hunt_started;
 
         return {
+            ...this.loot,
             phase: ended ? "back" : "hunt",
             place,
             hunt_ms: Math.max(0, Math.floor((ended ? this.hunt_ended : now) - this.hunt_started)),
@@ -1570,6 +1578,38 @@ export class TurnCycle {
         this._check_place();
     }
 
+    clear_pickups(): void {
+        this.loot = { nalppa: 0, mamul: 0 };
+        if (this.live_done) Object.assign(this.live_done, this.loot);
+        if (this.pending_turn?.report) Object.assign(this.pending_turn.report, this.loot);
+    }
+
+    private _pickup(): void {
+        if (!this.eyes.pickup || this.pickup_busy || this._now() < this.pickup_next) return;
+        this.pickup_next = this._now() + 400;
+        const loot = this.loot;
+        this.pickup_busy = true;
+        void (async () => {
+            const got = await this.eyes.pickup!(this.pickup_fresh);
+            if (this.stopped || this.loot !== loot || this.phase !== "HUNT") return;
+            this.pickup_fresh = false;
+            if (got.strange && !this.pickup_warned) {
+                this.pickup_warned = true;
+                this.report("날빠 또는 마물 이름 뒤에 ‘획득’이 없어 세지 않았어요", "log");
+            }
+            if (!got.nalppa && !got.mamul) return;
+            loot.nalppa += got.nalppa;
+            loot.mamul += got.mamul;
+            this.events?.pickup_done?.({
+                ...loot, pickup_id: this.pickup_id, pickup_only: true,
+                ...(this.hunt_place ? { place: this.hunt_place } : {}),
+                end: Date.now(), turn_ms: 0, hunt_ms: 0, gain: 0
+            });
+        })().catch(() => {
+            // 기록 판독 실패로 사냥을 멈추지 않는다.
+        }).finally(() => { this.pickup_busy = false; });
+    }
+
     private _start_hunt(): string | null {
         this.hunt_started = this._now();
         this.live_exp = null;
@@ -1589,6 +1629,7 @@ export class TurnCycle {
 
         const report: Turn | null = from && to && gain !== null
             ? {
+                ...(this.loot.nalppa || this.loot.mamul ? { ...this.loot, pickup_id: this.pickup_id } : {}),
                 ...(this.hunt_place ? { place: this.hunt_place } : {}),
                 end: Date.now(),
                 turn_ms: Math.max(0, Math.floor(now - this.turn_started)),
@@ -2944,6 +2985,7 @@ export class TurnCycle {
 
         while (true) {
             try {
+                this._pickup();
                 const sampleStart = this._now();
                 // MP 부족은 기존대로 새 화면을 120ms 간격으로 확인한다.
                 const wait = () => {
@@ -3830,6 +3872,10 @@ export class TurnCycle {
 
                             case "HUNT": {
                                 hunted = true;
+                                this.loot = { nalppa: 0, mamul: 0 };
+                                this.pickup_id = Date.now();
+                                this.pickup_fresh = true;
+                                this.pickup_next = 0;
                                 const place = this._start_hunt();
 
                                 try {

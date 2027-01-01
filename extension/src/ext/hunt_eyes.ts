@@ -168,6 +168,11 @@ export class HuntEyes implements Eyes {
         await this.eyes.entry_scan?.(enabled);
     }
 
+    async pickup(fresh: boolean) {
+        this.check();
+        return this.eyes.pickup!(fresh);
+    }
+
     meat(timeout?: number) {
         return this.ask(ms => this.eyes.meat!(ms), timeout);
     }

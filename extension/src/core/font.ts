@@ -248,6 +248,18 @@ export class PixelFont {
         return Math.abs(orange * 100 / bar.length - Number(text)) <= 10 ? Number(text) : null;
     }
 
+    pickup_count(g: Gray): number {
+        const x = 8 + PITCH;
+        const [dx, dy] = this._align(g, [[x, "0123456789"]], 12);
+        let value = 0;
+        for (let i = 0; i < 5; i++) {
+            const c = this._cell(g, x + i * PITCH + dx, 12 + dy);
+            if (c.score < 0.8 || c.contrast < 18) break;
+            value = value * 10 + Number(c.digit);
+        }
+        return value;
+    }
+
     tooltip_count(g: Gray, x: number, y: number, length: number): number | null {
         const pos = Array.from({ length }, (_, i) => [x + i * PITCH, "0123456789"] as const);
         const [dx, dy] = this._align(g, pos, y, 2);
