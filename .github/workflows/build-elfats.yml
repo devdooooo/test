@@ -56,6 +56,14 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           set -o pipefail
           KS_PATH="$HOME/ks/autotapper.jks" KS_PASS=dudu-sign-key gradle :elfats:assembleRelease 2>&1 | tee build.log
+      - name: Save preview
+        if: always()
+        run: |
+          mkdir -p /tmp/pv && cp -r elfats/build/preview/. /tmp/pv/ || true
+          grep -E "FAILED|^e: |tests completed|Exception|없음|LiveReportTest" build.log | head -150 > /tmp/pv/log.txt || true
+          cd /tmp/pv && git init -q && git checkout -q -b claude/ats-report-preview-img && git add -A
+          git -c user.name=ci -c user.email=ci@localhost commit -qm preview
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" claude/ats-report-preview-img
       # 실패하면 컴파일 오류 줄과 실패한 시험 이름을 주석(annotation)으로 남김 → 로그인 없이 확인 가능
       - name: Report build errors
         if: failure()
