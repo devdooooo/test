@@ -36,7 +36,7 @@ class ReportPanel(private val svc: TapService, private val area: () -> IntArray)
     private companion object {
         val PANEL = 0xF7182230.toInt(); val CARD = 0xFF223044.toInt(); val BUTTON = 0xFF33465B.toInt()
         val SUB = 0xFFB4C1D0.toInt(); val GAIN = 0xFF8CE99A.toInt(); val INK = 0xFF10222F.toInt()
-        val NOW_ROW = 0xFF254A6C.toInt(); val NOW_BAR = 0xFF2A5F8F.toInt(); val BAR = 0xFF2C4058.toInt()
+        val TAG = 0xFF52697F.toInt(); val NOW_ROW = 0xFF254A6C.toInt(); val NOW_BAR = 0xFF2A5F8F.toInt(); val BAR = 0xFF2C4058.toInt()
         const val REFRESH_MS = 1000L
     }
 
@@ -232,7 +232,7 @@ class ReportPanel(private val svc: TapService, private val area: () -> IntArray)
         val view = card().apply {
             add(row().apply {
                 addView(label(live.place ?: "사냥터 확인 안 됨", if (wide) 15f else 13f, bold = true), LinearLayout.LayoutParams(-2, -2, 0f))
-                if (live.pc) addView(tag("PC방", BUTTON, Color.WHITE), gap(5))
+                if (live.pc) addView(tag("PC방", TAG, Color.WHITE), gap(5))
                 addView(View(svc), LinearLayout.LayoutParams(0, 1, 1f))
                 addView(time, gap(6))
             })
@@ -271,11 +271,11 @@ class ReportPanel(private val svc: TapService, private val area: () -> IntArray)
         rank.forEachIndexed { i, g ->
             val now = live.active && g.place == live.place && g.pc == live.pc
             box.add(barRow(if (best > 0) g.perHour / best else 0.0, now).apply {
-                addView(label("${i + 1}", 12f, if (i == 0) App.barColor else SUB, bold = true), LinearLayout.LayoutParams(dp(15), -2))
+                addView(label("${i + 1}", 12f, if (now) Color.WHITE else if (i == 0) App.barColor else SUB, bold = true), LinearLayout.LayoutParams(dp(15), -2))
                 // 이름이 길면 이름만 줄이고 표시는 남김
                 addView(row().apply {
                     addView(label(g.place, if (wide) 13.5f else 12f, bold = i == 0), LinearLayout.LayoutParams(-2, -2, 1f).apply { width = 0; weight = 1f })
-                    if (g.pc) addView(tag("PC방", BUTTON, Color.WHITE), gap(4))
+                    if (g.pc) addView(tag("PC방", TAG, Color.WHITE), gap(4))
                     if (now) addView(tag("사냥 중", App.barColor, INK), gap(4))
                 }, grow)
                 if (wide) addView(label(Report.dur(g.averageHunt), 12f, SUB).apply { gravity = Gravity.END }, LinearLayout.LayoutParams(dp(90), -2))
@@ -357,7 +357,7 @@ class ReportPanel(private val svc: TapService, private val area: () -> IntArray)
         for (d in days) {
             val sum = d.turns.sumOf { it.gain }
             box.add(barRow(if (wide && best > 0) sum / best else 0.0, d.from == today).apply {
-                addView(label(date(d.from), 12f, if (d.from == today) Color.WHITE else SUB, bold = d.from == today), LinearLayout.LayoutParams(dp(54), -2))
+                addView(label(date(d.from), 12f, if (d.from == today) Color.WHITE else SUB, bold = d.from == today), LinearLayout.LayoutParams(dp(61), -2))
                 addView(label(short(d.got), 11.5f), grow)
                 if (wide) addView(label("${d.turns.sumOf { it.n }}회 · ${Report.dur(d.turns.sumOf { it.turnMs })}", 12f, SUB), gap(8))
                 addView(label(Report.pct(sum), 12.5f, GAIN, bold = true), gap(8))

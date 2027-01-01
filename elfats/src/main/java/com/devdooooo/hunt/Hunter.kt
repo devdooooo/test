@@ -191,6 +191,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     private var liveReadAt = 0L
     private var liveExpAt = 0L
     private var strangeShot = false
+    /** 새 사냥 → 지금 채팅에 있는 줄은 세지 않음 */
+    private var chatFresh = false
 
     private fun chosenPlace(): Pair<String, Boolean> = p.let {
         if (it.pcRoom) Prefs.PC_DUNGEONS[it.pcDungeon.coerceIn(0, Prefs.PC_DUNGEONS.size - 1)].name to true
@@ -205,7 +207,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     private fun beginReport() {
         huntLive.begin(enteredPlace?.first, enteredPlace?.second == true)
         liveReadAt = 0L; liveExpAt = 0L
-        runCatching { Vision.pickupReader(svc)?.reset() }
+        chatFresh = true
         Cuts.need(Cuts.CHAT); Cuts.need(Cuts.EXP)
     }
 
@@ -217,9 +219,11 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         liveReadAt = t
         try {
             val withExp = hunting && t - liveExpAt >= 2000
-            val reader = Vision.pickupReader(svc)
-            val (got, e) = withContext(Dispatchers.Default) {
-                (Vision.chatNow(svc)?.let { reader?.feed(it) } ?: Picked()) to (if (withExp) Vision.readExpNow(svc) else null)
+            val fresh = chatFresh; chatFresh = false
+            val (reader, got, e) = withContext(Dispatchers.Default) {
+                val reader = Vision.pickupReader(svc)
+                if (fresh) reader?.reset()
+                Triple(reader, Vision.chatNow(svc)?.let { reader?.feed(it) } ?: Picked(), if (withExp) Vision.readExpNow(svc) else null)
             }
             if (withExp) liveExpAt = t
             if (e != null) huntLive.read(e)
