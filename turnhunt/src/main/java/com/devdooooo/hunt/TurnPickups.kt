@@ -49,6 +49,7 @@ internal class TurnPickups(private val ctx: Context) {
                     if (epoch != Report.cleared) return@launch
                     HuntStats.addPicked(ctx, got)
                     total += got
+                    DLog.i("  획득: 날빠 ${got.nalppa} 마물 ${got.mamul} · 이번 사냥 날빠 ${total.nalppa} 마물 ${total.mamul}")
                 }
                 if (strange != null && !warned) {
                     warned = true
