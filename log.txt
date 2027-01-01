@@ -1,0 +1,5 @@
+    [알림창·잠금 (앱 창 없음)] 창 1개: 위쪽바 y=0 w=-2 [이동, 시작, 키찾기, 키설정, 위치, 설정, 끄기, 사냥 기록, 활동, 접기]
+LiveReportTest > tabletTabs STANDARD_ERROR
+LiveReportTest > phoneTabs STANDARD_ERROR
+LiveReportTest > oneWindowAtATime STANDARD_ERROR
+LiveReportTest > onlyWhileHunting STANDARD_ERROR
