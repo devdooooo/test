@@ -1455,6 +1455,9 @@ async function run() {
 
         assert.equal(current.busy, true);
 
+        // 입장 직후에는 사냥이 스스로 텔 탭(F2)을 누른다. 첫 텔이 끝난 뒤부터 센다.
+        await wait_game((item) => item.tele_count >= 1, "입장 직후 첫 텔", 5000);
+
         const before = await game();
 
         for (const action of [
