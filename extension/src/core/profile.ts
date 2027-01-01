@@ -119,6 +119,7 @@ export const PROFILE_ITEMS: readonly ProfileItem[] = [
     prof_switch("buy_scroll", "축순 구매"),
     prof_num("scroll_min", "축순 구매 기준", "개 미만"),
     prof_num("scroll_keep", "축순 유지", "개"),
+    prof_switch("eat_meat", "배고프면 고기 먹기"),
     prof_switch("buy_tele", "순간이동 주문서 구매"),
     prof_num("tele_min", "순간이동 주문서 구매 기준", "개 미만"),
     prof_num("tele_keep", "순간이동 주문서 유지", "개"),
@@ -177,7 +178,7 @@ function profile_settings(raw: unknown): TurnSettings | null {
 
     for (const name of names) {
         if (!Object.hasOwn(raw, name)) {
-            if (name === "stop_on" || name === "stop_min" || name === "stop_at") continue;
+            if (name === "eat_meat" || name === "stop_on" || name === "stop_min" || name === "stop_at") continue;
             return null;
         }
 
@@ -190,6 +191,8 @@ function profile_settings(raw: unknown): TurnSettings | null {
         }
     }
 
+    // 옛 프로필을 다시 저장해도 누락된 선택을 꺼짐으로 바꾸지 않는다.
+    if (!Object.hasOwn(raw, "eat_meat")) Reflect.deleteProperty(checked.settings, "eat_meat");
     return checked.settings;
 }
 
@@ -299,6 +302,7 @@ export function apply_profile(
         throw new RangeError("프로필 설정을 확인해 주세요.");
     }
 
+    next.eat_meat ??= now.eat_meat;
     next.last_level = now.last_level;
     next.stop_on = now.stop_on;
     next.stop_min = now.stop_min;

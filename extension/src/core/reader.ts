@@ -1,4 +1,5 @@
 import { average3, hp_pct, mp_pct } from "./bars.ts";
+import { meat_view } from "./meat_reading.ts";
 import { checked_amount, PixelFont } from "./font.ts";
 import type { Amount } from "./font.ts";
 import { gray, pgm } from "./pixels.ts";
@@ -113,6 +114,10 @@ export class ScreenReader {
 
     slot_detail(crop: Crop, k: number): SlotDetail {
         return this.slots.read_detail(crop, k);
+    }
+
+    meat(crop: Crop, sequence: number) {
+        return meat_view(crop, this.pixel, sequence);
     }
 
     unit_price(crop: Crop, x: number, y: number): number | null {

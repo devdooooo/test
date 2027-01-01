@@ -82,6 +82,7 @@ export class SceneWorker {
     private memory = new ZoneMemory();
     private frame_value: Frame | null = null;
     private generation = 0;
+    private fast_until = 0;
     private sequence = 0;
     private last_capture = -Infinity;
     private last_name = -Infinity;
@@ -192,7 +193,7 @@ export class SceneWorker {
         const now = performance.now();
         const sequence = ++this.sequence;
 
-        if (this.reading || now - this.last_capture < LOOK_MS - 5) {
+        if (this.reading || now - this.last_capture < (now < this.fast_until ? 45 : LOOK_MS - 5)) {
             return;
         }
 
@@ -361,6 +362,17 @@ export class SceneWorker {
         const run = <T>(work: Work<T>) => run_work(work, current, pause);
 
         const calculate = async (): Promise<unknown> => {
+            if (message.kind === "entry_fast" || message.kind === "entry_normal") {
+                this.fast_until = message.kind === "entry_fast" ? performance.now() + 5500 : 0;
+                return true;
+            }
+            if (message.kind === "meat") {
+                const fresh = await this.next_frame();
+                if (!current() || Date.now() - fresh.at > FRAME_LIMIT_MS) throw new Error("새 화면이 없습니다.");
+                return this.screen.meat(game_crop(fresh.image, {
+                    x: 0, y: 0, width: SCENE_WIDTH, height: SCENE_HEIGHT
+                }), fresh.sequence);
+            }
             if (message.kind === "ats_setup") {
                 const fresh = await this.next_frame();
                 if (!current() || Date.now() - fresh.at > FRAME_LIMIT_MS) throw new Error("새 화면이 없습니다.");

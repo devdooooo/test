@@ -20,7 +20,7 @@ export type SettingTiming = "now" | "depart" | "start";
 
 const DEPART_SETTINGS = new Set<keyof TurnSettings>([
     "route", "place", "other_place", "tele_magic",
-    "buy_scroll", "scroll_min", "scroll_keep",
+    "eat_meat", "buy_scroll", "scroll_min", "scroll_keep",
     "buy_tele", "tele_min", "tele_keep",
     "buy_home", "home_min", "home_keep",
     "home_clan", "sell_nalppa", "sell_mamul",

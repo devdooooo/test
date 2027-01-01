@@ -754,7 +754,7 @@ export function install_settings_view(
     const prepare = group("prepare", "2", "사냥 준비", "다음 준비·출발부터",
         (s) => join_summary(
             `MP ${s.mp_full}% 출발`,
-            ((s.buy_scroll && s.scroll_min > 0)
+            (s.eat_meat || (s.buy_scroll && s.scroll_min > 0)
                 || (s.buy_tele && !s.tele_magic && s.tele_min > 0)
                 || (s.buy_home && s.home_min > 0)) && "구매",
             s.sell_nalppa && "판매"
@@ -829,6 +829,10 @@ export function install_settings_view(
     stock_item("축순 주문서 구매", "buy_scroll", "scroll_min", "scroll_keep");
     stock_item("순간이동 주문서 구매", "buy_tele", "tele_min", "tele_keep");
     stock_item("귀환 주문서 구매", "buy_home", "home_min", "home_keep");
+
+    const meat = fold(prepare, "eat_meat", "배고프면 고기 먹기",
+        s => s.eat_meat ? "19개" : "꺼짐", "eat_meat");
+    meat.append(hint("배고픔이 100%가 아니면 출발 전에 고기 19개를 사서 다 먹어요."));
 
     const sell = fold(prepare, "sell", "자동 판매",
         (s) => s.sell_mamul ? "날빠 · 마물의 기운" : "날빠", "sell_nalppa");

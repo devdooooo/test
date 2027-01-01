@@ -164,6 +164,14 @@ export class HuntEyes implements Eyes {
         return this.ask((ms) => this.eyes.exp(ms), timeout);
     }
 
+    async entry_scan(enabled: boolean): Promise<void> {
+        await this.eyes.entry_scan?.(enabled);
+    }
+
+    meat(timeout?: number) {
+        return this.ask(ms => this.eyes.meat!(ms), timeout);
+    }
+
     weight(timeout?: number): Promise<number | null> {
         return this.ask((ms) => this.eyes.weight(ms), timeout);
     }

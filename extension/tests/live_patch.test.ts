@@ -301,7 +301,7 @@ test("사냥 중 축순 이동은 최신 레벨로 사냥터 제한을 확인한
 test("모든 설정의 적용 시점이 약속과 일치한다", () => {
     const depart = new Set<keyof TurnSettings>([
         "route", "place", "other_place", "tele_magic",
-        "buy_scroll", "scroll_min", "scroll_keep",
+        "eat_meat", "buy_scroll", "scroll_min", "scroll_keep",
         "buy_tele", "tele_min", "tele_keep",
         "buy_home", "home_min", "home_keep",
         "home_clan", "sell_nalppa", "sell_mamul",

@@ -48,6 +48,7 @@ export interface TurnSettings {
     buy_scroll: boolean;
     scroll_min: number;
     scroll_keep: number;
+    eat_meat: boolean;
     buy_tele: boolean;
     tele_min: number;
     tele_keep: number;
@@ -129,6 +130,7 @@ export const DEFAULT_TURN_SETTINGS: Readonly<TurnSettings> = Object.freeze({
     buy_scroll: true,
     scroll_min: 1,
     scroll_keep: 100,
+    eat_meat: false,
     buy_tele: true,
     tele_min: 20,
     tele_keep: 100,
@@ -278,7 +280,7 @@ export type BooleanSetting = {
 
 export const BOOLEAN_SETTINGS = [
     "loop_on", "stop_on", "death_resume", "urgent_resume", "trouble_resume",
-    "hp_tele_on", "tele_magic", "buy_scroll", "buy_tele", "buy_home",
+    "hp_tele_on", "tele_magic", "buy_scroll", "eat_meat", "buy_tele", "buy_home",
     "home_clan", "sell_nalppa", "sell_mamul", "undead_on",
     "potion_on", "set_swap"
 ] as const satisfies readonly BooleanSetting[];

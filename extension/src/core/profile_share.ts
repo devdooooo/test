@@ -19,7 +19,7 @@ import { place_blocked } from "./hunt_loop.ts";
 
 export type ProfileValue = number | string | boolean;
 export type ProfileJson = Record<string, ProfileValue>;
-export type SharedSettings = Record<string, number>;
+export type SharedSettings = Record<string, number | boolean>;
 
 export interface SharedProfile {
     shared: SharedSettings;
@@ -231,7 +231,7 @@ export function to_buttons(settings: TurnSettings): ProfileJson {
 
 export function to_profile(settings: TurnSettings): SharedProfile {
     return {
-        shared: to_shared(settings),
+        shared: { ...to_shared(settings), eatMeat: settings.eat_meat },
         buttons: to_buttons(settings)
     };
 }
@@ -303,6 +303,8 @@ export function from_shared(
             error: "설정이나 버튼 형식을 확인해 주세요"
         };
     }
+
+    if (typeof data.eatMeat === "boolean") settings.eat_meat = data.eatMeat;
 
     for (const [id, label] of PHONE_ONLY) {
         if (has(data, id)) {

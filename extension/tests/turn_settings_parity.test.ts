@@ -59,7 +59,7 @@ test("새 기능 기본값이 맞는다", () => {
 
     assert.deepEqual(BOOLEAN_SETTINGS.map((name) => s[name]), [
         false, false, true, true, false, true,
-        false, true, true, true, false,
+        false, true, false, true, true, false,
         false, true, false, false, false
     ]);
 

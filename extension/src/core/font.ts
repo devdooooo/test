@@ -226,6 +226,41 @@ export class PixelFont {
         return null;
     }
 
+    hunger(crop: Crop): number | null {
+        const g = gray(crop(170, 950, 80, 50), 80);
+        const [dx, dy] = this._align(g, [[52, "%"], [40.75, "0123456789"]], 17, 4);
+        const mark = this._cell(g, 52 + dx, 17 + dy, "0123456789%");
+        if (mark.digit !== "%" || !digit_ok(mark)) return null;
+        let text = "";
+        for (let i = 1; i <= 3; i++) {
+            const c = this._cell(g, 52 + dx - i * PITCH, 17 + dy);
+            if (c.contrast < 18 || c.score < 0.45) break;
+            if (!digit_ok(c) || c.score < 0.68) return null;
+            text = c.digit + text;
+        }
+        if (!/^(100|[1-9]?\d)$/.test(text)) return null;
+        const bar = crop(172, 983 + Math.round(dy), 65, 2);
+        let orange = 0;
+        for (const c of bar) {
+            const r = c >>> 16, g = c >> 8 & 255, b = c & 255;
+            if (r - g > 30 && g - b > 20) orange++;
+        }
+        return Math.abs(orange * 100 / bar.length - Number(text)) <= 10 ? Number(text) : null;
+    }
+
+    tooltip_count(g: Gray, x: number, y: number, length: number): number | null {
+        const pos = Array.from({ length }, (_, i) => [x + i * PITCH, "0123456789"] as const);
+        const [dx, dy] = this._align(g, pos, y, 2);
+        if (Math.abs(dx) > 1.5) return null;
+        let text = "";
+        for (const [left] of pos) {
+            const c = this._cell(g, left + dx, y + dy);
+            if (!digit_ok(c)) return null;
+            text += c.digit;
+        }
+        return /^[1-9]\d*$/.test(text) ? Number(text) : null;
+    }
+
     exp(g: Gray): { level: number | null; pct: number } | null {
         if (g.w !== 250 || g.h !== 42) {
             return null;

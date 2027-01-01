@@ -21,6 +21,7 @@ import {
 import type { TalkRouteOptions } from "./pc_route.ts";
 import { MEDI_MP, MpReserve, can_medi, mp_count } from "./mp_reserve.ts";
 import { InnRoute, RentBlocked } from "./inn_route.ts";
+import { Meat, MeatFailure } from "./meat.ts";
 import { Shop } from "./shop.ts";
 import { Supply, stock_enabled } from "./supply.ts";
 import { UndeadHunt } from "./undead_hunt.ts";
@@ -126,6 +127,12 @@ function on_field(r: Look): boolean {
         && (r.zone === "COMBAT" || r.zone === "UNKNOWN" || (r.ats && r.ats_time));
 }
 
+/** 입장 직후 ATS 사냥터 확인: 전투존 글자가 직접 보이면 아이콘만으로, 존을 모르면 남은시간까지 본다. */
+function entry_field(r: Look): boolean {
+    return r.ats && r.zone !== "NORMAL" && on_field(r)
+        && (r.ats_time || (r.zone === "COMBAT" && r.zone_seen));
+}
+
 function difference(a: Uint8Array, b: Uint8Array): number {
     if (a.length === 0 || a.length !== b.length) {
         return Infinity;
@@ -174,6 +181,8 @@ export class TurnCycle {
     private readonly report: CycleOptions["report"];
     private readonly slots: TurnSlots;
     private readonly events: HuntEvents | undefined;
+    private readonly meat = new Meat();
+    private eating = false;
     private readonly shop: Shop;
     private readonly supply: Supply;
     private readonly undead: UndeadHunt;
@@ -235,6 +244,9 @@ export class TurnCycle {
     private ready = false;
     private teleporting = false;
     private homing = false;
+    private entry_scan: { at: number | null; blocked: number; sequence: number } | null = null;
+    private entry_done = false;
+    private entry_attempt: { at: number; retries: number } | null = null;
     private last_tele = -Infinity;
     private last_drop = 0;
     private last_mp: number | null = null;
@@ -531,7 +543,7 @@ export class TurnCycle {
     }
 
     private _can_tele(r: Look): boolean {
-        return this.settings.tele !== NONE && r.ats && on_field(r)
+        return this.settings.tele !== NONE && r.ats && r.zone !== "NORMAL" && on_field(r)
             && r.hp !== null && r.hp > Math.max(3, this.settings.hp_return)
             && this.gate.allow(r, this._now());
     }
@@ -771,10 +783,18 @@ export class TurnCycle {
     }
 
     // 모든 입력과 기다림이 이 확인을 거친다.
-    private async _read(on_unread?: () => void): Promise<Look> {
+    private async _read(on_unread?: () => void, allow_missing = false): Promise<Look> {
         while (true) {
             const r = await this._screen();
             this._check_stop();
+
+            // 탭 확인 대기 중에 먼저 보인 ATS 화면도 측정에 넣는다.
+            const scan = this.entry_scan;
+            if (scan && scan.sequence !== r.sequence && entry_field(r)) {
+                scan.at ??= r.at;
+                scan.sequence = r.sequence;
+                if (r.hp === null) scan.blocked++;
+            }
 
             if (r.sequence !== this.last_sequence) {
                 this.last_sequence = r.sequence;
@@ -826,7 +846,7 @@ export class TurnCycle {
             }
 
             if (!this.restarting && (this.death_menu
-                || ((r.hp === 0 || r.hp === null)
+                || ((r.hp === 0 || (!allow_missing && r.hp === null))
                     && (!this.homing || this.inn_travel)))) {
                 on_unread?.();
                 await this.clock.wait(50);
@@ -924,6 +944,9 @@ export class TurnCycle {
 
     // 탭 준비나 목록 탐색 중에도 위치와 ATS가 달라질 수 있다.
     private _check_recovery(r: Look): void {
+        if (this.eating && (r.zone !== "SAFE" || r.town_combat || !r.zone_seen)) {
+            throw new MeatFailure("마을 안전존 확인 실패");
+        }
         if (!this.recovery) return;
         if (this.recovery === "start" && (r.zone !== "UNKNOWN" || r.ats)) {
             throw new StartChanged();
@@ -1006,25 +1029,31 @@ export class TurnCycle {
             // 여관열쇠는 안 들어도 화면이 그대로라 멈춤으로 세지 않는다. 귀환과 방 대여로 넘어간다.
             const scene_change = action === "home" || action === "tele";
 
-            if (action === "tele" && !this._can_tele(await this._read())) {
+            if (action === "tele" && !this.entry_attempt && !this._can_tele(await this._read())) {
                 return false;
             }
 
             const urgent = (this.homing && this.skip_thumb)
                 || (action === "tele" && this.danger_tele);
 
-            await this._prepare_slot(action, urgent);
+            // 첫 텔은 ATS를 기다리는 동안 이미 탭을 선택하고 확인했다.
+            const entry = action === "tele" ? this.entry_attempt : null;
+            if (!entry) await this._prepare_slot(action, urgent);
             if (action === "scroll") {
                 await this._check_exp_recover("축순 사용 직전");
             } else if (action === "talk" && this.pc_travel) {
                 await this._check_exp_recover("PC방 이동 직전");
             }
 
-            const thumb = scene_change && !this.skip_thumb && !urgent
-                ? await this.eyes.thumb()
+            // 첫 텔은 누르기 전 화면을 요청만 해 두고, 비교 그림은 누른 뒤에 받는다.
+            const shot = scene_change && !this.skip_thumb && !urgent
+                ? this.eyes.thumb()
                 : null;
-            const r = await this._read();
+            shot?.catch(() => {});
+            if (!entry) await shot;
+            const r = await this._read(undefined, !!entry);
             this._check_stop();
+            if (entry && (!entry_field(r) || this._now() - entry.at > 2000)) return false;
 
             if (action === "tele" && !this._can_tele(r)) {
                 return false;
@@ -1052,12 +1081,17 @@ export class TurnCycle {
             this._check_stop();
 
             if (action === "tele") {
+                if (entry) {
+                    const retry = entry.retries ? ` · 재시도 ${entry.retries}회` : "";
+                    this.report(`ATS 확인 → 텔 ${((time - entry.at) / 1000).toFixed(2)}초${retry}`, "log");
+                }
                 this.slots.after_tele(
                     this.eyes.look()?.sequence ?? r.sequence,
                     time
                 );
             }
 
+            const thumb = await shot;
             if (thumb !== null && thumb.length > 0
                 && !(action === "home" && r.zone === "SAFE")) {
                 this.scenes.push({
@@ -1759,6 +1793,28 @@ export class TurnCycle {
             return await work();
         } finally {
             this.shopping = false;
+        }
+    }
+
+    private async _eat_meat(): Promise<void> {
+        if (!this.settings.eat_meat || !this.eyes.meat) return;
+        this.eating = true;
+        try {
+            await this.meat.run({
+                shop: this.shop,
+                view: async () => {
+                    this._check_recovery(await this._read());
+                    const view = await this.eyes.meat!();
+                    this._check_recovery(await this._read());
+                    return view;
+                },
+                pause: ms => this._pause(ms),
+                key: key => this._key(key),
+                click: (point, times) => this._click(point, times),
+                log: message => this.report(message, "log")
+            });
+        } finally {
+            this.eating = false;
         }
     }
 
@@ -2618,24 +2674,71 @@ export class TurnCycle {
         }
     }
 
+    private async _first_tele(r: Look): Promise<void> {
+        if (this.entry_done || this.settings.tele === NONE) return;
+        this.entry_done = true;
+        const attempt = {
+            at: (this.entry_scan?.at ?? r.at) - this.away_ms,
+            retries: this.entry_scan?.blocked ?? 0
+        };
+        this.entry_scan = null;
+        this.entry_attempt = attempt;
+        try {
+            while (this._now() - attempt.at <= 2000) {
+                if (entry_field(r) && this._can_tele(r)) {
+                    const before = this.last_tele;
+                    await this._tele(150);
+                    if (before !== this.last_tele) return;
+                }
+                attempt.retries++;
+                const seq = r.sequence;
+                do {
+                    await this.clock.wait(25);
+                    r = await this._read(undefined, true);
+                } while (seq === r.sequence && this._now() - attempt.at < 2000);
+            }
+        } finally {
+            this.entry_attempt = null;
+        }
+    }
+
     private async _entry_ats(base: number[]): Promise<void> {
+        this.entry_done = false;
+        if (this.settings.tele === NONE) return this._wait_entry(base);
+        await this.eyes.entry_scan?.(true);
+        this.entry_scan = { at: null, blocked: 0, sequence: -1 };
+        try {
+            await this._wait_entry(base);
+        } finally {
+            this.entry_scan = null;
+            await this.eyes.entry_scan?.(false);
+        }
+    }
+
+    private async _wait_entry(base: number[]): Promise<void> {
         const start = this._now();
 
         if (!(await this._read()).ats) {
-            await this._slot("ats", 100);
+            await this._slot("ats");
         }
-
+        const prepare = async () => {
+            if (this.settings.tele !== NONE) await this._prepare_slot("tele");
+        };
         const end = this._now() + 5000;
         let checked_at = -Infinity;
         let again = false;
+        let pending = true;
 
         while (this._now() < end) {
-            const r = await this._read();
+            const r = await this._read(undefined, true);
             const t = this._now();
 
             if (t - checked_at > 400) {
                 checked_at = t;
-                const hits = await this.eyes.find("time_over");
+                const [hits] = await Promise.all([
+                    this.eyes.find("time_over"), pending ? prepare() : undefined
+                ]);
+                pending = false;
 
                 if (hits.length > base.length
                     || hits.some((hit) => !base.some((y) => Math.abs(y - hit.y) < 8))) {
@@ -2643,17 +2746,23 @@ export class TurnCycle {
                 }
             }
 
-            if (r.ats && r.ats_time && r.zone !== "SAFE") {
-                await this._tele(150);
+            const latest = await this._read(undefined, true);
+            if (on_field(r) && latest.zone === "SAFE") {
+                throw new ReturnRequest("fatal", "사냥터 밖으로 나왔어요");
+            }
+            if (entry_field(latest)) {
+                await this._first_tele(latest);
                 return;
             }
 
-            if (!again && t - start > 2150 && !r.ats && r.zone !== "NORMAL") {
+            if (!again && t - start > 2150 && !latest.ats && latest.zone !== "NORMAL") {
                 again = true;
-                await this._slot("ats", 100);
+                await this._slot("ats");
+                pending = true;
+                checked_at = -Infinity;
             }
 
-            await this._pause(100);
+            await this.clock.wait(25);
         }
 
         if ((await this._read()).zone === "NORMAL") {
@@ -2727,10 +2836,14 @@ export class TurnCycle {
     }
 
     private async _ensure_ats(): Promise<void> {
+        const prepare = async () => {
+            if (this.entry_scan) await this._prepare_slot("tele");
+        };
         for (let n = 0; n < 3; n++) {
             const r = await this._read();
 
             if (r.ats) {
+                await prepare();
                 return;
             }
 
@@ -2743,6 +2856,7 @@ export class TurnCycle {
                 }
 
                 if (latest.ats) {
+                    await prepare();
                     return;
                 }
 
@@ -2753,6 +2867,7 @@ export class TurnCycle {
 
             this._status("ATS 켜기");
             await this._slot("ats");
+            await prepare();
 
             if (await this._wait_for(6000, (look) => look.ats)) {
                 return;
@@ -2786,7 +2901,18 @@ export class TurnCycle {
         this._start_guard();
         this.ready = false;
 
-        await this._ensure_ats();
+        if (!this.entry_done && this.settings.tele !== NONE) {
+            this.entry_scan = { at: null, blocked: 0, sequence: -1 };
+            try {
+                await this._ensure_ats();
+                const r = await this._read(undefined, true);
+                if (entry_field(r)) await this._first_tele(r);
+            } finally {
+                this.entry_scan = null;
+            }
+        } else {
+            await this._ensure_ats();
+        }
         await this._switch_set(1);
 
         this._start_hunt();
@@ -2960,6 +3086,7 @@ export class TurnCycle {
         this.moving_hp = null;
         this.step_at = null;
         this.last_tele = -Infinity;
+        this.entry_done = false;
     }
 
     private async _reached_safe(ms = 6000, urgent = false): Promise<boolean> {
@@ -3678,6 +3805,7 @@ export class TurnCycle {
                                     if (this.resume_reason) {
                                         await this.supply.check_resume();
                                     }
+                                    await this._eat_meat();
                                 });
 
                                 await this._buffs();
@@ -3685,6 +3813,7 @@ export class TurnCycle {
                                 break;
 
                             case "GO":
+                                this.entry_done = false;
                                 // 회복이 끊긴 뒤 바로 재출발하는 경우에도 이전 판을 닫는다.
                                 this._close_turn();
                                 // 물건을 산 뒤에는 그때 정한 경로로 출발한다.

@@ -334,3 +334,21 @@ test("판매 창의 합계를 못 읽어도 누른 줄이 있으면 판매한다
     assert.equal(s.marked, 1);
     assert.equal(s.sold, 1);
 });
+
+for (const mode of ["성공", "합계 불명", "응답 불명"]) {
+    test("고기 구매 " + mode, async () => {
+        const { s, io, shop } = fixture();
+        io.eyes.meat = async () => ({
+            sequence: s.time, pct: 99, row: { x: 362, y: 95 },
+            bag: false, items: [], label: false, count: 0, scroll: null
+        });
+        io.eyes.unit_price = async () => 1;
+        io.eyes.buy_total = async () => mode === "합계 불명" ? null : Number(s.quantity);
+        if (mode === "응답 불명") s.missed = 1;
+        const result = await shop.buy("meat", 19);
+        assert.equal(result.result, mode === "성공" ? "OK" : mode === "합계 불명" ? "RETRY" : "UNSURE");
+        if (mode === "응답 불명") await shop.buy("meat", 19);
+        if (mode === "성공") assert.equal(result.actual, 19);
+        assert.equal(s.buy_clicks, mode === "합계 불명" ? 0 : 1);
+    });
+}

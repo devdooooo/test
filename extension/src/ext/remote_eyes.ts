@@ -623,6 +623,29 @@ export class RemoteEyes implements Eyes {
         );
     }
 
+    entry_scan(enabled: boolean): Promise<void> {
+        return this.ask(
+            id => ({ action: "ask", id, kind: enabled ? "entry_fast" : "entry_normal" }),
+            value => { if (value !== true) throw invalid(); }, REQUEST_MS
+        );
+    }
+
+    meat(timeout = REQUEST_MS): Promise<import("../core/meat_reading.ts").MeatView> {
+        return this.ask(id => ({ action: "ask", id, kind: "meat" }), value => {
+            if (!record(value) || !integer(value.sequence, 0, Number.MAX_SAFE_INTEGER)
+                || !percent(value.pct) || typeof value.bag !== "boolean"
+                || typeof value.label !== "boolean" || !integer(value.count, 0, 99999)
+                || !(value.scroll === null || integer(value.scroll, 0, 600))
+                || !(value.row === null || point(value.row))
+                || !Array.isArray(value.items) || value.items.length > 32
+                || !value.items.every(p => point(p) && p.x >= 1125 && p.x <= 1345
+                    && p.y >= 70 && p.y <= 565)) throw invalid();
+            return { sequence: value.sequence, bag: value.bag, label: value.label,
+                count: value.count, pct: read_number(value.pct, 100), items: value.items,
+                scroll: value.scroll, row: value.row };
+        }, timeout);
+    }
+
     weight(timeout = REQUEST_MS): Promise<number | null> {
         return this.ask(
             (id) => ({ action: "ask", id, kind: "weight" }),

@@ -3019,3 +3019,150 @@ test("0.3초 간격으로 키를 누른 뒤 HP 급락 시 클릭보다 귀환이
     assert.ok(game.names().includes("F10"));
     assert.ok(!game.names().includes("클릭(720,315)×1"));
 });
+
+test("입장 ATS 확인 화면에서 첫 텔까지 판독 지연 포함 500ms 이내", async () => {
+    const times: number[] = [];
+    for (const delay of [55, 75, 95, 115, 135]) {
+        const game = new FakeGame();
+        game.field();
+        game.r.ats = game.r.ats_time = false;
+        const cycle = game.cycle();
+        let seen = -1;
+        game.on_tick = g => {
+            if (g.r.ats && seen < 0) seen = g.r.at;
+        };
+        for (const method of ["slots", "thumb", "find"] as const) {
+            const original = game[method].bind(game);
+            Object.assign(game, { [method]: async (...args: never[]) => {
+                for (let left = delay; left > 0; left -= 50) {
+                    await game.clock.wait(Math.min(left, 50));
+                }
+                return Reflect.apply(original, game, args);
+            } });
+        }
+        await cycle["_entry_ats"]([]);
+        assert.ok(seen >= 0 && game.first_tele !== null);
+        times.push(game.first_tele - seen);
+    }
+    console.log("첫 텔(ms)", times);
+    assert.ok(Math.max(...times) <= 500);
+});
+
+test("고기 끄면 판독과 입력이 그대로다", async () => {
+    const a = new FakeGame(), b = new FakeGame();
+    Object.assign(b, { meat: () => assert.fail("꺼진 판독") });
+    await a.cycle().run();
+    await b.cycle({ eat_meat: false }).run();
+    assert.deepEqual(b.inputs, a.inputs);
+});
+
+test("사망 후 재개해 출발 전에 배고픔 두 화면을 확인한다", async () => {
+    const game = new FakeGame();
+    let calls = 0;
+    game.r.hp = 0;
+    game.death = true;
+    const click = game.click.bind(game);
+    game.click = async (p, n) => {
+        if (!game.death) return click(p, n);
+        game.death = false;
+        game.r.hp = 100;
+        game.safe(true);
+    };
+    Object.assign(game, { meat: async () => {
+        assert.equal(game.death, false);
+        assert.equal(game.count("F6"), 0);
+        return { sequence: ++calls, pct: 100 };
+    } });
+    const result = await game.cycle({ death_resume: true, death_wait_min: 0, eat_meat: true }).run();
+    assert.equal(result.ok, true, result.message);
+    assert.equal(calls, 2);
+});
+
+for (const zone of ["NORMAL", "SAFE"] as const) {
+    test(zone+"에서 ATS와 남은시간이 보여도 첫 텔 금지", async () => {
+        const game = new FakeGame();
+        game.field();
+        game.r.zone = zone;
+        const cycle = game.cycle();
+        await cycle["_first_tele"](game.r);
+        assert.equal(game.count("F11"), 0);
+    });
+}
+
+test("일시적으로 HP를 못 읽으면 새 화면에서 장비보다 먼저 첫 텔", async () => {
+    const game = new FakeGame();
+    game.field();
+    game.on_tick = g => { g.r.hp = g.clock.now() < 350 ? null : 100; };
+    const cycle = game.cycle();
+    await cycle["_entry_ats"]([]);
+    await cycle["_first_tele"](game.r);
+    assert.equal(game.count("F11"), 1);
+    assert.equal(game.first_tele, 350);
+    assert.ok(game.reports.some(s => s.includes("재시도")));
+    assert.equal(game.count("F9"), 0);
+});
+
+test("이용시간 초과 표시가 첫 텔보다 우선한다", async () => {
+    const game = new FakeGame();
+    game.field();
+    game.expired = true;
+    await assert.rejects(game.cycle()["_entry_ats"]([]), e => e.route === "time");
+    assert.equal(game.count("F11"), 0);
+});
+
+test("입장 직후 HP 위험 귀환이 첫 텔보다 우선한다", async () => {
+    const game = new FakeGame();
+    game.field();
+    game.r.hp = 10;
+    const cycle = game.cycle();
+    cycle["_start_guard"]();
+    await assert.rejects(cycle["_entry_ats"]([]), e => e.route === "urgent");
+    assert.equal(game.count("F11"), 0);
+});
+
+test("텔 미설정이면 입장 때 텔 탭과 키 입력 없음", async () => {
+    const game = new FakeGame();
+    game.field();
+    const cycle = game.cycle({ tele: NONE, buy_tele: false });
+    await cycle["_entry_ats"]([]);
+    assert.deepEqual(game.names(), []);
+});
+
+test("첫 텔이 계속 막히면 2초 후 재시도를 끝낸다", async () => {
+    const game = new FakeGame();
+    game.field();
+    game.r.hp = null;
+    const cycle = game.cycle();
+    await cycle["_first_tele"](game.r);
+    assert.equal(game.count("F11"), 0);
+    assert.ok(game.clock.now() <= 2025);
+});
+
+test("안전존 밖에서는 고기 판독과 구매를 하지 않는다", async () => {
+    for (const zone of ["NORMAL", "COMBAT", "UNKNOWN"] as const) {
+        const game = new FakeGame();
+        game.r.zone = zone;
+        Object.assign(game, { meat: () => assert.fail("안전존 밖") });
+        await game.cycle({ eat_meat: true })["_eat_meat"]();
+        assert.deepEqual(game.names(), []);
+    }
+});
+
+test("전투존이 직접 보이면 남은시간 글자를 기다리지 않고 첫 텔", async () => {
+    const game = new FakeGame();
+    game.field();
+    game.on_tick = g => { g.r.ats_time = false; };
+    game.r.ats_time = false;
+    await game.cycle()["_entry_ats"]([]);
+    assert.equal(game.count("F11"), 1);
+    assert.ok(game.first_tele !== null && game.first_tele <= 500);
+});
+
+test("존을 모르면 남은시간이 보일 때까지 첫 텔을 누르지 않는다", async () => {
+    const game = new FakeGame();
+    game.field();
+    game.r.zone = "UNKNOWN";
+    game.r.ats_time = false;
+    await game.cycle()["_first_tele"](game.r);
+    assert.equal(game.count("F11"), 0);
+});

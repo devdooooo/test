@@ -3,12 +3,14 @@ import type { Point } from "./ports.ts";
 import { qty_accepted, qty_order, qty_target, qty_tenfold } from "./hunt_loop.ts";
 import { list_moved } from "./shop_reading.ts";
 
-export type Goods = "row_tp" | "row_ret" | "row_cret" | "shop_row";
+export class ShopCloseError extends Error {}
+
+export type Goods = "meat" | "row_tp" | "row_ret" | "row_cret" | "shop_row";
 export type Bought = "OK" | "RETRY" | "UNSURE";
 
 export interface ShopIo {
     eyes: Pick<Eyes,
-        "find" | "unit_price" | "shop_qty" | "buy_total" | "shop_list"
+        "meat" | "find" | "unit_price" | "shop_qty" | "buy_total" | "shop_list"
     >;
     now(): number;
     read(): Promise<Look>;
@@ -33,6 +35,7 @@ const ROWS: Record<Goods, {
     dy: number;
     label: string;
 }> = {
+    meat: { dx: 253, dy: 49, label: "고기" },
     row_tp: { dx: 263, dy: 50, label: "순간이동 주문서" },
     row_ret: { dx: 278, dy: 51, label: "귀환 주문서" },
     row_cret: { dx: 278, dy: 51, label: "혈맹 귀환 주문서" },
@@ -201,7 +204,7 @@ export class Shop {
             }
         }
 
-        throw new Error("상점 창이 닫히지 않아 멈췄어요");
+        throw new ShopCloseError("상점 창이 닫히지 않아 멈췄어요");
     }
 
     private async _travel(
@@ -322,6 +325,12 @@ export class Shop {
     }
 
     private async _row(goods: Goods): Promise<Hit | null> {
+        if (goods === "meat") {
+            const p = (await this.io.eyes.meat?.())?.row;
+            if (!p || p.x !== 362 || p.y < 75 || p.y > 145) return null;
+            return { ...p, left: p.x - ROWS.meat.dx, top: p.y - ROWS.meat.dy,
+                width: 45, height: 24, score: 1, yellow: false };
+        }
         const hits = await this._find(goods);
 
         if (goods !== "shop_row") {
@@ -405,6 +414,7 @@ export class Shop {
             return null;
         }
 
+        if (goods === "meat") return null;
         await this.io.click({ x: 425, y: 554 });
         return this._stable_row(goods, 2500);
     }
@@ -665,7 +675,7 @@ export class Shop {
         let box = qty_box(goods, row);
         const price = await this._price(box);
 
-        if (price === null || !await this._hit(window)) {
+        if (price === null || (goods === "meat" && price !== 1) || !await this._hit(window)) {
             return null;
         }
 
@@ -756,6 +766,7 @@ export class Shop {
     }
 
     async buy(goods: Goods, want: number, attempts = 3): Promise<BuyResult> {
+        if (goods === "meat" && want !== 19) return RETRY;
         const market = goods === "shop_row";
         const max = market ? 9999 : 999;
 
@@ -827,10 +838,14 @@ export class Shop {
             this.saved_mode = mode;
 
             // 응답을 잃어도 같은 물건을 다시 결제하지 않는다.
-            this.uncertain.add(goods);
             const total = await this._twice(
                 () => this.io.eyes.buy_total(), 3, 150
             );
+            if (goods === "meat" && (total !== 19 || got !== 19 || !await this._row(goods))) {
+                await this.close();
+                return RETRY;
+            }
+            this.uncertain.add(goods);
             const paid = async () => market
                 ? Boolean(await this._hit("buy_ok", 6000))
                 : await this._gone("arrow_buy_ok", 3000);
@@ -838,7 +853,7 @@ export class Shop {
             await this.io.click(buy);
             let ok = await paid();
 
-            if (!ok) {
+            if (!ok && goods !== "meat") {
                 const again = await this._not_pressed(button, market, total);
 
                 if (again) {
