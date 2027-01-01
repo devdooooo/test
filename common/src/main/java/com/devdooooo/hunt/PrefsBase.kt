@@ -112,6 +112,9 @@ abstract class PrefsBase(ctx: Context) {
     /** 처음 퍼플을 열었을 때의 [퍼플 키 초기화] 안내에 답함 */
     var purpleKeyAsked: Boolean get() = b("purpleKeyAsked", false); set(v) = pb("purpleKeyAsked", v)
 
+    /** 배고픔이 100%가 아니면 출발 전에 고기 19개를 사서 먹기 (두 앱 공통) */
+    var eatMeat: Boolean get() = b("eatMeat", false); set(v) = pb("eatMeat", v)
+
     // ---- 퍼플 버튼 위치 (키 찾기로 저장, 화면 비율) ----
     var keyScale: Float
         get() = sp.getFloat("keyScale", 0f)

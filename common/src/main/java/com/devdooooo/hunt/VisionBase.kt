@@ -46,6 +46,8 @@ abstract class VisionBase {
 
     /** 두 앱이 같이 쓰는 이미지. 앱 전용 이미지는 앱 Vision 의 init 에서 더함 */
     protected val SPECS = HashMap<String, Spec>().apply {
+        put("ROW_MEAT", Spec(DIALOG, 0.88))                            // 비우스 구매 목록 '고기' 줄
+        put("INV_MEAT", Spec(intArrayOf(1540, 30, 1836, 614), 0.84))   // 가방 안 고기 그림
         put("BOOKMARK", Spec(DIALOG, 0.85))
         put("OPT_LAND", Spec(DIALOG, 0.85, topmost = true))   // 같은 줄이 2개 → 위의 것
         put("OPT_ABYSS", Spec(DIALOG, 0.92))                  // '버림받은 자들의 땅:심연' (땅 줄과 0.85 안팎으로 구분)
@@ -1012,6 +1014,52 @@ abstract class VisionBase {
     }
 
     /** 복사해 둔 화면 전체에서 한 조각 (RGBA) */
+    fun inventoryKey(ctx: Context, scale: Float) = extraKey(ctx, "KEY_TAB", scale.toDouble())
+
+    // ---------- 배고픔 · 가방 속 고기 (두 앱 공통) ----------
+    private var digits: PixelFont? = null
+    private fun meatDigits(ctx: Context) = digits ?: PixelFont.load(
+        ctx.assets.open("pixelfont.pgm").use { it.readBytes() }
+    ).also { digits = it }
+
+    fun hunger(ctx: Context): Int? {
+        val font = meatDigits(ctx)
+        return synchronized(CaptureService.lock) {
+            val b = CaptureService.bmp ?: return null
+            val m = Layout.of(CaptureService.bmpW, b.height)
+            MeatPixels.hunger(font) { x, y -> b.getPixel(m.x(x + .5f).toInt(), m.y(y + .5f).toInt()) }
+        }
+    }
+
+    /** 가방의 현재 줄만 읽고 캡처 그림은 보관하지 않는다. */
+    @Synchronized
+    internal fun meatTip(ctx: Context, hit: Hit): MeatTip {
+        val row = tpl(ctx, "ROW_MEAT") ?: return MeatTip.Other
+        val shape = ByteArray(row.cols() * row.rows())
+        row.get(0, 0, shape)
+        val (x, y) = toCanon(hit.x, hit.y)
+        val w = 490
+        val h = 68
+        val top = y.toInt() - 45
+        val pixels = synchronized(CaptureService.lock) {
+            val b = CaptureService.bmp ?: return MeatTip.Other
+            val m = Layout.of(CaptureService.bmpW, b.height)
+            FloatArray(w * h) { i ->
+                val v = b.getPixel(m.x(1400.5f + i % w).toInt(), m.y(top + .5f + i / w).toInt())
+                if (MeatPixels.yellow(v)) (v shr 8 and 255).toFloat() else 0f
+            }
+        }
+        return MeatTip.read(PixelFont.Gray(w, h, pixels), x.toInt() - 1400, shape, meatDigits(ctx))
+    }
+
+    fun bagGrid(): IntArray? = synchronized(CaptureService.lock) {
+        val b = CaptureService.bmp ?: return null
+        val m = Layout.of(CaptureService.bmpW, b.height)
+        IntArray(36 * 72) { i ->
+            b.getPixel(m.x(1549f + i % 36 * 8).toInt(), m.y(40f + i / 36 * 8).toInt())
+        }
+    }
+
     protected fun bitmapPiece(box: (Layout.M) -> IntArray): Mat? {
         val part: android.graphics.Bitmap
         CaptureService.wantAt = android.os.SystemClock.uptimeMillis()
@@ -1140,6 +1188,7 @@ abstract class VisionBase {
     protected class Wide(val thr: Double, val scales: Boolean = false, val twice: Boolean = false, val rivals: List<String> = emptyList(), val rows: Int = 1)
 
     protected val WIDE = HashMap<String, Wide>().apply {
+        put("INV_MEAT", Wide(0.86))
         for (n in listOf("SHOP_TITLE", "BIUS_TITLE", "ARROW_TITLE")) put(n, Wide(0.86, scales = true, twice = true))
         put("ORA_TITLE", Wide(0.88, scales = true, twice = true))
         val ora = listOf("ORA_LAND", "ORA_ABYSS", "ORA_SHADOW", "ORA_SHADOW_ABYSS")

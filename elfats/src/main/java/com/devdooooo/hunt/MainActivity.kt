@@ -88,6 +88,7 @@ class MainActivity : ElfHuntPage() {
                 p.townOn to "마을 정리",
                 Stock.values().any { p.buyOn(it) } to "구매",
                 p.wareAny to "창고",
+                p.eatMeat to "고기",
                 p.partyOn to "어스",
                 p.newYearOn to "새해 버프"
             )
@@ -429,6 +430,11 @@ class MainActivity : ElfHuntPage() {
                 keepShort(label(it), p.buyOn(it), p.stLess(it), p.stKeep(it))
             }
         }.body
+        toggle(c, "배고프면 고기 먹기", p.eatMeat) {
+            p.eatMeat = it
+            refreshHunt()
+        }
+        c.addView(sub("배고픔이 100%가 아니면 출발 전에 고기 19개를 사서 다 먹어요."))
         val list = column(c)
         var open: Stock? = Stock.values().firstOrNull { p.isOpen("hs_stock_${it.name}", false) }
         fun summary(st: Stock) = if (st == Stock.TP && p.tpMagic) "마법 사용" else keepText(p.buyOn(st), p.stLess(st), p.stKeep(st))

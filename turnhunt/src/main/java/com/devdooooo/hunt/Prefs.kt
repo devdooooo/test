@@ -141,7 +141,6 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
     // ---- 물건 개수 유지 (여관 회복 뒤 · 축순 이동 전): …Min 개 미만이면 …Keep 개까지 (축순은 [scrollMin] · [buyCount]) ----
     /** 예전에는 순간이동·귀환을 스위치 하나(supplyOn)로 켜고 껐음 → 그 값을 이어받음 */
     var tpOn: Boolean get() = b("tpOn", b("supplyOn", true)); set(v) = pb("tpOn", v)
-    var eatMeat: Boolean get() = b("eatMeat", false); set(v) = pb("eatMeat", v)
     var retOn: Boolean get() = b("retOn", b("supplyOn", true)); set(v) = pb("retOn", v)
     /** 축순: 기본 1 = 다 떨어졌을 때만 */
     var scrollMin: Int get() = i("scrollMin", 1); set(v) = pi("scrollMin", v)

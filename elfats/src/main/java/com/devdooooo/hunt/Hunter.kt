@@ -44,6 +44,12 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     override fun noteBuy(msg: String) = EventLog.add(svc, EventLog.Kind.BUY, msg)
     override fun noteFail(msg: String, crops: List<android.graphics.Bitmap>) = EventLog.add(svc, EventLog.Kind.FAIL, msg, crops)
     override suspend fun openBiusTalk() = openShop()
+    override fun noteMeal(msg: String) = EventLog.add(svc, EventLog.Kind.INFO, msg)
+    // 비우스 좌표는 오렌 텔레포터 도착 자리 기준
+    override suspend fun mealTravel() {
+        if (!atOren || elsewhere(Place.OREN)) goTown()
+        atOren = false
+    }
 
     override fun emptySlotText(label: String): String {
         val place = p.boughtPlace(label) ?: return super.emptySlotText(label)
@@ -305,6 +311,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     fun start() {
         if (running) return
         resetResume()
+        meals = Meals()
         huntCarryMs = 0L
         huntLoopBack = false
         runCounted = false
@@ -1228,6 +1235,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         // 무기 손상 → 숫돌(손상도만큼) 사서 수리부터, 손상도가 없어지면 재정비(판매·구매) 시작
         if (dmgNeed > 0) repairTrip()
         town()
+        // 버프 시간이 줄지 않게 어스·새해 버프보다 먼저 먹는다
+        if (meals.enabled(p.eatMeat)) feedBeforeDeparture()
         earthParty()
         newYearBuff()
     }

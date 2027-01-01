@@ -63,6 +63,7 @@ object App : AppSpec {
             add(profSwitch(Prefs::debuffOn, "디버프 감지"))
             add(profSwitch(Prefs::dmgOn, "무기 손상 확인"))
             add(profSwitch(Prefs::townOn, "마을 정리"))
+            add(profSwitch(Prefs::eatMeat, "배고프면 고기 먹기"))
             add(profNum(Prefs::arrowMin, "귀환 화살", 0..99999, "발"))
             add(profNum(Prefs::arrowIdleSec, "화살 멈추면 텔레포트", 0..120, "초"))
             add(profNum(Prefs::huntMaxMin, "최대 사냥 시간", 0..600, "분"))
@@ -346,6 +347,9 @@ object App : AppSpec {
         ).copy(group = LiveGroup.PREPARE, order = 40, timing = "다음 출발", hint = { d ->
             if (d[ware] == 1 && p.wareUse().any { p.wareSlot(it) == 0 }) "⚠ 창고 칸을 먼저 골라 주세요" else null
         }))
+        add(liveToggle("배고프면 고기 먹기", now = false,
+            get = { it.eatMeat }, set = { q, v -> q.eatMeat = v }
+        ).copy(group = LiveGroup.PREPARE, order = 30, timing = "다음 출발"))
         add(liveToggle("새해 버프", now = false,
             get = { it.newYearOn }, set = { q, v -> q.newYearOn = v }
         ).copy(group = LiveGroup.PREPARE, order = 60, timing = "다음 출발"))

@@ -113,7 +113,7 @@ class MeatTest {
     }
 
     @Test fun noFrameKept() {
-        val vision = File("src/main/java/com/devdooooo/hunt/Vision.kt").readText()
+        val vision = File("../turnhunt/src/main/java/com/devdooooo/hunt/Vision.kt").readText()
             .substringAfter("fun timeOverLines").substringBefore("internal fun atsFrame")
         check("bitmapPiece" in vision && "part.releasing" in vision)
         check(vision.lines().filter { "Mat()" in it }.all { ".releasing" in it })
