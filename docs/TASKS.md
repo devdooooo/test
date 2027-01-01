@@ -160,5 +160,7 @@ TASK-023: **사용자 지시 (2026-12-26 14:56)** · 안전장치. 긴급 정지
 | TASK-085 | PC·폰 턴사냥: 턴 언데드를 탐지 없이 내 주위 8방향 돌리기로 변경, 1·2범위(기본 1), 0.3~1초(기본 0.5초), 탐지와 그림 폐기 (**사용자 지시 2027-01-01 "좋아 기존에있던거를 지금알고리즘으로바꾸고 이미지도 폐기", "릴리즈까지해"**, PC와 폰 턴사냥 릴리즈 포함) | DONE | CODEX | extension undead_*·cycle·settings, turnhunt UndeadEye·Hunter·Prefs·App·TurnHuntPage | PC 0.6.38 (8d8d528, codex/pc-undead-spin), 턴사냥 0.118.0 (hunt b624367) 배포, 실게임 미검증 |
 | TASK-086 | PC 턴사냥: 사냥 기록 창 실시간 갱신과 '지금 판' 칸 (**사용자 지시 2027-01-01 "좋아 릴리즈까지해"**, 릴리즈 포함) | DONE | CLAUDE | extension report_view·cycle(읽기만)·background·protocol·panel.css | claude/pc-report-live 56f1758, 태그 pc-manager-v0.6.39, PC 턴사냥 0.6.39 배포. 단위 745건, 사냥 흐름 46건, 패널, 일반 흐름 16건 통과. 실게임 미검증. 다음 PC 작업은 56f1758에서 시작. Codex 사용량이 다 차서 95% 교대로 Claude가 작성 |
 | TASK-087 | 세 앱 배고프면 고기 19개 사서 먹기(기본 꺼짐), PC·폰 턴사냥 입장 직후 첫 텔 0.5초 안 (**사용자 지시 2027-01-01 "같이 작업하고 같이 릴리즈까지해", "배고프면고기먹는건 모든앱 pc포함"**, 릴리즈 포함) | DONE | CODEX, CLAUDE | extension cycle·meat·shop, common Meat·MeatTip·HunterBase, turnhunt·elfats Hunter | codex/pc-meat 417a701, codex/phone-meat d4f0a06 |
+| TASK-088 | PC 턴사냥: 주문서가 1개면 숫자가 안 나오는 것을 반영해 출발 막힘 수정, [다시 불러오기] 막힘 수정, 날빠·마물 통계 (**사용자 지시 2027-01-01 "1.1개이상은 숫자안나오는거 인지하고 작업하고 릴리즈까지해", "모아둔거 전부작업해"**, 릴리즈 포함) | IN_PROGRESS | CODEX (코드·시험), CLAUDE (검토·업로드) | extension turn_slots·supply·updates·background·report | codex/pc-batch |
+| TASK-089 | 폰 턴사냥: 날빠·마물 통계 (**사용자 지시 2027-01-01 "모아둔거 전부작업해"**, 릴리즈 포함) | IN_PROGRESS | CODEX (코드·시험), CLAUDE (검토·업로드) | turnhunt Hunter, 사냥 기록 | codex/phone-pickup |
 
-다음에 쓸 번호: TASK-088, BUG-011
+다음에 쓸 번호: TASK-090, BUG-011
