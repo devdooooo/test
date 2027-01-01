@@ -1,3 +1,4 @@
+import { target } from "./slot_check.ts";
 import type { Eyes, Look, SlotView } from "./eyes.ts";
 import type { Clock } from "./ports.ts";
 import type { SlotValue } from "./slots.ts";
@@ -144,7 +145,7 @@ export class TurnSlots {
         return this.options.eyes.slots(timeout, cell, iconCell);
     }
 
-    private async sample(timeout: number): Promise<SlotView | null> {
+    private async sample(timeout: number, cell?: number): Promise<SlotView | null> {
         this.options.check();
 
         if (timeout <= 0) {
@@ -153,7 +154,7 @@ export class TurnSlots {
 
         try {
             const supply = this.supply;
-            const view = await this.read_view(timeout);
+            const view = await this.read_view(timeout, cell);
             this.options.check();
 
             if (supply !== this.supply) {
@@ -397,12 +398,22 @@ export class TurnSlots {
         actions: readonly TurnAction[],
         departure: boolean
     ): Promise<void> {
+        // 그림 판독은 한 화면에 한 칸만 요청한다.
+        if (actions.length > 1 && actions.some(count_required)) {
+            const rest = actions.filter(a => !count_required(a));
+            if (rest.length) await this.stable_once(tab, rest, departure);
+            for (const a of actions.filter(count_required)) await this.stable_once(tab, [a], departure);
+            return;
+        }
+        const a = actions[0];
+        const item = a === "home" || a === "scroll" || a === "tele"
+            ? target(this.settings, a) : null;
         const end = this.now() + COUNT_MS;
         let sequence = -1;
         let previous: SlotView | null = null;
 
         const values = new Map<TurnAction, SlotValue>();
-        const icons = new Map<TurnAction, "home" | "scroll" | "spell">();
+        const icons = new Map<TurnAction, "home" | "scroll" | "spell" | "blessed">();
         let home_retry = false;
         let spellConfirmed = false;
 
@@ -421,7 +432,7 @@ export class TurnSlots {
 
             sequence = look.sequence;
 
-            const view = await this.sample(Math.min(SLOT_READ_MS, left));
+            const view = await this.sample(Math.min(SLOT_READ_MS, left), item?.cell);
             icons.clear();
 
             if (!view || view.tab === null) {
@@ -438,7 +449,9 @@ export class TurnSlots {
                     if (action === "tele" && this.settings.tele_magic) {
                         const index = Number(this.settings.tele.slice(1)) - 5;
                         const current = view.travel?.[index];
-                        if (current === "spell" && previous?.travel?.[index] === "spell") {
+                        const magic = view.icon?.id === "TELEPORT" && previous?.icon?.id === "TELEPORT"
+                            && view.icon.sequence !== previous.icon.sequence;
+                        if (magic || (current === "spell" && previous?.travel?.[index] === "spell")) {
                             spellConfirmed = true;
                         } else if (current === "home" || current === "scroll"
                             || view.slots[index] === "empty") {
@@ -449,6 +462,31 @@ export class TurnSlots {
                     }
                     const value = slot_value(view, this.settings, action);
 
+                    if (item && view.icon?.cell === item.cell) {
+                        const icon = view.icon;
+                        const old = previous?.icon;
+                        const prior = previous && slot_value(previous, this.settings, action);
+                        if (!old || old.cell !== item.cell || old.sequence === icon.sequence) continue;
+                        if (icon.id && icon.id === old.id && icon.id !== item.expected) {
+                            // 어두워진 마법은 수량 판독에서 빈 칸처럼 보인다. 숫자나 주문서 이력이 있으면 제외한다.
+                            if (action === "tele" && icon.id === "TELEPORT" && this.supply.kind !== "scroll"
+                                && typeof value !== "number" && typeof prior !== "number") {
+                                icons.set(action, "spell");
+                                continue;
+                            }
+                            throw new SlotFailure(this.position(action) + "에 다른 물건이 있어요");
+                        }
+                        const present = (v: SlotView, n: SlotValue) => n === "none"
+                            || (typeof n === "number" ? n > 0 : n === null && (v.ranges?.[item.cell % 8]?.lo ?? 0) > 0);
+                        if (previous && icon.id === item.expected && old.id === icon.id
+                            && present(view, value) && present(previous, prior)
+                            && !(typeof value === "number" && value === prior)) {
+                            if (value === "none" && prior === value) values.set(action, 1);
+                            else icons.set(action, action === "tele" ? "scroll" : action === "home" ? "home" : "blessed");
+                            continue;
+                        }
+                        if ((icon.id || old.id) && (value === "none" || value === null)) continue;
+                    }
                     if ((action === "home" || action === "tele") && view.travel
                         && (value === null || value === "none")) {
                         const i = Number(this.settings[action].slice(1)) - 5;
@@ -463,6 +501,7 @@ export class TurnSlots {
                         }
                         if (action === "tele") continue;
                     }
+                    if (action === "tele" && value === "none" && view.icon) continue;
                     if (value !== null && previous !== null
                         && slot_value(previous, this.settings, action) === value) {
                         values.set(action, value);
@@ -648,9 +687,7 @@ export class TurnSlots {
                     );
                 }
 
-                this.options.log(
-                    `${this.position("home")} 귀환 · ${slot_text(value)}`
-                );
+                await this.stable(tab, ["home"]);
             }
         }
     }
@@ -703,12 +740,14 @@ export class TurnSlots {
         this.watch_sequence = look.sequence;
         this.watch_busy = true;
 
-        void this.options.eyes.slots(SLOT_READ_MS).then((view) => {
+        const cell = target(this.settings, "tele").cell;
+        void this.read_view(SLOT_READ_MS, cell).then((view) => {
             if (generation !== this.generation || !this.watch_enabled) {
                 return;
             }
 
-            const value = slot_value(view, this.settings, "tele");
+            const raw = slot_value(view, this.settings, "tele");
+            const value = raw === "none" && view.icon?.cell === cell && view.icon.id === "TP" ? 1 : raw;
 
             if (view.tab === tab_number(this.settings.tele_tab)) {
                 this.remember(this.settings.tele_tab);

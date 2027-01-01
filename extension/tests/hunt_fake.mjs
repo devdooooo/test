@@ -300,7 +300,7 @@ function install_game(templates, token, size) {
             tele_remaining: mode === "spell" ? null
                 : mode === "two_tele" ? 2 : 14,
             scroll_remaining: mode === "pc_empty" ? 0
-                : mode === "market" ? 3 : 28,
+                : mode === "no_number" ? 1 : mode === "market" ? 3 : 28,
             shop_mode: ["buy", "buy_wrong", "sell", "market", "field_buy", "slot_empty", "slot_wrong"].includes(mode),
             market_ime: false,
             market_query: "",
@@ -552,7 +552,8 @@ function install_game(templates, token, size) {
 
             fill(x - 20, y - 24, 56, 58, "#242424");
 
-            if ((i === 7 && state.slot === 1 && !state.home_remaining)
+            if ((i === 6 && state.slot === 2 && state.tele_remaining === 0)
+                || (i === 7 && state.slot === 1 && !state.home_remaining)
                 || (i === 1 && state.slot === 2 && state.mode === "pc_empty")
                 || (i === 5 && state.slot === 2 && !state.has_key)) {
                 const left = 1137 + i % 4 * 76;
@@ -590,7 +591,7 @@ function install_game(templates, token, size) {
             }
 
             if (i === 6 && state.slot === 2) {
-                value = document.getElementById("chat-cover")?.dataset.unreadable ? "00" : state.tele_remaining;
+                value = document.getElementById("chat-cover")?.dataset.unreadable ? "00" : state.tele_remaining === 1 ? null : state.tele_remaining;
             }
 
             if (i === 7 && state.slot === 1) {
@@ -1314,7 +1315,7 @@ function install_game(templates, token, size) {
                 return;
 
             case "F6":
-                if (state.pc || state.slot !== 2 || state.mode === "no_number") {
+                if (state.pc || state.slot !== 2) {
                     state.unexpected.push(item);
                     return;
                 }

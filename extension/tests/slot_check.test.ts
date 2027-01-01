@@ -1,3 +1,7 @@
+import { readFileSync } from "node:fs";
+import { SlotIdentity } from "../src/core/slot_identity.ts";
+import { pgm } from "../src/core/pixels.ts";
+import { TurnSlots } from "../src/core/turn_slots.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { judge, valid_icon, target } from "../src/core/slot_check.ts";
@@ -5,7 +9,7 @@ import type { Sample } from "../src/core/slot_check.ts";
 import { Supply } from "../src/core/supply.ts";
 import type { StockAction, SupplyIo } from "../src/core/supply.ts";
 import { DEFAULT_TURN_SETTINGS } from "../src/core/turn_settings.ts";
-import type { Look, SlotView } from "../src/core/eyes.ts";
+import type { Eyes, Look, SlotView } from "../src/core/eyes.ts";
 import type { SlotValue } from "../src/core/slots.ts";
 import { stop_why } from "../src/core/stop_why.ts";
 import type { Bought, Goods } from "../src/core/shop.ts";
@@ -37,7 +41,7 @@ function fixture() {
         result: "OK" as Bought,
         bought: (action: StockAction, want: number) => {
             const now = cells[action].value;
-            cells[action] = { id: WANT[action], value: (typeof now === "number" ? now : 0) + want };
+            cells[action] = { id: WANT[action], value: (typeof now === "number" ? now : now === "none" ? 1 : 0) + want };
         }
     };
     const look = () => ({ at: s.time, sequence: s.time + 1, zone: "SAFE" }) as Look;
@@ -82,7 +86,22 @@ function fixture() {
             refuge: async () => { s.refuge++; return true; }
         }
     };
-    return { settings, s, io, supply: () => new Supply(io) };
+    const turn_slots = () => new TurnSlots({
+        ...io, settings, check() {},
+        key: async tab => { s.tab = Number(tab.slice(1)) as 1 | 2 | 3; },
+        clock: { now: () => s.time, wait: async ms => { s.time += ms; } },
+        eyes: {
+            slots: async (_ms?: number, _spell?: number, cell?: number) => {
+                const view = await io.slots(cell);
+                // 점검 대상 외에는 마법과 열쇠 등 수량 없는 칸으로 채운다.
+                for (let i = 0; i < 8; i++) {
+                    if (![1, 6, 7].includes(i)) view.slots[i] = "none";
+                }
+                return view;
+            }
+        } as Eyes
+    });
+    return { settings, s, io, turn_slots, supply: () => new Supply(io) };
 }
 
 const only = (f: ReturnType<typeof fixture>, action: StockAction) => {
@@ -264,4 +283,81 @@ test("PC방에서는 축순을, 마법이면 순간이동을 확인하지 않는
     f.s.cells.tele = f.s.cells.scroll = { id: "TALK", value: "none" };
     await f.supply().run();
     assert.deepEqual(f.s.calls, []);
+});
+
+for (const a of ["tele", "home", "scroll"] as const) {
+    test(a + " 한 장이면 19개만 산다", async () => {
+        const f = fixture();
+        only(f, a);
+        f.s.cells[a].value = "none";
+        f.s.bought = (action, want) => {
+            assert.equal(want, 19);
+            f.s.cells[action].value = 20;
+        };
+        await f.supply().run();
+        assert.equal(f.s.calls.length, 1);
+    });
+}
+
+for (const a of ["tele", "home", "scroll"] as const) {
+    for (const mode of ["숫자", "범위", "한 장", "빈 칸", "다른 물건", "불확실", "영"] as const) {
+        test(a + " " + mode + " 출발과 현장 점검 및 구매", async () => {
+            const f = fixture();
+            only(f, a);
+            const value = mode === "숫자" || mode === "다른 물건" ? 10 : mode === "한 장" ? "none"
+                : mode === "빈 칸" ? "empty" : mode === "영" ? 0 : null;
+            f.s.cells[a] = { value, id: mode === "다른 물건" ? "TALK"
+                : mode === "불확실" || mode === "빈 칸" ? null : WANT[a] };
+            const t = target(f.settings, a);
+            const read = f.io.slots;
+            f.io.slots = async cell => {
+                const v = await read(cell);
+                if (cell === t.cell && mode === "범위") v.ranges![cell % 8] = { lo: 86, hi: 99999 };
+                return v;
+            };
+            const slots = f.turn_slots();
+            await f.io.prepare(a);
+            for (const departure of [true, false]) {
+                const check = departure ? slots.departure() : a === "scroll" ? slots.scroll() : slots.field_start();
+                if (["숫자", "범위", "한 장"].includes(mode)) await check;
+                else await assert.rejects(check);
+            }
+            if (mode === "다른 물건") await assert.rejects(f.supply().run());
+            else {
+                await f.supply().run();
+                assert.equal(f.s.calls.length, ["한 장", "빈 칸", "영"].includes(mode) ? 1 : 0);
+            }
+        });
+    }
+}
+
+test("실제 주문서 그림의 한두 픽셀 이동", () => {
+    const glow = readFileSync("static/reader/slot_glow.pgm");
+    const reader = new SlotIdentity(readFileSync("static/reader/slot_icons.ppm"), glow);
+    const g = pgm(glow);
+    for (const blessed of [false, true]) for (const dx of [-2, -1, 1, 2]) {
+        const icon = reader.read((x, y, w, h) => Uint32Array.from({ length: w*h }, (_, i) => {
+            const u = x + i%w - 1139 - dx;
+            const v = y + Math.floor(i/w) - 876 + dx;
+            if (blessed && u >= 0 && u < 70 && v >= 0 && v < 44 && g.v[3080+v*70+u]! > 128) return 0x919191;
+            return u >= 0 && u < 70 && v >= 0 && v < 44 ? g.v[v*70+u]! * 0x010101 : 0;
+        }), 0);
+        assert.equal(icon.id, blessed ? "TELE" : "TP", JSON.stringify(icon));
+    }
+});
+
+test("어두워진 마법 그림은 빈 칸 판독보다 우선하되 실제 빈 칸과 0은 거절", async () => {
+    for (const value of ["empty", "none", 0] as const) {
+        const f = fixture();
+        await f.io.prepare("tele");
+        f.s.cells.tele = { id: "TELEPORT", value };
+        const slots = f.turn_slots();
+        if (value === 0) await assert.rejects(slots.field_start());
+        else {
+            await slots.field_start();
+            assert.equal(slots["supply"].spell, true);
+        }
+        f.s.cells.tele = { id: null, value: "empty" };
+        await assert.rejects(slots.field_start());
+    }
 });

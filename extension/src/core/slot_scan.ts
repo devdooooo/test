@@ -15,6 +15,7 @@ export interface SlotIcons {
     tab: 1 | 2 | 3 | null;
     slots: SlotValue[];
     icons: string[];
+    ids?: (string | null)[];
 }
 
 export type SlotBook = Record<TurnTab, SlotIcons>;
@@ -68,7 +69,9 @@ export function valid_slot_icons(value: unknown): value is SlotIcons {
 
     const item = value as Record<string, unknown>;
 
-    if (Object.keys(item).length !== 3
+    if (Object.keys(item).length !== (Object.hasOwn(item, "ids") ? 4 : 3)
+        || (Object.hasOwn(item, "ids") && (!Array.isArray(item.ids) || item.ids.length !== 8
+            || !item.ids.every(id => id === null || typeof id === "string" && /^[A-Z]{2,16}$/.test(id))))
         || !Object.hasOwn(item, "tab")
         || !Object.hasOwn(item, "slots")
         || !Object.hasOwn(item, "icons")
@@ -141,7 +144,11 @@ export function judge_slot(
     const page = book?.[tab];
     const value = page?.slots[index];
     const icon = page?.icons[index] ?? null;
-    const count = typeof value === "number" ? value : null;
+    const id = page?.ids?.[index];
+    const single = value === "none" && ((action === "home" && id === "RET")
+        || (action === "tele" && !settings.tele_magic && id === "TP")
+        || (action === "scroll" && id === "TELE"));
+    const count = single ? 1 : typeof value === "number" ? value : null;
 
     const pc = settings.route === "PC";
 
@@ -194,7 +201,7 @@ export function judge_slot(
         };
     }
 
-    if (value === "none" && (action === "scroll" || action === "home")) {
+    if (!single && value === "none" && (action === "scroll" || action === "home")) {
         return {
             level: "warning",
             message: "개수가 안 보여요",

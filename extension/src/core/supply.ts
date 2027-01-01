@@ -79,10 +79,16 @@ export function stock_range(
         return null;
     }
 
+    const t = target(settings, action);
+    const id = view.icon?.cell === t.cell ? view.icon.id : null;
+    if (action === "tele" && settings.tele_magic) return null;
+    if (id && id !== t.expected) return null;
+    if (view.slots[index] === "none" && (id === t.expected
+        || (!id && action === "home" && view.travel?.[index] === "home"))) return { lo: 1, hi: 1 };
     const range = view.ranges?.[index];
     if (action === "tele") {
         const icon = view.travel?.[index];
-        if (settings.tele_magic || icon === "spell" || icon === "home") return null;
+        if (!id && (icon === "spell" || icon === "home")) return null;
         const slot = view.slots[index];
         if (!range) {
             if (slot === "empty" && !icon) return { lo: 0, hi: 0 };
@@ -249,7 +255,7 @@ export class Supply {
             }
 
             sequence = r.sequence;
-            const view = await this.io.slots();
+            const view = await this.io.slots(this.io.icons ? target(settings, action).cell : undefined);
             await this.io.read();
 
             if (view.tab !== Number(action_tab(settings, action).slice(1))) {

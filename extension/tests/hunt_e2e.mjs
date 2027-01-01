@@ -63,7 +63,7 @@ const CASES = [
     ["f", "사냥 도중 긴급 정지"],
     ["g", "노멀존 3초 뒤 귀환"],
     ["h", "사냥 중 입력 시험과 직접 입력 거절"],
-    ["i", "축순 숫자가 없으면 F6 입력 없이 정지"],
+    ["i", "숫자 없는 축순 한 장으로 사냥터 진입"],
     ["j", "순간이동 두 장 소진 뒤 여관열쇠 귀환"],
     ["k", "순간이동 마법으로 한 바퀴 완료"],
     ["q", "단축키 칸 읽기는 탭만 바꾸고 원래 탭으로 복귀"],
@@ -1499,18 +1499,11 @@ async function run() {
 
     await run_case("i", async () => {
         await start("no_number");
-
-        const result = await stopped(15000);
+        await wait_game(value => value.stage === "combat", "축순 한 장 사용", 30000);
         const value = await game();
-
-        assert.equal(result.halt?.kind, "auto");
-        assert.notEqual(result.halt?.completed, true);
-        assert.match(result.ui.message, /F2 탭 F6.*축순/);
-        assert.equal(keys(value, "F6").length, 0);
-        assert.equal(keys(value, "F11").length, 0);
-        assert.equal(keys(value, "F12").length, 0);
-        assert.equal(value.stage, "inn");
-
+        assert.equal(keys(value, "F6").length, 1);
+        assert.equal(value.scroll_remaining, 0);
+        await stop_if_running();
         await no_more_inputs(500);
     });
 

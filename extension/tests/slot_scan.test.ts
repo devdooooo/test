@@ -288,7 +288,7 @@ test("여관열쇠 빈 칸은 경고만 하고 PC방에서는 축순을 보지 �
     assert.equal(judge_slot(settings, "talk", values).level, "error");
 });
 
-test("축순과 귀환의 숫자 없음은 경고다", () => {
+test("그림을 모르는 축순과 귀환의 숫자 없음은 경고다", () => {
     const values = book();
     const settings = { ...DEFAULT_TURN_SETTINGS };
 
@@ -369,4 +369,21 @@ test("칸 응답의 수와 값 범위를 검사한다", () => {
     assert.equal(valid_slot_book(book()), true);
     assert.equal(valid_slot_book({ ...book(), F1: page(2) }), false);
     assert.equal(valid_slot_book({ F1: page(1) }), false);
+});
+
+test("세 주문서는 그림이 맞고 숫자가 없으면 단축키 점검에 한 장으로 표시", () => {
+    const values = book();
+    const settings = { ...DEFAULT_TURN_SETTINGS, tele: "F11" };
+    for (const [action, id] of [["tele", "TP"], ["home", "RET"], ["scroll", "TELE"]] as const) {
+        const page = values[settings[`${action}_tab`]];
+        const index = Number(settings[action].slice(1)) - 5;
+        page.slots[index] = "none";
+        page.ids ??= Array(8).fill(null);
+        page.ids![index] = id;
+        assert.ok(valid_slot_book(values));
+        assert.equal(judge_slot(settings, action, values).count, 1);
+        assert.equal(judge_slot(settings, action, values).level, "normal");
+    }
+    values.F2.ids![6] = "TELEPORT";
+    assert.equal(judge_slot(settings, "tele", values).count, null);
 });

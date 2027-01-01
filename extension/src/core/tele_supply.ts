@@ -58,7 +58,7 @@ export class TeleSupply {
             return false;
         }
 
-        if (value === 0 || value === "none" || value === "empty") {
+        if (value === 0 || value === "empty") {
             this.empty_count++;
         } else {
             this.empty_count = 0;

@@ -731,11 +731,11 @@ test("순간이동 주문서 숫자가 사라지면 마법으로 바꾸지 않�
     const game = new FakeGame();
 
     game.drain = false;
-    game.inventory[2][6] = 1;
+    game.inventory[2][6] = 2;
 
     game.on_input = (current, name) => {
         if (name === "F11") {
-            current.inventory[2][6] = "none";
+            current.inventory[2][6] = current.inventory[2][6] === 2 ? "none" : "empty";
         }
     };
 
@@ -743,7 +743,7 @@ test("순간이동 주문서 숫자가 사라지면 마법으로 바꾸지 않�
 
     assert.equal(result.ok, false);
     assert.match(result.message, /순간이동 주문서를 다 썼어요/);
-    assert.equal(game.count("F11"), 1);
+    assert.equal(game.count("F11"), 2);
     assert.equal(game.count("F10"), 1);
     assert.equal(game.r.zone, "SAFE");
     assert.equal(game.reports.some((line) =>

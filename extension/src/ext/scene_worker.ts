@@ -395,7 +395,11 @@ export class SceneWorker {
 
                 this.icons ??= new SlotIconReader();
 
+                const crop = game_crop(fresh.image, { x: 0, y: 0, width: SCENE_WIDTH, height: SCENE_HEIGHT });
+                this.identity ??= new SlotIdentity(sheet, glow);
+                const ids = view.slots.map((v, i) => v === "none" ? this.identity!.read(crop, i).id : null);
                 const result: SlotIcons = {
+                    ids,
                     tab: view.tab,
                     slots: view.slots,
                     icons: this.icons.read(fresh.image)

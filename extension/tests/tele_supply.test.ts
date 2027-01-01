@@ -58,9 +58,9 @@ test("마법으로 봤던 칸에 숫자가 나타나면 주문서로 기억한�
     assert.equal(supply.confirm("none"), "scroll");
 });
 
-test("주문서의 0과 숫자 없음과 빈 칸은 두 번 이어져야 소진이다", () => {
-    for (const first of [0, "none", "empty"] as const) {
-        for (const second of [0, "none", "empty"] as const) {
+test("주문서의 0과 빈 칸은 두 번 이어져야 소진이다", () => {
+    for (const first of [0, "empty"] as const) {
+        for (const second of [0, "empty"] as const) {
             const supply = new TeleSupply();
 
             supply.confirm(2);
@@ -82,7 +82,8 @@ test("못 읽음이 끼면 소진 연속 횟수를 다시 센다", () => {
     assert.equal(supply.after_cast("none"), false);
     assert.equal(supply.after_cast(null), false);
     assert.equal(supply.after_cast("none"), false);
-    assert.equal(supply.after_cast("empty"), true);
+    assert.equal(supply.after_cast("empty"), false);
+    assert.equal(supply.after_cast(0), true);
 });
 
 test("마법 직후 1.5초 안의 MP 감소는 싸움으로 보지 않는다", () => {

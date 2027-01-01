@@ -547,7 +547,9 @@ export function install_shortcut_panel(
 
         for (const cell of cells) {
             const page = book?.[cell.tab];
-            const value = page?.slots[cell.index];
+            const raw = page?.slots[cell.index];
+            const id = page?.ids?.[cell.index];
+            const value = raw === "none" && (id === "TP" || id === "RET" || id === "TELE") ? 1 : raw;
             const key = `F${cell.index + 5}`;
 
             show_image(cell.image, page?.icons[cell.index] ?? null);
