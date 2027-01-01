@@ -467,6 +467,8 @@ export class TurnSlots {
                         const old = previous?.icon;
                         const prior = previous && slot_value(previous, this.settings, action);
                         if (!old || old.cell !== item.cell || old.sequence === icon.sequence) continue;
+                        const present = (v: SlotView, n: SlotValue) => n === "none"
+                            || (typeof n === "number" ? n > 0 : n === null && (v.ranges?.[item.cell % 8]?.lo ?? 0) > 0);
                         if (icon.id && icon.id === old.id && icon.id !== item.expected) {
                             // 어두워진 마법은 수량 판독에서 빈 칸처럼 보인다. 숫자나 주문서 이력이 있으면 제외한다.
                             if (action === "tele" && icon.id === "TELEPORT" && this.supply.kind !== "scroll"
@@ -474,10 +476,14 @@ export class TurnSlots {
                                 icons.set(action, "spell");
                                 continue;
                             }
+                            // 구매 전 확인(slot_check.judge)처럼 자동 구매를 끄면 축순을 넣은 칸도 쓴다.
+                            if (action === "tele" && icon.id === "TELE" && !this.settings.buy_tele
+                                && previous && present(view, value) && present(previous, prior)) {
+                                icons.set(action, "scroll");
+                                continue;
+                            }
                             throw new SlotFailure(this.position(action) + "에 다른 물건이 있어요");
                         }
-                        const present = (v: SlotView, n: SlotValue) => n === "none"
-                            || (typeof n === "number" ? n > 0 : n === null && (v.ranges?.[item.cell % 8]?.lo ?? 0) > 0);
                         if (previous && icon.id === item.expected && old.id === icon.id
                             && present(view, value) && present(previous, prior)
                             && !(typeof value === "number" && value === prior)) {
@@ -687,7 +693,10 @@ export class TurnSlots {
                     );
                 }
 
-                await this.stable(tab, ["home"]);
+                // 사냥터에서는 귀환 칸을 못 읽어도 사냥을 막지 않는다. 다음 마을 준비에서 다시 확인한다.
+                this.options.log(
+                    `${this.position("home")} 귀환 · ${slot_text(value)}`
+                );
             }
         }
     }

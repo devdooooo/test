@@ -319,7 +319,9 @@ for (const a of ["tele", "home", "scroll"] as const) {
             await f.io.prepare(a);
             for (const departure of [true, false]) {
                 const check = departure ? slots.departure() : a === "scroll" ? slots.scroll() : slots.field_start();
-                if (["숫자", "범위", "한 장"].includes(mode)) await check;
+                // 현장에서는 귀환 칸을 못 읽었거나 그림이 달라도 사냥을 막지 않는다.
+                const field_home = !departure && a === "home" && ["다른 물건", "불확실"].includes(mode);
+                if (field_home || ["숫자", "범위", "한 장"].includes(mode)) await check;
                 else await assert.rejects(check);
             }
             if (mode === "다른 물건") await assert.rejects(f.supply().run());
@@ -330,6 +332,19 @@ for (const a of ["tele", "home", "scroll"] as const) {
         });
     }
 }
+
+test("순간이동 자동 구매를 끄면 그 칸의 축순도 쓴다", async () => {
+    for (const buy of [false, true]) for (const value of [10, "none", 0] as const) {
+        const f = fixture();
+        only(f, "tele");
+        f.settings.buy_tele = buy;
+        f.s.cells.tele = { id: "TELE", value };
+        await f.io.prepare("tele");
+        const check = f.turn_slots().departure();
+        if (buy || value === 0) await assert.rejects(check);
+        else await check;
+    }
+});
 
 test("실제 주문서 그림의 한두 픽셀 이동", () => {
     const glow = readFileSync("static/reader/slot_glow.pgm");
