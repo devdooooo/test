@@ -466,6 +466,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     fun start() {
         if (running) return
         resetResume()
+        meals = Meals()
+        confirmedAt = null
+        telePrepared = false
         turn = 0
         manaSet = false; recovering = false; mediOn = false
         warned.clear(); emptyAfterBuy.clear()
@@ -555,7 +558,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 if (since == 0L) since = now()
                 if (now() - since >= hold) return true
             } else since = 0L
-            pause(if (hold < 400) 80 else 150)
+            pause(if (hold == 25L) 25 else if (hold < 400) 80 else 150)
         }
         DLog.i("  기다림 ${ms}ms 시간 초과 — 판독 ${CaptureService.reading?.text()}")
         return false
@@ -630,8 +633,15 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         findKeys(needKeys(), optional, full)
     }
 
-    private fun teleBlocked(s: Spot): Boolean {
-        if (s != Spot.TELE || teleGate.allow(CaptureService.reading, realNow())) return false
+    private fun teleBlocked(s: Spot, prepared: Boolean): Boolean {
+        if (s != Spot.TELE) return false
+        if (prepared) checkUrgent()
+        val r = CaptureService.reading
+        if (prepared) {
+            if (huntGuard?.blocksEntryTele() == true) return true
+            if (r == null || !r.atsField() || r.hp <= maxOf(3, p.hpReturn) || realNow() - r.at !in 0..500) return true
+        }
+        if (r?.zone != Zone.NORMAL && teleGate.allow(r, realNow())) return false
         DLog.i("  안전존 또는 귀환 직후 → 순간이동 건너뜀")
         return true
     }
@@ -640,23 +650,23 @@ class Hunter(svc: TapService) : HunterBase(svc) {
      * 행동 실행: 정해 둔 퍼플 버튼을 누름 (위치 마커 모드면 마커).
      * 키가 '안 씀'이면 false.
      */
-    internal suspend fun press(s: Spot, after: Long = 700): Boolean {
+    internal suspend fun press(s: Spot, after: Long = 700, prepared: Boolean = false): Boolean {
         when (val k = p.key(s)) {
             Key.NONE -> return false
             Key.POS -> {
-                if (inSlot(s, k)) openTab()
-                if (teleBlocked(s)) return false
+                if (!prepared && inSlot(s, k)) openTab()
+                if (teleBlocked(s, prepared)) return false
                 svc.tapSpot(s)
                 if (s == Spot.TELE) noteDangerTap()
                 DLog.i("  [${s.short}] 위치 마커")
             }
             else -> {
-                var h = keys[k]
+                var h = if (prepared) keyHit(k) else keys[k]
                 if (h == null && !searching) { locateKeys(full = true); h = keys[k] }
                 if (h == null && s == Spot.RETURN) return false   // 귀환 버튼이 없으면 여관열쇠로 (부른 쪽에서)
                 if (h == null) throw Stop("퍼플 '${k.label}' 버튼을 화면에서 못 찾았어요. 퍼플 버튼 배치에 ${k.label}가 있는지, 설정의 ${s.label} 버튼을 확인해 주세요")
-                if (inSlot(s, k)) openTab()
-                if (teleBlocked(s)) return false
+                if (!prepared && inSlot(s, k)) openTab()
+                if (teleBlocked(s, prepared)) return false
                 svc.tap(h.x, h.y)
                 if (s == Spot.TELE) noteDangerTap()
                 DLog.i("  [${s.short}] 퍼플 ${k.label}")
@@ -807,6 +817,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                         supply()
                         if (trouble != null) checkResumeStocks()
                         healBeforeGo()
+                        if (meals.enabled(p.eatMeat)) feedBeforeDeparture()
                         buffs()
                         licJob?.join(); licJob = null
                         if (!License.canRun(svc)) throw Stop("🔑 ${License.statusText(svc)}")
@@ -825,6 +836,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     Phase.GO
                 }
                 Phase.GO, Phase.ENTER -> {
+                    telePrepared = false
+                    confirmedAt = null
                     guardOn = true; guardHp = -1; lowHits = 0
                     try {
                         enterHunt(p.pcRoom, phase == Phase.GO, { pcGo() }, { teleport() }, { enter() })
@@ -857,7 +870,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                         if (since in 2_500 until 10_000 && read().zone == Zone.NORMAL) timeOver()
                         escape(d.hp)
                         Phase.REST
-                    } finally { guardOn = false }
+                    } finally {
+                        guardOn = false
+                        CaptureService.fastUntil = 0
+                    }
                 }
                 Phase.HUNT -> {
                     huntStartAt = now()
@@ -1209,6 +1225,137 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         if (missing.isNotEmpty()) throw Stop("물품이 모자라요: ${missing.joinToString(", ")}")
     }
 
+    private var meals = Meals()
+
+    private suspend fun mealFrame(): Boolean {
+        val seq = CaptureService.seq
+        nextFrame(seq, 900)
+        return seq != CaptureService.seq && safeForMeat()
+    }
+
+    private suspend fun feedBeforeDeparture() {
+        if (!safeForMeat()) {
+            DLog.i("고기 건너뜀 · 안전존 미확인")
+            return
+        }
+        val a = if (mealFrame()) Vision.hunger(svc) else null
+        val b = if (mealFrame()) Vision.hunger(svc) else null
+        if (a == 100 && b == 100) return
+        if (a == null || !hungry(a, b)) {
+            // 아직 아무것도 누르지 않았으므로 실패 횟수에 넣지 않는다
+            DLog.i("고기 건너뜀 · 배고픔 판독 불명 $a / $b")
+            return
+        }
+        DLog.i("배고픔 $a% · 고기 19개 구매 시작")
+        val bought = safeForMeat() && buyMeat()
+        closeBuyList()
+        val bites = Bites()
+        val result = when {
+            !bought -> "구매 확인 실패"
+            !safeForMeat() || find("ARROW_BUY_OK") != null -> "구매 창 또는 안전존 확인 실패"
+            !openInv() -> "가방 열기 실패"
+            else -> eatBag(bites)
+        }
+        closeInv()
+        if (safeForMeat()) {
+            tapChat()
+            pause(450)
+        }
+        val after = if (mealFrame()) Vision.hunger(svc) else null
+        meals.finish(a, after, result == null || bites.full)
+        DLog.i("고기 ${bites.taps}회 · 배고픔 ${after ?: "?"}% · ${result ?: "완료"}" +
+            if (!meals.enabled(true)) " · 이번 실행은 더 시도하지 않음" else "")
+    }
+
+    private suspend fun inventoryKey() = withContext(Dispatchers.Default) {
+        Vision.inventoryKey(svc, p.keyScale)
+    }
+
+    private suspend fun openInv(): Boolean {
+        repeat(2) {
+            if (!safeForMeat()) return false
+            if (find("INV_CLOSE") != null) return true
+            val tab = inventoryKey() ?: return false
+            if (!safeForMeat()) return false
+            svc.tap(tab.x, tab.y)
+            pause(400)
+            if (waitHit("INV_CLOSE", 1500) != null) return true
+        }
+        return false
+    }
+
+    private suspend fun closeInv() {
+        repeat(3) {
+            val close = find("INV_CLOSE") ?: return
+            val key = if (it == 0) inventoryKey() ?: close else close
+            svc.tap(key.x, key.y)
+            pause(500)
+        }
+        if (find("INV_CLOSE") != null) closeWindows()
+    }
+
+    /** 위/아래 화살표 한 줄씩. 두 번 연속으로 목록이 멈춰야 끝으로 본다. */
+    private suspend fun invScroll(top: Boolean): Boolean? {
+        val (x, y) = Vision.toDev(1862f, if (top) 53f else 590f)
+        repeat(2) {
+            if (!safeForMeat() || find("INV_CLOSE") == null) return null
+            val before = Vision.bagGrid() ?: return null
+            svc.tap(x, y)
+            pause(330)
+            if (!mealFrame()) return null
+            val after = Vision.bagGrid() ?: return null
+            if (before.indices.count { i -> abs((before[i] and 255) - (after[i] and 255)) > 24 } > 45) return true
+        }
+        return false
+    }
+
+    private suspend fun meatIcons() = withContext(Dispatchers.Default) {
+        Vision.findAll(svc, "INV_MEAT").filter {
+            val (x, y) = Vision.toCanon(it.x, it.y)
+            (0..3).any { col -> abs(x - 1582 - 72 * col) < 13 } &&
+                (0..7).any { row -> abs(y - 72 - 72 * row) < 13 }
+        }
+    }
+
+    private suspend fun eatBag(bites: Bites): String? {
+        val (x, y) = Vision.toDev(1861f, 80f)
+        if (!safeForMeat()) return "안전존 아님"
+        svc.tap(x, y)
+        pause(400)
+        var rows = 0
+        while (invScroll(true) ?: return "목록 판독 실패") if (++rows > 180) return "맨 위 확인 실패"
+        return object : MeatBag() {
+            override suspend fun frame() = mealFrame() && find("INV_CLOSE") != null
+            override suspend fun icons() = meatIcons()
+            override suspend fun gone(hit: Hit) = waitTipGone(hit)
+            override suspend fun tip(hit: Hit) = Vision.meatTip(svc, hit)
+            override suspend fun scroll() = invScroll(false)
+            override suspend fun inspect(hit: Hit): MeatTip {
+                svc.tap(hit.x, hit.y)
+                pause(220)
+                val tip = if (mealFrame()) Vision.meatTip(svc, hit) else MeatTip.None
+                pause(MEAT_GAP)
+                return tip
+            }
+            override fun safe() = safeForMeat()
+            override suspend fun eat(hit: Hit, count: Int) {
+                svc.doubleTap(hit.x, hit.y)
+                DLog.i("고기 먹기 ${bites.taps}회 · 먹기 전 ${count}개 남음")
+                pause(MEAT_GAP)
+            }
+        }.run(bites)
+    }
+
+    private suspend fun waitTipGone(hit: Hit): Boolean {
+        val end = now() + 3500
+        var clear = 0
+        while (now() < end && mealFrame()) {
+            if (Vision.meatTip(svc, hit) == MeatTip.None) clear++ else clear = 0
+            if (clear == 2) return true
+        }
+        return false
+    }
+
     private suspend fun supply() {
         nearBius = false
         checkSlots()
@@ -1380,7 +1527,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             }
             // 존 글자가 바뀌면 이동 끝. 노멀존은 바로 진행: 포탈 앞엔 적이 기다리고, 이전 화면이 남아 있어도 이름표가 또렷해야(흐리면 두 장에서 보여야) 누름 (예전: 0.4초 확인 + 0.4초 고정)
             // 전투존은 '이미 사냥터 안'으로 보고 입장을 건너뛰므로 잠깐 더 확인
-            CaptureService.fastUntil = realNow() + 20_000   // 도착부터 입장까지는 화면을 자주 읽음
+            CaptureService.wantAt = realNow()
             if (waitFor(10_000, 150) { CaptureService.wantAt = realNow(); it.zone == Zone.NORMAL || it.zone == Zone.COMBAT }) {
                 portalClock.arrived(now())
                 if (CaptureService.reading?.zone == Zone.COMBAT) pause(400)
@@ -1665,48 +1812,42 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 portalClock.text(now())?.let { DLog.i("  $it") }
                 stepAt = now()
                 // 채팅에 이미 있던 '이용시간 초과' 줄 (예전 것) — 새로 뜬 것만 봄. 누르기 전에 읽느라 더 서 있지 않게 누른 직후 화면으로
-                val baseTO = withContext(Dispatchers.Default) { Vision.findAll(svc, "TIME_OVER") }.map { it.y }
-                // 요정사냥 방식 (12/22): 존 글자를 기다리지 않음 — 입장 직후엔 존이 몇 초 동안 '존?'이라 예전엔 5초 넘게 허비함
-                //  대화창이 닫힌 것을 보고 바로 ATS 켜기 → 'ATS 남은시간' 글자가 보이면 ATS 사냥터 입장 확인 → 곧바로 텔레포트
+                val baseTO = withContext(Dispatchers.Default) { Vision.timeOverLines(svc) }
+                // 전투존을 직접 읽으면 ATS 아이콘으로, 존이 불명이면 남은시간도 보고 확인한다.
                 // [시간 필요] 누른 뒤 0.55초: 이동 직전에 누르면 씹힘. 아래에서 2.15초 지나도 안 켜지면 한 번 더 누름 (같은 키라 연달아 누르면 꺼짐)
                 confirmStep(550)
-                setStatus("턴 ${turn + 1} · ATS 켜기 → 남은시간 확인")
+                setStatus("턴 ${turn + 1} · ATS 켜기 → 사냥터 확인")
                 val atsAt = now()
-                if (read().ats) DLog.i("  ATS가 이미 켜져 있어요") else press(Spot.ATS, 100)
+                prepareEntry(read().ats)
                 var atsOk = false
                 run {
                     val end = now() + 5000
                     var lastTO = 0L; var pressedAgain = false
                     while (now() < end) {
                         val r = CaptureService.reading
-                        if (r != null && r.ats && r.atsTime) { atsOk = true; break }
-                        if (now() - lastTO > 400) {
+                        val confirmed = r?.atsField() == true
+                        if (confirmed || now() - lastTO > 400) {
                             lastTO = now()
                             // 채팅에 '던전 이용시간이 초과되었습니다'가 새로 뜨면 바로 귀환 → 종료
-                            val hits = withContext(Dispatchers.Default) { Vision.findAll(svc, "TIME_OVER") }
-                            if (hits.size > baseTO.size || hits.any { h -> baseTO.none { kotlin.math.abs(it - h.y) < 8 } }) {
-                                DLog.i("  채팅: 던전 이용시간 초과 (${Vision.last["TIME_OVER"]})"); timeOver()
+                            val hits = withContext(Dispatchers.Default) { Vision.timeOverLines(svc) }
+                            if (newTimeOver(baseTO, hits)) {
+                                DLog.i("  채팅: 던전 이용시간 초과"); timeOver()
                             }
+                        }
+                        if (confirmed) {
+                            confirmedAt = r?.at
+                            atsOk = true
+                            break
                         }
                         // ATS를 누르고 2.15초가 지나도 안 켜졌으면(이동 중에 눌러서 씹힘) 한 번 더
                         if (!pressedAgain && now() - atsAt > 2150 && r != null && !r.ats && r.zone != Zone.NORMAL) {
-                            pressedAgain = true; DLog.i("  ATS 안 켜짐 → 한 번 더"); press(Spot.ATS, 100)
+                            pressedAgain = true; DLog.i("  ATS 안 켜짐 → 한 번 더"); prepareEntry(false)
                         }
-                        pause(100)
+                        pause(25)
                     }
                 }
-                if (atsOk) {
-                    DLog.i("  ATS 남은시간 보임 → ATS 사냥터 입장 ✓ (내딛고 %.1f초)".format((now() - stepAt) / 1000f))
-                    if (p.isOn(Spot.TELE)) {
-                        setStatus("턴 ${turn + 1} · 입장 확인 → 바로 텔레포트")
-                        if (debugPressTele { press(Spot.TELE, 150) }) {
-                            entryTeleAt = now()
-                            DLog.i("  입장 확인 → 바로 텔레포트")
-                        }
-                    }
-                    return
-                }
-                DLog.i("  ATS 남은시간 안 보임 (존 ${CaptureService.reading?.zone?.label})")
+                if (atsOk) return
+                DLog.i("  ATS 사냥터 미확인 (존 ${CaptureService.reading?.zone?.label})")
                 // 5초가 지나도 그대로 오렌 설벽(노멀존)이면 '시간제한 던전 이용시간 초과' → 바로 귀환하고 종료 (12/21 녹화)
                 if (read().zone == Zone.NORMAL) timeOver()
                 if (waitFor(8000) { it.zone == Zone.COMBAT || (it.ats && (it.atsTime || it.zone == Zone.UNKNOWN)) }) return
@@ -1715,8 +1856,21 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         throw EntryFail(pickWhy ?: "공간의 일그러짐 대화가 안 열리거나, 오늘 이용 시간이 끝났을 수 있어요")
     }
 
-    /** 입장하자마자 텔레포트한 시각 (사냥 시작 때 또 하지 않게) */
-    private var entryTeleAt = 0L
+    /** ATS와 사냥터를 처음 확인한 화면 시각. 장비 교체 전까지 보관한다. */
+    private var confirmedAt: Long? = null
+    private var telePrepared = false
+
+    internal suspend fun prepareEntry(alreadyOn: Boolean) {
+        CaptureService.fastUntil = realNow() + 6500
+        if (!alreadyOn) {
+            telePrepared = false
+            press(Spot.ATS, 80)
+        }
+        if (!telePrepared && p.isOn(Spot.TELE)) {
+            if (inSlot(Spot.TELE, p.key(Spot.TELE))) openTab()
+            telePrepared = true
+        }
+    }
 
     /** '발을 내딛는다'를 누른 시각 */
     private var stepAt = 0L
@@ -1792,12 +1946,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
 
     /** 발을 내딛은 뒤 ATS 켜기 → 5초 안에 'ATS 남은시간' 글자가 보이면 입장 확인 */
     private suspend fun enteredByAts(): Boolean {
-        read().let { if (it.ats) return it.zone == Zone.COMBAT || it.atsTime }
-        setStatus("턴 ${turn + 1} · ATS 켜기 → 남은시간 확인")
-        press(Spot.ATS, 100)
-        val ok = waitFor(5000, 150) { it.ats && it.atsTime }
-        DLog.i(if (ok) "  ATS 남은시간 보임 → ATS 사냥터 입장 ✓" else "  ATS 남은시간 안 보임 (존 ${CaptureService.reading?.zone?.label})")
-        return ok
+        prepareEntry(read().ats)
+        return waitFor(5000, 25) {
+            it.atsField().also { ok -> if (ok && confirmedAt == null) confirmedAt = it.at }
+        }
     }
 
     /**
@@ -1973,12 +2125,32 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     }
 
     // ---------- 사냥 ----------
-    private suspend fun ensureAts() {
+    internal suspend fun ensureAts(): Long? {
         repeat(3) {
-            if (read().ats) return
-            setStatus("턴 ${turn + 1} · ATS 켜기")
-            press(Spot.ATS, 0)
-            if (waitFor(6000) { it.ats }) return
+            val r = read()
+            val at = r.at
+            prepareEntry(r.ats)
+            if (r.ats || waitUntil(6000, 25) { CaptureService.reading?.ats == true }) {
+                if (!p.isOn(Spot.TELE)) return null
+                val first = EntryTele(confirmedAt ?: if (r.ats) at else CaptureService.reading?.at ?: realNow())
+                while (first.waiting(realNow())) {
+                    checkUrgent()
+                    first.tryFrame(CaptureService.reading, realNow(), p.hpReturn) {
+                        debugPressTele {
+                            checkUrgent()
+                            if (CaptureService.reading?.atsField() != true || !first.waiting(realNow())) false
+                            else press(Spot.TELE, 0, prepared = true)
+                        }
+                    }
+                    if (first.sent) {
+                        DLog.i(first.elapsed(realNow()))
+                        return now()
+                    }
+                    pause(25)
+                }
+                DLog.i("  첫 텔 조건 미충족 · 2초 경과")
+                return null
+            }
         }
         throw Stop("ATS가 켜지지 않아요. ATS 버튼, 남은 ATS 시간을 확인해 주세요")
     }
@@ -1986,7 +2158,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     private suspend fun hunt() {
         rate = CooldownRate()
         rateOff = false
-        // 위험 감시는 맨 처음부터 (ATS 켜기·세트 바꾸기 중에도 귀환). 텔레포트는 사냥 준비가 끝난 뒤부터
+        // 첫 텔을 포함해 입장 직후부터 위험 귀환을 먼저 확인한다.
         val pr = p
         val teleOn = pr.isOn(Spot.TELE)
         val emptyTeleport = EmptyTeleport()
@@ -1998,10 +2170,16 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         startGuard(makeGuard(DangerTele.start(svc, pr))) {
             makeGuard(DangerTele.of(pr))
         }
-        ensureAts()
+        val entryTeleAt = try {
+            ensureAts()
+        } finally {
+            CaptureService.fastUntil = 0
+            confirmedAt = null
+            telePrepared = false
+        }
         // ATS 켜면서 바로 지능 세트 (마나 세트로 바꿨던 턴만 — 같은 키 번갈아 바뀜 대비)
         if (manaSet) { setStatus("턴 ${turn + 1} · 지능 세트"); switchSet(1) }
-        // 리포트: 사냥 시작 경험치 (텔포보다 먼저, 빠르게 한 번)
+        // 첫 텔 시도가 끝나면 사냥 시작 경험치를 읽는다.
         huntStartAt = now()
         expStart = readExpStable()
         DLog.i("  사냥 시작 경험치 ${expStart?.text() ?: "?"}")
@@ -2065,16 +2243,13 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         var lastDrop = now()
         var teles = 0
         var unknownSince = 0L
-        if (teleOn && now() - entryTeleAt < 15_000) {
-            // 입장하자마자 이미 한 번 함
+        if (entryTeleAt != null) {
             lastTele = entryTeleAt; lastDrop = now(); teles++
         } else if (teleOn && read().ats) {
             setStatus("턴 ${turn + 1} · 텔레포트 (적 찾기)")
-
             debugPressTele { press(Spot.TELE, 300) }
             lastTele = now(); lastDrop = now(); teles++
         }
-        entryTeleAt = 0L
         val ettin = EttinTele(svc, pr)
         AttackNoti.reset(); ready = true
         huntReady = true

@@ -45,7 +45,7 @@ abstract class TurnHuntPage : HuntPage() {
         val group = section("prepare", 2, "사냥 준비") {
             enabledNames(
                 true to "MP ${p.mpFull}% 출발",
-                (p.autoBuy || (!p.tpMagic && p.tpOn) || p.retOn) to "구매",
+                (p.autoBuy || (!p.tpMagic && p.tpOn) || p.retOn || p.eatMeat) to "구매",
                 p.sellNalppa to "날빠 판매",
                 p.potionOn to "파란물약"
             )

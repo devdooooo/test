@@ -97,7 +97,7 @@ object Profile {
     private fun backup(ctx: Context) = ctx.getSharedPreferences("profile", Context.MODE_PRIVATE)
 
     fun shared(p: Prefs) = JSONObject().also { out ->
-        for (item in App.profileItems) out.put(item.id, item.get(p))
+        for (item in App.profileItems) out.put(item.id, if (item.id == "eatMeat") item.get(p) == 1 else item.get(p))
     }
 
     fun buttons(ctx: Context): JSONObject {
@@ -112,7 +112,11 @@ object Profile {
     }
 
     private fun accepted(p: Prefs, data: JSONObject) = App.profileItems.mapNotNull { item ->
-        val v = (if (item.id == "hpReturn") integer(data.opt(item.id), 0..95)?.coerceAtMost(80)
+        val v = (if (item.id == "eatMeat") when (data.opt(item.id)) {
+            true -> 1
+            false -> 0
+            else -> null
+        } else if (item.id == "hpReturn") integer(data.opt(item.id), 0..95)?.coerceAtMost(80)
             else integer(data.opt(item.id), item.range)) ?: return@mapNotNull null
         if (item.allowed(p, v)) item to v else null
     }

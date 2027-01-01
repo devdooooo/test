@@ -54,6 +54,30 @@ class PixelFont(private val glyphs: Map<Char, FloatArray>) {
         return bx to by
     }
 
+    /** 오른쪽 끝 %를 기준으로 거꾸로 읽는다. 막대로 숫자를 추정하지 않는다. */
+    fun hunger(g: Gray, bar: Int): Int? {
+        val buf = FloatArray(W * H)
+        fun x(i: Int) = 52f - PITCH * i
+        val (dx, dy) = align(g, listOf(x(0) to "%", x(1) to DIGITS), 6f)
+        fun digit(i: Int, chars: String) = cell(g, x(i) + dx, 6f + dy, chars, buf)
+        if (digit(0, "%").score < 0.74f) return null
+        var n = 0
+        for (i in 1..3) {
+            val d = digit(i, DIGITS)
+            if (i > 1 && d.contrast < 22f) break
+            if (d.score < 0.71f || d.margin < 0.045f) return null
+            n += (d.c - '0') * when (i) { 1 -> 1; 2 -> 10; else -> 100 }
+        }
+        return n.takeIf { it in 0..100 && kotlin.math.abs(it - bar) <= 7 }
+    }
+
+    internal fun tipDigit(g: Gray, x: Float, y: Float): Char? {
+        val buf = FloatArray(W * H)
+        val (dx, dy) = align(g, listOf(x to DIGITS), y, 1.5f)
+        val d = cell(g, x + dx, y + dy, DIGITS, buf)
+        return d.c.takeIf { d.score >= 0.72f && d.margin >= 0.035f }
+    }
+
     /** 경험치 줄 (기준 화면 470,860 에서 250×42). 못 읽으면 null. [note] 에 읽은 과정 */
     fun exp(g: Gray, note: (String) -> Unit = {}): Report.Exp? {
         val buf = FloatArray(W * H)

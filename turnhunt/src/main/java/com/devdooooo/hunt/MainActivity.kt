@@ -197,6 +197,12 @@ class MainActivity : TurnHuntPage() {
             keepShort("축순", p.autoBuy, p.scrollMin, p.buyCount) + " · " + (if (p.tpMagic) "순간이동 마법" else keepShort("순간이동", p.tpOn, p.tpMin, p.tpKeep)) + " · " + keepShort("귀환", p.retOn, p.retMin, p.retKeep)
         }.body
 
+        toggle(c, "배고프면 고기 먹기", p.eatMeat) {
+            p.eatMeat = it
+            refreshHunt()
+        }
+        c.addView(sub("배고픔이 100%가 아니면 출발 전에 고기 19개를 사서 다 먹어요."))
+
         fun item(name: String, on: Boolean, setOn: (Boolean) -> Unit,
                  summary: () -> String, body: (LinearLayout) -> Unit) {
             val box = foldItem(c, name, "물건_$name", summary)

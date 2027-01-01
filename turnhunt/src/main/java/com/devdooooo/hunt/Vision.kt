@@ -25,6 +25,81 @@ import kotlin.math.abs
 object Vision : VisionBase() {
     override val slotEdge = 4
 
+    init {
+        SPECS["ROW_MEAT"] = Spec(DIALOG, 0.88)
+        SPECS["INV_CLOSE"] = Spec(intArrayOf(1430, 0, 1570, 60), 0.80)
+        SPECS["INV_MEAT"] = Spec(intArrayOf(1540, 30, 1836, 614), 0.84)
+        WIDE["INV_MEAT"] = Wide(0.86)
+    }
+
+    fun inventoryKey(ctx: Context, scale: Float) = extraKey(ctx, "KEY_TAB", scale.toDouble())
+
+    /** 입장 대기 중에는 전체 화면 대신 채팅 영역만 변환한다. */
+    @Synchronized
+    fun timeOverLines(ctx: Context): List<Float> {
+        if (!init(ctx)) return emptyList()
+        val t = tpl(ctx, "TIME_OVER") ?: return emptyList()
+        val roi = Rect(690, 870, 910, 208)
+        val part = bitmapPiece { m ->
+            intArrayOf(m.x(690f).toInt(), m.y(870f).toInt(), (910 * m.s).toInt(), (208 * m.s).toInt())
+        } ?: return emptyList()
+        return part.releasing { raw ->
+            Mat().releasing { gray ->
+                Imgproc.cvtColor(raw, gray, Imgproc.COLOR_RGBA2GRAY)
+                Mat().releasing { area ->
+                    Imgproc.resize(gray, area, roi.size(), 0.0, 0.0, Imgproc.INTER_AREA)
+                    Mat().releasing { result ->
+                        Imgproc.matchTemplate(area, t, result, Imgproc.TM_CCOEFF_NORMED)
+                        peaks(result, t, roi, Layout.of(Layout.CW, Layout.CH), 0.75).first.map { it.y }
+                    }
+                }
+            }
+        }
+    }
+
+    private var digits: PixelFont? = null
+    private fun meatDigits(ctx: Context) = digits ?: PixelFont.load(
+        ctx.assets.open("pixelfont.pgm").use { it.readBytes() }
+    ).also { digits = it }
+
+    fun hunger(ctx: Context): Int? {
+        val font = meatDigits(ctx)
+        return synchronized(CaptureService.lock) {
+            val b = CaptureService.bmp ?: return null
+            val m = Layout.of(CaptureService.bmpW, b.height)
+            MeatPixels.hunger(font) { x, y -> b.getPixel(m.x(x + .5f).toInt(), m.y(y + .5f).toInt()) }
+        }
+    }
+
+    /** 가방의 현재 줄만 읽고 캡처 그림은 보관하지 않는다. */
+    @Synchronized
+    internal fun meatTip(ctx: Context, hit: Hit): MeatTip {
+        val row = tpl(ctx, "ROW_MEAT") ?: return MeatTip.Other
+        val shape = ByteArray(row.cols() * row.rows())
+        row.get(0, 0, shape)
+        val (x, y) = toCanon(hit.x, hit.y)
+        val w = 490
+        val h = 68
+        val top = y.toInt() - 45
+        val pixels = synchronized(CaptureService.lock) {
+            val b = CaptureService.bmp ?: return MeatTip.Other
+            val m = Layout.of(CaptureService.bmpW, b.height)
+            FloatArray(w * h) { i ->
+                val v = b.getPixel(m.x(1400.5f + i % w).toInt(), m.y(top + .5f + i / w).toInt())
+                if (MeatPixels.yellow(v)) (v shr 8 and 255).toFloat() else 0f
+            }
+        }
+        return MeatTip.read(PixelFont.Gray(w, h, pixels), x.toInt() - 1400, shape, meatDigits(ctx))
+    }
+
+    fun bagGrid(): IntArray? = synchronized(CaptureService.lock) {
+        val b = CaptureService.bmp ?: return null
+        val m = Layout.of(CaptureService.bmpW, b.height)
+        IntArray(36 * 72) { i ->
+            b.getPixel(m.x(1549f + i % 36 * 8).toInt(), m.y(40f + i / 36 * 8).toInt())
+        }
+    }
+
     @Synchronized
     internal fun atsFrame(ctx: Context): Pair<ByteArray, Layout.M>? {
         if (!init(ctx)) return null

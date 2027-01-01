@@ -199,6 +199,17 @@ abstract class VisionBase {
         return best
     }
 
+    /** 이미 찾은 퍼플 배율에서 가방처럼 필요할 때만 쓰는 키 하나를 찾는다. */
+    @Synchronized
+    protected fun extraKey(ctx: Context, name: String, scale: Double): Hit? {
+        if (!init(ctx)) return null
+        val t = tpl(ctx, name) ?: return null
+        val (f, m) = grab() ?: return null
+        val found = bestKey(f, t, scale.takeIf { it > 0 } ?: 1.0) { true } ?: return null
+        if (found.score < 0.86) return null
+        return Hit(m.x(found.x.toFloat()), m.y(found.y.toFloat()), found.score)
+    }
+
     /** 퍼플 버튼 전체 찾기 */
     fun locateKeys(ctx: Context, alive: () -> Boolean = { true }): Map<Key, Hit> {
         keyScale = 0.0
@@ -1001,7 +1012,7 @@ abstract class VisionBase {
     }
 
     /** 복사해 둔 화면 전체에서 한 조각 (RGBA) */
-    private fun bitmapPiece(box: (Layout.M) -> IntArray): Mat? {
+    protected fun bitmapPiece(box: (Layout.M) -> IntArray): Mat? {
         val part: android.graphics.Bitmap
         CaptureService.wantAt = android.os.SystemClock.uptimeMillis()
         synchronized(CaptureService.lock) {
@@ -1097,7 +1108,7 @@ abstract class VisionBase {
     }
 
     /** 일치율 [th] 이상인 자리들 (위에서 아래 순서, 최대 8곳)과 가장 높은 일치율. [res]는 지워짐 */
-    private fun peaks(res: Mat, t: Mat, roi: Rect, m: Layout.M, th: Double): Pair<List<Hit>, Double> {
+    protected fun peaks(res: Mat, t: Mat, roi: Rect, m: Layout.M, th: Double): Pair<List<Hit>, Double> {
         val best = Core.minMaxLoc(res).maxVal
         val out = ArrayList<Hit>()
         repeat(8) {

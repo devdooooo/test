@@ -4,6 +4,48 @@ import org.junit.Test
 
 /** 퍼플에서만 보이기 등 턴사냥 전용 시험 (바 모양 시험은 공통 BarTestBase) */
 class BarTest : BarTestBase() {
+    @Test fun entryTeleTiming() {
+        val s = service()
+        val p = Prefs(s)
+        s.hunter.seeTpl = { null }
+        p.setKey(Spot.TELE, Key.POS)
+        p.setPos(Spot.TELE, 0.5f, 0.5f)
+        p.saveKeyPos(mapOf(Key.F1 to (0.1f to 0.5f)))
+        fun clock() = android.os.SystemClock.uptimeMillis()
+        var oldMax = 0L
+        var newMax = 0L
+        try {
+            for (readMs in listOf(55L, 80L, 105L, 135L, 170L)) {
+                for (old in listOf(true, false)) {
+                    val pressed = taps(s) {
+                        CaptureService.reading = Reading(Zone.COMBAT, 80, 90, false)
+                        CaptureService.frameAt = clock()
+                        if (!old) s.hunter.prepareEntry(true)
+                        val start = clock()
+                        kotlinx.coroutines.delay(readMs)
+                        CaptureService.reading = Reading(Zone.COMBAT, 80, 90, true, true, at = start)
+                        // 예전 100ms 확인 주기와 현재 25ms 주기, 채팅 판독 시간 포함
+                        val poll = if (old) 100L else 25L
+                        kotlinx.coroutines.delay(poll - readMs % poll + 35)
+                        if (old) {
+                            s.hunter.press(Spot.TELE, 0)
+                            oldMax = maxOf(oldMax, clock() - start)
+                        } else {
+                            check(s.hunter.ensureAts() != null)
+                            newMax = maxOf(newMax, clock() - start)
+                        }
+                    }
+                    check(pressed.count { it == 50 } == 1)
+                }
+            }
+            println("첫 텔 최대 이전 ${oldMax}ms 이후 ${newMax}ms")
+            check(newMax <= 500)
+        } finally {
+            CaptureService.reading = null
+            CaptureService.fastUntil = 0
+        }
+    }
+
     override fun inlineFront(s: TapService) { s.front.executor = java.util.concurrent.Executor { it.run() } }
 
     /** 퍼플에서만 보이기: 다른 앱·홈이면 숨고 돌아오면 보임, 알림창·키보드·팝업·모르는 창에는 그대로 */

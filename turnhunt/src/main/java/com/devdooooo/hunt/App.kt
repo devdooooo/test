@@ -47,6 +47,7 @@ object App : AppSpec {
             profNum(Prefs::buffGap, "세트·버프 간격", 300..10000, "ms"),
             profSwitch(Prefs::potionOn, "파란물약"),
             profNum(Prefs::buyGap, "방 대여 후 터치 간격", 300..10000, "ms"),
+            profSwitch(Prefs::eatMeat, "배고프면 고기 먹기"),
             profSwitch(Prefs::autoBuy, "축순 구매"),
             profNum(Prefs::scrollMin, "축순 구매 기준", 0..99999, "개 미만"),
             profNum(Prefs::buyCount, "축순 유지", 1..9999, "개"),
@@ -144,6 +145,9 @@ object App : AppSpec {
             get = { it.sellNalppa }, set = { q, v -> q.sellNalppa = v }
         ).copy(group = LiveGroup.PREPARE, order = 40, timing = "다음 판매"))
 
+        add(liveToggle("배고프면 고기 먹기", now = false,
+            get = { it.eatMeat }, set = { q, v -> q.eatMeat = v }
+        ).copy(group = LiveGroup.PREPARE, order = 30, timing = "다음 출발"))
         addLiveBuy(
             name = "축순",
             keepMax = 9999,

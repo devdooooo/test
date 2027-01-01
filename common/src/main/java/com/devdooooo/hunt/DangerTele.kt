@@ -283,6 +283,9 @@ class HuntGuard(
         tele.resetSamples()
     }
 
+    /** 전체 화면보다 나중에 온 HP 전용 판독도 첫 텔 직전에 반영한다. */
+    internal fun blocksEntryTele() = lastAt != null && lastHp <= maxOf(3, homePct)
+
     /** 같은 전체 판독은 두 번 세지 않음 */
     fun check(t: Long, r: Reading?, attack: Boolean): Urgent? {
         if (r == null || r === last) return null

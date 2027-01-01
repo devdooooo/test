@@ -1952,11 +1952,13 @@ abstract class HunterBase(protected val svc: TapService) {
         /** 편지지 · 혈맹 편지지 · 숫돌 · 펫 호루라기 · 체력 회복제 · 고급 · 강력 */
         POTION("물약·숫돌", 262f),
         /** 귀환 · 혈맹 귀환 · 변신 · 확인 · 순간이동 · 저주 풀기 · 부활 (목록 맨 끝) */
-        SCROLL("주문서", 554f)
+        SCROLL("주문서", 554f),
+        TOP("맨 위", 75f)
     }
 
     /** 비우스 물건: 줄 이미지 · 개수 칸 위치 비율 · 이름 · 나오는 화면 */
     protected enum class Goods(val tpl: String, val qx: Float, val qy: Float, val label: String, val page: BiusPage, val thr: Double? = null) {
+        MEAT("ROW_MEAT", 349f / 63f, 66f / 34f, "고기", BiusPage.TOP, 0.88),
         /** 뚱빨 = '체력 회복제' (Doo). 이미지에 빨간 물약 그림이 들어 있어 아래 '고급'·'강력 체력 회복제'와 구분됨 */
         RED("ROW_RED", 334f / 162f, 52f / 32f, "체력 회복제", BiusPage.POTION),
         WHET("ROW_WHET", 278f / 100f, 51f / 29f, "숫돌", BiusPage.POTION),
@@ -2454,6 +2456,13 @@ abstract class HunterBase(protected val svc: TapService) {
             return uncertain("시장 구매 완료 문구 없음")
         }
         for (n in 1..BUY_TRIES) {
+            if (label == Goods.MEAT.label) {
+                if (n > 1) return uncertain("고기 재구매 금지")
+                if (count != 19 || price != 1 || Vision.readBuyTotal(svc) != 19) return Bought.RETRY
+                val row = biusRow(Goods.MEAT) ?: return Bought.RETRY
+                if (kotlin.math.abs(row.top + Goods.MEAT.qy * row.h - box.y) > 6 ||
+                    !safeForMeat()) return Bought.RETRY
+            }
             if (n > 1) {
                 repeat(2) {
                     val seq = CaptureService.seq
@@ -2521,7 +2530,7 @@ abstract class HunterBase(protected val svc: TapService) {
         val g = it.goods
         val row = showRow(g)
         if (row == null) { DLog.i("  구매 목록에 ${g.label} 줄 없음 → 안 삼"); DLog.shot("bius_norow_${g.tpl}", force = true); return RowRes.NOROW }
-        val box = QtyBox(row.left + g.qx * row.w, row.top + g.qy * row.h, row.h, 29f)
+        val box = QtyBox(row.left + g.qx * row.w, row.top + g.qy * row.h, row.h, if (g == Goods.MEAT) 26f else 29f)
         setStatus("${g.label} · ${it.need}개 입력 (지금 ${it.have ?: "?"}개)")
         val price = readPrice(box.x, box.y)   // 누르기 전, 이름을 확인한 줄에서
         var moved = false
@@ -2652,6 +2661,18 @@ abstract class HunterBase(protected val svc: TapService) {
         if (stopOnBiusFailures) biusFailures.success(name)
     }
 
+    protected fun safeForMeat() = CaptureService.reading?.let {
+        it.zone == Zone.SAFE && it.zoneSeen && !it.townCombat && realNow() - it.at in 0..1200
+    } == true
+
+    /** 고기는 주문서 재고 실패 횟수에 포함하지 않는다. */
+    protected suspend fun buyMeat(): Boolean {
+        val item = BiusItem(null, Goods.MEAT, null, 19)
+        val ok = tryBiusItem(item)
+        DLog.i(if (ok) "고기 19개 구매" else if (item.pressed) "고기 19개 구매 결과 불명 · 가방 확인" else "고기 구매 실패")
+        return item.pressed
+    }
+
     /** 한 물건의 세 번 시도를 실패 한 번으로 셈 */
     private suspend fun buyAtBius(it: BiusItem): Boolean {
         val name = it.goods.label
@@ -2676,11 +2697,13 @@ abstract class HunterBase(protected val svc: TapService) {
     private suspend fun tryBiusItem(it: BiusItem): Boolean {
         val name = it.goods.label
         for (n in 1..BUY_TRIES) {
+            if (it.goods == Goods.MEAT && !safeForMeat()) return false
             if (!openBiusTalk()) {
                 if (n == BUY_TRIES) closeWindows()
                 continue
             }
             setStatus("비우스 구매 · $name ($n/$BUY_TRIES)")
+            if (it.goods == Goods.MEAT && !safeForMeat()) return false
             if (waitHit("BIUS_BUY", 3000) == null) { closeWindows(); continue }
             if (!actUntil("비우스 구매 목록", 4000, act = { tapTpl("BIUS_BUY", 1500, 0) }, ok = { find("ARROW_BUY_OK") != null })) {
                 DLog.i("  비우스 구매 목록 안 열림"); DLog.shot("bius_nolist"); closeWindows(); continue
