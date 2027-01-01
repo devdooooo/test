@@ -99,7 +99,7 @@ class MainActivity : TurnHuntPage() {
         root = pages[3]
         // ---- 사냥 기록 ----
         val rep = fold("사냥 기록", open = true)
-        rep.addView(sub("경험치를 1회·시간·일·주 단위로 보여 줘요."))
+        rep.addView(sub("경험치와 날빠·마물 획득 수를 보여 줘요. 중단한 사냥도 일·주 합계에 들어가요."))
         button(rep, "📊 사냥 기록 보기", primary = true) { startActivity(Intent(this, ReportActivity::class.java)) }
 
         addReportCard(okLabel = "보내기")

@@ -128,6 +128,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     private var manaSet = false
     // 리포트용: 턴 시작(직전 턴 끝) 시각, 사냥 시작·끝 시각, 사냥 시작 때 경험치 %
     private var turnStartAt = 0L
+    private var pickups = TurnPickups(svc)
     private var huntStartAt = 0L
 
     /** 시간 귀환이면 원래 귀환 단계로 돌아가도록 알림 */
@@ -878,8 +879,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 Phase.HUNT -> {
                     huntStartAt = now()
                     debugHuntStart()
+                    pickups = TurnPickups(svc)
                     backFromTown = false
-                    urgentBack = try { hunt(); false } catch (u: Urgent) {
+                    urgentBack = try { pickups.begin(); hunt(); false } catch (u: Urgent) {
                         noteTrouble(u.why, urgent = true)
                         setStatus("${u.why} → 바로 귀환"); true
                     } catch (t: Trouble) {
@@ -897,6 +899,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                         false
                     } finally {
                         try {
+                            pickups.end()
                             saveUndead()
                         } finally {
                             debugHuntEnd()
@@ -943,7 +946,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                         if (e1 != null) checkExpLoss(e1, died = false)
                         if (e0 != null && e1 != null && g != null) {
                             val turnMs = now() - turnStartAt; val huntMs = (huntEndAt - huntStartAt).coerceAtLeast(0)
-                            Report.add(svc, Report.Turn(System.currentTimeMillis(), turnMs, huntMs, g, e0, e1))
+                            pickups.save(Report.Turn(System.currentTimeMillis(), turnMs, huntMs, g, e0, e1))
                             DLog.i("  " + Report.logLine(e0, e1, g, "턴", turnMs, huntMs))
                         } else if (e0 != null && e1 != null) DLog.i("  리포트: 경험치가 줄어 보임 ${e0.text()} → ${e1.text()} → 기록 안 함")
                     } catch (e: CancellationException) { throw e } catch (e: Stop) { throw e } catch (e: Exception) {
@@ -2169,6 +2172,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
 
             // ATS 사냥터 안 = 전투존 글자 또는 ATS 남은시간 글자 (존 글자를 못 읽으면 일단 안으로 봄)
             val inAts = onField(r)
+            pickups.tick(scope, realNow(), inAts && r.zone != Zone.SAFE && r.zone != Zone.NORMAL && !ReportActivity.covering())
             if (inAts) outSince = 0
             else if (outSince == 0L) outSince = now()
             else if (now() - outSince > 5000) {

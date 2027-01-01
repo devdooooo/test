@@ -36,7 +36,7 @@ object Report {
     data class Turn(val end: Long, val turnMs: Long, val huntMs: Long, val gain: Double, val from: Exp? = null, val to: Exp? = null,
         /** 하루 합계로 줄인 줄이면 합친 판 수, 자세한 줄이면 0 */
         val days: Int = 0,
-        /** 이번 사냥의 날빠·마물 획득 개수 (채팅에서 셈, ATS 매니저만) */
+        /** 이번 사냥의 날빠·마물 획득 개수 (채팅에서 셈) */
         val nalppa: Int = 0, val mamul: Int = 0) {
         val n get() = days.coerceAtLeast(1)
     }
@@ -147,7 +147,14 @@ object Report {
         }
     }.getOrDefault(emptyList())
 
-    fun clear(ctx: Context) { file(ctx).delete(); HuntStats.clear(ctx) }
+    @Volatile internal var cleared = 0L
+        private set
+
+    fun clear(ctx: Context) = synchronized(HuntStats) {
+        cleared++
+        file(ctx).delete()
+        HuntStats.clear(ctx)
+    }
 
     /**
      * 얻은 경험치 % (레벨업 고려). 줄었으면(판독 실수) null.
@@ -213,23 +220,30 @@ object Report {
             else "■ 턴 언데드\n" + cooldownText(cooldown, today0, now) + "  쿨타임 중 경험치 상승을 성공으로 집계합니다. 미판정과 예전 기록은 제외합니다.\n\n"
         fun rate(start: Long, end: Long = now) =
             if (App.unit == "턴") cooldownText(cooldown, start, end) else ""
-        if (list.isEmpty()) {
+        // 중단한 판도 포함하도록 기간 합계는 획득 당시의 기록만 쓴다.
+        val showItems = App.id == "turnhunt"
+        fun items(p: Picked) = "날빠 ${p.nalppa} · 마물 ${p.mamul}\n"
+        val weekly = if (showItems) HuntStats.picked(ctx, week0) else Picked()
+        if (list.isEmpty() && !weekly.any) {
             val empty = "아직 기록이 없어요.\n${App.emptyReportHunt}을 한 번 돌고 여관에 돌아오면 기록돼요.\n(경험치는 화면 왼쪽 아래 % 숫자를 읽어요)"
             return if (undead.isEmpty()) empty else "$empty\n\n$undead"
         }
         val today = list.filter { it.end >= today0 }
         val week = list.filter { it.end >= week0 }
-        val last = list.last()
+        val last = list.lastOrNull()
         val df = SimpleDateFormat("M/d(E)", Locale.KOREA)
         val sb = StringBuilder()
 
-        // 지금 경험치 (마지막 기록 끝)
-        last.to?.let { sb.append("■ 지금  ${it.text()}\n\n") }
-        sb.append("■ 1회당\n").append(rate(last.end - last.turnMs, last.end))
-        val base = if (today.isNotEmpty()) today else week
-        sb.append("  평균 ${pct(base.sumOf { it.gain } / base.sumOf { it.n })}  (${if (today.isNotEmpty()) "오늘" else "7일"} ${base.sumOf { it.n }}회)\n")
-        sb.append("  최근 ${pct(last.gain)}${span(last.from, last.to).let { if (it.isEmpty()) "" else " ($it)" }} · 사냥 ${dur(last.huntMs)} + 회복 ${dur((last.turnMs - last.huntMs).coerceAtLeast(0))}\n")
-        sb.append("  평균 사냥 ${dur(base.sumOf { it.huntMs } / base.sumOf { it.n })} · ${App.unit} 전체 ${dur(base.sumOf { it.turnMs } / base.sumOf { it.n })}\n\n")
+        if (last != null) {
+            // 지금 경험치 (마지막 기록 끝)
+            last.to?.let { sb.append("■ 지금  ${it.text()}\n\n") }
+            sb.append("■ 1회당\n").append(rate(last.end - last.turnMs, last.end))
+            if (showItems && last.days == 0) sb.append("  이번 판 ").append(items(Picked(last.nalppa, last.mamul)))
+            val base = if (today.isNotEmpty()) today else week
+            if (base.isNotEmpty()) sb.append("  평균 ${pct(base.sumOf { it.gain } / base.sumOf { it.n })}  (${if (today.isNotEmpty()) "오늘" else "7일"} ${base.sumOf { it.n }}회)\n")
+            sb.append("  최근 ${pct(last.gain)}${span(last.from, last.to).let { if (it.isEmpty()) "" else " ($it)" }} · 사냥 ${dur(last.huntMs)} + 회복 ${dur((last.turnMs - last.huntMs).coerceAtLeast(0))}\n")
+            if (base.isNotEmpty()) sb.append("  평균 사냥 ${dur(base.sumOf { it.huntMs } / base.sumOf { it.n })} · ${App.unit} 전체 ${dur(base.sumOf { it.turnMs } / base.sumOf { it.n })}\n\n")
+        }
 
         sb.append("■ 시간당 (회복 시간 포함)\n").append(rate(now - 3600000L))
         if (today.isNotEmpty()) sb.append("  오늘 ${pct(perHour(today))}\n")
@@ -240,19 +254,23 @@ object Report {
 
         if (cooldown.isEmpty() && undead.isNotEmpty()) sb.append("이전 방식 기록\n").append(undead)
         sb.append("■ 일간 (오늘 ${df.format(Date(now))})\n").append(rate(today0))
+        if (showItems) sb.append("  ").append(items(HuntStats.picked(ctx, today0)))
         sb.append("  ${pct(today.sumOf { it.gain })} · ${today.sumOf { it.n }}회 · ${dur(today.sumOf { it.turnMs })}\n")
         if (today.isNotEmpty()) span(today.first().from, today.last().to).takeIf { it.isNotEmpty() }?.let { sb.append("  $it\n") }
         sb.append("\n")
 
         sb.append("■ 주간 (최근 7일)\n").append(rate(week0))
+        if (showItems) sb.append("  ").append(items(weekly))
         sb.append("  합계 ${pct(week.sumOf { it.gain })} · ${week.sumOf { it.n }}회 · ${dur(week.sumOf { it.turnMs })}\n")
         for (d in 0..6) {
             val s = today0 - d * 86_400_000L
             val e = s + 86_400_000L
             val dl = list.filter { it.end in s until e }
-            if (dl.isEmpty()) continue
+            val daily = if (showItems) HuntStats.picked(ctx, s, e) else Picked()
+            if (dl.isEmpty() && !daily.any) continue
             sb.append("  ${df.format(Date(s))}  ${pct(dl.sumOf { it.gain })} · ${dl.sumOf { it.n }}회 · ${dur(dl.sumOf { it.turnMs })}\n")
-            span(dl.first().from, dl.last().to).takeIf { it.isNotEmpty() }?.let { sb.append("      $it\n") }
+            if (showItems) sb.append("      ").append(items(daily))
+            if (dl.isNotEmpty()) span(dl.first().from, dl.last().to).takeIf { it.isNotEmpty() }?.let { sb.append("      $it\n") }
         }
         if (App.monthlyReport) {
             // 월간: 이번 달 + 최근 30일 (주 단위)
