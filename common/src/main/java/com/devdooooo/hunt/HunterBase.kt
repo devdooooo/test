@@ -962,6 +962,11 @@ abstract class HunterBase(protected val svc: TapService) {
     var restReady = false
         protected set
 
+    /** 지금 사냥의 경험치·획득 개수 (실시간 리포트) */
+    val huntLive = HuntLive()
+    /** 이번 실행에서 끝낸 바퀴 수 (리포트를 다시 그릴 때를 알려고) */
+    open val turnsDone get() = 0
+
     private val hpMeter = HpMeter()
     private var previousHp: Int? = null
     private var zeroAt: Long? = null

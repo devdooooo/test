@@ -35,7 +35,9 @@ object Report {
 
     data class Turn(val end: Long, val turnMs: Long, val huntMs: Long, val gain: Double, val from: Exp? = null, val to: Exp? = null,
         /** 하루 합계로 줄인 줄이면 합친 판 수, 자세한 줄이면 0 */
-        val days: Int = 0) {
+        val days: Int = 0,
+        /** 이번 사냥의 날빠·마물 획득 개수 (채팅에서 셈, ATS 매니저만) */
+        val nalppa: Int = 0, val mamul: Int = 0) {
         val n get() = days.coerceAtLeast(1)
     }
 
@@ -60,7 +62,7 @@ object Report {
     }
 
     internal fun compactTurns(list: List<Turn>) = compact(list.sortedBy { it.end }, { it.days > 0 }, { dayStart(it.end) }, { a, b ->
-        Turn(b.end, a.turnMs + b.turnMs, a.huntMs + b.huntMs, a.gain + b.gain, a.from, b.to, a.n + b.n)
+        Turn(b.end, a.turnMs + b.turnMs, a.huntMs + b.huntMs, a.gain + b.gain, a.from, b.to, a.n + b.n, a.nalppa + b.nalppa, a.mamul + b.mamul)
     }, { it.copy(days = 1) }).sortedBy { it.end }
 
     internal fun compactUndeads(list: List<Undead>) = compact(list.sortedBy { it.end }, { it.day }, { dayStart(it.end) to it.cooldown }, { a, b ->
@@ -74,6 +76,8 @@ object Report {
         t.from?.let { e -> e.level?.let { put("lv0", it) }; put("exp0", e.pct) }
         t.to?.let { e -> e.level?.let { put("lv1", it) }; put("exp1", e.pct) }
         if (t.days > 0) put("days", t.days)
+        if (t.nalppa > 0) put("nalppa", t.nalppa)
+        if (t.mamul > 0) put("mamul", t.mamul)
     }.toString()
 
     /** 줄일 것이 있을 때만 새 파일에 다 쓴 뒤 바꿈 (쓰다가 꺼져도 옛 기록이 남음) */
@@ -139,11 +143,11 @@ object Report {
 
     fun all(ctx: Context): List<Turn> = runCatching {
         file(ctx).readLines().mapNotNull { l ->
-            runCatching { JSONObject(l).let { Turn(it.getLong("end"), it.getLong("turnMs"), it.getLong("huntMs"), it.getDouble("gain"), exp(it, "lv0", "exp0"), exp(it, "lv1", "exp1"), it.optInt("days", 0)) } }.getOrNull()
+            runCatching { JSONObject(l).let { Turn(it.getLong("end"), it.getLong("turnMs"), it.getLong("huntMs"), it.getDouble("gain"), exp(it, "lv0", "exp0"), exp(it, "lv1", "exp1"), it.optInt("days", 0), it.optInt("nalppa", 0), it.optInt("mamul", 0)) } }.getOrNull()
         }
     }.getOrDefault(emptyList())
 
-    fun clear(ctx: Context) { file(ctx).delete() }
+    fun clear(ctx: Context) { file(ctx).delete(); HuntStats.clear(ctx) }
 
     /**
      * 얻은 경험치 % (레벨업 고려). 줄었으면(판독 실수) null.
@@ -168,11 +172,11 @@ object Report {
     fun logLine(a: Exp, b: Exp, gain: Double, unit: String, turnMs: Long, huntMs: Long) =
         "리포트: 경험치 ${a.text()} → ${b.text()} (${pct(gain)}) $unit ${turnMs / 1000}초 사냥 ${huntMs / 1000}초"
 
-    private fun dayStart(t: Long): Long = Calendar.getInstance().apply {
+    internal fun dayStart(t: Long): Long = Calendar.getInstance().apply {
         timeInMillis = t; set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
     }.timeInMillis
 
-    private fun dur(ms: Long): String {
+    internal fun dur(ms: Long): String {
         val m = ms / 60_000
         return if (m >= 60) "${m / 60}시간 ${m % 60}분" else if (m > 0) "${m}분 ${ms / 1000 % 60}초" else "${ms / 1000}초"
     }
@@ -180,10 +184,10 @@ object Report {
     fun pct(v: Double) = "%+.4f%%".format(v)
 
     /** ' (Lv.45 90.9555% → Lv.46 10.9555%)' — 둘 다 있을 때만 */
-    private fun span(a: Exp?, b: Exp?): String = if (a == null || b == null) "" else "${a.text()} → ${b.text()}"
+    internal fun span(a: Exp?, b: Exp?): String = if (a == null || b == null) "" else "${a.text()} → ${b.text()}"
 
     /** 시간당 (한 바퀴 전체 시간 기준) */
-    private fun perHour(list: List<Turn>): Double {
+    internal fun perHour(list: List<Turn>): Double {
         val ms = list.sumOf { it.turnMs }
         return if (ms <= 0) 0.0 else list.sumOf { it.gain } * 3_600_000.0 / ms
     }

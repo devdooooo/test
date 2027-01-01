@@ -24,6 +24,7 @@ object App : AppSpec {
     override val serverTag = "&app=elfats"
     override val adminClockSlackMs = 300_000L
     override val monthlyReport = true
+    override val liveReport = true
     override val reportSendsVideo = true
     override val emptyReportHunt = "사냥"
 

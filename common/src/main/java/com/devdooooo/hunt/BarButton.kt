@@ -13,7 +13,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /** 플로팅 바 아이콘 종류 — 폰마다 모양이 다른 이모지 대신 직접 그림 */
-enum class BarIcon { GRIP, PLAY, PAUSE, SETTINGS, TARGET, TRASH, EYE, AREA, CLOSE, CHEVRON_L, CHEVRON_R, CHEVRON_U, CHEVRON_D, REC, REC_STOP, STOP, KEYS }
+enum class BarIcon { GRIP, PLAY, PAUSE, SETTINGS, TARGET, TRASH, EYE, AREA, CLOSE, CHEVRON_L, CHEVRON_R, CHEVRON_U, CHEVRON_D, REC, REC_STOP, STOP, KEYS, REPORT }
 
 /** 아이콘 + 아래 짧은 이름표로 된 플로팅 바 버튼 */
 class BarButton(ctx: Context, icon: BarIcon, label: String, tint: Int, small: Boolean = false) : LinearLayout(ctx) {
@@ -123,6 +123,14 @@ private class IconView(ctx: Context, var icon: BarIcon, var tint: Int) : View(ct
                 c.drawRoundRect(RectF(cx - r, cy - r * 0.65f, cx + r, cy + r * 0.65f), 3 * dp, 3 * dp, stroke)
                 for (i in -1..1) for (j in 0..1) c.drawCircle(cx + i * r * 0.5f, cy + (j - 0.75f) * r * 0.45f, 1.3f * dp, fill)
                 c.drawLine(cx - r * 0.45f, cy + r * 0.35f, cx + r * 0.45f, cy + r * 0.35f, stroke)
+            }
+            BarIcon.REPORT -> {   // 리포트: 막대그래프
+                val bw = r * 0.4f
+                for ((i, t) in listOf(0.1f, 0.85f, 0.45f).withIndex()) {
+                    val x = cx + (i - 1) * r * 0.66f
+                    c.drawRoundRect(RectF(x - bw / 2, cy - r * t, x + bw / 2, cy + r * 0.62f), 1.5f * dp, 1.5f * dp, fill)
+                }
+                c.drawLine(cx - r * 0.95f, cy + r * 0.9f, cx + r * 0.95f, cy + r * 0.9f, stroke)
             }
             BarIcon.CLOSE -> {   // 종료: X
                 val d = r * 0.7f

@@ -12,10 +12,10 @@ class LogLayoutTest {
         val btnH = (36 * dp).toInt()
         val gap = (3 * dp).toInt()
         val totalH = if (p.narrow) maxOf(btnH, p.maxLogH)
-            else btnH + gap + p.maxLogH
+            else btnH * p.lines + gap + p.maxLogH
 
         assertTrue(totalH <= h * 0.45f)
-        assertTrue(p.btnW * slots + (6 * dp).toInt() <= p.rowW)
+        assertTrue(p.btnW * ((slots + p.lines - 1) / p.lines) + (6 * dp).toInt() <= p.rowW)
         if (p.narrow) {
             assertEquals((40 * dp).toInt(), p.btnW)
             assertEquals((120 * dp).toInt(), p.logW)
@@ -49,6 +49,18 @@ class LogLayoutTest {
             assertEquals(220 / slots, p.btnW)
             assertTrue(rowCount(p, 2f) > rowCount(phone, 3f))
         }
+    }
+
+    /** 리포트 버튼까지 5개: 폰은 한 줄, 태블릿은 게임을 가리지 않게 두 줄 */
+    @Test fun fiveButtons() {
+        assertEquals(1, checkPlan(2340, 1080, 3f, 5).lines)
+        assertEquals(1, checkPlan(2340, 1080, 2.625f, 5).lines)
+        for (dp in listOf(1.75f, 2f)) {
+            val p = checkPlan(2800, 1752, dp, 5)
+            assertFalse(p.narrow); assertEquals(2, p.lines)
+            assertTrue(p.btnW >= 36 * dp)
+        }
+        assertEquals(1, checkPlan(2176, 1812, 2.5f, 5).lines)
     }
 
     @Test fun unfoldedFold() {

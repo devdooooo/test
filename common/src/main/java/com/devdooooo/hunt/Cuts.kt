@@ -35,7 +35,9 @@ object Cuts {
     val WORLD = Area(Layout.CGX, 0, Layout.CGX + 1440, 848)
     val MENU = Area(440, 0, 1900, 850)
     val EXP = Area(456, 850, 734, 912)
-    private val ALL = listOf(BUFF_TOP, BUFF_SIDE, SLOTS, WORLD, MENU, EXP)
+    /** 채팅 아래 네 줄의 앞부분 ([PickupReader]) */
+    val CHAT = Area(PickupReader.X - 10, PickupReader.Y - 10, PickupReader.X + PickupReader.W + 10, PickupReader.Y + PickupReader.H + 10)
+    private val ALL = listOf(BUFF_TOP, BUFF_SIDE, SLOTS, WORLD, MENU, EXP, CHAT)
 
     private const val KEEP = 10_000L
     private val lock = Any()

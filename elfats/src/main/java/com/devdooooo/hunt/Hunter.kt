@@ -182,6 +182,59 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     private var expStart: Report.Exp? = null
     override val expHunt get() = expStart
 
+    // ---------- 실시간 리포트 (Doo 1/1) ----------
+    /** 이번 사이클에 마을에서 회복한 시간 (순위의 시간당에 넣음) */
+    private var restMs = 0L
+    override val turnsDone get() = turn
+    /** 앱이 입장시킨 사냥터 (이름, PC방). 사냥터 안에서 시작했으면 어디인지 몰라 null */
+    private var enteredPlace: Pair<String, Boolean>? = null
+    private var liveReadAt = 0L
+    private var liveExpAt = 0L
+    private var strangeShot = false
+
+    private fun chosenPlace(): Pair<String, Boolean> = p.let {
+        if (it.pcRoom) Prefs.PC_DUNGEONS[it.pcDungeon.coerceIn(0, Prefs.PC_DUNGEONS.size - 1)].name to true
+        else Prefs.PORTAL_DUNGEONS[it.portalDungeon.coerceIn(0, Prefs.PORTAL_DUNGEONS.size - 1)] to false
+    }
+
+    private suspend fun recovery(block: suspend () -> Unit) {
+        val from = now()
+        try { block() } finally { restMs += (now() - from).coerceAtLeast(0) }
+    }
+
+    private fun beginReport() {
+        huntLive.begin(enteredPlace?.first, enteredPlace?.second == true)
+        liveReadAt = 0L; liveExpAt = 0L
+        runCatching { Vision.pickupReader(svc)?.reset() }
+        Cuts.need(Cuts.CHAT); Cuts.need(Cuts.EXP)
+    }
+
+    /** 잘라 둔 화면에서 채팅 획득 줄과 경험치를 읽음. 기록은 덤이라 실패해도 사냥은 계속 */
+    private suspend fun readReport(hunting: Boolean = true) {
+        val t = now()
+        if (hunting) huntLive.time(t - huntStartAt)
+        if (t - liveReadAt < 400 || ReportActivity.covering()) return
+        liveReadAt = t
+        try {
+            val withExp = hunting && t - liveExpAt >= 2000
+            val reader = Vision.pickupReader(svc)
+            val (got, e) = withContext(Dispatchers.Default) {
+                (Vision.chatNow(svc)?.let { reader?.feed(it) } ?: Picked()) to (if (withExp) Vision.readExpNow(svc) else null)
+            }
+            if (withExp) liveExpAt = t
+            if (e != null) huntLive.read(e)
+            if (got.any) {
+                huntLive.pick(got)
+                HuntStats.addPicked(svc, got)
+                DLog.i("  획득: ${if (got.nalppa > 0) "날빠 ${got.nalppa}개 " else ""}${if (got.mamul > 0) "마물 ${got.mamul}개 " else ""}· 이번 사냥 날빠 ${huntLive.picked.nalppa} 마물 ${huntLive.picked.mamul}")
+            }
+            reader?.strange?.let { name ->
+                reader.strange = null
+                if (!strangeShot) { strangeShot = true; DLog.i("  채팅: $name 이름 줄에 '획득'이 없음 → 안 셈"); DLog.shot("pickup_line") }
+            }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { DLog.i("  실시간 리포트 읽기 실패: $e") }
+    }
+
     /** 경험치 % 를 3번 읽어 가장 많이 나온 값 */
     override suspend fun readExpStable(): Report.Exp? = withBarHidden { readExpVoted() }
 
@@ -312,6 +365,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         if (running) return
         resetResume()
         meals = Meals()
+        enteredPlace = null; restMs = 0L; strangeShot = false
         huntCarryMs = 0L
         huntLoopBack = false
         runCounted = false
@@ -475,7 +529,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             return Phase.REST
         }
         waitInTown(EntryTries.AGAIN_MS, "입장 실패 ${entryTries.fails}/${EntryTries.LIMIT} · 다시 입장")
-        refill()
+        recovery { refill() }
         return Phase.GO
     }
 
@@ -1083,7 +1137,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                             goTown()
                         }
                         resumeStart(needKeys()) { locateKeys() }
-                        refill()
+                        recovery { refill() }
                         val pr = p
                         val checking = trouble != null
                         if (checking && pr.dmgOn && invReady() && dmgNeed == 0) {
@@ -1103,7 +1157,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                         checkExpRecover("마을")   // 버프창에 경험치 복구 표시가 있으면 사냥 안 가고 멈춤 (Doo 12/23)
                         licJob?.join(); licJob = null
                         if (!License.canRun(svc)) throw Stop("🔑 ${License.statusText(svc)}")
-                        healBeforeGo()
+                        recovery { healBeforeGo() }
                         resumeDone()
                     }
                     Phase.GO
@@ -1111,7 +1165,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 Phase.GO, Phase.ENTER -> {
                     guardOn = true; guardHp = -1; lowHits = 0
                     try {
+                        val to = chosenPlace()
                         enterHunt(p.pcRoom, phase == Phase.GO, { pcGo() }, { teleport() }, { enter() })
+                        enteredPlace = to
                         mark(Func.ENTER, true, "사냥터 입장")
                         entryTries.reset()
                         EventLog.add(svc, EventLog.Kind.ENTER, "사냥터 입장 (${turn + 1}번째 사이클${if (p.pcRoom) " · PC방" else ""})")
@@ -1140,6 +1196,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     huntLoopBack = false
                     huntStartAt = now()
                     resetComboRecord()
+                    beginReport()
                     debugHuntStart()
                     var returned = false
                     try {
@@ -1161,6 +1218,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                             false
                         } finally {
                             debugHuntEnd()
+                            huntLive.end()
                             endGuard()
                         }
                         huntEndAt = now(); CaptureService.wantAt = realNow()   // 다음 단계가 옛 화면을 보지 않게
@@ -1197,13 +1255,14 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                         if (e1 != null) checkExpLoss(e1, died = false)
                         if (e0 != null && e1 != null && g != null) {
                             val turnMs = now() - turnStartAt; val huntMs = (huntEndAt - huntStartAt).coerceAtLeast(0)
-                            Report.add(svc, Report.Turn(System.currentTimeMillis(), turnMs, huntMs, g, e0, e1))
+                            Report.add(svc, Report.Turn(System.currentTimeMillis(), turnMs, huntMs, g, e0, e1, nalppa = huntLive.picked.nalppa, mamul = huntLive.picked.mamul))
+                            huntLive.place?.let { HuntStats.addHunt(svc, it, huntLive.pc, e0.level ?: e1.level ?: p.lastLevel, g, huntMs, restMs) }
                             DLog.i("  " + Report.logLine(e0, e1, g, "사이클", turnMs, huntMs))
                         } else if (e0 != null && e1 != null) DLog.i("  리포트: 경험치가 줄어 보임 ${e0.text()} → ${e1.text()} → 기록 안 함")
                     } catch (e: CancellationException) { throw e } catch (e: Stop) { throw e } catch (e: Exception) {
                         DLog.i("  리포트 실패 → 기록 없이 계속: $e")
                     }
-                    turnStartAt = now(); expStart = null
+                    turnStartAt = now(); expStart = null; restMs = 0L
                     checkLevel()   // 사냥하다 레벨이 올랐을 수 있음
                     if (p.maxTurns in 1..turn) throw Stop("목표 ${turn}사이클 완료", done = true)
                     debugRoundStart()
@@ -2205,7 +2264,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             makeGuard(DangerTele.of(pr))
         }
         if (resumeHunt) { resumeHunt = false; DLog.i("  이어서 사냥 (ATS 켜짐 확인 · 텔포 2번 건너뜀)") }
-        else { ensureAts(); teleTwiceAfterAts() }
+        else { readReport(hunting = false); ensureAts(); readReport(hunting = false); teleTwiceAfterAts() }
+        readReport(hunting = false)
         // 리포트: 사냥 시작 경험치
         huntStartAt = now()
         dropComboWithoutKeys(pr)
@@ -2222,6 +2282,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             comboArrowStart = huntStartAt
         }
         expStart = readExpStable()
+        huntLive.base(expStart)
         DLog.i("  사냥 시작 경험치 ${expStart?.text() ?: "?"}")
         var zeroHp = 0
         var outSince = 0L; var atsOffSince = 0L
@@ -2343,6 +2404,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
 
         while (true) try {
             pause(if (combo?.waiting == true) 100L else soulHeal.wait(now(), 500))
+            readReport()
             val r0 = CaptureService.reading
             // 게임 화면을 계속 못 읽음 (세로 화면·다른 앱·퍼플 끊김) → 60초면 멈춤
             if (r0 == null || (r0.zone == Zone.UNKNOWN && !(r0.ats && r0.atsTime) && r0.hp == 0)) {

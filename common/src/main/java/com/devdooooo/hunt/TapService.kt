@@ -517,6 +517,8 @@ abstract class TapService : AccessibilityService() {
     private fun applyFold() {
         val f = Prefs(this).let { if (compact) it.runLogHidden else it.barFolded }
         liveBtn?.visibility = if (f && compact) View.GONE else View.VISIBLE
+        reportBtn?.visibility = if (f && compact) View.GONE else View.VISIBLE
+        secondLine?.visibility = if (f && compact) View.GONE else View.VISIBLE
         if (compact) {
             logBox?.visibility = if (f || hideNow) View.GONE else View.VISIBLE
             // 접으면 버튼 줄이 로그 자리(왼쪽 맨 아래)로 내려가고, 펼치면 로그 위로
@@ -551,6 +553,14 @@ abstract class TapService : AccessibilityService() {
     private var editBtn: BarButton? = null
     private var recBtn: BarButton? = null
     private var liveBtn: BarButton? = null
+    private var reportBtn: BarButton? = null
+    /** 여백이 좁아 버튼을 두 줄로 놓았을 때 아랫줄 */
+    private var secondLine: View? = null
+    /** 리포트 창을 열어 두면 버튼을 밝게 */
+    internal fun reportChanged() {
+        val dp = resources.displayMetrics.density
+        reportBtn?.background = if (live.report?.open == true) GradientDrawable().apply { setColor(0x594DABF7); cornerRadius = 7 * dp } else null
+    }
     private var statusView: TextView? = null
     private var fixedStatus: String? = null
     /** 지금 떠 있는 바가 동작 중 모양인지 */
@@ -792,7 +802,7 @@ abstract class TapService : AccessibilityService() {
         val screen = Util.screenSize(this)
         val w = maxOf(screen.x, screen.y)
         val hh = minOf(screen.x, screen.y)
-        val slots = if (p.admin || Recorder.on) 4 else 3   // 녹화 버튼은 관리자만
+        val slots = (if (p.admin || Recorder.on) 4 else 3) + (if (App.liveReport) 1 else 0)   // 녹화 버튼은 관리자만
         // 앱이 누르는 퍼플 버튼이 왼쪽 여백에 있으면 그 아래부터 (그림 찾기를 가리지 않게)
         val keyBottom = Spot.values().filter { it.isAction && needsKey(it) }
             .mapNotNull { if (p.key(it) == Key.POS) (if (p.isSet(it)) p.fx(it) to p.fy(it) else null) else p.keyPos(p.key(it)) }
@@ -855,15 +865,20 @@ abstract class TapService : AccessibilityService() {
         logBox = statusView?.also { barViews += it }
 
         val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+            orientation = if (plan.lines > 1) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             background = GradientDrawable().apply { setColor(0xDD2A2A2A.toInt()); cornerRadius = 10 * dp }
         }
-        fun btn(icon: BarIcon, label: String, color: Int, onClick: () -> Unit) =
+        // 두 줄: 위 = 종료·녹화·접기 (접어도 남는 것), 아래 = 설정·리포트
+        fun line() = if (plan.lines == 1) layout else LinearLayout(this).apply { gravity = Gravity.CENTER }
+            .also { layout.addView(it, LinearLayout.LayoutParams(-2, btnH)) }
+        val main = line(); val second = if (plan.lines == 1) layout else line().also { secondLine = it }
+        fun btn(icon: BarIcon, label: String, color: Int, to: LinearLayout = main, onClick: () -> Unit) =
             BarButton(this, icon, label, color, small = true).apply { setOnClickListener { onClick() } }
-                .also { layout.addView(it, LinearLayout.LayoutParams(btnW, btnH)) }
+                .also { to.addView(it, LinearLayout.LayoutParams(btnW, btnH)) }
         playBtn = btn(BarIcon.STOP, "종료", 0xFFFF6B6B.toInt()) { togglePlay() }
-        liveBtn = btn(BarIcon.SETTINGS, "설정", App.barColor) { live.toggle() }   // 사냥은 계속하고 실시간 설정 창만 열고 닫음
+        liveBtn = btn(BarIcon.SETTINGS, "설정", App.barColor, second) { live.toggle() }   // 사냥은 계속하고 실시간 설정 창만 열고 닫음
+        if (App.liveReport) { reportBtn = btn(BarIcon.REPORT, "리포트", App.barColor, second) { live.toggleReport() }; reportChanged() }
         recBtn = btn(BarIcon.REC, "녹화", 0xFFFF5252.toInt()) { toggleRec() }
         Recorder.onChange = { h.post { refreshRec() } }
         foldBtn = btn(BarIcon.CHEVRON_L, "접기", App.barColor) { p.runLogHidden = !p.runLogHidden; applyFold() }
@@ -1007,7 +1022,7 @@ abstract class TapService : AccessibilityService() {
 
     private fun removeBar() {
         if (!liveResizingBar) live.clear()
-        liveBtn = null
+        liveBtn = null; reportBtn = null; secondLine = null
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         // 바로 지움 (removeView 는 다음 차례로 미뤄져서 새 바와 잠깐 겹침). 실패하면 안 보이게라도 하고 기록
         for (v in barViews) runCatching { wm.removeViewImmediate(v) }.onFailure { e ->

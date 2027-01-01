@@ -77,6 +77,9 @@ interface AppSpec {
     /** 내 프로필에만 저장할 버튼 설정. null은 켜기·끄기 */
     val profileButtons: Map<String, IntRange?> get() = emptyMap()
 
+    /** 사냥 중 실시간 리포트 창 */
+    val liveReport: Boolean get() = false
+
     val liveWait: String get() = "사냥이 시작되면 설정 창이 열려요"
 
     /** 사냥 중 바꿀 수 있는 설정 */

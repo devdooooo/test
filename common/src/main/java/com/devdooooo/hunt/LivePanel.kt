@@ -72,6 +72,8 @@ class LivePanel(private val svc: TapService) {
         private set
 
     private var open = false
+    /** 같은 자리에 번갈아 뜨는 실시간 리포트 (ATS 매니저만) */
+    val report: ReportPanel? = if (App.liveReport) ReportPanel(svc) { screenArea(Prefs(svc)) } else null
     private var root: LinearLayout? = null
     private var rect = IntArray(4)
     private var items = emptyList<LiveItem>()
@@ -110,6 +112,8 @@ class LivePanel(private val svc: TapService) {
         if (open) {
             close()
         } else {
+            report?.close()
+            svc.reportChanged()
             open = true
             if (!ready()) {
                 Notice.show(svc, App.liveWait)
@@ -118,10 +122,23 @@ class LivePanel(private val svc: TapService) {
         }
     }
 
-    /** 닫아도 같은 실행 중이면 편집값을 보존 */
+    fun toggleReport() = main {
+        val r = report ?: return@main
+        if (r.open) r.close() else {
+            open = false
+            hide()
+            r.show()
+            if (!ready()) Notice.show(svc, "리포트는 사냥 중에 열려요")
+            sync()
+        }
+        svc.reportChanged()
+    }
+
+    /** 닫아도 같은 실행 중이면 편집값을 보존. 리포트는 숨기기만 하고 다음 사냥에 다시 보임 */
     fun close() = main {
         open = false
         hide()
+        report?.hide()
     }
 
     private fun hide() {
@@ -132,8 +149,10 @@ class LivePanel(private val svc: TapService) {
     }
 
     fun sync() = main {
-        if (!open || resizing || !ready() ||
-            SystemClock.uptimeMillis() < hiddenUntil) {
+        val blocked = resizing || (!open && report?.open != true) || !ready() ||
+            SystemClock.uptimeMillis() < hiddenUntil
+        report?.sync(!blocked)
+        if (!open || blocked) {
             if (root?.visibility == View.VISIBLE) hide()
             return@main
         }
@@ -144,6 +163,7 @@ class LivePanel(private val svc: TapService) {
     }
 
     fun covers(x: Float, y: Float): Boolean {
+        if (report?.covers(x, y) == true) return true
         if (root?.visibility != View.VISIBLE) return false
         return x >= rect[0] && x < rect[0] + rect[2] &&
             y >= rect[1] && y < rect[1] + rect[3]
@@ -162,6 +182,7 @@ class LivePanel(private val svc: TapService) {
             return@main
         }
         hide()
+        report?.hide()
         hiddenUntil = SystemClock.uptimeMillis() + 900L
         h.removeCallbacks(resumeTask)
         h.postDelayed(resumeTask, 900L)
@@ -175,6 +196,7 @@ class LivePanel(private val svc: TapService) {
     fun beginResize() = main {
         resizing = true
         removeWindow()
+        report?.remove()
     }
 
     fun endResize() = main {
@@ -191,6 +213,7 @@ class LivePanel(private val svc: TapService) {
         h.removeCallbacks(resumeTask)
         h.removeCallbacks(savedTask)
         removeWindow()
+        report?.clear()
         items = emptyList()
         draft = null
         scrollY = 0

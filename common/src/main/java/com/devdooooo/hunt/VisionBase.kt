@@ -1108,6 +1108,24 @@ abstract class VisionBase {
         return font(ctx).exp(g) { }
     }
 
+    private var pickups: PickupReader? = null
+    /** 채팅에서 날빠·마물 획득 줄을 세는 것 */
+    @Synchronized fun pickupReader(ctx: Context): PickupReader? {
+        if (!init(ctx)) return null
+        return pickups ?: PickupReader(PixelFont.pgm(ctx.assets.open("pickup.pgm").use { it.readBytes() }), font(ctx)).also { pickups = it }
+    }
+
+    /** 마지막 화면에서 잘라 둔 채팅 부분 (RGBA). 아직 없으면 null */
+    fun chatNow(ctx: Context): ByteArray? {
+        Cuts.need(Cuts.CHAT)
+        if (!init(ctx)) return null
+        val part = Cuts.piece(Cuts.CHAT) { lm ->
+            intArrayOf(Math.round(lm.x(PickupReader.X.toFloat())), Math.round(lm.y(PickupReader.Y.toFloat())),
+                Math.round(PickupReader.W * lm.s), Math.round(PickupReader.H * lm.s))
+        } ?: return null
+        return rgba(part, PickupReader.W, PickupReader.H)
+    }
+
     /** 구매 목록 아래 'Total : 1,045/2,296,447' 의 앞 숫자. 못 읽으면 null */
     fun readBuyTotal(ctx: Context): Int? {
         if (!init(ctx)) return null
