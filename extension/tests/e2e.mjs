@@ -43,6 +43,7 @@ const failures = [];
 const page_token = randomUUID();
 
 const cases = [
+    ["reload", "화면 연결 중 다시 불러오기와 창 복원"],
     ["a", "화면 수신 초당 5장 초과"],
     ["b", "포커스 없는 F1 차단"],
     ["c", "퀵슬롯 입력 시험 9회 성공"],
@@ -1885,6 +1886,32 @@ async function run_tests() {
         assert.equal(after.reading_history.at(-1)?.at ?? 0, last_at);
         assert.equal(after.ui.source, "못 읽음");
         assert.equal((await keydowns()).length, 0);
+    });
+
+    await run_case("reload", async () => {
+        await page.send("Page.bringToFront");
+        await dispatch_icon();
+        await wait_state(s => s.capturing && s.video_reader, "다시 불러오기 전 연결", 7000);
+        await start_input();
+        const old = await panel.evaluate("performance.timeOrigin");
+        await panel.send("Page.bringToFront");
+        const point = await panel.evaluate(`(() => {
+            const b = document.getElementById("reload-extension");
+            b.scrollIntoView({ block: "center" });
+            const r = b.getBoundingClientRect();
+            return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        })()`);
+        for (const type of ["mousePressed", "mouseReleased"]) {
+            await panel.send("Input.dispatchMouseEvent", { ...point, type, button: "left", clickCount: 1 });
+        }
+        await delay(1800);
+        const next = await find_target(t => t.type === "page" && t.url === EXTENSION_URL + "/panel.html",
+            "다시 열린 두두 창", 7000);
+        panel = await Cdp.connect(next.webSocketDebuggerUrl);
+        await wait_for(() => panel.evaluate(`performance.timeOrigin > ${old}
+            && document.getElementById("reason")?.textContent.includes("버전은 그대로예요")`),
+            "새 버전 안내", 5000);
+        assert.equal((await panel_state()).attached, false);
     });
 }
 

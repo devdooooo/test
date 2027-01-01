@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { newer, highest, check_version, reload_reason } from "../src/ext/updates.ts";
+import { newer, highest, check_version, reload_reason, reload_notice } from "../src/ext/updates.ts";
 
 test("버전은 숫자 순으로 비교하고 같은 버전과 이전 버전은 제외", () => {
     assert.ok(newer("0.6.10", "0.6.9"));
@@ -41,7 +41,7 @@ test("통신 실패도 기록하고 마지막 버전과 자동 확인 간격 유
     assert.equal(await check_version(result, false, 501, fail, fail), result);
 });
 
-test("사냥, 화면 읽기, 연결, 준비, 입력 시험 중에는 다시 불러오기 차단", () => {
+test("사냥, 작업, 준비, 입력 시험 중에는 다시 불러오기 차단", () => {
     const idle = {
         state: "stopped" as const, busy: false, testing: false, hunting: false,
         attached: false, capturing: false, video_reader: false
@@ -49,8 +49,16 @@ test("사냥, 화면 읽기, 연결, 준비, 입력 시험 중에는 다시 불�
     assert.equal(reload_reason(idle, false), "");
     assert.ok(reload_reason(idle, true));
     assert.ok(reload_reason(null, false));
-    assert.ok(reload_reason({ ...idle, state: "running" }, false));
-    for (const key of ["busy", "testing", "hunting", "attached", "capturing", "video_reader"]) {
+    assert.equal(reload_reason({ ...idle, state: "running", capturing: true, attached: true, video_reader: true }, false), "");
+    for (const key of ["busy", "testing", "hunting"]) {
         assert.ok(reload_reason({ ...idle, [key]: true }, false));
     }
+});
+
+test("다시 불러온 버전과 오래된 표시", () => {
+    const marker = { at: 100, version: "0.6.40" };
+    assert.equal(reload_notice(marker, "0.6.41", 101), "0.6.40 → 0.6.41 버전으로 바뀌었어요");
+    assert.equal(reload_notice(marker, marker.version, 101), "버전은 그대로예요 (0.6.40)");
+    assert.equal(reload_notice(marker, marker.version, 30100), "");
+    assert.equal(reload_notice(marker, marker.version, 99), "");
 });

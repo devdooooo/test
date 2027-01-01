@@ -1,4 +1,4 @@
-import { reload_reason } from "./updates.ts";
+import { reload_reason, reload_notice } from "./updates.ts";
 import { RAW_LINES, rest_line, stop_line, turn_line } from "../core/round_log.ts";
 import { ATS_TITLE, ATS_WARNING } from "../core/ats_off.ts";
 import { stop_notice, stop_why } from "../core/stop_why.ts";
@@ -151,6 +151,7 @@ let last_result: TestResult | null = null;
 let capture_started_at = 0;
 let last_monitor_at = 0;
 let monitor_busy = false;
+let reloading = false;
 let launching = false;
 let stopping: Promise<void> | null = null;
 let operation = 0;
@@ -2407,7 +2408,7 @@ async function handle_panel(action: PanelAction): Promise<SlotBook | void> {
         throw new InputBlocked("입력 시험이 끝난 뒤 시작해 주세요.");
     }
 
-    if (busy || stopping || launching || checking_hunt || applying_profile
+    if (reloading || busy || stopping || launching || checking_hunt || applying_profile
         || changing_video) {
         throw new InputBlocked("앞선 작업이 끝날 때까지 기다려 주세요.");
     }
@@ -2840,7 +2841,31 @@ const ready = recover().catch(() => {
     recovering = false;
 });
 
+// 확장 다시 로드 때만 복원한다. 브라우저 시작이나 작업자 재기동에는 열지 않는다.
+chrome.runtime.onStartup.addListener(() => { void chrome.storage.local.remove("pc_reload"); });
+chrome.runtime.onInstalled.addListener(() => {
+    void (async () => {
+        const { pc_reload } = await chrome.storage.local.get("pc_reload");
+        if (!pc_reload) return;
+        await chrome.storage.local.remove("pc_reload");
+        const notice = reload_notice(pc_reload, version, Date.now());
+        if (!notice) return;
+        await ready;
+        const games = (await chrome.tabs.query({})).filter(tab => is_game_url(tab.url));
+        const game = games.find(t => t.id === (pc_reload as { tab?: number }).tab)
+            ?? games.find(t => t.active) ?? games[0];
+        if (!capturing && !launching) {
+            target_id = game?.id ?? null;
+            if (game?.id) await chrome.tabs.update(game.id, { active: true }).catch(() => undefined);
+            reason = notice + " · 게임 탭에서 두두 아이콘을 한 번 눌러 화면을 연결해 주세요.";
+            log(reason);
+        }
+        await open_panel();
+    })().catch(() => log("다시 불러온 창을 열지 못했어요."));
+});
+
 chrome.action.onClicked.addListener((tab) => {
+    if (reloading) return;
     if (launching) {
         void open_panel();
         return;
@@ -2964,13 +2989,25 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
 
             if (action.action === "reload") {
                 const state = panel_state();
-                const error = reload_reason(state, launching);
+                const error = reload_reason(state, launching || reloading);
 
                 if (error) {
                     respond({ ok: false, state, error });
                 } else {
-                    respond({ ok: true, state });
-                    chrome.runtime.reload();
+                    // 검사와 시작 차단 사이에 비동기 작업을 두지 않는다.
+                    reloading = true;
+                    const tab = target_id;
+                    try {
+                        await with_timeout(stop("다시 불러오는 중입니다.", false, true), clock, 3000,
+                            "연결 정리 시간 초과").catch(() => undefined);
+                        if (hunt || checking_hunt) throw new InputBlocked("사냥 중입니다.");
+                        await chrome.storage.local.set({ pc_reload: { at: Date.now(), version, tab } });
+                        respond({ ok: true, state });
+                        chrome.runtime.reload();
+                    } catch (error) {
+                        reloading = false;
+                        throw error;
+                    }
                 }
                 return;
             }

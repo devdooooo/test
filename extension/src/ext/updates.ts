@@ -8,10 +8,15 @@ export function reload_reason(state: Activity | null, pending: boolean): string 
     if (!state || pending) return "준비 중입니다. 잠시 기다려 주세요.";
     if (state.hunting) return "다시 불러오려면 사냥을 먼저 멈춰 주세요.";
     if (state.busy || state.testing) return "작업이 끝나면 다시 불러올 수 있습니다.";
-    if (state.capturing || state.video_reader || state.attached || state.state === "running") {
-        return "화면 읽기나 연결 중입니다. 게임 탭을 닫은 뒤 다시 불러오세요.";
-    }
     return "";
+}
+
+export function reload_notice(raw: unknown, current: string, now: number): string {
+    const marker = raw as { version?: string; at?: number } | null;
+    if (!marker || typeof marker.at !== "number" || !(now - marker.at >= 0 && now - marker.at < 30000)
+        || typeof marker.version !== "string" || !/^\d+\.\d+\.\d+$/.test(marker.version)) return "";
+    return marker.version === current ? "버전은 그대로예요 (" + current + ")"
+        : marker.version + " → " + current + " 버전으로 바뀌었어요";
 }
 
 export function newer(a: string, b: string): boolean {
