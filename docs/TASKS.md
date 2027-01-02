@@ -164,5 +164,6 @@ TASK-023: **사용자 지시 (2026-12-26 14:56)** · 안전장치. 긴급 정지
 | TASK-089 | 폰 턴사냥: 날빠·마물 통계 (**사용자 지시 2027-01-01 "모아둔거 전부작업해"**, 릴리즈 포함) | DONE | CODEX (코드·시험), CLAUDE (검토·업로드) | turnhunt Hunter, 사냥 기록 | codex/phone-pickup a80ffaa (hunt, 턴사냥 0.120.0) |
 | TASK-090 | PC 턴사냥: 날빠·마물이 늘 0개인 채팅 위치 오류 수정 (**사용자 지시 2027-01-02 "고치고 릴리즈해"**, 릴리즈 포함) | IN_PROGRESS | CODEX (코드·시험), CLAUDE (검토·업로드) | extension scene_worker·pickup | codex/pc-chat-place |
 | TASK-091 | 폰 턴사냥·ATS 매니저: 같은 채팅 위치 오류 수정 (**사용자 지시 2027-01-02 "고치고 릴리즈해"**, 릴리즈 포함) | IN_PROGRESS | CODEX (코드·시험), CLAUDE (검토·업로드) | common PickupReader·Cuts | codex/phone-chat-place |
+| TASK-092 | 폰 턴사냥: 귀환·축순이 1개면 숫자가 없어 보충 구매를 건너뛰는 문제 수정 (**사용자 지시 2027-01-02 "같이고쳐"**, 릴리즈 포함) | IN_PROGRESS | CODEX (코드·시험), CLAUDE (검토·업로드) | turnhunt Hunter, common 칸 판독 | codex/phone-chat-place |
 
-다음에 쓸 번호: TASK-092, BUG-011
+다음에 쓸 번호: TASK-093, BUG-011
