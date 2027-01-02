@@ -7,6 +7,7 @@ import {
     TURN_TABS,
     allowed_turn_key,
     is_turn_tab,
+    is_ware,
     product_action,
     uses_tab
 } from "../core/turn_settings.ts";
@@ -392,6 +393,8 @@ export function install_shortcut_panel(
     }
 
     for (const action of ACTIONS) {
+        // 창고 물약 칸은 창고 설정에서 고른다.
+        if (is_ware(action)) continue;
         const label = action_label(product_action("turn", action) ? "turn" : "ats", action);
         const row = make("div", "shortcut-item");
         const name = make("button", "shortcut-title");
@@ -561,7 +564,8 @@ export function install_shortcut_panel(
 
             // ATS 매니저는 폰 앱과 같은 순서로 보여 준다.
             for (const action of shown === "ats" ? ATS_ACTIONS : ACTIONS) {
-                const row = rows.get(action)!;
+                const row = rows.get(action);
+                if (!row) continue;
                 row.name.textContent = action_label(shown, action);
                 keys!.append(row.row);
 

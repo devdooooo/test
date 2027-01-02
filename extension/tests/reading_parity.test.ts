@@ -165,6 +165,14 @@ test("상점 그림을 PC 좌표에서 찾는다", () => {
         buy_btn: [20, 590],
         buy_ok: [20, 930],
         ime_ko: [253, 1040],
+        inv_close: [1020, 10],
+        dmg_lbl: [1200, 300],
+        party_elf: [700, 300],
+        party_join: [300, 980],
+        party_earth: [300, 980],
+        party_left: [300, 980],
+        party_end: [300, 980],
+        wh_title: [20, 20],
         arrow_npc: [550, 180],
         arrow_title: [20, 20],
         arrow_buy_ok: [270, 590],
@@ -731,6 +739,33 @@ test("새 판독의 잘못된 응답을 거절한다", async () => {
 });
 
 import { SlotIdentity } from "../src/core/slot_identity.ts";
+
+test("은 화살이 1픽셀 어긋나고 흐려도 화살로 알아본다", () => {
+    const atlas = file("slot_icons.ppm");
+    const ids = new SlotIdentity(atlas, file("slot_glow.pgm"));
+    const start = atlas.length - 41 * 1680 + 17 * 1680;
+    const at = (x: number, y: number, c: number) => x < 0 || y < 0 || x > 27 || y > 19
+        ? 25 : atlas[start + (y * 28 + x) * 3 + c]!;
+
+    for (const shift of [0, 1, 2, 3]) {
+        const image = frame(25);
+
+        for (let y = 0; y < 42; y++) for (let x = 0; x < 58; x++) {
+            // 반 칸 어긋난 그림을 흐리게 늘린다.
+            const u = (x - shift) / 2 - 0.25;
+            const v = (y - shift) / 2 - 0.25;
+            const i = Math.floor(u);
+            const j = Math.floor(v);
+            const mix = [0, 1, 2].map((c) => Math.round(
+                (at(i, j, c) * (1 - u + i) + at(i + 1, j, c) * (u - i)) * (1 - v + j)
+                + (at(i, j + 1, c) * (1 - u + i) + at(i + 1, j + 1, c) * (u - i)) * (v - j)
+            ));
+            put(image, 1216 + x, 878 + y, mix[0]!, mix[1]!, mix[2]!);
+        }
+
+        assert.equal(ids.read(crop_of(image), 1).id, "ARROW", String(shift));
+    }
+});
 
 test("귀환과 화살 그림이 가로·세로로 밀려도 그림에 맞춰 수량을 판독한다", () => {
     const atlas = file("slot_icons.ppm");

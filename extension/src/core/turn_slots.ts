@@ -10,6 +10,7 @@ import {
     NONE,
     action_enabled,
     action_tab,
+    town_action,
     uses_tab
 } from "./turn_settings.ts";
 
@@ -655,6 +656,7 @@ export class TurnSlots {
         let sequence = -1;
         let previous: string | null = null;
         let empty = 0;
+        let counted: number | null = null;
 
         await this.prepare(action);
 
@@ -676,6 +678,8 @@ export class TurnSlots {
             }
 
             const id = view.icon.id;
+            const value = view.slots[cell % 8];
+            if (typeof value === "number" && value > 1) counted = value;
             empty = !id && view.slots[cell % 8] === "empty" ? empty + 1 : 0;
 
             // 다 쓴 화살 칸은 출발 전에 사서 채운다.
@@ -699,6 +703,12 @@ export class TurnSlots {
             previous = id;
         }
 
+        // 그림이 흐려도 개수가 읽히고 다른 물건으로 보이지 않으면 폰 앱처럼 그대로 쓴다.
+        if (action === "arrow" && counted !== null) {
+            this.options.log(`${this.position(action)} 화살 그림이 흐려 확인하지 못했어요. ${counted}개로 보고 시작해요`);
+            return;
+        }
+
         throw new SlotFailure(`${this.position(action)} ${LABELS[action]} 그림을 확인하지 못했어요`, true);
     }
 
@@ -714,7 +724,7 @@ export class TurnSlots {
         const value = view.slots[cell % 8] ?? null;
         const id = view.icon?.cell === cell ? view.icon.id : null;
 
-        return value === "empty" && !id || id === "ARROW" ? value : null;
+        return value === "empty" && !id || id === "ARROW" || (!id && typeof value === "number") ? value : null;
     }
 
     async departure(): Promise<void> {
@@ -727,6 +737,7 @@ export class TurnSlots {
 
         for (const action of ACTIONS) {
             if ((pc && action === "scroll")
+                || town_action(action)
                 || !action_enabled(this.settings, action)
                 || !uses_tab(this.settings, action)) {
                 continue;

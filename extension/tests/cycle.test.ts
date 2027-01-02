@@ -3238,7 +3238,8 @@ const ELF = {
     soul_on: true, soul: "F5", heal: "F8", soul_low: 5,
     arrow_on: true, arrow: "F7", arrow_tab: "F3" as const, arrow_idle_sec: 60,
     scroll: "F6", tele_tab: "F2" as const, talk: "F8", home_min: 5, scroll_min: 1,
-    buy_arrow: false, refill_on: false, sell_nalppa: false, death_resume: true
+    buy_arrow: false, refill_on: false, sell_nalppa: false, death_resume: true,
+    debuff_on: false, dmg_on: false, party_on: false, buy_red: false
 };
 
 test("ATS 매니저는 소울과 힐을 쓰고 화살이 부족하면 화살 칸을 누르지 않고 귀환한다", async () => {
@@ -3400,4 +3401,89 @@ test("말하는 두루마리 칸이 다른 물건이면 한 번도 누르지 않
         assert.match(result.message, /F2 탭 F8 그림이 말하는 두루마리가 아니에요/, product);
         assert.equal(game.count("F8"), 0);
     }
+});
+
+function elf_hunt(settings: object, on: (game: FakeGame, seen: { debuff: boolean; damage: number }) => void) {
+    const game = elf_game();
+    const seen = { debuff: false, damage: 0, inventory: false, events: [] as string[] };
+    const find = game.find.bind(game);
+    const press = game.press.bind(game);
+
+    game.clock.limit = 1_800_000;
+    game.find = async (name) => name === "inv_close"
+        ? seen.inventory ? [{ left: 1030, top: 10, x: 1040, y: 20, width: 20, height: 20, score: 1, yellow: false }] : []
+        : find(name);
+    game.press = async (key) => {
+        if (key === "Tab") seen.inventory = !seen.inventory;
+        return press(key);
+    };
+    Object.assign(game, {
+        debuffs: async () => seen.debuff ? ["silence"] : [],
+        damage: async () => seen.inventory && seen.damage > 0
+            ? { label: true, value: seen.damage } : { label: false, value: null }
+    });
+    game.on_tick = (g) => on(g, seen);
+    const cycle = elf_cycle(game, { mp_return: 0, mp_full: 90, loop_on: true, loop_min: 3, turns: 2, ...settings });
+    return { game, seen, cycle };
+}
+
+test("ATS 매니저는 디버프에 걸리면 귀환하고 풀린 뒤에 다시 출발한다", async () => {
+    let first = true;
+    let home_at = 0;
+    const { game, cycle } = elf_hunt({ debuff_on: true }, (g, seen) => {
+        if (first && g.r.zone === "COMBAT" && g.first_tele !== null) { first = false; seen.debuff = true; }
+        if (seen.debuff && g.r.zone === "SAFE") {
+            home_at ||= g.clock.now();
+            if (g.clock.now() - home_at > 20_000) seen.debuff = false;
+        }
+    });
+    const result = await cycle.run();
+    assert.equal(result.ok, true, result.message);
+    assert.ok(game.reports.some((row) => /사일런스 걸림 → 바로 귀환/.test(row)));
+    assert.ok(home_at > 0);
+    // 디버프가 남은 동안에는 축순을 쓰지 않는다.
+    assert.equal(game.inputs.filter((row) => row.name === "F6"
+        && row.at > home_at && row.at < home_at + 20_000).length, 0);
+});
+
+test("디버프가 리무브로 풀리면 귀환하지 않고 계속 사냥한다", async () => {
+    let first = true;
+    const { game, cycle } = elf_hunt({
+        debuff_on: true, debuff_mode: 1, remove: "F9", remove_tab: "F1", turns: 1, loop_min: 1
+    }, (g, seen) => {
+        if (first && g.r.zone === "COMBAT" && g.first_tele !== null) { first = false; seen.debuff = true; }
+        if (g.inputs.filter((row) => row.name === "F9").length >= 2) seen.debuff = false;
+    });
+    const result = await cycle.run();
+    assert.equal(result.ok, true, result.message);
+    assert.ok(game.reports.some((row) => /디버프 풀림 → 사냥 계속/.test(row)), game.reports.join("\n"));
+    assert.equal(game.reports.some((row) => /바로 귀환|안 풀림/.test(row)), false);
+    assert.equal(game.count("F9"), 2);
+});
+
+test("디버프가 마을에서 안 풀리면 정한 시간 뒤 멈춘다", async () => {
+    const { cycle } = elf_hunt({ debuff_on: true, debuff_wait_min: 1 }, (g, seen) => {
+        if (g.r.zone === "COMBAT" && g.first_tele !== null) seen.debuff = true;
+    });
+    const result = await cycle.run();
+    assert.equal(result.ok, false);
+    assert.match(result.message, /1분이 지나도 디버프\(사일런스\)가 안 풀려요/);
+});
+
+test("무기가 손상되면 귀환하고 숫돌 키가 없으면 출발하지 않는다", async () => {
+    const { game, cycle } = elf_hunt({ dmg_on: true, whet: "없음" }, (_g, seen) => { seen.damage = 2; });
+    const result = await cycle.run();
+    assert.equal(result.ok, false);
+    assert.match(result.message, /숫돌 키가 '안 씀'/);
+    assert.ok(game.reports.some((row) => /무기 손상도 2 → 귀환해서 수리/.test(row)));
+    assert.equal(game.count("F6"), 1);
+});
+
+test("사냥 최대 시간이 지나면 귀환하고 멈춘다", async () => {
+    const { game, cycle } = elf_hunt({ hunt_max_min: 5, loop_min: 2, turns: 0 }, () => {});
+    const result = await cycle.run();
+    assert.equal(result.ok, false);
+    assert.match(result.message, /사냥 5분이 지났어요/);
+    // 2분씩 두 번 돌아온 뒤 세 번째 사냥에서 멈춘다.
+    assert.equal(game.count("F6"), 3);
 });

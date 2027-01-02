@@ -13,6 +13,7 @@ import {
     report_summary
 } from "../core/report.ts";
 import { settings_value } from "./settings_store.ts";
+import { open_attacks } from "./attack_view.ts";
 import type { Product } from "../core/turn_settings.ts";
 import { raw_log_text, summary_text } from "./round_store.ts";
 import { page_lane, product_key } from "./lane_id.ts";
@@ -293,6 +294,16 @@ export function install_reports(): void {
         summary,
         raw
     );
+
+    const attack = card(page, "공격 리포트", true);
+    const open_attack = button("🛡 공격 리포트 보기", open_attacks, "primary");
+    open_attack.id = "attack-open";
+    attack.box.dataset.only = "ats";
+    attack.body.append(
+        hint("공격받은 횟수, 디버프, 위험한 시간대를 30일 동안 보관해요.\n[사냥 기록]의 기록 지우기를 누르면 함께 지워져요."),
+        open_attack
+    );
+    report.box.after(attack.box);
 
     page.append(by_id("copy-card"), by_id("admin-card"));
 }

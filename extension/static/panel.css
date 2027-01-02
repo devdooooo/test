@@ -2423,3 +2423,37 @@ body:not([data-product="ats"]) [data-only="ats"] {
     background: #d5ecdd !important;
     border: 2px solid #1e8a4c !important;
 }
+
+.attack-table {
+    width: 100%;
+    margin: 6px 0 12px;
+    border-collapse: collapse;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+}
+
+.attack-table th,
+.attack-table td {
+    padding: 6px 2px;
+    border-bottom: 1px solid var(--line);
+    overflow-wrap: anywhere;
+}
+
+.attack-table th {
+    color: var(--sub);
+    font-weight: normal;
+}
+
+.attack-total {
+    margin: 10px 0;
+    font-weight: bold;
+}
+
+.attack-log {
+    margin: 0;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--line);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}

@@ -7,8 +7,10 @@ import type {
     MenuLine,
     PortalView
 } from "../core/eyes.ts";
+import { DEBUFF_IDS } from "../core/eyes.ts";
 import type { Point } from "../core/ports.ts";
 import type {
+    DamageView, DebuffId,
     SlotView, ExpView, PotionState,
     UserTemplate, UserTemplateName
 } from "../core/eyes.ts";
@@ -651,6 +653,26 @@ export class RemoteEyes implements Eyes {
             return { sequence: value.sequence, bag: value.bag, label: value.label,
                 count: value.count, pct: read_number(value.pct, 100), items: value.items,
                 scroll: value.scroll, row: value.row };
+        }, timeout);
+    }
+
+    debuffs(only?: DebuffId, timeout = REQUEST_MS): Promise<DebuffId[]> {
+        return this.ask(
+            (id) => ({ action: "ask", id, kind: "debuffs", ...(only ? { only } : {}) }),
+            (value) => {
+                if (!Array.isArray(value) || value.length > DEBUFF_IDS.length) throw invalid();
+                const found = DEBUFF_IDS.filter((name) => value.includes(name));
+                if (found.length !== value.length) throw invalid();
+                return found;
+            },
+            timeout
+        );
+    }
+
+    damage(timeout = REQUEST_MS): Promise<DamageView> {
+        return this.ask((id) => ({ action: "ask", id, kind: "damage" }), (value) => {
+            if (!record(value) || typeof value.label !== "boolean") throw invalid();
+            return { label: value.label, value: read_number(value.value, 9999) };
         }, timeout);
     }
 

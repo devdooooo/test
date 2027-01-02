@@ -39,6 +39,8 @@ export interface TurnSettings {
     party: string;
     gheal: string;
     remove: string;
+    ware1: string;
+    ware2: string;
     soul_tab: TurnTab;
     heal_tab: TurnTab;
     arrow_tab: TurnTab;
@@ -47,6 +49,30 @@ export interface TurnSettings {
     party_tab: TurnTab;
     gheal_tab: TurnTab;
     remove_tab: TurnTab;
+    ware1_tab: TurnTab;
+    ware2_tab: TurnTab;
+    debuff_on: boolean;
+    dmg_on: boolean;
+    party_on: boolean;
+    new_year_on: boolean;
+    buy_red: boolean;
+    ware1_on: boolean;
+    ware2_on: boolean;
+    scroll_ware: boolean;
+    debuff_mode: number;
+    debuff_wait_min: number;
+    dmg_sec: number;
+    dmg_min: number;
+    party_wait_sec: number;
+    red_min: number;
+    red_keep: number;
+    hunt_max_min: number;
+    ware1_item: number;
+    ware1_less: number;
+    ware1_keep: number;
+    ware2_item: number;
+    ware2_less: number;
+    ware2_keep: number;
     soul_on: boolean;
     soul_hp: number;
     soul_sec: number;
@@ -173,6 +199,8 @@ export const DEFAULT_TURN_SETTINGS: Readonly<TurnSettings> = Object.freeze({
     party: NONE,
     gheal: NONE,
     remove: NONE,
+    ware1: NONE,
+    ware2: NONE,
     soul_tab: "F1",
     heal_tab: "F1",
     arrow_tab: "F1",
@@ -181,6 +209,30 @@ export const DEFAULT_TURN_SETTINGS: Readonly<TurnSettings> = Object.freeze({
     party_tab: "F2",
     gheal_tab: "F1",
     remove_tab: "F1",
+    ware1_tab: "F1",
+    ware2_tab: "F1",
+    debuff_on: false,
+    dmg_on: false,
+    party_on: false,
+    new_year_on: false,
+    buy_red: false,
+    ware1_on: false,
+    ware2_on: false,
+    scroll_ware: false,
+    debuff_mode: 0,
+    debuff_wait_min: 5,
+    dmg_sec: 30,
+    dmg_min: 1,
+    party_wait_sec: 30,
+    red_min: 100,
+    red_keep: 100,
+    hunt_max_min: 0,
+    ware1_item: 2,
+    ware1_less: 5,
+    ware1_keep: 20,
+    ware2_item: 0,
+    ware2_less: 5,
+    ware2_keep: 20,
     soul_on: false,
     soul_hp: 60,
     soul_sec: 40,
@@ -279,7 +331,7 @@ export const DEFAULT_TURN_SETTINGS: Readonly<TurnSettings> = Object.freeze({
 export const ACTIONS = [
     "scroll", "talk", "ats", "tele", "home", "inn", "set", "medi",
     "buff1", "buff2", "buff3", "potion", "undead", "soul", "heal", "arrow",
-    "red", "whet", "party", "gheal", "remove"
+    "red", "whet", "party", "gheal", "remove", "ware1", "ware2"
 ] as const;
 
 export type TurnAction = typeof ACTIONS[number];
@@ -306,6 +358,8 @@ export const LABELS: Record<TurnAction, string> = {
     party: "파티 초대",
     gheal: "익힐",
     remove: "리무브",
+    ware1: "1단 가속",
+    ware2: "2단 가속",
     undead: "턴 언데드"
 };
 
@@ -330,10 +384,24 @@ export const ATS_HELP: Partial<Record<TurnAction, string>> = {
     remove: "커스 같은 나쁜 마법을 풀어요. 없으면 [안 씀]을 골라 주세요."
 };
 
-// 칸은 정할 수 있지만 아직 사냥에서 쓰지 않는 단축키
-export const PLANNED_ACTIONS: ReadonlySet<TurnAction> = new Set<TurnAction>([
-    "red", "whet", "party", "remove"
-]);
+// 창고에서 꺼낼 물약 칸. 폰처럼 단축키 화면이 아니라 창고 설정에서 정한다.
+export const WARE_ACTIONS = ["ware1", "ware2"] as const;
+export type WareAction = typeof WARE_ACTIONS[number];
+
+export const WARE_ITEMS: Readonly<Record<WareAction, readonly string[]>> = {
+    ware1: ["강력 속도향상 물약", "속도향상 물약", "강화 초록 물약", "초록 물약"],
+    ware2: ["용기의 물약", "엘븐 와퍼", "악마의 피"]
+};
+
+export function is_ware(action: string): action is WareAction {
+    return action === "ware1" || action === "ware2";
+}
+
+// 기능을 켰을 때만 쓰는 ATS 매니저 칸. 사냥 중 계속 쓰는 키가 아니라 개수나 그림으로 출발을 막지 않는다.
+export function town_action(action: TurnAction): boolean {
+    return action === "red" || action === "whet" || action === "party"
+        || action === "remove" || is_ware(action);
+}
 
 export function action_label(product: Product, action: TurnAction): string {
     return product === "ats" && action === "home" ? "귀환 주문서" : LABELS[action];
@@ -353,6 +421,10 @@ export function uses_tab(settings: TurnSettings, action: TurnAction): boolean {
 
 // 그 프로그램에 있는 단축키인지 본다.
 export function product_action(product: Product, action: TurnAction): boolean {
+    if (is_ware(action)) {
+        return product === "ats";
+    }
+
     return product === "ats" ? ATS_ACTIONS.includes(action)
         : action === "scroll" || action === "talk" || action === "ats"
             || action === "tele" || action === "home" || !ATS_ACTIONS.includes(action);
@@ -360,7 +432,9 @@ export function product_action(product: Product, action: TurnAction): boolean {
 
 const TURN_ONLY = ["undead_on", "eat_meat", "potion_on", "set_swap"] as const;
 const ATS_ONLY = [
-    "soul_on", "greater", "heal_on", "arrow_on", "buy_arrow", "combo_on", "refill_on"
+    "soul_on", "greater", "heal_on", "arrow_on", "buy_arrow", "combo_on", "refill_on",
+    "debuff_on", "dmg_on", "party_on", "new_year_on", "buy_red",
+    "ware1_on", "ware2_on", "scroll_ware"
 ] as const;
 
 // 다른 프로그램의 기능은 저장돼 있어도 켜지지 않는다.
@@ -392,6 +466,10 @@ export function product_defaults(product: Product): TurnSettings {
             arrow_on: true,
             buy_arrow: true,
             refill_on: true,
+            debuff_on: true,
+            dmg_on: true,
+            party_on: true,
+            buy_red: true,
             scroll_min: 11,
             home_min: 20,
             sell_nalppa: true,
@@ -467,7 +545,11 @@ export function action_enabled(
         return false;
     }
 
-    if (PLANNED_ACTIONS.has(action)) {
+    if ((action === "red" && !settings.buy_red)
+        || (action === "whet" && !settings.dmg_on)
+        || (action === "party" && !settings.party_on)
+        || (action === "remove" && !(settings.debuff_on && settings.debuff_mode === 1))
+        || (is_ware(action) && !settings[`${action}_on`])) {
         return false;
     }
 
@@ -542,7 +624,7 @@ export function allowed_turn_key(action: TurnAction, key: string): boolean {
             || action === "buff3" || action === "potion"
             || action === "undead" || action === "soul" || action === "heal"
             || action === "gheal" || action === "red" || action === "whet"
-            || action === "party" || action === "remove";
+            || action === "party" || action === "remove" || is_ware(action);
     }
 
     if (key === "Alt+G") {
@@ -565,13 +647,29 @@ export const BOOLEAN_SETTINGS = [
     "hp_tele_on", "tele_magic", "buy_scroll", "eat_meat", "buy_tele", "buy_home",
     "home_clan", "sell_nalppa", "sell_mamul", "undead_on",
     "soul_on", "greater", "heal_on", "arrow_on", "buy_arrow", "potion_on", "set_swap",
-    "combo_on", "refill_on"
+    "combo_on", "refill_on",
+    "debuff_on", "dmg_on", "party_on", "new_year_on", "buy_red",
+    "ware1_on", "ware2_on", "scroll_ware"
 ] as const satisfies readonly BooleanSetting[];
 
 export const LIMITS: Readonly<Record<
     NumberSetting,
     readonly [number, number]
 >> = {
+    debuff_mode: [0, 1],
+    debuff_wait_min: [1, 60],
+    dmg_sec: [30, 600],
+    dmg_min: [1, 99],
+    party_wait_sec: [5, 300],
+    red_min: [0, 99999],
+    red_keep: [1, 999],
+    hunt_max_min: [0, 600],
+    ware1_item: [0, 3],
+    ware1_less: [1, 9999],
+    ware1_keep: [1, 9999],
+    ware2_item: [0, 2],
+    ware2_less: [1, 9999],
+    ware2_keep: [1, 9999],
     soul_low_mp: [0, 100],
     soul_high_mp: [0, 100],
     gheal_delay: [0, 30],

@@ -66,6 +66,33 @@ import sell_btn from "../../static/reader/tpl/sell_btn.pgm";
 import sell_row from "../../static/reader/tpl/sell_row.pgm";
 import sell_row2 from "../../static/reader/tpl/sell_row2.pgm";
 import sell_ok from "../../static/reader/tpl/sell_ok.pgm";
+import inv_close from "../../static/reader/tpl/inv_close.pgm";
+import dmg_lbl from "../../static/reader/tpl/dmg_lbl.pgm";
+import row_red from "../../static/reader/tpl/row_red.pgm";
+import row_whet from "../../static/reader/tpl/row_whet.pgm";
+import party_earth from "../../static/reader/tpl/party_earth.pgm";
+import party_elf from "../../static/reader/tpl/party_elf.pgm";
+import party_end from "../../static/reader/tpl/party_end.pgm";
+import party_join from "../../static/reader/tpl/party_join.pgm";
+import party_left from "../../static/reader/tpl/party_left.pgm";
+import talk_giran from "../../static/reader/tpl/talk_giran.pgm";
+import talk_kent from "../../static/reader/tpl/talk_kent.pgm";
+import wh_brave from "../../static/reader/tpl/wh_brave.pgm";
+import wh_cancel from "../../static/reader/tpl/wh_cancel.pgm";
+import wh_clan from "../../static/reader/tpl/wh_clan.pgm";
+import wh_devil from "../../static/reader/tpl/wh_devil.pgm";
+import wh_find from "../../static/reader/tpl/wh_find.pgm";
+import wh_green from "../../static/reader/tpl/wh_green.pgm";
+import wh_green2 from "../../static/reader/tpl/wh_green2.pgm";
+import wh_mine from "../../static/reader/tpl/wh_mine.pgm";
+import wh_ok from "../../static/reader/tpl/wh_ok.pgm";
+import wh_speed from "../../static/reader/tpl/wh_speed.pgm";
+import wh_strong from "../../static/reader/tpl/wh_strong.pgm";
+import wh_title from "../../static/reader/tpl/wh_title.pgm";
+import wh_wafer from "../../static/reader/tpl/wh_wafer.pgm";
+import debuff_silence from "../../static/reader/tpl/debuff_silence.ppm";
+import debuff_curse_paralyze from "../../static/reader/tpl/debuff_curse_paralyze.ppm";
+import debuff_decay_potion from "../../static/reader/tpl/debuff_decay_potion.ppm";
 import exp_recover from "../../static/reader/tpl/exp_recover.ppm";
 import blue_potion from "../../static/reader/tpl/blue_potion.pgm";
 import portal_clean from "../../static/reader/tpl/portal_clean.pgm";
@@ -148,6 +175,10 @@ export const SCENE_ASSETS: SceneAssets = {
     sell_row,
     sell_row2,
     sell_ok,
+    inv_close, dmg_lbl, row_red, row_whet, party_earth, party_elf, party_end, party_join,
+    party_left, talk_giran, talk_kent, wh_brave, wh_cancel, wh_clan, wh_devil,
+    wh_find, wh_green, wh_green2, wh_mine, wh_ok, wh_speed, wh_strong, wh_title,
+    wh_wafer, debuff_silence, debuff_curse_paralyze, debuff_decay_potion,
     exp_recover,
     blue_potion,
     portal_clean,

@@ -1,3 +1,5 @@
+import { ATTACK_STORAGE, add_attack } from "../core/attack_report.ts";
+import type { AttackEvent } from "../core/attack_report.ts";
 import { LicenseClient } from "./license_client.ts";
 import type { ClientFetch, ClientUrls } from "./license_client.ts";
 import type { AppId, LicenseState } from "./license.ts";
@@ -150,6 +152,18 @@ export class LicenseRequired extends InputBlocked {}
 
 let report_queue: Promise<void> = Promise.resolve();
 
+// 공격 기록은 ATS 매니저에만 있다.
+export function save_attack(event: AttackEvent, lane: LaneId): Promise<void> {
+    const key = product_key(ATTACK_STORAGE, "ats", lane);
+    const task = report_queue.then(async () => {
+        const stored = await chrome.storage.local.get(key);
+        await chrome.storage.local.set({ [key]: add_attack(stored[key], event, Date.now()) });
+    });
+
+    report_queue = task.catch(() => undefined);
+    return task;
+}
+
 export function save_report(
     turn: Turn | UndeadTotal | null,
     lane: LaneId,
@@ -159,7 +173,10 @@ export function save_report(
     const undead_key = product_key(UNDEAD_STORAGE, product, lane);
     const task = report_queue.then(async () => {
         if (!turn) {
-            await chrome.storage.local.set({ [report_key]: [], [undead_key]: [] });
+            await chrome.storage.local.set({
+                [report_key]: [], [undead_key]: [],
+                ...(product === "ats" ? { [product_key(ATTACK_STORAGE, "ats", lane)]: {} } : {})
+            });
             return;
         }
 

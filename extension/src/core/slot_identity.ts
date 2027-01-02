@@ -3,6 +3,9 @@ import { gray, pgm, pnm, type Crop } from "./pixels.ts";
 // Android ATS 0.68.3의 icons.txt 순서. 같은 물건의 선택 상태는 하나로 합친다.
 export const names = "HEAL EXTRA GREATER SOUL MEDI TELEPORT TURN MIGHT HASTE DEX TORNADO REMOVE BLESSW TP TP RET RET ARROW ARROW WHET WHET RED RED WAFER WAFER TALK PARTY ORANGE GREEN IMP FEATHER PET EQUIP HOLYWALK EQUIP EQUIP FEATHER IMP KEY KEY KEY".split(" ");
 export type Identity = string | null;
+
+// 오른쪽 아래에 개수가 적히는 물건
+export const COUNTED: ReadonlySet<string> = new Set(["ARROW", "TP", "TELE", "RET", "WHET", "RED", "WAFER"]);
 function normal(a: Float32Array, arrow = false): Float32Array {
     let sum = 0, size = 0, sq = 0;
     for (let i = 0; i < a.length; i++) {
@@ -83,7 +86,10 @@ export class SlotIdentity {
         }
         const sorted = [...scores].sort((a, b) => b[1].score - a[1].score);
         const [name, match] = sorted[0]!;
-        const sure = match.score >= 0.85 && match.score - sorted[1]![1].score >= 0.10;
+        const gap = match.score - sorted[1]![1].score;
+        // 은 화살은 선이 얇아 1픽셀만 어긋나도 0.80까지 내려간다. 다른 물건의 화살 점수는 0.5보다 낮다.
+        const sure = match.score >= 0.85 && gap >= 0.10
+            || name === "ARROW" && match.score >= 0.75 && gap >= 0.20;
         const id = !sure ? null : name === "TP" ? this.scroll(crop, x + match.dx - 1, y + match.dy - 2) : name;
         return { id, dx: match.dx, dy: match.dy, score: match.score, tp: scores.get("TP")!.score, ret: scores.get("RET")!.score };
     }

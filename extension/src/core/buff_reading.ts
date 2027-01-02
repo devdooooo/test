@@ -2,7 +2,7 @@ import { checkpoint, cut_gray, match, TimeSlice } from "./match.ts";
 import type { Work } from "./match.ts";
 import { gray, resize } from "./pixels.ts";
 import type { Crop, Gray, Raster } from "./pixels.ts";
-import type { PotionState } from "./eyes.ts";
+import type { DebuffId, PotionState } from "./eyes.ts";
 
 export function* blue_potion(
     crop: Crop,
@@ -270,5 +270,101 @@ export class ExpRecoverReader {
 
         // 실제 PC 화면으로 확인 필요
         return compared ? best >= 0.78 : null;
+    }
+}
+
+// 폰 앱과 같은 기준값. 아이콘 크기를 몰라 여러 크기로 비교하고 찾은 크기를 기억한다.
+const DEBUFF_MIN: Record<DebuffId, number> = { silence: 0.70, curse: 0.82, decay: 0.70 };
+const DEBUFF_SCALES = [1, 0.95, 0.9, 1.05, 0.85, 0.8, 1.1, 0.75, 0.7, 0.65, 0.6];
+// 버프 줄이 놓이는 높이. PC 화면은 폰보다 좁아 세 줄까지 밀릴 수 있다.
+const DEBUFF_H = 160;
+
+export class DebuffReader {
+    private readonly sources: readonly (readonly [DebuffId, Raster])[];
+    private readonly patterns = new Map<string, ColorPattern>();
+    private readonly scales = new Map<DebuffId, number>();
+
+    constructor(sources: readonly (readonly [DebuffId, Raster])[]) {
+        this.sources = sources;
+    }
+
+    *read(image: Raster, only?: DebuffId): Work<DebuffId[]> {
+        if (image.width !== 1440 || image.height < DEBUFF_H) {
+            return [];
+        }
+
+        const clock = new TimeSlice();
+        const w = 1440;
+        const h = DEBUFF_H;
+        const red = new Float32Array(w * h);
+        const light = new Float32Array(w * h);
+
+        for (let i = 0; i < red.length; i++) {
+            const p = i * image.channels;
+            const r = image.data[p]!;
+            const g = image.data[p + 1]!;
+            const b = image.data[p + 2]!;
+
+            red[i] = r - b;
+            light[i] = (r + g + b) / 3;
+        }
+
+        yield* checkpoint(clock);
+
+        const areas = [compact(w, h, red), compact(w, h, light)];
+        const found: DebuffId[] = [];
+
+        for (const [id, source] of this.sources) {
+            if ((only === undefined || only === id)
+                && (yield* this.seen(image, areas, id, source, clock))) {
+                found.push(id);
+            }
+        }
+
+        return found;
+    }
+
+    private *seen(
+        image: Raster,
+        areas: readonly Gray[],
+        id: DebuffId,
+        source: Raster,
+        clock: TimeSlice
+    ): Work<boolean> {
+        const known = this.scales.get(id);
+        const scales = known === undefined ? DEBUFF_SCALES
+            : [known, ...DEBUFF_SCALES.filter((scale) => scale !== known)];
+
+        for (const scale of scales) {
+            const key = `${id}/${scale}`;
+            let tpl = this.patterns.get(key);
+
+            if (!tpl) {
+                tpl = color_pattern(source, scale);
+                this.patterns.set(key, tpl);
+            }
+
+            for (let channel = 0; channel < areas.length; channel++) {
+                const peaks = yield* match(areas[channel]!, tpl.candidates[channel]!,
+                    0.5, { limit: 8, radius_x: 2, radius_y: 2 }, clock);
+
+                for (const peak of peaks) {
+                    for (let y = Math.max(0, peak.y * STEP - 2);
+                        y <= Math.min(DEBUFF_H - tpl.h, peak.y * STEP + 2); y++) {
+                        for (let x = Math.max(0, peak.x * STEP - 2);
+                            x <= Math.min(1440 - tpl.w, peak.x * STEP + 2); x++) {
+                            if (color_score(image, tpl, x, y) >= DEBUFF_MIN[id]) {
+                                this.scales.set(id, scale);
+                                return true;
+                            }
+                        }
+                    }
+
+                    yield* checkpoint(clock);
+                }
+            }
+        }
+
+        return false;
     }
 }

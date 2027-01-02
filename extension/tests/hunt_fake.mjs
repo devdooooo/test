@@ -14,11 +14,12 @@ const GRAY = [
     "filt_bless", "filt_opt", "res_row", "yes_no",
     "shop_row", "scroll_icon", "buy_btn", "buy_ok",
     "sq_0", "sq_1", "sq_2", "sq_3", "sq_4",
-    "sq_5", "sq_6", "sq_7", "sq_8", "sq_9"
+    "sq_5", "sq_6", "sq_7", "sq_8", "sq_9",
+    "inv_close", "dmg_lbl"
 ];
 
 const COLOR = [
-    "zone_safe", "zone_combat_c", "equip1", "equip2"
+    "zone_safe", "zone_combat_c", "equip1", "equip2", "debuff_silence"
 ];
 
 function decode(bytes) {
@@ -302,6 +303,12 @@ function install_game(templates, token, size, twin = false) {
             hp: 100,
             mp: mode === "elf" ? 60 : 100,
             arrows: 5000,
+            debuff: false,
+            damage: 0,
+            whets: 5,
+            whet_aim: false,
+            bag: false,
+            bag_info: false,
             ats: false,
             equip: 1,
             slot: 1,
@@ -493,7 +500,7 @@ function install_game(templates, token, size, twin = false) {
     }
 
     function trigger(mode) {
-        if (state.stage !== "combat") {
+        if (state.stage !== "combat" && mode !== "debuff_end") {
             throw new Error("전투존에 들어오지 않았습니다.");
         }
 
@@ -514,6 +521,21 @@ function install_game(templates, token, size, twin = false) {
                 state.slow_rest = mode === "mp_slow";
                 state.mp = 0;
                 mark("mp_low");
+                break;
+
+            case "debuff":
+                state.debuff = true;
+                mark("debuff");
+                break;
+
+            case "debuff_end":
+                state.debuff = false;
+                mark("debuff_end");
+                break;
+
+            case "damage":
+                state.damage = 2;
+                mark("damage");
                 break;
 
             case "arrow":
@@ -623,7 +645,7 @@ function install_game(templates, token, size, twin = false) {
 
             // 요정 단축키. slot_icons.ppm의 소울, 힐, 화살 줄이다.
             const elf = state.mode === "elf"
-                ? { "1/0": 3, "1/3": 0, "3/2": 17 }[`${state.slot}/${i}`] : undefined;
+                ? { "1/0": 3, "1/3": 0, "1/5": 19, "3/2": 17 }[`${state.slot}/${i}`] : undefined;
 
             if (elf !== undefined) {
                 context.imageSmoothingEnabled = false;
@@ -632,6 +654,8 @@ function install_game(templates, token, size, twin = false) {
 
                 if (elf === 17) {
                     value = state.arrows;
+                } else if (elf === 19) {
+                    value = state.whets;
                 }
             }
 
@@ -993,6 +1017,20 @@ function install_game(templates, token, size, twin = false) {
             draw_shop();
         }
 
+        if (state.debuff) {
+            paste("debuff_silence", 300, 20, 0.8);
+        }
+
+        if (state.bag) {
+            fill(1060, 0, 380, 720, "#181818");
+            paste("inv_close", 1030, 10);
+
+            if (state.bag_info && state.damage > 0) {
+                paste("dmg_lbl", 1130, 200);
+                draw_shop_qty(state.damage, 1130 + 39 + 64, 212);
+            }
+        }
+
         if (["oracle", "oracle_dialog"].includes(state.stage)) {
             fill(700, 260, 206, 180, "#865c40");
             option("ora_npc");
@@ -1330,6 +1368,25 @@ function install_game(templates, token, size, twin = false) {
             return;
         }
 
+        if (state.mode === "elf" && event.code === "Tab") {
+            state.bag = !state.bag;
+            state.bag_info = false;
+            mark("bag");
+            draw();
+            return;
+        }
+
+        if (state.mode === "elf" && state.slot === 1 && event.code === "F10") {
+            if (!state.bag || state.zone !== "SAFE" || state.whets < 1) {
+                state.unexpected.push(item);
+                return;
+            }
+
+            state.whet_aim = true;
+            mark("whet");
+            return;
+        }
+
         if (state.mode === "elf" && state.slot === 1 && ["F5", "F8"].includes(event.code)) {
             if (["town", "oren"].includes(state.stage)) {
                 // 마을에서도 소울로 MP를, 힐로 HP를 채운다.
@@ -1576,6 +1633,22 @@ function install_game(templates, token, size, twin = false) {
         record(event, { x, y, count: event.detail });
 
         video.focus({ preventScroll: true });
+
+        if (state.bag && x >= 1030) {
+            if (x < 1400 && y > 40 && y < 110) {
+                if (state.whet_aim) {
+                    state.whet_aim = false;
+                    state.whets--;
+                    state.damage--;
+                }
+
+                state.bag_info = true;
+                mark("weapon");
+                draw();
+            }
+
+            return;
+        }
 
         if (state.mode === "spin" && state.stage === "combat" && state.ats
             && Math.abs(x - 720) <= 110 && Math.abs(y - 390) <= 76) {

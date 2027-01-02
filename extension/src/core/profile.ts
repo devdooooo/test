@@ -182,7 +182,12 @@ const LATER_FIELDS: ReadonlySet<keyof TurnSettings> = new Set([
     "soul_low_mp", "soul_high_mp", "gheal_delay", "arrow_less", "arrow_idle_sec",
     "refill_on", "refill_hp", "combo_on", "combo_kind", "combo_goal", "combo_triple_sec",
     "combo_poly", "combo_rate", "combo_max_hp", "combo_max_mp", "combo_soul_hp",
-    "combo_soul_mp", "combo_heal_mp", "combo_gheal_mp", "combo_triple_mp"
+    "combo_soul_mp", "combo_heal_mp", "combo_gheal_mp", "combo_triple_mp",
+    "ware1", "ware2", "ware1_tab", "ware2_tab", "debuff_on", "dmg_on", "party_on",
+    "new_year_on", "buy_red", "ware1_on", "ware2_on", "scroll_ware", "debuff_mode",
+    "debuff_wait_min", "dmg_sec", "dmg_min", "party_wait_sec", "red_min", "red_keep",
+    "hunt_max_min", "ware1_item", "ware1_less", "ware1_keep", "ware2_item",
+    "ware2_less", "ware2_keep"
 ] as const);
 
 // 손상된 프로필을 기본 설정으로 덮어씌우지 않도록 검사한다.

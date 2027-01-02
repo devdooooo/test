@@ -51,9 +51,9 @@ export function target(s: TurnSettings, action: StockAction) {
     const tab = action_tab(s, action);
     const key = s[action];
     const cell = slot_cell(s, action);
-    const name = action === "home" ? (s.home_clan ? "혈맹 귀환 주문서" : "귀환 주문서")
+    const name = action === "red" ? "체력 회복제" : action === "home" ? (s.home_clan ? "혈맹 귀환 주문서" : "귀환 주문서")
         : action === "tele" ? "순간이동 주문서" : "축순";
-    const expected = action === "home" ? "RET" : action === "tele" ? "TP" : "TELE";
+    const expected = action === "red" ? "RED" : action === "home" ? "RET" : action === "tele" ? "TP" : "TELE";
     return { cell, name, expected, place: `${tab} 탭 ${key} 칸`, key: `${name}/${tab}/${key}` };
 }
 
@@ -78,7 +78,7 @@ export function judge(samples: readonly Sample[], expected: string, buyTele: boo
         return { kind: "EMPTY", id: null } as const;
     }
     const clean = frames.filter(v => v.cleared);
-    if (clean.length >= 3 && clean.every(v => v.value === "none"
+    if (expected !== "RED" && clean.length >= 3 && clean.every(v => v.value === "none"
         && (expected === "RET" ? v.ret : v.tp) <= 0.60)) {
         return { kind: "WRONG", id: null } as const;
     }

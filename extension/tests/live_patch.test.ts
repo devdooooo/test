@@ -5,7 +5,8 @@ import {
     BOOLEAN_SETTINGS,
     DEFAULT_TURN_SETTINGS,
     LIMITS,
-    NONE
+    NONE,
+    is_ware
 } from "../src/core/turn_settings.ts";
 import type {
     NumberSetting,
@@ -103,7 +104,8 @@ test("알 수 없는 키가 섞이면 변경 전체를 거부한다", () => {
 
 test("파란물약 외 모든 단축키와 탭 변경을 거부한다", () => {
     for (const action of ACTIONS) {
-        if (action === "potion") {
+        // 창고 물약 칸은 창고 설정에서 바꾼다.
+        if (action === "potion" || is_ware(action)) {
             continue;
         }
 
@@ -306,9 +308,14 @@ test("모든 설정의 적용 시점이 약속과 일치한다", () => {
         "buy_home", "home_min", "home_keep",
         "home_clan", "sell_nalppa", "sell_mamul",
         "potion_on", "mp_full", "rest_max_min",
-        "refill_on", "refill_hp", "buy_arrow", "arrow_less", "arrow_keep"
+        "refill_on", "refill_hp", "buy_arrow", "arrow_less", "arrow_keep",
+        "party_on", "party_wait_sec", "new_year_on", "buy_red", "red_min", "red_keep",
+        "ware1_on", "ware1_item", "ware1_less", "ware1_keep", "ware2_on", "ware2_item",
+        "ware2_less", "ware2_keep", "scroll_ware", "debuff_wait_min"
     ]);
-    const start = new Set<keyof TurnSettings>(["potion", "potion_tab"]);
+    const start = new Set<keyof TurnSettings>([
+        "potion", "potion_tab", "ware1", "ware1_tab", "ware2", "ware2_tab"
+    ]);
     const keys = Object.keys(DEFAULT_TURN_SETTINGS) as (keyof TurnSettings)[];
 
     for (const key of keys) {

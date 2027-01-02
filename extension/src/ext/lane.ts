@@ -48,6 +48,7 @@ import {
     service,
     LicenseRequired,
     problem_client,
+    save_attack,
     save_report,
     version
 } from "./panel_services.ts";
@@ -1917,6 +1918,9 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
             events: {
                 pickup_done: row => {
                     void save_report(row, lane, checked.settings.product).catch(() => log("획득 기록을 저장하지 못했어요."));
+                },
+                attack: (event) => {
+                    void save_attack(event, lane).catch(() => log("공격 기록을 저장하지 못했어요."));
                 },
                 undead_done: (total) => {
                     log(`턴 쿨타임 ${total.tries}회 · 성공 ${total.hit} 실패 ${total.miss} 미판정 ${total.tries-total.hit-total.miss}`);

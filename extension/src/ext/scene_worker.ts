@@ -2,7 +2,7 @@ import pickup from "../../static/reader/pickup.pgm";
 import { PickupReader, pickup_crop } from "../core/pickup.ts";
 import sheet from "../../static/reader/slot_icons.ppm";
 import glow from "../../static/reader/slot_glow.pgm";
-import { SlotIdentity } from "../core/slot_identity.ts";
+import { COUNTED, SlotIdentity } from "../core/slot_identity.ts";
 import place from "../../static/reader/place.pgm";
 
 import { SceneReader } from "../core/scene.ts";
@@ -333,14 +333,23 @@ export class SceneWorker {
                 ? { value: null, range: null }
                 : this.screen.slot_detail(crop, i + 5);
 
-            if (tab !== null && cell === (tab - 1) * 8 + i) {
+            const asked = tab !== null && cell === (tab - 1) * 8 + i;
+            const spell = tab === null || (tab - 1) * 8 + i === spellCell;
+
+            if (asked || (!spell && detail.value === null)) {
                 this.identity ??= new SlotIdentity(sheet, glow);
                 const { dx, dy, ...icon } = this.identity.read(crop, i);
-                result.icon = { ...icon, cell, sequence, at };
 
-                // 화살은 자릿수가 많아 그림 자리에 맞춰 여러 번 읽는다.
+                if (asked) {
+                    result.icon = { ...icon, cell: cell!, sequence, at };
+                }
+
+                // 숫자는 그림과 함께 밀린다. 그림 자리에 맞춰 다시 읽는다.
                 if (icon.id === "ARROW") {
                     detail = this.screen.aligned_slot(crop, i + 5, dx, dy);
+                } else if (!spell && icon.id && COUNTED.has(icon.id) && typeof detail.value !== "number") {
+                    const again = this.screen.aligned_slot(crop, i + 5, dx, dy);
+                    if (typeof again.value === "number") detail = again;
                 }
             }
             result.travel!.push(tab === null ? null : travel_icon(crop, i));
@@ -470,6 +479,12 @@ export class SceneWorker {
 
                 case "shop_list":
                     return Array.from(await run(this.reader.shop_list(image)));
+
+                case "debuffs":
+                    return run_work(this.reader.debuffs(image, message.only), current, yield_recovery);
+
+                case "damage":
+                    return run(this.reader.damage(image));
 
                 case "blue_potion":
                     return run(this.reader.blue_potion(image));

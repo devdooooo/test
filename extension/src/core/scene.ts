@@ -3,12 +3,12 @@ import {
     is_user_template_name, USER_TEMPLATE_NAMES
 } from "./eyes.ts";
 import type {
-    PotionState, UserTemplate,
+    DamageView, DebuffId, PotionState, UserTemplate,
     UserTemplateName, UserTemplates
 } from "./eyes.ts";
 import { valid_templates } from "./user_templates.ts";
 import { shop_list, shop_qty, read_weight } from "./shop_reading.ts";
-import { blue_potion, ExpRecoverReader } from "./buff_reading.ts";
+import { blue_potion, DebuffReader, ExpRecoverReader } from "./buff_reading.ts";
 import { game_crop, pgm } from "./pixels.ts";
 import type {
     Hit, ImageName, Look, MenuLine, PortalView, Zone
@@ -31,7 +31,11 @@ export const SHOP_NAMES = [
     "talk_arrow", "arrow_npc", "arrow_title", "arrow_buy_btn", "row_silver",
     "row_tp", "row_cret", "row_ret", "arrow_buy_ok",
     "sell_btn", "sell_row", "sell_row2", "sell_ok",
-    "pc_only", "ime_ko", "yes_no2"
+    "pc_only", "ime_ko", "yes_no2",
+    "inv_close", "dmg_lbl", "row_red", "row_whet", "party_earth", "party_elf",
+    "party_end", "party_join", "party_left", "talk_giran", "talk_kent", "wh_brave",
+    "wh_cancel", "wh_clan", "wh_devil", "wh_find", "wh_green", "wh_green2",
+    "wh_mine", "wh_ok", "wh_speed", "wh_strong", "wh_title", "wh_wafer"
 ] as const;
 
 const GRAY_NAMES = [
@@ -53,6 +57,7 @@ type ColorName = typeof COLOR_NAMES[number];
 type TemplateName = typeof GRAY_NAMES[number] | ColorName | "portal";
 type ShopName = typeof SHOP_NAMES[number];
 type ExtraName = ShopName | "portal" | "portal_clean" | "blue_potion" | "exp_recover"
+    | "debuff_silence" | "debuff_curse_paralyze" | "debuff_decay_potion"
     | `sq_${number}`;
 
 export type SceneAssets =
@@ -67,6 +72,7 @@ export interface PlaceInput {
 const DIALOG: Rect = { x: 0, y: 0, width: 580, height: 720 };
 const GAME: Rect = { x: 0, y: 0, width: 1440, height: 850 };
 const LABELS: Rect = { x: 0, y: 0, width: 1440, height: 860 };
+const CHAT: Rect = { x: 110, y: 920, width: 1040, height: 150 };
 const EQUIP: Rect = { x: 1000, y: 820, width: 440, height: 260 };
 const TIME_OVER: Rect = { x: 240, y: 870, width: 910, height: 208 };
 
@@ -132,6 +138,31 @@ const SPECS: Record<ImageName, readonly [Rect, number]> = {
     pc_only: [{ x: 246, y: 900, width: 282, height: 160 }, 0.70],
     // 채팅 입력칸의 한글 입력 표시
     ime_ko: [{ x: 240, y: 1035, width: 60, height: 45 }, 0.85],
+    // 아래는 폰 ATS 매니저의 그림이다. 폰 화면 x에서 450을 빼면 PC 자리가 된다.
+    inv_close: [{ x: 980, y: 0, width: 140, height: 60 }, 0.80],
+    dmg_lbl: [{ x: 1080, y: 60, width: 360, height: 660 }, 0.75],
+    row_red: [DIALOG, 0.90],
+    row_whet: [DIALOG, 0.88],
+    talk_kent: [DIALOG, 0.88],
+    talk_giran: [DIALOG, 0.85],
+    party_elf: [{ x: 250, y: 60, width: 1000, height: 640 }, 0.75],
+    party_join: [CHAT, 0.85],
+    party_earth: [CHAT, 0.85],
+    party_left: [CHAT, 0.85],
+    party_end: [CHAT, 0.88],
+    wh_title: [{ x: 0, y: 0, width: 310, height: 120 }, 0.82],
+    wh_find: [DIALOG, 0.82],
+    wh_mine: [DIALOG, 0.82],
+    wh_clan: [DIALOG, 0.82],
+    wh_ok: [DIALOG, 0.85],
+    wh_cancel: [DIALOG, 0.85],
+    wh_strong: [DIALOG, 0.82],
+    wh_speed: [DIALOG, 0.82],
+    wh_green2: [DIALOG, 0.82],
+    wh_green: [DIALOG, 0.82],
+    wh_brave: [DIALOG, 0.82],
+    wh_wafer: [DIALOG, 0.82],
+    wh_devil: [DIALOG, 0.82],
     portal: [GAME, 0.72]
 };
 
@@ -594,6 +625,7 @@ export class SceneReader {
     private quantity: Gray[] | null = null;
     private potion: Gray | null = null;
     private recovery: ExpRecoverReader | null = null;
+    private debuff: DebuffReader | null = null;
     private previous: { at: number; gray: Uint8Array } | null = null;
     private readonly clean: Gray | null;
 
@@ -720,7 +752,7 @@ export class SceneReader {
         return { w, h, v: Array.from(g.v) };
     }
 
-    *shop_qty(image: Raster, point: Point): Work<number | null> {
+    *shop_qty(image: Raster, point: Point, minimum = 0.75): Work<number | null> {
         check_frame(image);
 
         if (!this.quantity) {
@@ -740,8 +772,48 @@ export class SceneReader {
         }
 
         return yield* shop_qty(
-            game_crop(image, full_rect(image)), point, this.quantity
+            game_crop(image, full_rect(image)), point, this.quantity, minimum
         );
+    }
+
+    /** 무기 설명의 '손상도: N'. 글자가 없으면 손상이 없는 것이다. */
+    *damage(image: Raster): Work<DamageView> {
+        const hit = (yield* this.find(image, "dmg_lbl"))
+            .sort((a, b) => b.score - a.score)[0];
+
+        if (!hit) {
+            return { label: false, value: null };
+        }
+
+        // 설명 글씨는 상점 숫자와 모양이 조금 달라 기준을 낮춘다.
+        const value = yield* this.shop_qty(image, { x: hit.x + 64, y: hit.y }, 0.6);
+        return { label: true, value };
+    }
+
+    *debuffs(image: Raster, only?: DebuffId): Work<DebuffId[]> {
+        check_frame(image);
+
+        if (!this.debuff) {
+            const sources: [DebuffId, Raster][] = [];
+
+            for (const [id, name] of [
+                ["silence", "debuff_silence"],
+                ["curse", "debuff_curse_paralyze"],
+                ["decay", "debuff_decay_potion"]
+            ] as const) {
+                const source = this.assets[name] ? pnm(this.assets[name]) : null;
+
+                if (!source || "v" in source) {
+                    return [];
+                }
+
+                sources.push([id, source]);
+            }
+
+            this.debuff = new DebuffReader(sources);
+        }
+
+        return yield* this.debuff.read(image, only);
     }
 
     weight(image: Raster): number | null {

@@ -8,6 +8,7 @@ import type {
 } from "../core/eyes.ts";
 import type { Clock, Point } from "../core/ports.ts";
 import type {
+    DamageView, DebuffId,
     SlotView, ExpView, PotionState,
     UserTemplate, UserTemplateName
 } from "../core/eyes.ts";
@@ -171,6 +172,14 @@ export class HuntEyes implements Eyes {
     async pickup(fresh: boolean) {
         this.check();
         return this.eyes.pickup!(fresh);
+    }
+
+    debuffs(only?: DebuffId, timeout?: number) {
+        return this.ask(ms => this.eyes.debuffs?.(only, ms) ?? Promise.resolve([]), timeout);
+    }
+
+    damage(timeout?: number) {
+        return this.ask(ms => this.eyes.damage!(ms), timeout);
     }
 
     meat(timeout?: number) {

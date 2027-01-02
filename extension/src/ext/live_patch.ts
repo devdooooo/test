@@ -2,7 +2,8 @@ import {
     allowed_turn_key,
     BOOLEAN_SETTINGS,
     is_turn_tab,
-    LIMITS
+    LIMITS,
+    WARE_ACTIONS
 } from "../core/turn_settings.ts";
 import type {
     BooleanSetting,
@@ -25,13 +26,19 @@ const DEPART_SETTINGS = new Set<keyof TurnSettings>([
     "buy_home", "home_min", "home_keep",
     "home_clan", "sell_nalppa", "sell_mamul",
     "potion_on", "mp_full", "rest_max_min",
-    "refill_on", "refill_hp", "buy_arrow", "arrow_less", "arrow_keep"
+    "refill_on", "refill_hp", "buy_arrow", "arrow_less", "arrow_keep",
+    "party_on", "party_wait_sec", "new_year_on", "buy_red", "red_min", "red_keep",
+    "ware1_on", "ware1_item", "ware1_less", "ware1_keep", "ware2_on", "ware2_item",
+    "ware2_less", "ware2_keep", "scroll_ware", "debuff_wait_min"
 ]);
+
+// 사냥을 시작할 때 정해지는 창고 물약 칸
+const START_KEYS = new Set<string>(WARE_ACTIONS.flatMap((action) => [action, `${action}_tab`]));
 
 const BOOLEAN_KEYS = new Set<string>(BOOLEAN_SETTINGS);
 
 export function setting_timing(key: keyof TurnSettings): SettingTiming {
-    if (key === "potion" || key === "potion_tab") {
+    if (key === "potion" || key === "potion_tab" || START_KEYS.has(key)) {
         return "start";
     }
 
@@ -86,6 +93,20 @@ export function check_live_patch(
             }
 
             next.route = value;
+            continue;
+        }
+
+        const ware = WARE_ACTIONS.find((action) => key === action || key === `${action}_tab`);
+
+        if (ware) {
+            if (key === ware && typeof value === "string" && allowed_turn_key(ware, value)) {
+                next[ware] = value;
+            } else if (key !== ware && is_turn_tab(value)) {
+                next[`${ware}_tab`] = value;
+            } else {
+                return reject("창고 물약 칸을 확인해 주세요.");
+            }
+
             continue;
         }
 

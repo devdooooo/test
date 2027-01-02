@@ -27,9 +27,11 @@ import {
 test("새 단축키 기본값과 이름표가 맞는다", () => {
     const s = DEFAULT_TURN_SETTINGS;
 
-    const actions = ACTIONS.slice(-13, -8);
+    const actions = ACTIONS.slice(-15, -10);
 
-    assert.deepEqual(ACTIONS.slice(-8), ["soul", "heal", "arrow", "red", "whet", "party", "gheal", "remove"]);
+    assert.deepEqual(ACTIONS.slice(-10), [
+        "soul", "heal", "arrow", "red", "whet", "party", "gheal", "remove", "ware1", "ware2"
+    ]);
     assert.deepEqual(actions, [
         "buff1", "buff2", "buff3", "potion", "undead"
     ]);
@@ -46,7 +48,7 @@ test("새 단축키 기본값과 이름표가 맞는다", () => {
     assert.equal(s.potion_tab, "F3");
     assert.equal(s.undead_tab, "F2");
 
-    for (const action of ACTIONS.slice(-8)) {
+    for (const action of ACTIONS.slice(-10)) {
         // 화살 칸은 폰처럼 늘 정해 둔다.
         assert.equal(allowed_turn_key(action, NONE), action !== "arrow");
         assert.equal(allowed_turn_key(action, "F5"), true);
@@ -66,7 +68,8 @@ test("새 기능 기본값이 맞는다", () => {
         false, true, false, true, true, false,
         false, true, false,
         false, false, false, false, false, false, false,
-        false, false
+        false, false,
+        false, false, false, false, false, false, false, false
     ]);
 
     assert.deepEqual([

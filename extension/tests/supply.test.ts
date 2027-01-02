@@ -491,3 +491,92 @@ test("턴사냥에서는 화살 설정이 남아 있어도 사지 않는다", as
     await f.supply.run();
     assert.equal(f.s.calls.length, 0);
 });
+
+function ats_supply(settings: object, stock: Record<string, number | "none">, icons: Record<string, string> = {}) {
+    const s = {
+        ...DEFAULT_TURN_SETTINGS, product: "ats" as const, talk: "F12",
+        buy_tele: false, buy_home: false, buy_scroll: false, buy_arrow: false, buy_red: false, ...settings
+    };
+    const log: string[] = [];
+    const bought: { goods: Goods; want: number }[] = [];
+    const picks: { label: string; need: number }[][] = [];
+    let action = "";
+    let time = 0;
+    const read = () => ({ at: time, sequence: ++time, hp: 100, mp: 100, zone: "SAFE", zone_seen: true,
+        town_combat: false, place: "OREN", other_place: false, ats: false, ats_time: false, black: 0 }) as Look;
+    const supply = new Supply({
+        settings: () => s,
+        read: async () => read(),
+        pause: async () => read(),
+        prepare: async (name) => { action = name; },
+        slots: async () => {
+            const index = Number((s as unknown as Record<string, string>)[action]!.slice(1)) - 5;
+            const value = stock[action];
+            return {
+                tab: Number((s as unknown as Record<string, string>)[`${action}_tab`]!.slice(1)),
+                slots: Array.from({ length: 8 }, (_, i) => i === index ? value === 0 ? "empty" : value : "none"),
+                ranges: Array.from({ length: 8 }, (_, i) => i === index && typeof value === "number" ? { lo: value, hi: value } : null),
+                ...(icons[action] ? { icon: { id: icons[action], score: 1, tp: 0, ret: 0, sequence: time, at: time,
+                    cell: (Number((s as unknown as Record<string, string>)[`${action}_tab`]!.slice(1)) - 1) * 8 + index } } : {})
+            } as never;
+        },
+        clear: async () => undefined,
+        log: (message) => { log.push(message); },
+        warn: (message) => { log.push(message); },
+        memory: new Map() as never,
+        shop: {
+            refuge: async () => true,
+            buy: async (goods: Goods, want: number) => {
+                bought.push({ goods, want });
+                return { result: "OK", actual: want, mode: null };
+            }
+        },
+        ware: {
+            take: async (list) => {
+                picks.push(list.map(({ label, need }) => ({ label, need })));
+                return { ok: true, unsure: false, items: list.map((pick) => {
+                    const found = pick.label !== "엘븐 와퍼";
+                    const name = Object.keys(stock).find((key) => (s as unknown as Record<string, string>)[key] === pick.key)!;
+                    if (found) stock[name] = pick.need + pick.have;
+                    return { pick, found, took: found ? pick.need : 0 };
+                }) };
+            }
+        }
+    } as SupplyIo);
+
+    return { supply, log, bought, picks };
+}
+
+test("창고 물약과 축순은 모자란 것만 한 번에 꺼낸다", async () => {
+    const { supply, picks, bought, log } = ats_supply({
+        ware1_on: true, ware1: "F5", ware2_on: true, ware2: "F6", ware2_item: 1,
+        scroll_ware: true, buy_scroll: true, scroll: "F7", scroll_tab: "F1", scroll_min: 3, scroll_keep: 10
+    }, { ware1: 2, ware2: 1, scroll: 1 });
+    await supply.run();
+    assert.equal(picks.length, 1);
+    assert.deepEqual(picks[0], [
+        { label: "강화 초록 물약", need: 18 }, { label: "엘븐 와퍼", need: 19 }, { label: "축순", need: 9 }
+    ]);
+    assert.equal(bought.some((row) => row.goods === "shop_row"), false);
+    assert.ok(log.some((row) => /엘븐 와퍼 꺼내기 실패/.test(row)));
+});
+
+test("창고 물약 칸에 다른 물건이 있으면 꺼내지 않는다", async () => {
+    const { supply, picks } = ats_supply({ ware1_on: true, ware1: "F5" }, { ware1: 2 }, { ware1: "ARROW" });
+    await supply.run();
+    assert.equal(picks.length, 0);
+});
+
+test("숫돌은 손상도에서 가진 것을 뺀 만큼만 14개까지 산다", async () => {
+    const few = ats_supply({ whet: "F8" }, { whet: 3 }, { whet: "WHET" });
+    await few.supply.whet(5);
+    assert.deepEqual(few.bought, [{ goods: "row_whet", want: 2 }]);
+
+    const many = ats_supply({ whet: "F8" }, { whet: 0 });
+    await many.supply.whet(40);
+    assert.deepEqual(many.bought, [{ goods: "row_whet", want: 14 }]);
+
+    const other = ats_supply({ whet: "F8" }, { whet: 3 }, { whet: "RET" });
+    await other.supply.whet(5);
+    assert.equal(other.bought.length, 0);
+});

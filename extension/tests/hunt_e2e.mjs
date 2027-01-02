@@ -100,6 +100,7 @@ const CASES = [
     ["two_apart", "한쪽 정지와 한쪽 사라짐이 다른 쪽을 멈추지 않음"],
     ["two_late", "사냥 중 두 번째 게임이 켜지고 꺼져도 계속, 전체 멈춤"],
     ["one_ats", "한 화면에서 ATS 매니저로 바꿔 한 바퀴, 다시 턴사냥"],
+    ["ats_town", "ATS 매니저 디버프 귀환과 무기 숫돌 수리"],
     ["two_ats", "턴사냥과 ATS 매니저를 섞어 두 화면 동시 사냥"],
     ["jj", "HP 10% 비상 귀환 뒤 MP 100%에서 HP 90%까지 기다렸다가 재출발"]
 ];
@@ -1424,6 +1425,7 @@ async function run() {
         tele_magic: false, tele_idle_sec: 60, tele_max_sec: 0,
         mp_full: 70, turns: 1, route: "SCROLL", place: 0, loop_on: false,
         buy_tele: false, buy_home: false, buy_scroll: false, sell_nalppa: false,
+        debuff_on: false, dmg_on: false, party_on: false, buy_red: false,
         urgent_resume: false, trouble_resume: false, death_resume: false
     };
 
@@ -1486,6 +1488,21 @@ async function run() {
                     });
                     await writeFile(`${process.env.PANEL_SHOT}-${name}.png`, Buffer.from(shot.data, "base64"));
                 }
+
+                // 접힌 설정을 모두 펴서 묶음마다 한 장씩 남긴다.
+                await panel.send("Emulation.setDeviceMetricsOverride",
+                    { width: 900, height: 3600, deviceScaleFactor: 1, mobile: false });
+
+                for (const id of ["prepare", "hunt", "return", "finish"]) {
+                    await panel.evaluate(`document.querySelector('[data-group="${id}"] .group-head').click()`);
+                    await panel.evaluate(`document.querySelectorAll('[data-group="${id}"] .fold-head')
+                        .forEach((item) => { if (item.closest("section").querySelector(".card-body").hidden) item.click(); })`);
+                    await delay(300);
+                    const shot = await panel.send("Page.captureScreenshot", { format: "png" });
+                    await writeFile(`${process.env.PANEL_SHOT}-${id}.png`, Buffer.from(shot.data, "base64"));
+                }
+
+                await panel.send("Emulation.clearDeviceMetricsOverride");
             }
 
             const refused = await command({ action: "ats_setup", confirmed: true });
@@ -1529,6 +1546,67 @@ async function run() {
         assert.deepEqual(await panel.evaluate('chrome.storage.local.get("turn_settings")'), turn_before);
         assert.equal(await shown('[data-card="undead"]'), true);
         assert.equal(await shown('[data-card="soul"]'), false);
+    });
+
+    await run_case("ats_town", async () => {
+        await save_elf(1);
+        await panel.evaluate(`chrome.storage.local.get("ats_turn_settings").then((stored) =>
+            chrome.storage.local.set({ ats_turn_settings: { ...stored.ats_turn_settings,
+                turns: 9, loop_on: true, debuff_on: true, dmg_on: true, dmg_sec: 30,
+                whet: "F10", whet_tab: "F1" } }))`);
+        await wait_for(() => panel.evaluate(
+            `!document.querySelector('#product button[value="ats"]').disabled`), "프로그램 단추");
+        await panel.evaluate(`document.querySelector('#product button[value="ats"]').click()`);
+        await wait_state((value) => value.product === "ats" && !value.busy, "ATS 매니저 선택");
+
+        try {
+            await start("elf");
+            await wait_game((value) => value.stage === "combat" && marks(value, "heal") >= 1, "사냥 시작", 40000);
+
+            await trigger("debuff");
+            await wait_game((value) => value.zone === "SAFE", "디버프 귀환", 15000);
+            await delay(5000);
+            let value = await game();
+            assert.equal(value.zone, "SAFE", "디버프가 남았는데 출발했다");
+            await trigger("debuff_end");
+            await wait_game((item) => item.stage === "combat", "디버프가 풀린 뒤 출발", 60000);
+
+            await trigger("damage");
+            await wait_game((item) => item.zone === "SAFE", "무기 손상 귀환", 60000);
+            value = await wait_game((item) => item.stage === "combat", "수리한 뒤 출발", 90000);
+            assert.equal(marks(value, "whet"), 2);
+            assert.equal(value.bag, false);
+
+            await trigger("arrow");
+            await wait_state((item) => !item.hunting && item.halt, "화살 부족 정지", 40000);
+            value = await game();
+            assert.deepEqual(value.unexpected, []);
+
+            const book = await panel.evaluate('chrome.storage.local.get("ats_attack_report")');
+            assert.deepEqual(book.ats_attack_report.debuffs.map((row) => [row.names, row.did]),
+                [[["사일런스"], ["home", "gone"]]]);
+
+            if (process.env.PANEL_SHOT) {
+                await panel.evaluate(`document.querySelector('#tabs button[data-page="reports"]')?.click()`);
+                await panel.evaluate(`document.getElementById("attack-open").click()`);
+                await delay(400);
+                const shot = await panel.send("Page.captureScreenshot", { format: "png" });
+                await writeFile(`${process.env.PANEL_SHOT}-attack.png`, Buffer.from(shot.data, "base64"));
+                await panel.evaluate(`document.getElementById("attack-dialog").close()`);
+            }
+        } catch (error) {
+            const value = await state();
+            const seen = await game();
+            console.log(error.message, value.reason, value.hunt_status, seen.stage, seen.damage,
+                JSON.stringify(value.logs.slice(-25).map((item) => item.message)), JSON.stringify(seen.unexpected));
+            throw error;
+        } finally {
+            if ((await state()).hunting) await stop_if_running();
+            await wait_for(() => panel.evaluate(
+                `!document.querySelector('#product button[value="turn"]').disabled`), "프로그램 단추");
+            await panel.evaluate(`document.querySelector('#product button[value="turn"]').click()`);
+            await wait_state((value) => value.product === "turn" && !value.busy, "턴사냥 선택");
+        }
     });
 
     await two_case("two_ats", async () => {

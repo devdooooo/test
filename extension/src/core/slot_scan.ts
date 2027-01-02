@@ -1,8 +1,9 @@
 import {
     ACTIONS,
     NONE,
-    PLANNED_ACTIONS,
+    action_enabled,
     product_action,
+    town_action,
     TURN_TABS,
     uses_tab
 } from "./turn_settings.ts";
@@ -160,12 +161,12 @@ export function judge_slot(
         return { level: "normal", message: "PC방에서는 안 씀", icon, count };
     }
 
-    // 아직 사냥에서 쓰지 않는 칸은 잘못돼 있어도 시작을 막지 않는다.
-    if (PLANNED_ACTIONS.has(action)) {
+    // 기능을 꺼 둔 칸은 잘못돼 있어도 시작을 막지 않는다.
+    if (town_action(action) && !action_enabled(settings, action)) {
         const other = Boolean(page && elf && id && !elf.includes(id));
         return {
             level: other ? "warning" : "normal",
-            message: other ? "다른 그림 · 아직 쓰지 않아요" : "아직 쓰지 않아요",
+            message: other ? "다른 그림 · 기능 꺼짐" : "기능 꺼짐",
             icon,
             count
         };
@@ -173,7 +174,7 @@ export function judge_slot(
 
     const duplicate = ACTIONS.some((other) =>
         other !== action
-        && !PLANNED_ACTIONS.has(other)
+        && !(town_action(other) && !action_enabled(settings, other))
         && product_action(settings.product, other)
         && !(pc && other === "scroll")
         && uses_tab(settings, other)
@@ -203,6 +204,10 @@ export function judge_slot(
             icon,
             count
         };
+    }
+
+    if (value === "empty" && (action === "red" || action === "whet")) {
+        return { level: "warning", message: "빈 칸 · 마을에서 사요", icon, count };
     }
 
     if (value === "empty") {

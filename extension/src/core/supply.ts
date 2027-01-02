@@ -2,12 +2,18 @@ import { BLOCK, InputBlocked } from "./guard.ts";
 import { descriptions, judge, slot_cell, target, type Sample } from "./slot_check.ts";
 import type { Look, SlotRange, SlotView } from "./eyes.ts";
 import type { TurnSettings } from "./turn_settings.ts";
-import { LABELS, NONE, action_tab } from "./turn_settings.ts";
+import { LABELS, NONE, WARE_ACTIONS, WARE_ITEMS, action_enabled, action_tab, is_ware } from "./turn_settings.ts";
+import type { WareAction } from "./turn_settings.ts";
+import { WARE_IMAGES } from "./warehouse.ts";
+import type { WarePick, Warehouse } from "./warehouse.ts";
 import { combo_drain, combo_need_arrows } from "./combo.ts";
 import { BiusFailures, buy_need } from "./hunt_loop.ts";
 import type { Goods, Shop } from "./shop.ts";
 
-export type StockAction = "tele" | "home" | "scroll";
+export type StockAction = "tele" | "home" | "red" | "scroll";
+
+// 개수를 읽기만 하고 그림으로 물건을 가리는 칸
+type CountAction = "arrow" | "whet" | WareAction;
 
 export interface SupplyIo {
     icons?: boolean;
@@ -17,7 +23,7 @@ export interface SupplyIo {
         set(action: StockAction, key: string | null): Promise<void>;
     };
     settings(): TurnSettings;
-    prepare(action: StockAction | "arrow"): Promise<void>;
+    prepare(action: StockAction | CountAction): Promise<void>;
     slots(cell?: number): Promise<SlotView>;
     read(): Promise<Look>;
     pause(ms: number): Promise<Look>;
@@ -26,6 +32,7 @@ export interface SupplyIo {
     /** 채팅창을 눌러 마우스 커서를 퀵슬롯에서 치운다 */
     clear?(): Promise<void>;
     shop: Pick<Shop, "buy" | "refuge">;
+    ware?: Pick<Warehouse, "take">;
 }
 
 export function stock_goods(
@@ -40,7 +47,15 @@ export function stock_goods(
         return "row_tp";
     }
 
+    if (action === "red") {
+        return "row_red";
+    }
+
     return settings.home_clan ? "row_cret" : "row_ret";
+}
+
+function stock_name(action: StockAction): string {
+    return action === "red" ? LABELS.red : `${LABELS[action]} 주문서`;
 }
 
 export function stock_enabled(
@@ -128,6 +143,38 @@ export function arrow_range(view: SlotView, settings: TurnSettings): SlotRange |
         ? { lo: value, hi: value } : null;
 }
 
+// 숫돌은 그림이 맞아야 하고, 그림을 모르는 물약은 다른 물건으로 확인되지만 않으면 된다.
+export function item_range(
+    view: SlotView, settings: TurnSettings, action: CountAction
+): SlotRange | null {
+    if (action === "arrow") {
+        return arrow_range(view, settings);
+    }
+
+    const cell = slot_cell(settings, action);
+
+    if (view.tab !== Math.floor(cell / 8) + 1) {
+        return null;
+    }
+
+    const value = view.slots[cell % 8];
+    const id = view.icon?.cell === cell ? view.icon.id : null;
+    const known = action === "whet" ? id === "WHET"
+        : id === null || id === "GREEN" || id === "WAFER" || id === "BRAVE";
+
+    if (value === "empty" && !id) {
+        return { lo: 0, hi: 0 };
+    }
+
+    if (!known) {
+        return null;
+    }
+
+    // 한 개면 숫자가 안 나온다.
+    return value === "none" ? { lo: 1, hi: 1 }
+        : typeof value === "number" ? { lo: value, hi: value } : null;
+}
+
 // 이보다 적으면 산다. 다음 사냥이 끝날 때까지 귀환 기준 위로 남을 만큼은 늘 있어야 한다.
 export function arrow_threshold(s: TurnSettings): number {
     const combo = combo_need_arrows(s);
@@ -147,7 +194,8 @@ export function arrow_goal(s: TurnSettings): number {
     return combo === null ? s.arrow_keep : combo + 5;
 }
 
-const ORDER: readonly StockAction[] = ["tele", "home", "scroll"];
+const ORDER: readonly StockAction[] = ["tele", "home", "red", "scroll"];
+const WHET_MAX = 14;
 
 export class Supply {
     private readonly io: SupplyIo;
@@ -259,7 +307,7 @@ export class Supply {
     }
 
     private async _stock(
-        action: StockAction | "arrow",
+        action: StockAction | CountAction,
         settings: TurnSettings
     ): Promise<SlotRange | null> {
         const range = await this._read_stock(action, settings);
@@ -275,7 +323,7 @@ export class Supply {
     }
 
     private async _read_stock(
-        action: StockAction | "arrow",
+        action: StockAction | CountAction,
         settings: TurnSettings
     ): Promise<SlotRange | null> {
         await this.io.prepare(action);
@@ -294,7 +342,8 @@ export class Supply {
             }
 
             sequence = r.sequence;
-            const view = await this.io.slots(action === "arrow" ? slot_cell(settings, action)
+            const count = action === "arrow" || action === "whet" || is_ware(action);
+            const view = await this.io.slots(count ? slot_cell(settings, action)
                 : this.io.icons ? target(settings, action).cell : undefined);
             await this.io.read();
 
@@ -302,8 +351,8 @@ export class Supply {
                 return null;
             }
 
-            const value = action === "arrow"
-                ? arrow_range(view, settings) : stock_range(view, settings, action);
+            const value = count
+                ? item_range(view, settings, action) : stock_range(view, settings, action);
 
             if (!value) {
                 previous = null;
@@ -404,8 +453,8 @@ export class Supply {
         }
 
         throw new Error(
-            (paid ? `${LABELS[action]} 주문서를 샀는데 개수가 늘지 않아 마을에서 멈췄어요.`
-                : `${LABELS[action]} 주문서가 0개인데 사지 못해 마을에서 멈췄어요.`)
+            (paid ? `${stock_name(action)}를 샀는데 개수가 늘지 않아 마을에서 멈췄어요.`
+                : `${stock_name(action)}가 0개인데 사지 못해 마을에서 멈췄어요.`)
             + (paid ? " 아데나와 단축키 칸을 확인해 주세요" : " 아데나를 확인해 주세요")
         );
     }
@@ -468,7 +517,7 @@ export class Supply {
                 const message = this.failures.failed(
                     action === "home" && settings.home_clan
                         ? "혈맹 귀환 주문서"
-                        : `${LABELS[action]} 주문서`
+                        : stock_name(action)
                 );
 
                 if (message) {
@@ -500,7 +549,7 @@ export class Supply {
             this.failures.success(
                 action === "home" && settings.home_clan
                     ? "혈맹 귀환 주문서"
-                    : `${LABELS[action]} 주문서`
+                    : stock_name(action)
             );
         }
 
@@ -611,13 +660,145 @@ export class Supply {
         }
     }
 
+    private readonly blocked = new Map<string, number>();
+
+    private async _pick(action: WareAction | "scroll", s: TurnSettings): Promise<WarePick | null> {
+        const ware = is_ware(action);
+        const label = ware ? WARE_ITEMS[action][s[`${action}_item`]]! : LABELS.scroll;
+        const less = ware ? s[`${action}_less`] : s.scroll_min;
+        const keep = ware ? s[`${action}_keep`] : s.scroll_keep;
+        const range = await this._stock(action, s);
+
+        if (!range || range.lo !== range.hi) {
+            this.io.log(`${label} 개수를 못 읽어 이번 꺼내기를 건너뛰어요`);
+            return null;
+        }
+
+        const key = `${label}/${action_tab(s, action)}/${s[action]}`;
+        const old = this.blocked.get(key);
+
+        if (old !== undefined && range.lo > old) {
+            this.blocked.delete(key);
+        }
+
+        if (range.lo >= less || keep <= range.lo) {
+            return null;
+        }
+
+        if (this.blocked.has(key)) {
+            if (!ware && range.lo === 0) this._no_scroll();
+            this.io.log(`${label} 개수가 늘지 않아 창고 꺼내기를 건너뛰어요`);
+            return null;
+        }
+
+        return { image: ware ? WARE_IMAGES[action][s[`${action}_item`]]! : "row_tp",
+            label, need: keep - range.lo, have: range.lo, tab: action_tab(s, action), key: s[action] };
+    }
+
+    private _no_scroll(): never {
+        throw new Error("창고에서 축순을 못 꺼냈어요. 창고와 축순 칸을 확인해 주세요");
+    }
+
+    private _warn(message: string): void {
+        this.io.log(message);
+        this.io.warn?.(message);
+    }
+
+    /** 오렌 창고에서 가속 물약과 축순을 꺼낸다 */
+    private async _ware(): Promise<void> {
+        const s = { ...this.io.settings() };
+
+        if (!this.io.ware || s.product !== "ats" || s.talk === NONE) {
+            return;
+        }
+
+        const actions: (WareAction | "scroll")[] = WARE_ACTIONS.filter((a) => action_enabled(s, a));
+        if (s.scroll_ware && stock_enabled(s, "scroll") && s.scroll_min > 0) actions.push("scroll");
+
+        const picks: { action: WareAction | "scroll"; pick: WarePick }[] = [];
+
+        for (const action of actions) {
+            const pick = await this._pick(action, s);
+            if (pick) picks.push({ action, pick });
+        }
+
+        if (!picks.length) {
+            return;
+        }
+
+        const result = await this.io.ware.take(picks.map((item) => item.pick));
+
+        if (result.unsure) {
+            this._warn("창고 목록이 닫히지 않아 꺼내기를 확인하지 못했어요");
+        } else if (!result.ok && result.items.some((item) => item.found)) {
+            this._warn("창고에서 꺼내지 못했어요. 창고 화면을 확인해 주세요");
+        }
+
+        for (const [i, { action, pick }] of picks.entries()) {
+            const item = result.items[i];
+            const place = `${pick.tab} 탭 ${pick.key}`;
+            let more = false;
+
+            if (!item?.found) {
+                this._warn(`창고에서 ${pick.label} 꺼내기 실패 · 못 찾았거나 개수를 확인하지 못했어요`);
+            } else {
+                let range = await this._stock(action, s);
+
+                if (range && range.hi <= pick.have) {
+                    await this.io.pause(1500);
+                    range = await this._stock(action, s);
+                }
+
+                if (!range || range.lo !== range.hi) {
+                    this.io.log(`${pick.label} 꺼낸 뒤 ${place} 개수를 못 읽었어요`);
+                } else if (range.lo > pick.have) {
+                    more = true;
+                    this.io.log(`${pick.label} ${item.took}개 꺼냄 (${pick.have}개 → ${range.lo}개)`);
+                } else {
+                    this.blocked.set(`${pick.label}/${pick.tab}/${pick.key}`, range.lo);
+                    this._warn(`${pick.label} 꺼냈는데 ${place} 개수가 그대로예요. 칸에 등록해 주세요`);
+                }
+            }
+
+            if (action === "scroll" && pick.have === 0 && !more) {
+                this._no_scroll();
+            }
+        }
+    }
+
+    /** 손상도만큼 숫돌을 채운다. 개수를 못 읽으면 사지 않고 있는 것으로 고친다 */
+    async whet(damage: number): Promise<void> {
+        const s = { ...this.io.settings() };
+
+        if (s.whet === NONE || s.talk === NONE) {
+            return;
+        }
+
+        const have = await this._stock("whet", s);
+
+        if (!have || have.lo !== have.hi) {
+            this.io.log("숫돌 개수를 못 읽어 이번 구매를 건너뛰어요");
+            return;
+        }
+
+        const need = Math.min(Math.max(damage, 1), WHET_MAX) - have.lo;
+        this.io.log(`숫돌 · 손상도 ${damage} · 가진 것 ${have.lo}개 · ${need > 0 ? `${need}개 구매` : "구매 안 함"}`);
+
+        if (need > 0) {
+            const result = await this.io.shop.buy("row_whet", need);
+            if (result.result !== "OK") this.io.log("숫돌 구매를 확인하지 못했어요");
+        }
+    }
+
     async run(): Promise<void> {
+        await this._ware();
         await this._silver();
         this.skipped.clear();
         if (this.first) {
             const s = { ...this.io.settings() };
             for (const action of ORDER) {
-                if (s[action] === NONE || (action === "tele" && s.tele_magic)
+                if (s[action] === NONE || (action === "red" && !stock_enabled(s, action))
+                    || (action === "tele" && s.tele_magic)
                     || (action === "scroll" && s.route === "PC")) continue;
                 const check = await this._inspect(action, s);
                 if (check && !check.result.id && check.result.kind !== "EMPTY") this.skipped.add(action);
@@ -625,6 +806,7 @@ export class Supply {
             this.first = false;
         }
         for (const action of ORDER) {
+            if (action === "scroll" && this.io.settings().scroll_ware) continue;
             if (!this.skipped.has(action)) await this._buy(action);
         }
     }

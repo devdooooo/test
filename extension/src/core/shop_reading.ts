@@ -167,7 +167,8 @@ function quantity_groups(g: Gray): Segment[][] {
 export function* shop_qty(
     crop: Crop,
     point: Point,
-    templates: readonly Gray[]
+    templates: readonly Gray[],
+    minimum = 0.75
 ): Work<number | null> {
     const left = Math.round(point.x) - QTY_W / 2;
     const top = Math.round(point.y) - QTY_H / 2;
@@ -227,7 +228,7 @@ export function* shop_qty(
         }
 
         // 실제 PC 화면으로 확인 필요
-        if (digit < 0 || best < 0.75) {
+        if (digit < 0 || best < minimum) {
             return null;
         }
 

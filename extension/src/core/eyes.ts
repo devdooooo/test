@@ -22,6 +22,15 @@ export interface ExpView {
     pct: number;
 }
 
+// 인벤토리 첫 칸 설명. label이 없으면 손상이 없다.
+export interface DamageView {
+    label: boolean;
+    value: number | null;
+}
+
+export const DEBUFF_IDS = ["silence", "curse", "decay"] as const;
+export type DebuffId = typeof DEBUFF_IDS[number];
+
 export type PotionState = "ON" | "OFF" | "UNKNOWN";
 
 export const USER_TEMPLATE_NAMES = [
@@ -122,6 +131,10 @@ export const IMAGE_NAMES = [
     "sell_ok",
     "pc_only",
     "ime_ko",
+    "inv_close", "dmg_lbl", "row_red", "row_whet", "party_earth", "party_elf",
+    "party_end", "party_join", "party_left", "talk_giran", "talk_kent", "wh_brave",
+    "wh_cancel", "wh_clan", "wh_devil", "wh_find", "wh_green", "wh_green2",
+    "wh_mine", "wh_ok", "wh_speed", "wh_strong", "wh_title", "wh_wafer",
     "portal"
 ] as const;
 
@@ -130,6 +143,7 @@ export type ImageName = typeof IMAGE_NAMES[number];
 // 그림 왼쪽 위에서 누르는 자리까지의 거리다.
 export const TAP_OFFSETS: Partial<Record<ImageName, Point>> = {
     talk_inn: { x: 27, y: 66 },
+    talk_giran: { x: 60, y: 35 },
     filt_bless: { x: 97, y: 16 },
     yes_no: { x: 36, y: 12 },
     shop_row: { x: 67, y: 28 },
@@ -166,6 +180,10 @@ export interface MenuLine {
 
 export interface Eyes {
     pickup?(fresh: boolean): Promise<import("./pickup.ts").Picked>;
+    /** 걸려 있는 디버프 이름. 못 봤으면 빈 목록. only를 주면 그것만 본다 */
+    debuffs?(only?: DebuffId, timeout?: number): Promise<DebuffId[]>;
+    /** 가방 속 무기 설명의 손상도 */
+    damage?(timeout?: number): Promise<DamageView>;
     meat?(timeout?: number): Promise<import("./meat_reading.ts").MeatView>;
     entry_scan?(enabled: boolean): Promise<void>;
     bookmark_top?(timeout?: number): Promise<Point | null>;

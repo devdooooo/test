@@ -8,6 +8,7 @@ import { TOWNS } from "./place.ts";
 import type { Eyes, Hit, ImageName, Look, MenuLine } from "./eyes.ts";
 import { InputBlocked } from "./guard.ts";
 import { DangerTele, HuntGuard } from "./danger.ts";
+import type { Urgent } from "./danger.ts";
 import { DeathWatch, death_window } from "./death.ts";
 import {
     NormalStay, StrayNormal, TownFight, TeleGate, town_fight
@@ -26,8 +27,15 @@ import { MEDI_MP, MpReserve, can_medi, mp_count } from "./mp_reserve.ts";
 import { InnRoute, RentBlocked } from "./inn_route.ts";
 import { Meat, MeatFailure } from "./meat.ts";
 import { Shop } from "./shop.ts";
+import type { ShopIo } from "./shop.ts";
 import { Supply, stock_enabled } from "./supply.ts";
 import { UndeadHunt } from "./undead_hunt.ts";
+import type { AttackEvent } from "./attack_report.ts";
+import { DebuffTrack, DebuffWatch, SoulCheck, debuff_names } from "./debuff.ts";
+import { earth_party, new_year } from "./town_trip.ts";
+import type { TripIo } from "./town_trip.ts";
+import { Warehouse } from "./warehouse.ts";
+import { Weapon } from "./weapon.ts";
 import {
     ResumeLimit, hunt_loop_due, place_blocked,
     refill_enough, resume_hp_goal, PORTAL_PLACES,
@@ -41,6 +49,7 @@ const BIUS_POINT: Point = { x: 1303, y: 468 };
 
 export interface HuntEvents {
     pickup_done?(row: Turn): void;
+    attack?(event: AttackEvent): void;
     undead_done?(total: UndeadTotal): void;
     rest_done?(info: { turn: number; report: Turn | null; restMs: number; turnMs: number }): void;
     turn_done(info: { turn: number; report: Turn | null }): void;
@@ -191,6 +200,20 @@ export class TurnCycle {
     private readonly supply: Supply;
     private readonly undead: UndeadHunt;
     private readonly resume_limit = new ResumeLimit();
+    private readonly weapon: Weapon;
+    private readonly debuffs = new DebuffTrack(
+        () => Date.now(), (row) => this.events?.attack?.({ kind: "debuff", row })
+    );
+    /** 디버프 때문에 돌아왔으니 풀릴 때까지 출발하지 않는다 */
+    private debuff_back = false;
+    /** 수리해야 할 무기 손상도 */
+    private damage = 0;
+    /** 시간이 되어 돌아온 사냥까지 더한 사냥 시간 */
+    private hunt_ms = 0;
+    private noted_at = 0;
+    private hp_log: { at: number; hp: number }[] = [];
+    private soul_at = -Infinity;
+    private soul_checks: { check: SoulCheck; done(soul: boolean): void }[] = [];
 
     private pending_settings: TurnSettings | null = null;
     private scheduled = false;
@@ -299,7 +322,7 @@ export class TurnCycle {
             clear: () => this._click(CHAT_POINT)
         });
 
-        this.shop = new Shop({
+        const shop_io: ShopIo = {
             eyes: this.eyes,
             now: () => this._now(),
             read: () => this._read(),
@@ -311,7 +334,9 @@ export class TurnCycle {
             log: (message) => this.report(message, "log"),
             talk_wait: () => this.settings.talk_wait_ms,
             bius_point: () => options.bius_point ?? BIUS_POINT
-        });
+        };
+
+        this.shop = new Shop(shop_io);
 
         this.supply = new Supply({
             settings: () => this.settings,
@@ -323,7 +348,18 @@ export class TurnCycle {
             status: (message) => this._status(message),
             log: (message) => this.report(message, "log"),
             clear: () => this._click(CHAT_POINT),
-            shop: this.shop
+            shop: this.shop,
+            ware: new Warehouse(shop_io, this.shop)
+        });
+
+        this.weapon = new Weapon({
+            eyes: this.eyes,
+            now: () => this._now(),
+            pause: (ms) => this._pause(ms),
+            key: (key) => this._key(key),
+            click: (point) => this._click(point),
+            status: (message) => this._status(message),
+            log: (message) => this.report(message, "log")
         });
 
         this.undead = new UndeadHunt({
@@ -570,6 +606,44 @@ export class TurnCycle {
         return this.settings.tele !== NONE && r.ats && r.zone !== "NORMAL" && on_field(r)
             && r.hp !== null && r.hp > Math.max(3, this.settings.hp_return)
             && this.gate.allow(r, this._now());
+    }
+
+    private _note_hp(r: Look): void {
+        const t = this._now();
+
+        if (r.hp !== null && r.hp > 0) {
+            this.hp_log = this.hp_log.filter((item) => t - item.at <= 1000);
+            this.hp_log.push({ at: t, hp: r.hp });
+        }
+
+        this.soul_checks = this.soul_checks.filter((item) => {
+            const soul = item.check.sample(t, r.hp);
+            if (soul !== null) item.done(soul);
+            return soul === null;
+        });
+    }
+
+    // 공격 리포트용 기록이다. 사냥 판단에는 쓰지 않는다.
+    private _note_attack(urgent: Urgent, r: Look): void {
+        if (this.settings.product !== "ats" || !this.events?.attack || r.hp === null) {
+            return;
+        }
+
+        const before = Math.max(r.hp, ...this.hp_log.map((item) => item.hp));
+        const row = {
+            at: Date.now(),
+            why: urgent.home ? "위험 귀환" : urgent.why.startsWith("1초") ? "HP 급감" : "HP 기준",
+            before, hp: r.hp, home: urgent.home,
+            place: this.hunt_place || "이동 중", pc: this.settings.route === "PC", soul: false
+        };
+        const done = (soul: boolean) => this.events?.attack?.({ kind: "attack", row: { ...row, soul } });
+
+        // 소울 직후 조금 깎인 것은 3초 더 보고 공격인지 정한다.
+        if (!urgent.home && this._now() - this.soul_at <= 4000 && before > r.hp && before - r.hp < 20) {
+            this.soul_checks.push({ check: new SoulCheck(r.hp, this._now()), done });
+        } else {
+            done(false);
+        }
     }
 
     private _start_guard(): void {
@@ -822,6 +896,7 @@ export class TurnCycle {
 
             if (r.sequence !== this.last_sequence) {
                 this.last_sequence = r.sequence;
+                if (this.settings.product === "ats") this._note_hp(r);
 
                 if (!this.homing && this.guard !== null) {
                     const urgent = this.guard.check(
@@ -831,6 +906,8 @@ export class TurnCycle {
                             && !this.teleporting && this._can_tele(r)
                             && this._now() - this.last_tele >= 1500
                     );
+
+                    if (urgent !== null) this._note_attack(urgent, r);
 
                     if (urgent?.home) {
                         throw new ReturnRequest("urgent", urgent.why);
@@ -1100,6 +1177,11 @@ export class TurnCycle {
             // 탭을 준비하는 동안 위험해졌거나 사냥 시간이 끝났으면 마법을 쓰지 않는다.
             const skill = action === "soul" || action === "heal" || action === "gheal";
 
+            if (action === "remove" && (r.hp === null || r.hp <= this.settings.hp_return
+                || r.town_combat || r.zone === "SAFE")) {
+                return false;
+            }
+
             if (skill && (r.hp === null || r.mp === null || r.hp <= 3 || r.town_combat
                 || (this.refilling ? r.zone !== "SAFE"
                     : r.zone !== "COMBAT" || !r.ats || this._loop_due()
@@ -1121,9 +1203,10 @@ export class TurnCycle {
             }
 
             await this.hands.press(key);
+            if (action === "soul") this.soul_at = this._now();
 
             // 힐은 한 번만 누르면 대상을 고르는 상태가 된다. 바로 두 번 눌러 나에게 쓴다.
-            if (action === "heal" || action === "gheal") {
+            if (action === "heal" || action === "gheal" || action === "remove") {
                 await this.clock.wait(50);
                 await this.clock.wait(40);
                 await this.hands.press(key);
@@ -3183,6 +3266,10 @@ export class TurnCycle {
         let arrow_at = -Infinity;
         let arrow_left: number | null = null;
         let arrow_idle_at = this._now();
+        const started = this._now();
+        const debuff = new DebuffWatch((only) => this.eyes.debuffs?.(only) ?? Promise.resolve([]));
+        let damage_at = this._now();
+        this.noted_at = this._now();
 
         while (true) {
             try {
@@ -3208,6 +3295,22 @@ export class TurnCycle {
                 const t = this._now();
 
                 this._status(`사냥 · MP ${r.mp ?? "?"}% HP ${r.hp ?? "?"}%`);
+
+                if (ats && t - this.noted_at >= 60_000) this._note_time();
+
+                if (ats && this.settings.debuff_on && on_field(r)) {
+                    const maybe = debuff.poll(t);
+
+                    if (maybe.length && await this._debuff()) {
+                        return;
+                    }
+                }
+
+                const limit = this.settings.hunt_max_min * 60_000;
+
+                if (ats && limit > 0 && this.hunt_ms + t - started >= limit) {
+                    throw new ReturnRequest("fatal", `사냥 ${this.settings.hunt_max_min}분이 지났어요`);
+                }
 
                 if (!ats) {
                     await this.undead.observe(r);
@@ -3323,6 +3426,25 @@ export class TurnCycle {
                     }
                 }
 
+                if (ats && this.settings.dmg_on && this.eyes.damage && low_mp === 0
+                    && !elf.waiting && r.ats && r.zone === "COMBAT" && !r.town_combat
+                    && !this.guard?.tele_pending
+                    && t - damage_at >= this.settings.dmg_sec * 1000) {
+                    damage_at = t;
+                    const value = await this.weapon.check();
+                    damage_at = this._now();
+                    arrow_idle_at = damage_at;
+
+                    if (value !== null && value >= this.settings.dmg_min) {
+                        this.damage = value;
+                        this.report(`무기 손상도 ${value} → 귀환해서 수리`, "log");
+                        this._status(`무기 손상도 ${value} → 귀환`);
+                        return;
+                    }
+
+                    continue;
+                }
+
                 spinning = low_mp === 0 && r.mp !== null
                     && r.ats && on_field(r)
                     && this.settings.undead_on && this.settings.undead !== NONE;
@@ -3383,8 +3505,175 @@ export class TurnCycle {
 
                 this.report(error.message, "log");
                 await this._danger_tele();
+                // 무기를 보다가 피했으면 인벤토리가 열려 있다.
+                if (this.weapon.opened) await this.weapon.close();
             }
         }
+    }
+
+    private _note_time(): void {
+        const ms = Math.round(this._now() - this.noted_at);
+        const now = Date.now();
+        this.noted_at = this._now();
+        if (ms > 0) this.events?.attack?.({ kind: "time", from: now - ms, to: now });
+    }
+
+    /** 걸린 디버프를 새 화면에서 다시 확인하고 처리한다. 마을로 돌아가야 하면 true */
+    private async _debuff(): Promise<boolean> {
+        const look = async () => {
+            this._check_recovery(await this._read());
+            return debuff_names(await this.eyes.debuffs!());
+        };
+        let found = await look();
+
+        if (!found.length) {
+            return false;
+        }
+
+        const s = this.settings;
+        const names = () => found.join(" · ");
+        this.debuffs.seen(found, this.hunt_place || "사냥터", s.route === "PC");
+
+        if (s.debuff_mode === 1 && s.remove !== NONE) {
+            this.report(`${names()} 걸림 → 텔레포트 → 리무브`, "log");
+            const before = this.last_tele;
+            await this._tele(300);
+            if (this.last_tele !== before) this.debuffs.mark("tele");
+
+            for (let n = 0; n < 3; n++) {
+                if (await this._slot("remove", 350)) this.debuffs.mark("remove");
+
+                // 텔레포트 직후 어두운 화면을 풀린 것으로 보지 않게 두 번 이어서 본다.
+                found = await look();
+
+                if (!found.length) {
+                    await this._pause(150);
+                    found = await look();
+                }
+
+                if (!found.length) {
+                    this.debuffs.mark("gone");
+                    this.report("디버프 풀림 → 사냥 계속", "log");
+                    return false;
+                }
+
+                this.debuffs.still(found);
+            }
+
+            this.debuffs.mark("stuck");
+            this.report(`${names()} 안 풀림 → 귀환`, "log");
+        } else {
+            this.report(`${names()} 걸림 → 바로 귀환`
+                + (s.debuff_mode === 1 ? " (리무브 키가 없음)" : ""), "log");
+        }
+
+        this._status(`${names()} → 귀환`);
+        this.debuff_back = true;
+        return true;
+    }
+
+    /** 마을에서 디버프가 풀릴 때까지 기다린다 */
+    private async _wait_debuff(): Promise<void> {
+        if (!this.debuff_back) {
+            return;
+        }
+
+        this.debuffs.mark("home");
+        const minutes = this.settings.debuff_wait_min;
+        const end = this._now() + minutes * 60_000;
+        let clear = 0;
+
+        while (this.settings.debuff_on) {
+            await this._read();
+            const found = debuff_names(await this.eyes.debuffs!());
+
+            if (found.length) {
+                clear = 0;
+                this.debuffs.still(found);
+
+                if (this._now() >= end) {
+                    this.debuffs.mark("stuck");
+                    throw new Finish(`귀환 후 ${minutes}분이 지나도 디버프(${found.join(" · ")})가 안 풀려요`);
+                }
+            } else if (++clear >= 3) {
+                this.debuffs.mark("gone");
+                this.report("디버프 풀림 → 마을 준비부터 다시", "log");
+                break;
+            }
+
+            this._status(found.length ? `${found.join(" · ")} 풀리기를 기다려요` : "디버프 확인");
+            await this._pause(1000);
+        }
+
+        this.debuffs.end();
+        this.debuff_back = false;
+    }
+
+    /** 손상된 무기를 숫돌로 고친다. 3번 해도 남으면 출발하지 않는다 */
+    private async _repair(): Promise<void> {
+        const s = this.settings;
+
+        if (this.weapon.opened) await this.weapon.close();
+
+        if (s.product !== "ats" || !s.dmg_on) {
+            this.damage = 0;
+            return;
+        }
+
+        // 문제로 돌아왔으면 사냥 중에 확인하지 못했을 수 있다.
+        if (this.damage === 0 && this.resume_reason && this.eyes.damage && s.whet !== NONE) {
+            this._status("재개 전 무기 확인");
+            const value = await this.weapon.check();
+            if (value !== null && value >= s.dmg_min) this.damage = value;
+        }
+
+        if (this.damage === 0) {
+            return;
+        }
+
+        if (s.whet === NONE) {
+            throw new Finish("무기가 손상됐는데 숫돌 키가 '안 씀'이라 수리하지 못하고 마을에서 멈췄어요. 숫돌 칸을 정하거나 무기 손상 확인을 꺼 주세요");
+        }
+
+        for (let n = 1; n <= 3; n++) {
+            await this._shopping(() => this.supply.whet(this.damage));
+            const left = await this.weapon.repair(this.damage, async () => {
+                await this._slot("whet");
+            });
+
+            if (left !== null && left < s.dmg_min) {
+                this.damage = 0;
+                return;
+            }
+
+            if (left !== null) this.damage = left;
+            this.report(`무기 수리 확인 실패 (${n}/3) · 손상도 ${left ?? "못 읽음"}`, "log");
+        }
+
+        throw new Finish(`무기를 3번 수리해도 손상이 남아 마을에서 멈췄어요 (손상도 ${this.damage}). 숫돌과 인벤토리를 확인해 주세요`);
+    }
+
+    /** 출발 전에 켄트에서 어스를, 기란에서 새해 버프를 받는다 */
+    private async _town_trips(): Promise<void> {
+        const s = this.settings;
+
+        if (s.product !== "ats" || s.talk === NONE) {
+            return;
+        }
+
+        const io: TripIo = {
+            eyes: this.eyes,
+            shop: this.shop,
+            now: () => this._now(),
+            pause: (ms) => this._pause(ms),
+            click: (point) => this._click(point),
+            invite: async () => { await this._slot("party"); },
+            status: (message) => this._status(message),
+            log: (message) => this.report(message, "log")
+        };
+
+        if (s.party_on && s.party !== NONE) await earth_party(io, s.party_wait_sec);
+        if (s.new_year_on) await new_year(io);
     }
 
     private _end_guard(): void {
@@ -4156,6 +4445,8 @@ export class TurnCycle {
 
                                 this._allow_turn();
                                 await this._resume_start();
+                                await this._wait_debuff();
+                                await this._repair();
                                 await this._recover();
 
                                 if (this.resume_reason) {
@@ -4174,6 +4465,7 @@ export class TurnCycle {
                                         await this.supply.check_resume();
                                     }
                                     await this._eat_meat();
+                                    await this._town_trips();
                                 });
 
                                 await this._buffs();
@@ -4208,6 +4500,10 @@ export class TurnCycle {
                                     await this._hunt();
                                 } finally {
                                     this.hunt_ended = this._now();
+                                    if (this.elf) this._note_time();
+                                    // 시간이 되어 돌아온 사냥은 이어서 센다.
+                                    this.hunt_ms = this._loop_due()
+                                        ? this.hunt_ms + this.hunt_ended - this.hunt_started : 0;
                                     this.elf?.finish(this.hunt_ended);
                                     this.elf = null;
                                     this.live_rate = this.undead.live();

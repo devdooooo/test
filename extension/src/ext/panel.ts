@@ -120,7 +120,9 @@ function show_screens(state: PanelState): void {
     }
 }
 
-text("version", `v${chrome.runtime.getManifest().version}`);
+// 시험판은 몇 번째 시험인지까지 보여 준다.
+const shown_version = chrome.runtime.getManifest().version_name ?? chrome.runtime.getManifest().version;
+text("version", `v${shown_version}`);
 
 let shortcut_request = 0;
 
@@ -504,7 +506,7 @@ function install_pages(): void {
 
     install_images(IMAGE_ENTRIES);
 
-    text("current-version", `현재 버전 v${chrome.runtime.getManifest().version}`);
+    text("current-version", `현재 버전 v${shown_version}`);
 
 
 }
@@ -1015,7 +1017,7 @@ copy_button.addEventListener("click", async () => {
     }
 
     const report = {
-        version: chrome.runtime.getManifest().version,
+        version: shown_version,
         copied_at: new Date().toISOString(),
         state: current.state,
         halt: current.halt,

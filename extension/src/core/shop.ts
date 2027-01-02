@@ -5,7 +5,7 @@ import { list_moved } from "./shop_reading.ts";
 
 export class ShopCloseError extends Error {}
 
-export type Goods = "meat" | "row_silver" | "row_tp" | "row_ret" | "row_cret" | "shop_row";
+export type Goods = "meat" | "row_red" | "row_whet" | "row_silver" | "row_tp" | "row_ret" | "row_cret" | "shop_row";
 export type Bought = "OK" | "RETRY" | "UNSURE";
 
 export interface ShopIo {
@@ -36,6 +36,8 @@ const ROWS: Record<Goods, {
     label: string;
 }> = {
     meat: { dx: 253, dy: 49, label: "고기" },
+    row_red: { dx: 334, dy: 52, label: "체력 회복제" },
+    row_whet: { dx: 278, dy: 51, label: "숫돌" },
     row_silver: { dx: 262, dy: 49, label: "은 화살 (5발)" },
     row_tp: { dx: 263, dy: 50, label: "순간이동 주문서" },
     row_ret: { dx: 278, dy: 51, label: "귀환 주문서" },
@@ -122,24 +124,22 @@ interface SellRow {
     hit: Hit;
 }
 
-export class Shop {
-    private readonly io: ShopIo;
-    private saved_mode = 0;
-    private near_bius = false;
-    private readonly uncertain = new Set<Goods>();
+// 창을 찾고 누르는 공통 동작. 상점과 창고가 함께 쓴다.
+export class ShopTools {
+    protected readonly io: ShopIo;
 
     constructor(io: ShopIo) {
         this.io = io;
     }
 
-    private async _find(name: ImageName): Promise<Hit[]> {
+    protected async _find(name: ImageName): Promise<Hit[]> {
         await this.io.read();
         const hits = await this.io.eyes.find(name);
         await this.io.read();
         return hits;
     }
 
-    private async _hit(name: ImageName, ms = 0): Promise<Hit | null> {
+    protected async _hit(name: ImageName, ms = 0): Promise<Hit | null> {
         const end = this.io.now() + ms;
 
         for (;;) {
@@ -159,7 +159,7 @@ export class Shop {
         }
     }
 
-    private async _gone(name: ImageName, ms: number): Promise<boolean> {
+    protected async _gone(name: ImageName, ms: number): Promise<boolean> {
         const end = this.io.now() + ms;
 
         do {
@@ -173,7 +173,7 @@ export class Shop {
         return false;
     }
 
-    private async _tap(
+    protected async _tap(
         name: ImageName,
         ms = 3000,
         times: 1 | 2 = 1
@@ -188,6 +188,44 @@ export class Shop {
         return true;
     }
 
+    protected async _twice(
+        read: () => Promise<number | null>,
+        attempts: number,
+        gap: number
+    ): Promise<number | null> {
+        let previous: number | null = null;
+        let sequence = -1;
+
+        for (let n = 0; n < attempts; n++) {
+            const r = n === 0
+                ? await this.io.read()
+                : await this.io.pause(gap);
+
+            if (sequence === r.sequence) {
+                continue;
+            }
+
+            sequence = r.sequence;
+            const value = await read();
+            await this.io.read();
+
+            if (value !== null && Number.isSafeInteger(value)
+                && value >= 0 && value === previous) {
+                return value;
+            }
+
+            previous = value;
+        }
+
+        return null;
+    }
+}
+
+export class Shop extends ShopTools {
+    private saved_mode = 0;
+    private near_bius = false;
+    private readonly uncertain = new Set<Goods>();
+
     async close(): Promise<void> {
         for (let n = 0; n < 3; n++) {
             await this.io.key("Escape");
@@ -201,7 +239,9 @@ export class Shop {
                 && !await this._hit("arrow_title")
                 && !await this._hit("filt_opt")
                 && !await this._hit("res_row")
-                && !await this._hit("yes_no")) {
+                && !await this._hit("yes_no")
+                && !await this._hit("wh_ok")
+                && !await this._hit("wh_title")) {
                 return;
             }
         }
@@ -210,12 +250,13 @@ export class Shop {
     }
 
     private async _travel(
-        name: "talk_town" | "talk_tria" | "talk_inn",
-        place: "OREN" | "TRIA" | "TALK"
+        name: "talk_town" | "talk_tria" | "talk_inn" | "talk_kent" | "talk_giran",
+        place: "OREN" | "TRIA" | "TALK" | "KENT" | "GIRAN",
+        tries = 3
     ): Promise<boolean> {
         const from = (await this.io.read()).place;
 
-        for (let attempt = 0; attempt < 3; attempt++) {
+        for (let attempt = 0; attempt < tries; attempt++) {
             if (!await this.io.talk()) {
                 return false;
             }
@@ -292,6 +333,12 @@ export class Shop {
         this.io.status("말하는 두루마리 → 오렌 텔레포터");
         this.near_bius = await this._travel("talk_town", "OREN");
         return this.near_bius;
+    }
+
+    /** 어스 요정이 있는 켄트나 새해 깃발이 있는 기란으로 간다 */
+    async to_event(place: "KENT" | "GIRAN"): Promise<boolean> {
+        this.near_bius = false;
+        return this._travel(place === "KENT" ? "talk_kent" : "talk_giran", place, 2);
     }
 
     private async _open_bius(): Promise<boolean> {
@@ -460,7 +507,9 @@ export class Shop {
         }
 
         if (goods === "meat") return null;
-        await this.io.click({ x: 425, y: 554 });
+        // 물약과 숫돌은 목록 가운데에 있다.
+        const y = goods === "row_red" || goods === "row_whet" ? 262 : 554;
+        await this.io.click({ x: 425, y });
         return this._stable_row(goods, 2500);
     }
 
@@ -639,38 +688,6 @@ export class Shop {
 
         await this._hit("shop_row", 3000);
         return this._market_row();
-    }
-
-    private async _twice(
-        read: () => Promise<number | null>,
-        attempts: number,
-        gap: number
-    ): Promise<number | null> {
-        let previous: number | null = null;
-        let sequence = -1;
-
-        for (let n = 0; n < attempts; n++) {
-            const r = n === 0
-                ? await this.io.read()
-                : await this.io.pause(gap);
-
-            if (sequence === r.sequence) {
-                continue;
-            }
-
-            sequence = r.sequence;
-            const value = await read();
-            await this.io.read();
-
-            if (value !== null && Number.isSafeInteger(value)
-                && value >= 0 && value === previous) {
-                return value;
-            }
-
-            previous = value;
-        }
-
-        return null;
     }
 
     private async _price(box: Point): Promise<number | null> {

@@ -5,7 +5,10 @@ import {
     NONE,
     TURN_TABS,
     set_turn_route,
-    set_route_place
+    set_route_place,
+    WARE_ACTIONS,
+    WARE_ITEMS,
+    LABELS
 } from "../core/turn_settings.ts";
 import {
     COMBO_GOALS, COMBO_KINDS, COMBO_POLYS,
@@ -766,7 +769,10 @@ export function install_settings_view(
             `MP ${s.mp_full}% 출발`,
             (s.eat_meat || (s.buy_scroll && s.scroll_min > 0)
                 || (s.buy_tele && !s.tele_magic && s.tele_min > 0)
+                || (s.buy_red && s.red_min > 0)
                 || (s.buy_home && s.home_min > 0)) && "구매",
+            (s.ware1_on || s.ware2_on || s.scroll_ware) && "창고",
+            s.party_on && "어스",
             s.sell_nalppa && "판매"
         ));
 
@@ -793,10 +799,10 @@ export function install_settings_view(
 
     function stock_item(
         title: string,
-        on: "buy_scroll" | "buy_tele" | "buy_home",
-        less: "scroll_min" | "tele_min" | "home_min",
-        keep: "scroll_keep" | "tele_keep" | "home_keep"
-    ): void {
+        on: "buy_scroll" | "buy_tele" | "buy_home" | "buy_red",
+        less: "scroll_min" | "tele_min" | "home_min" | "red_min",
+        keep: "scroll_keep" | "tele_keep" | "home_keep" | "red_keep"
+    ): HTMLElement {
         const body = fold(prepare, on, title, (s) => {
             if (on === "buy_tele" && s.tele_magic) {
                 return "순간이동 마법";
@@ -812,6 +818,14 @@ export function install_settings_view(
             binary_choice(body, "tele_magic", ["주문서", "마법"]);
         }
 
+        if (on === "buy_scroll") {
+            const from = el("div");
+            from.dataset.only = "ats";
+            from.append(el("p", "small-title", "사는 곳"));
+            body.append(from);
+            binary_choice(from, "scroll_ware", ["경매장", "창고"]);
+        }
+
         if (on === "buy_home") {
             binary_choice(body, "home_clan", ["귀환", "혈맹 귀환"]);
         }
@@ -825,7 +839,13 @@ export function install_settings_view(
         values.append(example);
 
         if (on === "buy_scroll") {
-            values.append(hint("트리아 시장 최저가로 구매해요."));
+            const place = hint("");
+            values.append(place);
+            draws.push((s) => {
+                place.textContent = s.scroll_ware
+                    ? "오렌 창고에서 꺼내요. 0개인데 못 꺼내면 마을에서 멈춰요."
+                    : "트리아 시장 최저가로 구매해요.";
+            });
         }
 
         const magic_guide = hint("마법을 쓰면 순간이동 주문서를 구매하지 않아요.");
@@ -844,13 +864,19 @@ export function install_settings_view(
             values.hidden = magic && !values.querySelector('[aria-invalid="true"]');
             example.classList.toggle("bad", Boolean(warning) && s[on]);
             example.textContent = !s[on] ? "자동 구매가 꺼져 있어요."
-                : warning ?? `${a - 1}개 남으면 ${b - a + 1}개 구매해요.`;
+                : warning ?? `${a - 1}개 남으면 ${b - a + 1}개 ${on === "buy_scroll" && s.scroll_ware ? "꺼내요" : "구매해요"}.`;
         });
+
+        return body;
     }
 
     stock_item("축순 주문서 구매", "buy_scroll", "scroll_min", "scroll_keep");
     stock_item("순간이동 주문서 구매", "buy_tele", "tele_min", "tele_keep");
     stock_item("귀환 주문서 구매", "buy_home", "home_min", "home_keep");
+
+    const red = stock_item("체력 회복제 구매", "buy_red", "red_min", "red_keep");
+    only(red, "ats");
+    key_warning(red, (s) => s.buy_red && s.red === NONE ? "체력 회복제" : "");
 
     const arrow_buy = fold(prepare, "buy_arrow", "은 화살 구매",
         (s) => {
@@ -862,6 +888,66 @@ export function install_settings_view(
     num(arrow_buy, "arrow_less", "", "발보다 적으면", "발");
     num(arrow_buy, "arrow_keep", "", "발까지 채우기 (5발 단위)", "발");
     arrow_buy.append(hint("말하는 두루마리 즐겨찾기에 '[하이네] 무기 방어구 상인'이 필요해요."));
+
+    const ware = fold(prepare, "ware", "창고에서 꺼내기", (s) => join_summary(
+        s.ware1_on && WARE_ITEMS.ware1[s.ware1_item]!,
+        s.ware2_on && WARE_ITEMS.ware2[s.ware2_item]!
+    ) || "꺼짐");
+
+    only(ware, "ats");
+    ware.append(hint("마을에서 개수를 보고 모자라면 오렌 창고에서 꺼내요. 물약은 마시지 않아요."));
+
+    for (const action of WARE_ACTIONS) {
+        const more = el("div");
+        toggle(ware, `${action}_on`, LABELS[action]);
+        ware.append(more);
+        more.append(el("p", "small-title", "꺼낼 물건"));
+        pick(more, `${action}_item`, WARE_ITEMS[action]);
+        more.append(el("p", "small-title", "퀵슬롯 탭과 칸"), el("span", "timing-badge", "다음 사냥 시작부터"));
+
+        const draw_tab = choice(more, TURN_TABS, (index) => {
+            const tab = TURN_TABS[index];
+            if (tab) edit(`${action}_tab`, (s) => { s[`${action}_tab`] = tab; });
+        });
+        message_line(more, `${action}_tab`);
+
+        const key = el("select");
+        const line = el("label", "setting-line");
+        const missing = hint(`${LABELS[action]} 물약이 있는 칸을 선택해 주세요.`);
+        key.id = `setting-${action}-key`;
+        key.add(new Option("없음", NONE));
+        for (let index = 5; index <= 12; index++) key.add(new Option(`F${index}`, `F${index}`));
+        key.addEventListener("change", () => {
+            const value = key.value;
+            edit(action, (s) => { s[action] = value; });
+        });
+        missing.classList.add("bad");
+        line.append(el("span", "", `${LABELS[action]} 칸`), key);
+        more.append(line);
+        message_line(more, action);
+        more.append(missing);
+        num(more, `${action}_less`, "", "개보다 적으면", "개");
+        num(more, `${action}_keep`, "", "개까지 채우기", "개");
+
+        draws.push((s) => {
+            more.hidden = !s[`${action}_on`];
+            draw_tab(TURN_TABS.indexOf(s[`${action}_tab`]));
+            key.value = s[action];
+            missing.hidden = s[action] !== NONE;
+        });
+    }
+
+    const party = fold(prepare, "party", "어스 받기",
+        (s) => `최대 ${s.party_wait_sec}초 대기`, "party_on");
+
+    only(party, "ats");
+    key_warning(party, (s) => s.party_on && s.party === NONE ? "파티 초대" : "");
+    party.append(hint("출발 전 켄트에서 파티를 맺고 어스를 받아요. 초대가 3번 안 되면 건너뛰어요."));
+    num(party, "party_wait_sec", "최대", "초 대기", "초");
+
+    const event = fold(prepare, "new_year", "새해 버프 (이벤트)", () => "켜짐", "new_year_on");
+    only(event, "ats");
+    event.append(hint("마을 준비 때 어스 다음에 기란 마을로 가서 새해 깃발을 눌러 버프를 받아요. 말하는 두루마리를 한 장 더 써요. 버프를 못 받아도 사냥은 계속해요."));
 
     const meat = fold(prepare, "eat_meat", "배고프면 고기 먹기",
         s => s.eat_meat ? "19개" : "꺼짐", "eat_meat");
@@ -1074,6 +1160,19 @@ export function install_settings_view(
     num(heal, "heal_hp", "HP", "% 미만일 때 힐", "%");
     num(heal, "heal_sec", "", "초 간격", "초");
 
+    const debuff = fold(hunt, "debuff", "디버프",
+        (s) => s.debuff_mode === 1 && s.remove !== NONE ? "텔레포트 후 리무브" : "귀환", "debuff_on");
+
+    only(debuff, "ats");
+    debuff.append(hint("사일런스 · 커스 패럴라이즈 · 디케이 포션\n리무브로 풀리지 않으면 귀환해요."));
+    pick(debuff, "debuff_mode", ["귀환", "텔레포트 후 리무브"]);
+
+    const no_remove = hint("리무브 키가 없어서 지금은 귀환해요.");
+    no_remove.classList.add("bad");
+    debuff.append(no_remove);
+    draws.push((s) => { no_remove.hidden = s.debuff_mode !== 1 || s.remove !== NONE; });
+    num(debuff, "debuff_wait_min", "마을에서 최대", "분 기다리기", "분");
+
     const danger = fold(hunt, "danger", "위험할 때 텔레포트",
         (s) => join_summary(
             s.hp_tele_on && `HP ${s.tele_hp}% 이하`,
@@ -1182,6 +1281,15 @@ export function install_settings_view(
     num(arrow, "arrow_min", "화살이", "발 이하면 귀환", "발");
     arrow.append(hint("은 화살 구매가 꺼져 있으면 귀환하고 멈춰요."));
 
+    const weapon = fold(back, "weapon", "무기 수리",
+        (s) => `손상도 ${s.dmg_min} 이상 · ${s.dmg_sec}초마다`, "dmg_on");
+
+    only(weapon, "ats");
+    key_warning(weapon, (s) => s.dmg_on && s.whet === NONE ? "숫돌" : "");
+    weapon.append(hint("사냥 중 Tab으로 인벤토리를 열어 첫 칸의 무기를 확인하고 숫돌로 수리해요. 무기는 맨 첫 칸에 두세요."));
+    num(weapon, "dmg_sec", "", "초마다 확인 (최소 30)", "초");
+    num(weapon, "dmg_min", "손상도", "이상이면 수리", "");
+
     const trouble = group("trouble", "5", "문제 생겼을 때", "바꾸면 바로 적용",
         (s) => {
             const names = join_summary(
@@ -1219,6 +1327,13 @@ export function install_settings_view(
         (s) => s.turns === 0 ? "무제한" : `${s.turns}바퀴 후 종료`);
 
     num(turns, "turns", "", "바퀴 돌고 종료 (0 = 무제한)", "바퀴");
+
+    const longest = fold(finish, "hunt_max", "사냥 최대 시간",
+        (s) => s.hunt_max_min === 0 ? "꺼짐" : `${s.hunt_max_min}분`);
+
+    only(longest, "ats");
+    num(longest, "hunt_max_min", "", "분 지나면 멈춤 (0 = 끔)", "분");
+    longest.append(hint("사냥 시간이 되어 돌아온 사냥은 이어서 세요. 시간이 지나면 귀환하고 멈춰요."));
 
     const reservation = fold(finish, "schedule", "예약 종료",
         (s) => `${s.stop_min}분 뒤 종료`, "stop_on");

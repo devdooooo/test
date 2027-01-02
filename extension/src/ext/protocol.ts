@@ -14,9 +14,9 @@ import type { TestResult } from "../core/tabtest.ts";
 import type { ReadingReport } from "../core/reader.ts";
 import type { LiveTurn } from "../core/report.ts";
 import type {
-    ImageName, Look, UserTemplateName, UserTemplates
+    DebuffId, ImageName, Look, UserTemplateName, UserTemplates
 } from "../core/eyes.ts";
-import { is_image_name, is_user_template_name } from "../core/eyes.ts";
+import { DEBUFF_IDS, is_image_name, is_user_template_name } from "../core/eyes.ts";
 import type { Product, TurnSettings } from "../core/turn_settings.ts";
 import type { SlotBook } from "../core/slot_scan.ts";
 import type { LicenseState } from "./license.ts";
@@ -50,7 +50,7 @@ export type SceneAsk =
     | {
         action: "ask";
         id: number;
-        kind: "pickup" | "pickup_start" | "buy_total" | "exp" | "weight" | "shop_list" | "meat" | "entry_fast" | "entry_normal"
+        kind: "damage" | "pickup" | "pickup_start" | "buy_total" | "exp" | "weight" | "shop_list" | "meat" | "entry_fast" | "entry_normal"
             | "blue_potion" | "exp_recover" | "ats_sample" | "bookmark_top" | "ats_setup";
     }
     | {
@@ -60,6 +60,7 @@ export type SceneAsk =
         name: UserTemplateName;
         point: Point;
     }
+    | { action: "ask"; id: number; kind: "debuffs"; only?: DebuffId }
     | { action: "ask"; id: number; kind: "find"; name: ImageName }
     | {
         action: "ask";
@@ -148,6 +149,12 @@ export function valid_scene_ask(value: unknown): value is SceneAsk {
                     || (typeof value[k] === "number" && Number.isInteger(value[k])
                         && value[k] >= 0 && value[k] < 24));
 
+        case "debuffs":
+            return ask_fields(value, Object.hasOwn(value, "only") ? ["only"] : [])
+                && (!Object.hasOwn(value, "only")
+                    || DEBUFF_IDS.some((id) => id === value.only));
+
+        case "damage":
         case "equip":
         case "lines":
         case "thumb":
