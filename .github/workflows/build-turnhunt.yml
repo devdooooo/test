@@ -91,6 +91,7 @@ jobs:
             version=${{ steps.ver.outputs.v }}
             versionCode=${{ github.run_number }}
             커밋 ${{ github.sha }}
+            0.120.1 · 귀환·혈맹 귀환·축순이 한 장 남아 숫자가 안 보여도 보유량을 빼고 보충 구매합니다.
           target_commitish: ${{ github.sha }}
           make_latest: false
           files: TurnHunt.apk

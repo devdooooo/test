@@ -76,7 +76,11 @@ class SlotFont(sheet: PixelFont.Gray, private val net: SlotNet? = null) {
      * [num] = 칸 숫자 자리 ([W]×[H], min(R,G,B) 밝기), [k] = F번호(5~12).
      * 기준값은 녹화 23개(폰 2340·녹화 1168)와 캡처 5장으로 정함: 숫자 0.88 이상(절반 화질로 줄여도 0.78 이상), 아이콘 무늬 0.80 이하
      */
-    fun read(num: PixelFont.Gray, k: Int): String {
+    fun read(num: PixelFont.Gray, k: Int): String = inspect(num, k).text
+
+    internal data class Digits(val text: String, val blank: Boolean = false)
+
+    internal fun inspect(num: PixelFont.Gray, k: Int): Digits {
         val cell = CharArray(DIGITS); val score = FloatArray(DIGITS)
         for (i in 0 until DIGITS) {
             val x = cellX(k, i)
@@ -97,8 +101,11 @@ class SlotFont(sheet: PixelFont.Gray, private val net: SlotNet? = null) {
             }
         }
         val plain = join(cell, score)
-        val n = net ?: return plain
-        return pick(plain, joinNet(CharArray(DIGITS) { i -> n.cell(num, cellX(k, i)) }))
+        val n = net ?: return Digits(plain)
+        val model = CharArray(DIGITS) { i -> n.cell(num, cellX(k, i)) }
+        // 합치면서 사라지는 물음표와 판독 충돌은 빈 자리로 인정하지 않는다.
+        val blank = cell.all { it == ' ' } && model.all { it == ' ' } && n.blank(num, cellX(k, 0))
+        return Digits(pick(plain, joinNet(model)), blank)
     }
 
     private fun join(cell: CharArray, score: FloatArray): String {

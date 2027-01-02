@@ -26,6 +26,22 @@ class Seen(val icon: Icon?, val scores: Map<Icon, Float>, val emptyAt: Long = 0,
     override fun toString() = if (empty) "빈칸" else top?.let { "${if (icon == null) "?" else ""}${it.key} ${"%.2f".format(it.value)}" } ?: "?"
 }
 
+/** 한 칸의 한 번의 확인에만 사용한다. 같은 화면을 다시 읽어도 한 번으로 센다. */
+internal class ScrollStock(private val expected: Icon) {
+    private var previous = 0L
+
+    fun feed(seq: Long, digits: SlotFont.Digits, seen: Seen?, empty: Boolean): SlotNum {
+        val prior = previous
+        previous = 0L
+        // 게임은 0과 1을 표시하지 않는다. 잘린 숫자도 한 장으로 세지 않는다.
+        if (digits.text.isNotEmpty()) return SlotNum(digits.text).takeIf { it.lo >= 2 } ?: SlotNum.NONE
+        if (empty && seen?.empty == true) return SlotNum.ZERO
+        if (!digits.blank || empty || seen?.icon != expected || seq <= 0) return SlotNum.NONE
+        previous = seq
+        return if (prior in 1 until seq) SlotNum("1") else SlotNum.NONE
+    }
+}
+
 internal fun teleportCount(count: SlotNum, seen: Seen): SlotNum = when {
     count.empty && seen.empty -> SlotNum.ZERO
     count == SlotNum.NONE && seen.icon == Icon.TP -> SlotNum("1")

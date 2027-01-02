@@ -30,6 +30,12 @@ class SlotNet(bin: ByteArray) {
         return when { a[b] >= SURE -> '0' + b; a[10] >= 0.5f -> ' '; a[10] <= 0.1f -> '*'; else -> '?' }
     }
 
+    internal fun blank(g: PixelFont.Gray, x: Int): Boolean {
+        val probabilities = FloatArray(11)
+        for (dx in -1..1) prob(g, x + dx, probabilities)
+        return probabilities[10] >= 0.98f
+    }
+
     companion object {
         const val SURE = 0.9f
         private const val PW = 14; private const val PH = 20; private const val NI = PW * PH; private const val NH = 40

@@ -919,6 +919,7 @@ abstract class HunterBase(protected val svc: TapService) {
     // 실시간 설정으로 HuntGuard를 다시 만들어도 소울 직후의 급감 제외 시간은 유지
     private var soulRestUntil = Long.MIN_VALUE
 
+    private var soulDrop: SoulDrop? = null
     private var soulPass: SoulPass? = null
 
     protected fun noteSoulHeal() {
@@ -927,11 +928,14 @@ abstract class HunterBase(protected val svc: TapService) {
 
     protected fun cancelSoulPass() {
         soulPass = null
-        huntGuard?.setSoulPass(null)
+        soulDrop = null
+        soulRestUntil = Long.MIN_VALUE
+        huntGuard?.cancelSoul()
     }
 
     protected fun noteSoulTap(delayMs: Long? = null) {
         val t = now()
+        soulDrop = huntGuard?.beginSoulDrop(t) { DLog.i(it) }
         soulPass = delayMs?.let { SoulPass(t, it) { msg -> DLog.i(msg) } }
         huntGuard?.setSoulPass(soulPass)
         soulRestUntil = t + SOUL_REST_MS
@@ -1061,6 +1065,7 @@ abstract class HunterBase(protected val svc: TapService) {
                 dangerSince = 0L
             }
             value?.restDropUntil(soulRestUntil)
+            value?.restoreSoulDrop(soulDrop)
             value?.setSoulPass(soulPass?.takeUnless { it.ended })
             field = value
             CaptureService.hpFast = value != null
@@ -1081,6 +1086,7 @@ abstract class HunterBase(protected val svc: TapService) {
     }
 
     protected fun endGuard() {
+        cancelSoulPass()
         huntReady = false
         guardMaker = null
         huntGuard = null
@@ -1411,6 +1417,15 @@ abstract class HunterBase(protected val svc: TapService) {
         return track.feed(r.at, empty)
     }
 
+    internal open fun scrollStock(label: String): ScrollStock? = null
+
+    private suspend fun readStockOnce(k: Int, stock: ScrollStock?): SlotNum {
+        if (stock == null) return readSlotOnce(k)
+        val result = withContext(Dispatchers.Default) { Vision.scrollStock(svc, k, stock) }
+        if (huntGuard != null) checkUrgent()
+        return result
+    }
+
     protected open suspend fun readSlotOnce(k: Int): SlotNum {
         val result = withContext(Dispatchers.Default) { Vision.readSlot(svc, k) }
         if (huntGuard != null) checkUrgent()
@@ -1444,7 +1459,8 @@ abstract class HunterBase(protected val svc: TapService) {
         while ((CaptureService.reading?.hp ?: 0) <= 0 && now() < end) pause(250)
         CaptureService.wantAt = realNow(); pause(300)
         val seen = ArrayList<String>()
-        val r = settleSlot(4, 500, { ms -> CaptureService.wantAt = realNow(); pause(ms) }) { readSlotOnce(k).also { seen += it.toString() } }
+        val stock = scrollStock(what)
+        val r = settleSlot(4, 500, { ms -> CaptureService.wantAt = realNow(); pause(ms) }) { readStockOnce(k, stock).also { seen += it.toString() } }
         DLog.i("  $what 개수 (F$k): $r (읽은 값 ${seen.joinToString(", ")})")
         return r
     }
@@ -1465,12 +1481,13 @@ abstract class HunterBase(protected val svc: TapService) {
         val end = now() + 5000
         while ((CaptureService.reading?.hp ?: 0) <= 0 && now() < end) pause(250)
         CaptureService.wantAt = realNow(); pause(first)
+        val stocks = slots.map { scrollStock(it.second) }
         val seen = List(slots.size) { ArrayList<SlotNum>() }
         val r = settleSlots(slots.size, 4, 500, { ms -> CaptureService.wantAt = realNow(); pause(ms) }) { i ->
             val (key, label) = slots[i]
             val value = if (label == "순간이동" || label.startsWith(Goods.TP.label)) {
                 withContext(Dispatchers.Default) { Vision.teleportStock(svc, key) }.also { if (huntGuard != null) checkUrgent() }
-            } else readSlotOnce(key)
+            } else readStockOnce(key, stocks[i])
             seen[i] += value
             value
         }.mapIndexed { i, range ->
@@ -2250,6 +2267,7 @@ abstract class HunterBase(protected val svc: TapService) {
         if (targets.isEmpty()) return
         val failures = ArrayList<String>()
         for ((tab, group) in targets.groupBy { it.tab }) {
+            val stocks = group.associateWith { scrollStock(it.label) }
             val looks = group.associateWith { ArrayList<SlotLook>() }
             var previous: Board? = null
             var attempts = 0
@@ -2271,7 +2289,7 @@ abstract class HunterBase(protected val svc: TapService) {
                         for (ask in group) {
                             if (ask.state == SlotState.OK) continue
                             val want = Want.of(ask.label) ?: continue
-                            val num = readSlotOnce(ask.slot)
+                            val num = readStockOnce(ask.slot, stocks[ask])
                             val history = looks.getValue(ask)
                             history += SlotLook(board[ask.slot], num)
                             ask.count = increasedStock(want, ask.have, history)
