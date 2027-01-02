@@ -19,7 +19,7 @@ const GRAY = [
 ];
 
 const COLOR = [
-    "zone_safe", "zone_combat_c", "equip1", "equip2", "debuff_silence"
+    "zone_safe", "zone_combat_c", "equip1", "equip2", "debuff_silence", "shadow_hdr"
 ];
 
 function decode(bytes) {
@@ -266,6 +266,23 @@ function install_game(templates, token, size, twin = false) {
     function option(name) {
         const [x, y] = positions[name];
         paste(name, x, y);
+    }
+
+    // 실제 게임처럼 목록 맨 아래에 흰 제목과 노란 층 세 줄이 26픽셀 간격으로 나온다.
+    function draw_shadow_list() {
+        for (let i = 0; i < 4; i++) {
+            const y = 455 + i * 26;
+
+            if (i === 0) {
+                context.filter = "grayscale(1)";
+            }
+
+            paste("shadow_hdr", 61, y);
+            context.filter = "none";
+        }
+
+        // 높이가 홀수인 줄. 가운데 좌표가 0.5로 끝나던 오류를 다시 만든다.
+        fill(90, 400, 160, 11, "#e6dcb4");
     }
 
     function inside(name, x, y) {
@@ -1091,6 +1108,7 @@ function install_game(templates, token, size, twin = false) {
 
             if (state.stage === "dialog") {
                 option("opt_land");
+                draw_shadow_list();
             } else {
                 option("opt_step");
             }
@@ -2102,6 +2120,12 @@ function install_game(templates, token, size, twin = false) {
 
         if (state.stage === "dialog" && inside("opt_land", x, y)) {
             mark("land_click");
+            change("step", "NORMAL");
+            return;
+        }
+
+        if (state.stage === "dialog" && x >= 61 && x < 194 && y >= 481 && y < 557) {
+            mark("shadow_click_" + Math.floor((y - 455) / 26));
             change("step", "NORMAL");
             return;
         }

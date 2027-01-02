@@ -54,6 +54,7 @@ const CASES = [
     ["ats", "사냥 전 턴스킬 초기화 후 수동 확인 대기"],
     ["a", "여관방에서 출발해 한 바퀴 완료"],
     ["rest_stop", "회복 도중 정지 시 인증과 회복 로그는 각각 한 번"],
+    ["shadow", "그림자 신전 목록에서 골라 들어가 한 바퀴"],
     ["b", "HP 부족 뒤 1초 안에 여관열쇠"],
     ["c", "사망창 뒤 입력 정지"],
     ["d", "축순이 없으면 구매 없이 정지"],
@@ -779,7 +780,7 @@ async function start(mode = "normal", hunt = true) {
         "pc_only", "pc_old"
     ].includes(mode) ? "PC" : "SCROLL";
 
-    const destination = mode === "pc_floor2" ? "3"
+    const destination = ["pc_floor2", "shadow", "elf"].includes(mode) ? "3"
         : mode === "pc_abyss_floor" ? "4" : "0";
 
     const selected = await panel.evaluate(`(() => {
@@ -1895,6 +1896,21 @@ async function run() {
         assert.ok(after.length <= 1);
 
         await no_more_inputs();
+    });
+
+    await run_case("shadow", async () => {
+        await start("shadow");
+        await wait_game((value) => value.stage === "combat" && value.ats,
+            "그림자 신전 진입과 ATS 켜기", 30000);
+        await trigger("mp");
+
+        const result = await stopped(18000);
+        const value = await game();
+
+        assert.equal(result.halt?.completed, true, result.halt?.reason);
+        assert.equal(history_count(value, "shadow_click_2"), 1);
+        assert.equal(history_count(value, "land_click"), 0);
+        assert.equal(result.logs.some((item) => item.message.includes("올바르지")), false);
     });
 
     await run_case("d", async () => {
