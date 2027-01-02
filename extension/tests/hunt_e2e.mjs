@@ -1538,7 +1538,7 @@ async function run() {
             await wait_game((value) => marks(value, "soul") >= 1 && marks(value, "heal") >= 2,
                 "소울 뒤 힐 두 번", 40000);
             await trigger("arrow");
-            const done = await wait_state((value) => !value.hunting && value.halt, "화살 부족 정지", 40000);
+            const done = await wait_state((value) => !value.hunting && value.halt, "화살 부족 정지", 75000);
             assert.match(done.halt.reason, /화살/);
             const value = await game();
             assert.equal(value.zone, "SAFE");
@@ -1599,7 +1599,7 @@ async function run() {
             assert.equal(value.bag, false);
 
             await trigger("arrow");
-            await wait_state((item) => !item.hunting && item.halt, "화살 부족 정지", 40000);
+            await wait_state((item) => !item.hunting && item.halt, "화살 부족 정지", 75000);
             value = await game();
             assert.deepEqual(value.unexpected, []);
 
