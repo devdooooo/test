@@ -1914,6 +1914,12 @@ abstract class HunterBase(protected val svc: TapService) {
      * 개수 칸을 눌러서 퍼플 키보드(입력칸)를 엶. '0' 오른쪽 끝을 누르고, 안 열리면 조금씩 왼쪽을 다시 누름.
      * ▲가 눌려 칸이 1 이 되면 false (부른 쪽에서 취소하고 다시)
      */
+    /** 앱이 입력칸을 여는 것부터 닫는 것까지. 예외·취소·중간 return 에도 표시를 끔 */
+    internal suspend inline fun <T> typing(block: () -> T): T {
+        svc.front.appTyping(true)
+        try { return block() } finally { svc.front.appTyping(false) }
+    }
+
     protected suspend fun openQty(cx: Float, cy: Float, rowH: Float, tplH: Float): Boolean {
         val k = rowH / tplH
         // 앞 물건의 입력칸이 아직 남아 있으면 새로 열린 것으로 잘못 봄 → 닫힌 것부터 확인
@@ -2154,14 +2160,17 @@ abstract class HunterBase(protected val svc: TapService) {
         }
         buyNormalGuard.begin()
         var sent = false
-        if (openQty(box.x, box.y, box.rowH, box.tplH)) {
-            if (!opened()) return null
-            sent = typeWith(target.toString(), mode)
+        var quick = false
+        typing {
+            if (openQty(box.x, box.y, box.rowH, box.tplH)) {
+                if (!opened()) return null
+                sent = typeWith(target.toString(), mode)
+            }
+            // 화면으로 확인되면 키보드를 기다리거나 뒤로 가기를 누르지 않음
+            quick = sent && quickCount(box.x, box.y, price, target, label)
+            if (sent && !quick) keyboardGone()
+            if (!quick && svc.editField() != null) { svc.hideKeyboard(); pause(400) }
         }
-        // 화면으로 확인되면 키보드를 기다리거나 뒤로 가기를 누르지 않음
-        val quick = sent && quickCount(box.x, box.y, price, target, label)
-        if (sent && !quick) keyboardGone()
-        if (!quick && svc.editField() != null) { svc.hideKeyboard(); pause(400) }
         if (!sent) return null
         val r = if (quick) QtyRead(target, true)
             else readCount(box.x, box.y, price, target, label, trustCell)
@@ -2410,7 +2419,7 @@ abstract class HunterBase(protected val svc: TapService) {
                 val bought = buy(want, tries)
                 if (bought == Bought.RETRY) {
                     noteFail("$label 구매 실패 $n/$BUY_TRIES → ${if (n < BUY_TRIES) "다시 시도" else "구매 안 함"}", cropBuyList())
-                    if (svc.editField() != null) { svc.hideKeyboard(); pause(500) }
+                    if (svc.editField() != null) typing { svc.hideKeyboard(); pause(500) }
                     closeBuyList()
                 } else if (bought == Bought.UNSURE || find("BUY_BTN") != null) {
                     closeBuyList()

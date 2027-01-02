@@ -113,6 +113,9 @@ internal object AttackLog {
         splitHours(start, end) { at, ms -> append(ctx) { JSONObject().put("t", at).put("ms", ms) } }
     }
 
+    /** 아직 안 쓴 기록까지 지워지게 쓰기와 같은 차례로 */
+    fun clear(ctx: Context) { runCatching { writer.execute { runCatching { file(ctx).delete() } } } }
+
     fun read(ctx: Context, from: Long): AttackSummary {
         val times = mutableMapOf<Int, Long>()
         val log = mutableListOf<Attack>()

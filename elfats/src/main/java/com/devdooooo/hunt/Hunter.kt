@@ -1760,15 +1760,15 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     }
 
     /** 화면 키보드 대신 입력칸에 바로 글자를 넣고 보냄 */
-    private suspend fun typeText(text: String): Boolean {
+    private suspend fun typeText(text: String): Boolean = typing {
         val end = now() + 3000
-        while (svc.editField() == null) { if (now() > end) { DLog.i("  입력칸이 안 열림"); return false }; pause(150) }
+        while (svc.editField() == null) { if (now() > end) { DLog.i("  입력칸이 안 열림"); return@typing false }; pause(150) }
         pause(200)
-        if (!svc.inputText(text)) return false
+        if (!svc.inputText(text)) return@typing false
         pause(300)   // 글자가 입력칸에 반영되는 시간 (확인 기준 없음)
         svc.submitText()
         keyboardGone()
-        return true
+        true
     }
 
     override suspend fun closeWindows() {
@@ -3271,7 +3271,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             val box = QtyBox(x, y, bottom - y, 100f)
             val tries = QtyTry()
             fillQty(ware.label, want, box, null, tries, trustCell = true, max = 9999)
-            if (svc.editField() != null) keyboardGone()
+            if (svc.editField() != null) typing { keyboardGone() }
             if (svc.editField() != null) return false
         } else {
             buyNormalGuard.begin()

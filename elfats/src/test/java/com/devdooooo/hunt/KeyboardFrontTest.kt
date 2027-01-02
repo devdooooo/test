@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Test
@@ -46,6 +47,31 @@ class KeyboardFrontTest {
         running(true); show(false); repeat(8) { pass(700) }; check(backs() == 0)   // 키보드 없음
         show(true, "com.other.app"); repeat(8) { pass(700) }; check(backs() == 0)  // 다른 앱이 앞
         shadowOf(s).setWindows(emptyList()); repeat(8) { pass(700) }; check(backs() == 0)  // 목록을 못 읽음
+    }
+
+    @Test fun restsWhileAppTypes() = runBlocking {
+        running(true); show(true); pass(1000)
+        s.hunter.typing { repeat(10) { pass(700) }; s.hunter.typing { pass(700) }; repeat(6) { pass(700) } }
+        check(backs() == 0)
+        pass(2900); check(backs() == 0)
+        pass(200); check(backs() == 1) { backs() }
+    }
+
+    @Test fun typingEndsOnFailure() = runBlocking {
+        running(true); show(true); pass(1000)
+        runCatching { s.hunter.typing { error("입력 실패") } }
+        val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).run {
+            launch { s.hunter.typing { kotlinx.coroutines.awaitCancellation() } }
+        }
+        pass(4000); check(backs() == 0)
+        job.cancel(); job.join()
+        pass(3100); check(backs() == 1) { backs() }
+    }
+
+    @Test fun dangerWhileAppTypes() = runBlocking {
+        running(true); show(true); pass(1000)
+        s.hunter.typing { s.front.beforeDanger() }
+        check(backs() == 1) { backs() }
     }
 
     @Test fun dangerIsImmediate() = runBlocking {

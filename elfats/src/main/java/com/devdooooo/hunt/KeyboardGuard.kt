@@ -6,6 +6,13 @@ internal class KeyboardGuard {
     private var attempts = 0
     private var last: Long? = null
     private var logged = false
+    private var holds = 0
+
+    /** 앱이 직접 입력하는 동안은 3초 자동 내리기만 쉼 (겹쳐 불러도 됨). 끝난 때부터 3초를 새로 셈 */
+    fun hold(now: Long, on: Boolean) {
+        holds = (holds + if (on) 1 else -1).coerceAtLeast(0)
+        if (holds == 0 && since != null) since = now
+    }
 
     fun observe(now: Long, visible: Boolean?, active: Boolean) {
         if (visible == false) {
@@ -19,7 +26,7 @@ internal class KeyboardGuard {
     fun due(now: Long, urgent: Boolean): Boolean {
         val start = since ?: return false
         if (last?.let { now - it < 500 } == true) return false
-        return urgent || (now - start >= 3000 && !logged)
+        return urgent || (holds == 0 && now - start >= 3000 && !logged)
     }
 
     fun attempt(now: Long, urgent: Boolean, active: Boolean, verify: () -> Boolean?,

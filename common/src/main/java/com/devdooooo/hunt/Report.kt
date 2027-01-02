@@ -154,6 +154,7 @@ object Report {
         cleared++
         file(ctx).delete()
         HuntStats.clear(ctx)
+        AttackLog.clear(ctx)
     }
 
     /**

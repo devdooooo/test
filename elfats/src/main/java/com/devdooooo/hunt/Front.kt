@@ -64,6 +64,8 @@ class Front(svc: TapService) : PurpleFront(svc) {
         })
     }
 
+    override fun appTyping(on: Boolean) = keyboard.hold(SystemClock.uptimeMillis(), on)
+
     internal suspend fun beforeDanger() {
         if (!keyboard.due(SystemClock.uptimeMillis(), true) || !gameOnTop || away || !svc.hunter.running) return
         // 창 조회가 늦어도 뒤늦은 BACK을 보내지 않는다. 입력은 메인 스레드에서만 한다.

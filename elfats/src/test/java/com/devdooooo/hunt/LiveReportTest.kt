@@ -219,6 +219,18 @@ class LiveReportTest {
         check(all(w).filterIsInstance<BarButton>().filter { b -> generateSequence<View>(b) { it.parent as? View }.all { it.visibility == View.VISIBLE } }.size == 3)
     }
 
+    /** [기록 지우기]는 방금 쓴 공격 기록까지 지움 */
+    @Test fun clearRemovesAttacks() {
+        val now = System.currentTimeMillis()
+        fun settle() { val done = java.util.concurrent.CountDownLatch(1)
+            val w = AttackLog::class.java.getDeclaredField("writer").apply { isAccessible = true }.get(AttackLog) as java.util.concurrent.ExecutorService
+            w.execute { done.countDown() }; check(done.await(5, TimeUnit.SECONDS)) }
+        fun save() = AttackLog.save(ctx, Attack(now, "공격 알림", 80, 80, false, "가", false, -1))
+        save(); settle(); check(AttackLog.read(ctx, 0).log.size == 1)
+        save(); Report.clear(ctx); settle()
+        check(AttackLog.read(ctx, 0).log.isEmpty())
+    }
+
     /** 오래된 판을 하루 한 줄로 줄여도 획득 개수와 순위가 그대로 */
     @Test fun recordsSurviveTrimming() {
         val now = System.currentTimeMillis()

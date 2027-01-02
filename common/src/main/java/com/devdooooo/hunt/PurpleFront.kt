@@ -41,6 +41,8 @@ abstract class PurpleFront(protected val svc: TapService) {
     abstract fun blocksVolumeKey(): Boolean
     /** 뒤로 키를 누르지 않음 */
     open fun blocksBack(): Boolean = false
+    /** 앱이 직접 입력칸을 쓰기 시작함 / 끝냄 (그동안 키보드를 저절로 내리지 않음) */
+    open fun appTyping(on: Boolean) {}
     /** 녹화에 지금 화면을 담지 않음 */
     open val skipsRecording: Boolean get() = false
 
