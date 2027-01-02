@@ -46,7 +46,8 @@ const logs = Array.from(document.querySelectorAll("iframe"), frame => {
     copy.textContent = "복사";
     copy.onclick = async () => {
         try {
-            await navigator.clipboard.writeText([...box.children].map(row => row.textContent).join("\n"));
+            const lines = [...box.children].map(row => row.getAttribute("data-original") ?? row.textContent);
+            await navigator.clipboard.writeText(lines.join("\n"));
             copy.textContent = "복사됨";
         } catch {
             copy.textContent = "복사 실패";
@@ -108,6 +109,14 @@ window.addEventListener("message", event => {
             row.append(time, "  ", line.slice(match[0].length));
         } else {
             row.textContent = line;
+        }
+        const original = row.lastChild;
+        if (original && line.includes("클릭 ")) {
+            row.dataset.original = row.textContent;
+            original.textContent = original.textContent?.replace(
+                /클릭 \d+회차 \([\d.]+, [\d.]+\)/g,
+                click => click.replace(/\d+\.\d{2,}/g, value => Number(value).toFixed(1))
+            ) ?? "";
         }
         return row;
     }));

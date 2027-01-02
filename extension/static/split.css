@@ -1,7 +1,8 @@
 body.split {
-    display: block;
+    display: flex;
+    flex-direction: column;
     height: 100dvh;
-    overflow: auto;
+    overflow: hidden;
     padding: 8px 10px;
     background: white;
     color: #17231d;
@@ -91,7 +92,7 @@ body.split #hunt-status, body.split #halt {
     border-radius: 6px;
     background: #e2f2e8;
     font: bold 13px/18px "Malgun Gothic", sans-serif;
-    min-height: 50px;
+    min-height: 30px;
 }
 body.split #hunt-status { display: flex; align-items: center; gap: 7px; overflow-wrap: anywhere; }
 body.split #hunt-status::before { content: ""; background: #1d9a56; flex: 0 0 8px; height: 8px; border-radius: 50%; }
@@ -212,11 +213,11 @@ body.split #shortcut-fields #slot-picker button[aria-pressed="true"] { backgroun
 body.split #shortcut-fields details { margin-top: 6px; }
 body.split #shortcut-fields summary { cursor: pointer; color: #14663b; }
 
-body.split #halt { max-height: none; color: #851e1e; }
+body.split #halt { max-height: 19dvh; overflow: auto; color: #851e1e; }
 body.split #halt :is(p, time) { color: inherit; }
 body.split #halt[data-completed="true"] { color: white; }
 body.split #report-open { width: auto; min-height: 28px; padding: 5px 12px; font-size: 13px; }
-body.split #hunt-status { white-space: normal; max-height: none; }
+body.split #hunt-status { white-space: normal; max-height: 9dvh; overflow: auto; }
 body.split #tabs { box-shadow: none; }
 body.split header .controls #ats-setup { padding: 0 7px; }
 body.split #slot-grid .shortcut-cell:not([data-action]) { opacity: .45 !important; }
@@ -231,3 +232,59 @@ body.split #slot-grid .shortcut-cell-count { white-space: normal; max-width: 100
 body.split #slot-scan:disabled { border: 1px solid #b9c8c0 !important; }
 body.split #notice { bottom: 12px; }
 body.split #product button { min-width: max-content; }
+
+/* 조작부와 탭은 그대로 두고 내용만 내린다. */
+body.split header { flex: none; gap: 4px; }
+body.split main { flex: 1; min-height: 0; overflow: auto; }
+body.split header .metrics div { padding: 2px 6px; }
+body.split header .items div { padding: 2px 6px; }
+body.split header .items { max-height: 15dvh; overflow: auto; }
+body.split header h3 { margin: 0; }
+body.split main :is(#settings, #images, #reports, #home) :is(p, label, span:not(.group-arrow), strong, h2, h3, button, select, input, .hint, .setting-line) {
+    font-size: 12px;
+    line-height: 1.4;
+}
+body.split main :is(#settings, #images, #reports, #home) :is(h2, h3, .fold-head strong) {
+    font-size: 13px;
+    margin: 0;
+}
+body.split main :is(#settings, #images, #reports, #home) :is(button:not(.group-head), select, input:not([type=checkbox])) {
+    min-height: 26px;
+    height: auto;
+    padding: 4px 7px;
+    border-radius: 5px;
+}
+body.split main :is(#home, #reports, #images, #settings) :is(.card, section.card, [data-card], .group-body, .image-line, .reading) {
+    margin: 4px 0;
+    padding: 6px 8px;
+    border-radius: 6px;
+    gap: 4px;
+}
+body.split #home .hint { white-space: normal; }
+body.split main #home .version-box { padding: 5px 8px; border-radius: 5px; }
+body.split main :is(#reports, #images, #home) p { margin-block: 3px; }
+body.split #settings .group-heading h2 { display: none; }
+body.split #settings .group-heading { margin: 0; }
+body.split #settings .timing-badge { padding: 1px 6px; }
+body.split main #settings .card-heading .fold-head { padding: 0; }
+body.split #settings .setting-line { min-height: 26px; padding: 2px 0; }
+body.split main input.switch[type="checkbox"] {
+    flex: 0 0 56px;
+    width: 56px;
+    min-height: 20px;
+    height: 20px;
+    border-width: 1px;
+}
+body.split main input.switch[type="checkbox"]::before { width: 14px; height: 14px; top: 2px; left: 2px; }
+body.split main input.switch[type="checkbox"]::after { inset: 0 4px 0 17px; }
+body.split main input.switch[type="checkbox"]:checked::before { transform: translateX(36px); }
+body.split main input.switch[type="checkbox"]:checked::after { inset: 0 17px 0 4px; }
+
+@media (max-height: 640px) {
+    body.split header { gap: 3px; }
+    body.split header .items { max-height: 66px; gap: 2px; }
+    body.split #slot-grid .shortcut-cell { min-height: 44px; }
+    body.split #slot-grid .shortcut-cell img,
+    body.split #slot-grid .shortcut-cell:has(img[hidden])::before { width: 25px; height: 24px; }
+    body.split #shortcut-settings .hint { margin: 2px 0; font: 12px/15px "Malgun Gothic"; }
+}
