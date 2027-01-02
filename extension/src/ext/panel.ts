@@ -9,7 +9,7 @@ import { place_label } from "../core/place.ts";
 import type { Amount } from "../core/font.ts";
 import type { ReadingReport } from "../core/reader.ts";
 import type { SlotValue } from "../core/slots.ts";
-import { lane_key, ONE_SCREEN, page_lane } from "./lane_id.ts";
+import { lane_key, ONE_SCREEN, page_lane, TWO_SCREENS } from "./lane_id.ts";
 import { PREVIEW_CHANNEL } from "./protocol.ts";
 import { install_settings_view } from "./settings_view.ts";
 import { install_profiles } from "./profile_view.ts";
@@ -105,6 +105,12 @@ if (split) {
     document.body.classList.toggle("lane-two", page_lane === 2);
     document.querySelector(".brand h1")!.textContent = `${page_lane}번 화면`;
     text("lane-log-title", `${page_lane}번 화면 로그`);
+}
+
+// 화면을 받기 전이라고 옛 한 화면 모양을 보이지 않는다. 마지막에 쓴 모양으로 연다.
+if (!split && localStorage.getItem(TWO_SCREENS) !== null
+    && sessionStorage.getItem(ONE_SCREEN) === null) {
+    location.replace("screens.html");
 }
 
 element("two-screens").addEventListener("click", () => {

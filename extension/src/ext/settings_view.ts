@@ -1572,7 +1572,9 @@ export function install_settings_view(
                             : state?.hunt_status && state.hunt_status !== "대기"
                                 ? state.hunt_status
                                 : state?.state !== "running" || !state.attached
-                                    ? "먼저 입력을 연결해 주세요."
+                                    ? split && state?.capturing === false
+                                        ? "퍼플온 탭에서 두두 아이콘을 눌러 주세요. 안 되면 다른 두두 PC 매니저를 꺼 주세요."
+                                        : "먼저 입력을 연결해 주세요."
                                     : !state.video_reader ? "원본 영상 읽기가 필요해요."
                                         : state.testing ? "입력 시험 중이에요."
                                             : "시작할 수 있어요.");

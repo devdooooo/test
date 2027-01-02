@@ -1,4 +1,6 @@
-import { ONE_SCREEN } from "./lane_id.ts";
+import { ONE_SCREEN, TWO_SCREENS } from "./lane_id.ts";
+
+localStorage.setItem(TWO_SCREENS, "1");
 
 const main = document.querySelector("main")!;
 const buttons = document.querySelectorAll<HTMLButtonElement>("#lanes button");
@@ -21,6 +23,7 @@ document.getElementById("stop-all")!.addEventListener("click", () => {
 
 document.getElementById("one-screen")!.addEventListener("click", () => {
     sessionStorage.setItem(ONE_SCREEN, "1");
+    localStorage.removeItem(TWO_SCREENS);
     location.replace("panel.html");
 });
 

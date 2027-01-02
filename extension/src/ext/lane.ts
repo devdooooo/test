@@ -2823,7 +2823,7 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
                 // 다른 탭의 캡처 권한을 받지 못해도 직접 정지한 이유를 남긴다.
                 await stop(OTHER_GAME_STOP, true, true, "emergency");
             } else {
-                await stop("화면을 받지 못했습니다. 게임 탭에서 다시 눌러 주세요.", true, true);
+                await stop("화면을 받지 못했습니다. 다른 두두 PC 매니저가 켜져 있으면 끄고 게임 탭에서 아이콘을 다시 눌러 주세요.", true, true);
             }
         }
     }

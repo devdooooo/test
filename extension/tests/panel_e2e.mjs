@@ -1065,6 +1065,21 @@ async function split_test() {
     await size(1200, 640);
     await panel.evaluate('localStorage.setItem("last-page", "settings")');
     await open();
+
+    // 게임 화면을 못 받았어도 마지막에 쓴 두 화면 모양으로 열고 할 일을 보여 준다.
+    await panel.send("Page.navigate", { url: extension_url + "/panel.html" });
+    await wait_for(() => panel.evaluate(`location.pathname === "/screens.html" && frames.length === 2
+        && [...document.querySelectorAll("iframe")].every(f =>
+            f.contentDocument?.querySelector("#shortcut-fields:enabled")
+            && f.contentDocument.querySelector("#hunt-status").textContent.includes("두두 아이콘을 눌러 주세요"))`),
+    "두 화면 모양으로 다시 열기");
+    await writeFile(join(dist, "ui-no-capture.png"),
+        Buffer.from((await panel.send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+    await panel.evaluate('document.getElementById("one-screen").click()');
+    await wait_for(() => panel.evaluate('location.pathname === "/panel.html" && document.querySelectorAll("#tabs button").length === 5'),
+        "한 화면 고르기");
+    assert.equal(await panel.evaluate('localStorage.getItem("two-screens")'), null);
+    await open();
     await wait_for(() => panel.evaluate('document.querySelector("aside").innerText.includes("오른쪽 턴사냥 로그")'), "같은 프로그램 제목");
     // 로그 내용과 프로그램은 그대로 두고 읽는 쪽만 바꾼다.
     await frame(`(() => {

@@ -14,6 +14,9 @@ export const page_lane: LaneId = typeof location !== "undefined"
 // 사용자가 [한 화면으로 보기]를 눌렀다는 표시. 조작 창을 닫으면 사라진다.
 export const ONE_SCREEN = "one-screen";
 
+// 마지막에 두 화면 모양으로 썼다는 표시. 게임 화면을 받기 전에도 같은 모양으로 연다.
+export const TWO_SCREENS = "two-screens";
+
 // 프로그램마다 따로 두는 저장 이름. 턴사냥은 예전 이름을 그대로 쓴다.
 export function product_key(key: string, product: Product, lane: LaneId): string {
     return lane_key(product === "ats" ? `ats_${key}` : key, lane);
