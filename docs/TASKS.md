@@ -168,5 +168,7 @@ TASK-023: **사용자 지시 (2026-12-26 14:56)** · 안전장치. 긴급 정지
 | TASK-093 | 폰 ATS 매니저: 소울로 깎인 HP를 공격으로 보고 텔레포트하는 문제, 소울 뒤 최대 4초 급감 기준 20% (**사용자 지시 2027-01-02 "다같이고쳐"**, 릴리즈 포함) | DONE | CODEX (코드·시험), CLAUDE (검토·업로드) | common DangerTele·HunterBase | codex/phone-chat-place |
 | TASK-094 | PC 매니저: 퍼플온 한 탭의 두 게임 화면을 따로 사냥, 위험 누르기 우선, 1번·2번 설정과 로그 나란히 (**사용자 지시 2027-01-02 "다만들어보자"**, 릴리즈 제외) | REVIEW | CLAUDE (95% 교대로 코드·시험), CODEX (검토) | extension background·page_reader·video_world·guard·panel | codex/pc-two-screens |
 | TASK-095 | PC 매니저에 PC ATS 매니저 합치기, 화면마다 턴사냥·ATS 매니저 고르기, 다섯 조합. 고기 먹기는 ATS에 넣지 않음 (**사용자 지시 2027-01-02 "다만들어보자"**, 2027-01-02 "릴리즈해"). 시험 5 = af36b75(CLAUDE), 시험 6 = bdf01a2(CODEX), 시험 9 = 3221707(CLAUDE), 구매 포커스 수정 3fdc181·e9a295c, **0.7.0 배포 완료** 37f9d4e. 구매와 시험 9 수정은 실게임 미검증 | DONE | CODEX (코드), CLAUDE (검토) | extension 전체 | codex/pc-two-screens |
+| TASK-096 | PC 매니저: 여관에서 오라클로 갈 때 되풀이하던 것 수정 (**사용자 지시 2027-01-02 "여관에서 사냥터가는게 이상해"**, 릴리즈 제외). 48e61d2, 실게임 미검증 | REVIEW | CODEX (코드), CLAUDE (검토) | pc_route, supply, turn_slots | codex/pc-two-screens |
+| TASK-097 | PC 매니저: 구매 뒤 열린 퍼플온 채팅칸이 화면을 덮어 멈추는 것 수정, 0.7.0에도 있음 (**사용자 지시 2027-01-02 "디버그다시해봐"**, 릴리즈 제외). ec3bbaf, 실게임 미검증 | REVIEW | CODEX (코드), CLAUDE (검토) | hunt_retry, hunt_runner, lane, purple_chat, shop | codex/pc-two-screens |
 
-다음에 쓸 번호: TASK-096, BUG-011
+다음에 쓸 번호: TASK-098, BUG-011
