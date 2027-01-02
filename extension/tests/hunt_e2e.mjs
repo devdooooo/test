@@ -519,7 +519,7 @@ async function prepare() {
 
     await wait_for(async () => panel.evaluate(`Boolean(
         document.getElementById("hunt-start")
-        && document.querySelectorAll("#hunt-keys select").length === 42
+        && document.querySelectorAll("#hunt-keys select").length === 36
     )`), "턴사냥 조작 창 준비");
 
     await wait_state(
@@ -574,7 +574,7 @@ async function prepare() {
     await delay(400);
 
     await wait_for(async () => panel.evaluate(`Boolean(
-        document.querySelectorAll("#hunt-keys select").length === 42
+        document.querySelectorAll("#hunt-keys select").length === 36
         && !document.getElementById("hunt-fields").disabled
     )`), "시험 설정 다시 읽기");
 }
@@ -945,7 +945,7 @@ async function write_turn_settings(settings) {
 
     await wait_for(async () => panel.evaluate(`Boolean(
         document.readyState === "complete"
-        && document.querySelectorAll("#hunt-keys select").length === 42
+        && document.querySelectorAll("#hunt-keys select").length === 36
         && !document.getElementById("hunt-fields").disabled
     )`), "변경한 시험 설정 다시 읽기");
 }
@@ -1259,7 +1259,7 @@ async function open_screens() {
     await wait_for(async () => panel.evaluate(`(() => {
         const frames = document.querySelectorAll("iframe");
         return frames.length === 2 && [...frames].every((frame) =>
-            frame.contentDocument.querySelectorAll("#hunt-keys select").length === 42
+            frame.contentDocument.querySelectorAll("#hunt-keys select").length === 36
             && !frame.contentDocument.getElementById("hunt-fields").disabled);
     })()`), "두 화면 나란히 보는 창", 8000);
 
