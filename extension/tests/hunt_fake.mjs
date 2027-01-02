@@ -560,6 +560,11 @@ function install_game(templates, token, size, twin = false) {
                 mark("arrow_low");
                 break;
 
+            case "danger_tele":
+                state.hp = 55;
+                mark("danger_tele");
+                break;
+
             case "hp":
                 state.hp = 20;
                 mark("hp_low");
@@ -2221,7 +2226,10 @@ function install_game(templates, token, size, twin = false) {
     video.srcObject = (small ? output : canvas).captureStream(30);
     video.play().catch(() => undefined);
 
+    let last_draw = 0;
     const drawing_timer = setInterval(() => {
+        if (window.slow_portal && Date.now() - last_draw < 135) return;
+        last_draw = Date.now();
         draw();
 
         if (small) {

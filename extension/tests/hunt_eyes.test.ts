@@ -234,3 +234,22 @@ test("응답이 없는 요청에도 남은 시간 제한이 적용된다", async
     assert.equal(sent.length, 1);
     remote.disconnect();
 });
+
+test("낮은 순위 판독의 양보 시간은 요청과 재시도 한도에서 모두 뺀다", async t => {
+    t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 10000 });
+    let id = 0;
+    const remote = new RemoteEyes(message => { id = message.id; });
+    const eyes = new HuntEyes({
+        eyes: remote,
+        current: () => true,
+        clock: { now: () => Date.now(), wait: async () => {} }
+    });
+    const answer = eyes.exp_recover(250);
+    t.mock.timers.tick(100);
+    remote.receive({ action: "defer", id, paused: true });
+    t.mock.timers.tick(800);
+    remote.receive({ action: "defer", id, paused: false });
+    t.mock.timers.tick(100);
+    remote.receive({ action: "answer", id, value: true });
+    assert.equal(await answer, true);
+});

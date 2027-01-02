@@ -482,6 +482,14 @@ function install(): void {
             return;
         }
 
+        if (message?.action === "priority" && scene && session !== 0) {
+            if ([0, 1, 2, 3].includes(message.level) && Number.isFinite(message.remaining)) {
+                scene.lane.level = message.level;
+                scene.lane.expires = performance.now() + Math.min(20_000, message.remaining);
+            }
+            return;
+        }
+
         if (message?.action === "scene" && session !== 0) {
             if (message.enabled === false) {
                 scene?.close();
@@ -590,7 +598,10 @@ function install(): void {
             return;
         }
 
-        timer = window.setInterval(safe_tick, 200);
+        timer = window.setInterval(() => {
+            if (scene) scene.schedule_tick(safe_tick);
+            else safe_tick();
+        }, 200);
         safe_tick();
     });
 }

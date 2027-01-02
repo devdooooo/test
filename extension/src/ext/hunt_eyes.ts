@@ -12,6 +12,7 @@ import type {
     SlotView, ExpView, PotionState,
     UserTemplate, UserTemplateName
 } from "../core/eyes.ts";
+import { deferred_ms } from "./remote_eyes.ts";
 import { BLOCK, InputBlocked } from "../core/guard.ts";
 
 export const ASK_TOTAL_MS = 5000;
@@ -61,7 +62,7 @@ export class HuntEyes implements Eyes {
         }
 
         const started = this.clock.now();
-        const deadline = started + Math.min(timeout, ASK_TOTAL_MS);
+        let deadline = started + Math.min(timeout, ASK_TOTAL_MS);
         let last_error: unknown = new Error("사냥 화면을 읽지 못했습니다.");
 
         for (let attempt = 0; attempt < ASK_ATTEMPTS; attempt++) {
@@ -74,7 +75,13 @@ export class HuntEyes implements Eyes {
             }
 
             try {
-                const value = await action(deadline - now);
+                const request = action(deadline - now);
+                let value: T;
+                try {
+                    value = await request;
+                } finally {
+                    deadline += deferred_ms(request);
+                }
 
                 this.check();
 

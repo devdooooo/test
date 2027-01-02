@@ -3,7 +3,11 @@ import { InputBlocked } from "./guard.ts";
 // 누르기 하나(키 한 번, 클릭 한 번, 끌기 한 번)가 순서를 잡을 수 있는 가장 긴 시간
 export const TURN_LIMIT_MS = 2500;
 
+// 긴급 귀환, 포탈, 위험 텔, 일반 순서
+export type Priority = 0 | 1 | 2 | 3;
+
 export interface TurnInfo {
+    priority?(): Priority;
     // 기다리는 동안 급해질 수 있어 차례를 고를 때마다 묻는다.
     urgent(): boolean;
     hp(): number | null;
@@ -14,6 +18,8 @@ export type Timer = (ms: number, action: () => void) => () => void;
 interface Waiter {
     owner: number;
     info: TurnInfo;
+    since: number;
+    passed: boolean;
     start(): void;
     cancel(): void;
 }
@@ -25,7 +31,11 @@ export class InputArbiter {
     private current: { owner: number } | null = null;
     private last = 0;
 
-    constructor(timer: Timer) {
+    private readonly now: () => number;
+    private portal = false;
+
+    constructor(timer: Timer, now = Date.now) {
+        this.now = now;
         this.timer = timer;
     }
 
@@ -41,6 +51,7 @@ export class InputArbiter {
 
     run<T>(owner: number, info: TurnInfo, work: () => Promise<T>): Promise<T> {
         if (this.current === null && this.waiting.length === 0) {
+            this.portal = info.priority?.() === 1;
             return this.hold(owner, work);
         }
 
@@ -56,6 +67,8 @@ export class InputArbiter {
             const item: Waiter = {
                 owner,
                 info,
+                since: this.now(),
+                passed: this.portal,
                 start: () => {
                     remove();
                     this.hold(owner, work).then(resolve, reject);
@@ -101,10 +114,12 @@ export class InputArbiter {
         }
 
         const rank = (item: Waiter): number[] => {
-            const urgent = item.info.urgent();
+            const level = item.info.priority?.() ?? (item.info.urgent() ? 0 : 3);
+            const urgent = level === 0 || level === 2;
+            const aged = level === 2 && item.passed && this.now() - item.since >= 600;
 
             return [
-                urgent ? 0 : 1,
+                aged ? 0.5 : level,
                 urgent ? item.info.hp() ?? 101 : 0,
                 !urgent && item.owner === this.last ? 1 : 0
             ];
@@ -124,6 +139,10 @@ export class InputArbiter {
             }
         }
 
+        this.portal = best_rank[0] === 1;
+        if (this.portal) {
+            for (const item of this.waiting) item.passed = true;
+        }
         best.start();
     }
 }

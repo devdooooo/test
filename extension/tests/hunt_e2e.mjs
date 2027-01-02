@@ -99,6 +99,7 @@ const CASES = [
     ["hh", "오른쪽 화면 선택과 HP 40% 판독"],
     ["ii", "사냥 중 선택한 화면이 사라지면 다른 화면 입력 없이 정지"],
     ["two", "두 게임을 함께 사냥하고 위험이 겹쳐도 둘 다 귀환"],
+    ["two_portal", "느린 포탈 이동 중 다른 화면의 위험 텔과 긴급 귀환"],
     ["two_chat", "오른쪽 구매 뒤 빈 채팅칸을 닫고 사냥"],
     ["two_apart", "한쪽 정지와 한쪽 사라짐이 다른 쪽을 멈추지 않음"],
     ["two_late", "사냥 중 두 번째 게임이 켜지고 꺼져도 계속, 전체 멈춤"],
@@ -1019,7 +1020,11 @@ async function wait_hunting(description) {
 }
 
 const ONLY = process.env.HUNT_CASES?.split(",");
-if (ONLY?.includes("two") && !ONLY.includes("two_chat")) ONLY.push("two_chat");
+if (ONLY?.includes("two")) {
+    for (const name of ["two_chat", "two_portal"]) {
+        if (!ONLY.includes(name)) ONLY.push(name);
+    }
+}
 
 async function run_case(id, execute) {
     // 고칠 때는 HUNT_CASES=u,v 처럼 일부만 돌린다.
@@ -1362,6 +1367,43 @@ async function run() {
 
         for (const lane of [1, 2]) {
             assert.equal((await lane_game(lane)).stage, "inn");
+        }
+    });
+
+    await two_case("two_portal", async () => {
+        await page.evaluate("window.add_twin()");
+        await open_screens();
+        const saved = await panel.evaluate('chrome.storage.local.get("turn_settings@2")');
+        try {
+            await panel.evaluate(`chrome.storage.local.set({
+                "turn_settings@2": { ...${JSON.stringify(saved["turn_settings@2"])},
+                    tele_idle_sec: 60, tele_max_sec: 0, hp_tele_on: true, tele_hp: 65 }
+            })`);
+            for (const lane of [1, 2]) {
+                await lane_wait(lane, s => s.reading?.hp_bar >= 95, "HP 판독", 12000);
+            }
+            const since = Date.now();
+            await lane_hunt(2);
+            await lane_combat(2);
+            await wait_for(async () => (await lane_game(2)).tele_count > 0, "첫 텔", 6000);
+            await delay(1600);
+            await lane_hunt(1);
+            await wait_for(async () => (await lane_game(1)).stage === "book", "축순 목록", 45000, 40);
+            const danger = await page.evaluate("window.slow_portal = true; window.hunt_twin.trigger('danger_tele')");
+            const key_after = (key, at) => wait_for(async () =>
+                keys(await lane_game(2), key).find(k => k.at >= at), key, 4000, 40);
+            await key_after("F11", danger);
+            const home = await page.evaluate("window.hunt_twin.trigger('hp')");
+            await key_after("F10", home);
+            await lane_combat(1);
+            await lane_wait(1, s => s.logs.some(l => l.message.includes("포탈 이동 ")
+                && l.message.includes("첫 텔")), "포탈 시간");
+            assert.ok(keys(await lane_game(1), "F11").some(k => k.at >= home));
+            await lane_inputs(1, since);
+            await lane_inputs(2, since);
+        } finally {
+            await page.evaluate("window.slow_portal = false");
+            await panel.evaluate(`chrome.storage.local.set(${JSON.stringify(saved)})`);
         }
     });
 

@@ -3753,3 +3753,98 @@ for (const elf of [false, true]) {
         assert.equal(game.r.zone, "COMBAT");
     });
 }
+
+test("축순 입력부터 첫 텔까지 우선, 20초 만료와 실패 해제", async () => {
+    for (const fail of [false, true]) {
+        const game = new FakeGame();
+        const cycle = game.cycle();
+        const seen: number[] = [];
+        game.on_input = (g, key) => {
+            if (key === "F6") {
+                seen.push(cycle.priority);
+                if (fail) {
+                    const at = g.clock.time;
+                    g.clock.time += 19999;
+                    seen.push(cycle.priority);
+                    g.clock.time++;
+                    seen.push(cycle.priority);
+                    g.clock.time = at;
+                    throw new Error("축순 실패");
+                }
+            }
+            if (key === "F11") seen.push(cycle.priority);
+        };
+        await cycle.run();
+        assert.deepEqual(seen, fail ? [1, 1, 3] : [1, 1]);
+        assert.equal(cycle.priority, 3);
+        assert.equal(game.reports.filter(s => /포탈 이동 .*목록 .*도착 .*대화창 .*층 선택 .*입장 .*첫 텔/.test(s)).length, fail ? 0 : 1);
+    }
+});
+
+test("전투 중 늦은 슬롯 답은 한 번만 요청하고 진짜 안 보이면 재확인 뒤 귀환", async () => {
+    for (const missing of [false, true]) {
+        const game = new FakeGame();
+        const original = game.slots.bind(game);
+        let at = -1;
+        let reads = 0;
+        game.slots = async timeout => {
+            if (game.r.zone === "COMBAT" && !game.first_tele && game.tab === 2) {
+                if (at < 0) at = game.clock.now();
+                reads++;
+                if (missing) return { tab: null, slots: Array(8).fill(null) };
+                assert.equal(timeout, 3000);
+                while (game.clock.now() - at < 1200) await game.clock.wait(50);
+            }
+            return original();
+        };
+        const result = await game.cycle().run();
+        assert.ok(at >= 0);
+        if (missing) {
+            assert.match(result.message, /탭 안 보임.*귀환하고 멈췄어요/);
+            assert.ok(game.inputs.some(i => i.name === "F10" && i.at - at >= 5900));
+            assert.equal(game.count("F11"), 0);
+        } else {
+            assert.equal(result.ok, true, result.message);
+            assert.equal(reads, 1);
+            assert.equal(game.count("F11"), 1);
+        }
+    }
+});
+
+test("슬롯 재확인 도중 HP가 떨어지면 남은 5초를 기다리지 않고 귀환", async () => {
+    const game = new FakeGame();
+    const original = game.slots.bind(game);
+    let start = -1;
+    let danger = -1;
+    game.slots = async timeout => {
+        if (game.r.zone !== "COMBAT" || game.tab !== 2) return original(timeout);
+        if (start < 0) start = game.clock.now();
+        if (game.clock.now() - start >= 1100 && timeout === 3000) {
+            return new Promise<SlotView>(() => {});
+        }
+        return { tab: null, slots: Array(8).fill(null) };
+    };
+    game.on_tick = g => {
+        if (start >= 0 && g.clock.now() - start >= 1400 && g.r.zone === "COMBAT") {
+            if (danger < 0) danger = g.clock.now();
+            g.r.hp = 20;
+        }
+    };
+    await game.cycle().run();
+    assert.ok(danger >= 0);
+    const home = game.inputs.find(i => i.name === "F10" && i.at >= danger);
+    assert.ok(home && home.at - danger < 1000);
+    assert.equal(game.count("F11"), 0);
+});
+
+test("텔을 끈 경우 입장 확인 때 우선권과 시간 기록을 끝낸다", async () => {
+    const game = new FakeGame();
+    const cycle = game.cycle({ tele: "없음" });
+    game.on_tick = g => {
+        if (g.reports.some(s => s.includes("포탈 이동 "))) cycle.stop();
+    };
+    await cycle.run();
+    assert.equal(cycle.priority, 3);
+    assert.ok(game.reports.some(s => /포탈 이동 .*입장 /.test(s) && !s.includes("첫 텔")));
+    assert.equal(game.count("F11"), 0);
+});

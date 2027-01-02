@@ -181,6 +181,7 @@ export function valid_scene_ask(value: unknown): value is SceneAsk {
 }
 
 export type SceneEvent =
+    | { action: "defer"; session: number; id: number; paused: boolean }
     | { action: "look"; session: number; look: Look }
     | { action: "answer"; session: number; id: number; value: unknown }
     | { action: "answer"; session: number; id: number; error: string };
@@ -189,6 +190,7 @@ export const PREVIEW_CHANNEL = "dudu-pc-preview-v1";
 export const READER_PORT = "dudu-pc-reader-v1";
 
 export type PageCommand =
+    | { action: "priority"; level: 0 | 1 | 2 | 3; remaining: number }
     | { action: "templates"; items: UserTemplates }
     | {
         action: "begin";

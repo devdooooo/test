@@ -17,6 +17,7 @@ import {
     ACTIONS, LABELS, check_turn_settings, NONE, turn_status
 } from "./turn_settings.ts";
 import type { TurnAction, TurnSettings } from "./turn_settings.ts";
+import type { Priority } from "./input_arbiter.ts";
 import { HomeEmpty, NO_TELE, SlotFailure, TurnSlots } from "./turn_slots.ts";
 import {
     PcRoute, PcRouteFailure, PcFloorFailure, PcOnlyFailure, PcNormalArrival,
@@ -64,6 +65,7 @@ export interface Hands {
 }
 
 export interface CycleOptions {
+    priority?(level: Priority, remaining: number): void;
     stock?: Pick<import("./supply.ts").SupplyIo, "memory" | "warn" | "icons">;
     eyes: Eyes;
     hands: Hands;
@@ -281,14 +283,58 @@ export class TurnCycle {
     private blind_home = false;
     private starting_escape = false;
     private close_times: number[] = [];
-    private skip_thumb = false;
+    private skipping = false;
+    private get skip_thumb(): boolean { return this.skipping; }
+    private set skip_thumb(value: boolean) {
+        this.skipping = value;
+        this._notify_priority();
+    }
     private rest_outside: number | null = null;
 
     private guard: HuntGuard | null = null;
     private moving_hp: number | null = null;
     private ready = false;
     private teleporting = false;
-    private homing = false;
+    private returning = false;
+    private get homing(): boolean { return this.returning; }
+    private set homing(value: boolean) {
+        this.returning = value;
+        this._notify_priority();
+    }
+
+    private readonly notify?: CycleOptions["priority"];
+    private travel: { start: number; last: number; parts: string[] } | null = null;
+
+    get priority(): Priority {
+        if (this.stopped) return 3;
+        if (this.homing && this.skip_thumb) return 0;
+        if (this.travel && this.clock.now() - this.travel.start < 20_000) return 1;
+        return this.danger_tele ? 2 : 3;
+    }
+
+    private _notify_priority(): void {
+        this.notify?.(this.priority, this.travel
+            ? Math.max(0, this.travel.start + 20_000 - this.clock.now()) : 0);
+    }
+
+    private _stage(name: string, finish = false): void {
+        const trip = this.travel;
+        if (!trip) return;
+        const now = this.clock.now();
+        trip.parts.push(name + " " + ((now - trip.last) / 1000).toFixed(2));
+        trip.last = now;
+        if (finish) {
+            this._cancel_trip();
+            this.report("포탈 이동 " + ((now - trip.start) / 1000).toFixed(2)
+                + "초 · " + trip.parts.join(" · "), "log");
+        }
+    }
+
+    private _cancel_trip(): void {
+        if (!this.travel) return;
+        this.travel = null;
+        this._notify_priority();
+    }
 
     // 위험 순간이동이나 위험해서 여관으로 돌아가는 중
     get urgent(): boolean {
@@ -311,6 +357,7 @@ export class TurnCycle {
     private unchanged = 0;
 
     constructor(options: CycleOptions) {
+        this.notify = options.priority;
         this.eyes = options.eyes;
         this.hands = options.hands;
         this.clock = options.clock;
@@ -510,6 +557,7 @@ export class TurnCycle {
 
     stop(): void {
         this.stopped = true;
+        this._cancel_trip();
         this._close_turn();
         this.slots.reset();
     }
@@ -1126,11 +1174,13 @@ export class TurnCycle {
 
     private async _danger_tele(): Promise<void> {
         this.danger_tele = true;
+        this._notify_priority();
 
         try {
             await this._tele(300);
         } finally {
             this.danger_tele = false;
+            this._notify_priority();
         }
     }
 
@@ -1237,9 +1287,17 @@ export class TurnCycle {
                 this.guard?.soul_heal(this._now());
             }
 
+            if (!this.travel && this.phase === "GO"
+                && (action === "scroll" || (action === "talk" && this.pc_travel))) {
+                const start = this.clock.now();
+                this.travel = { start, last: start, parts: [] };
+                this._notify_priority();
+            }
             try {
                 await this.hands.press(key);
+                if (action === "tele") this._stage("첫 텔", true);
             } catch (error) {
+                this._cancel_trip();
                 if (action === "soul") this.guard?.cancel_soul();
                 throw error;
             }
@@ -1462,6 +1520,7 @@ export class TurnCycle {
 
         try {
             const route = new PcRoute({
+                stage: name => this._stage(name),
                 ...this._talk_options(),
                 click: (point, cursor) => this._click(point, 1, cursor),
                 place: this.settings.place,
@@ -1481,6 +1540,7 @@ export class TurnCycle {
             await route.run();
             this.entry_tries.reset();
         } catch (error) {
+            this._cancel_trip();
             if (error instanceof PcNormalArrival) {
                 throw new ReturnRequest("fatal", error.message);
             }
@@ -2656,7 +2716,11 @@ export class TurnCycle {
             await this._click(top);
             this.report("축순 기억 목록 · 스크롤바 상단 클릭", "log");
             const after = await this._pause(350);
-            const fresh = await this._pause(150);
+            const until = this._now() + 150;
+            let fresh = await this._read();
+            while (fresh.sequence <= after.sequence && this._now() < until) {
+                fresh = await this._pause(Math.min(25, until - this._now()));
+            }
             if (fresh.sequence <= after.sequence || !await this.eyes.bookmark_top?.()) continue;
             const hit = await this._hit("bookmark", 1500);
             if (!hit) return null;
@@ -2759,6 +2823,7 @@ export class TurnCycle {
                 continue;
             }
 
+            this._stage("목록");
             await this._click(bookmark, 2);
 
             if (await this._wait_for(
@@ -3053,6 +3118,7 @@ export class TurnCycle {
 
     private async _first_tele(r: Look): Promise<void> {
         if (this.entry_done || this.settings.tele === NONE) return;
+        this._stage("입장");
         this.entry_done = true;
         const attempt = {
             at: (this.entry_scan?.at ?? r.at) - this.away_ms,
@@ -3076,12 +3142,17 @@ export class TurnCycle {
             }
         } finally {
             this.entry_attempt = null;
+            this._cancel_trip();
         }
     }
 
     private async _entry_ats(base: number[]): Promise<void> {
         this.entry_done = false;
-        if (this.settings.tele === NONE) return this._wait_entry(base);
+        if (this.settings.tele === NONE) {
+            await this._wait_entry(base);
+            this._stage("입장", true);
+            return;
+        }
         await this.eyes.entry_scan?.(true);
         this.entry_scan = { at: null, blocked: 0, sequence: -1 };
         try {
@@ -3157,6 +3228,7 @@ export class TurnCycle {
     }
 
     private async _enter(): Promise<void> {
+        this._stage("도착");
         this._status("사냥터 입장");
         const r = await this._read();
 
@@ -3171,6 +3243,7 @@ export class TurnCycle {
         this.normal.reset();
         this.stray.reset();
 
+        this._stage("대화창");
         const shadow = this.settings.place >= 2;
         const picked = shadow ? await this._pick_shadow(true) : await this._pick_land();
 
@@ -3201,6 +3274,7 @@ export class TurnCycle {
 
         const base = (await this.eyes.find("time_over")).map((hit) => hit.y);
 
+        this._stage("층 선택");
         await this._click(step);
         this.step_at = this._now();
 
@@ -3296,6 +3370,8 @@ export class TurnCycle {
         } else {
             await this._ensure_ats();
         }
+        if (this.settings.tele === NONE) this._stage("입장", true);
+        else this._cancel_trip();
         await this._switch_set(1);
 
         this._start_hunt();
@@ -4791,6 +4867,7 @@ export class TurnCycle {
                                 break;
                         }
                     } catch (error) {
+                        this._cancel_trip();
                         const request = error instanceof ReturnRequest
                             || error instanceof TeleRequest ? error : this._field_failure(error);
 

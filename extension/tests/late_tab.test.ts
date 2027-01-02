@@ -70,3 +70,15 @@ test("밖에서 탭을 누르면 아는 탭을 지운다", async () => {
     await r.slots.prepare("tele", true);
     assert.deepEqual(r.keys, ["F1"]);
 });
+
+test("화살 수량도 250ms 뒤에 온 같은 요청의 답을 쓴다", async () => {
+    const r = rig();
+    await r.slots.prepare("arrow", true);
+    r.s.hold = true;
+    const answer = r.slots.arrow_count();
+    r.tick(700);
+    assert.equal(r.held.length, 1);
+    r.held[0]!();
+    assert.equal(await answer, 50);
+    assert.deepEqual(r.keys, ["F2"]);
+});

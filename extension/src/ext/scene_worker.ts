@@ -33,6 +33,14 @@ import { read_ats } from "../core/ats_setup.ts";
 import { cooldown } from "../core/cooldown.ts";
 import type { SceneAsk, SceneEvent } from "./protocol.ts";
 
+import { SceneSchedule } from "./scene_schedule.ts";
+import type { ReaderLane } from "./scene_schedule.ts";
+
+const world = globalThis as typeof globalThis & { dudu_schedule?: SceneSchedule };
+const schedule = world.dudu_schedule ??= new SceneSchedule(run => {
+    void yield_recovery().then(run);
+});
+
 const LOOK_MS = 100;
 const NAME_MS = 1000;
 const FRAME_LIMIT_MS = 1500;
@@ -70,6 +78,15 @@ function yield_recovery(): Promise<void> {
 }
 
 export class SceneWorker {
+    readonly lane: ReaderLane = { level: 3, expires: 0, hp: null, completed: -Infinity };
+
+    private async scheduled<T>(work: Work<T>, current: () => boolean, look: boolean,
+        single: () => Promise<void> = pause, wait = () => schedule.wait(this.lane, look)): Promise<T> {
+        if (schedule.lanes.size < 2) return run_work(work, current, single);
+        await wait();
+        return run_work(work, current, wait);
+    }
+
     private readonly reader = new SceneReader(SCENE_ASSETS);
     private readonly places = new PlaceReader(pgm(place));
     private readonly screen: ScreenReader;
@@ -116,6 +133,23 @@ export class SceneWorker {
         }
 
         this.context = context;
+        schedule.lanes.add(this.lane);
+    }
+
+    // 화면 아래쪽을 따로 읽는 200ms 주기 작업도 두 화면에서만 순서를 맞춘다.
+    private tick_pending = false;
+
+    schedule_tick(tick: () => void): void {
+        if (schedule.lanes.size < 2) {
+            tick();
+            return;
+        }
+        if (this.tick_pending) return;
+        this.tick_pending = true;
+        void schedule.wait(this.lane).then(() => {
+            this.tick_pending = false;
+            if (!this.closed) tick();
+        });
     }
 
     set_templates(items: UserTemplates): boolean {
@@ -149,6 +183,7 @@ export class SceneWorker {
         }
 
         this.closed = true;
+        schedule.lanes.delete(this.lane);
         this.reset();
         this.icons?.close();
         this.icons = null;
@@ -261,10 +296,10 @@ export class SceneWorker {
         const { image, at, sequence } = frame;
         const current = () => this.current(generation);
 
-        const look = await run_work(
+        const look = await this.scheduled(
             this.reader.look(image, at, sequence),
             current,
-            pause
+            true
         );
 
         if (!current()) {
@@ -296,6 +331,8 @@ export class SceneWorker {
             mp_count: count
         };
 
+        this.lane.completed = performance.now();
+        this.lane.hp = value.hp;
         this.send({
             action: "look",
             session: this.session,
@@ -372,12 +409,37 @@ export class SceneWorker {
 
         const generation = this.generation;
         const started = performance.now();
-        const frame = this.frame_value;
-
+        let frame = this.frame_value;
+        const heavy = ["thumb", "equip", "exp", "exp_recover", "pickup", "pickup_start",
+            "ats_sample", "undead_sample", "weight", "blue_potion"].includes(message.kind)
+            || (message.kind === "debuffs" && !message.only);
+        let deferred = 0;
         const current = () => this.current(generation)
-            && performance.now() - started < REQUEST_LIMIT_MS;
-
-        const run = <T>(work: Work<T>) => run_work(work, current, pause);
+            && performance.now() - started - deferred < REQUEST_LIMIT_MS;
+        const wait = async (first = false) => {
+            if (!heavy || !schedule.lower(this.lane)) return schedule.wait(this.lane);
+            const at = performance.now();
+            const notify = (paused: boolean) => this.send({
+                action: "defer", id: message.id, session: this.session, paused
+            });
+            notify(true);
+            // 새 영상과 우선 화면의 다음 요청에 한 프레임을 양보한다.
+            // 숨겨진 탭에서는 애니메이션 콜백이 멈출 수 있다.
+            if (first && !document.hidden) {
+                await new Promise<void>(resolve => {
+                    const timer = window.setTimeout(resolve, 32);
+                    requestAnimationFrame(() => {
+                        window.clearTimeout(timer);
+                        resolve();
+                    });
+                });
+            }
+            await schedule.wait(this.lane);
+            deferred += performance.now() - at;
+            if (!this.closed) notify(false);
+        };
+        const run = <T>(work: Work<T>, single = pause) =>
+            this.scheduled(work, current, false, single, wait);
 
         const calculate = async (): Promise<unknown> => {
             if (message.kind === "entry_fast" || message.kind === "entry_normal") {
@@ -426,6 +488,11 @@ export class SceneWorker {
                 return result;
             }
 
+            if (heavy && schedule.lower(this.lane)) {
+                await wait(true);
+                if (!current()) throw new Error("화면 판독을 취소했습니다.");
+                frame = this.frame_value;
+            }
             if (!frame || Date.now() - frame.at > FRAME_LIMIT_MS
                 || Date.now() < frame.at - 100) {
                 throw new Error("새 화면이 없습니다.");
@@ -438,7 +505,7 @@ export class SceneWorker {
                     this.chat = new PickupReader(pgm(pickup), this.screen.pixel);
                 }
                 const crop = game_crop(image, { x: 0, y: 0, width: SCENE_WIDTH, height: SCENE_HEIGHT });
-                return run_work(this.chat.feed(pickup_crop(crop)), current, yield_recovery);
+                return run(this.chat.feed(pickup_crop(crop)), yield_recovery);
             }
 
             switch (message.kind) {
@@ -481,7 +548,7 @@ export class SceneWorker {
                     return Array.from(await run(this.reader.shop_list(image)));
 
                 case "debuffs":
-                    return run_work(this.reader.debuffs(image, message.only), current, yield_recovery);
+                    return run(this.reader.debuffs(image, message.only), yield_recovery);
 
                 case "damage":
                     return run(this.reader.damage(image));
@@ -491,7 +558,7 @@ export class SceneWorker {
 
                 case "exp_recover":
                     // 비활성 탭에서도 타이머 지연이 수십 번 누적되지 않게 한다.
-                    return run_work(this.reader.exp_recover(image), current, yield_recovery);
+                    return run(this.reader.exp_recover(image), yield_recovery);
 
 
                 case "crop_template":

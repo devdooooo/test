@@ -113,3 +113,38 @@ test("오류와 시간 초과 뒤에도 다음 화면이 누른다", async () =>
     g.open();
     await Promise.all([stuck, other]);
 });
+
+const level = (n: 0 | 1 | 2 | 3, hp = 90) => ({
+    priority: () => n, urgent: () => n === 0 || n === 2, hp: () => hp
+});
+
+test("긴급 귀환, 포탈, 위험 텔, 일반 순이며 두 포탈은 번갈아 누른다", async () => {
+    const a = new InputArbiter(timer);
+    const order: string[] = [];
+    const g = gate();
+    const add = (id: number, n: 0 | 1 | 2 | 3, hp: number) =>
+        a.run(id, level(n, hp), async () => { order.push([id, n, hp].join("/")); });
+    const all = [a.run(1, calm, () => g.wait), add(2, 3, 1), add(1, 2, 50),
+        add(2, 2, 40), add(1, 1, 60), add(1, 1, 60), add(2, 1, 90),
+        add(1, 0, 30), add(2, 0, 20)];
+    g.open();
+    await Promise.all(all);
+    assert.deepEqual(order, ["2/0/20", "1/0/30", "2/1/90", "1/1/60", "1/1/60",
+        "2/2/40", "1/2/50", "2/3/1"]);
+});
+
+test("포탈 입력 한 번을 기다린 위험 텔은 600ms부터 다음 포탈보다 먼저", async () => {
+    for (const ms of [599, 600]) {
+        let now = 0;
+        const a = new InputArbiter(timer, () => now);
+        const order: number[] = [];
+        const g = gate();
+        const all = [a.run(1, level(1), () => g.wait),
+            a.run(2, level(2), async () => order.push(2)),
+            a.run(1, level(1), async () => order.push(1))];
+        now = ms;
+        g.open();
+        await Promise.all(all);
+        assert.deepEqual(order, ms === 599 ? [1, 2] : [2, 1]);
+    }
+});

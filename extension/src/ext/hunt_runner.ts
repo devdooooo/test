@@ -108,6 +108,15 @@ export class HuntRunner {
         });
 
         this.cycle = new TurnCycle({
+            priority: (level, remaining) => {
+                if (!this.stopped && options.current()) {
+                    try {
+                        options.post({ action: "priority", level, remaining });
+                    } catch {
+                        // 연결 종료 때도 입력 취소와 귀환 예외를 덮어쓰지 않는다.
+                    }
+                }
+            },
             stock: {
                 icons: true,
                 warn: message => { if (options.current()) options.warn?.(message); },
@@ -153,6 +162,10 @@ export class HuntRunner {
     }
 
     // 다른 화면보다 먼저 눌러야 하는 때
+    priority(): TurnCycle["priority"] {
+        return this.stopped ? 3 : this.cycle.priority;
+    }
+
     urgent(): boolean {
         return !this.stopped && this.cycle.urgent;
     }

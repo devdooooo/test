@@ -664,7 +664,7 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
                 return;
             }
 
-            if (event.action === "look" || event.action === "answer") {
+            if (event.action === "look" || event.action === "answer" || event.action === "defer") {
                 if (reader_mode === "video") {
                     hunt?.receive(event);
                     slot_scan?.receive(event);
@@ -1280,6 +1280,7 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
 
     // 지금 급한지와 HP는 차례를 고를 때마다 새로 본다.
     const turn_info: TurnInfo = {
+        priority: () => hunt?.priority() ?? 3,
         urgent: () => hunt?.urgent() ?? false,
         hp: () => reading?.hp_bar ?? null
     };

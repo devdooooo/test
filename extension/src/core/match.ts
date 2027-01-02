@@ -249,7 +249,19 @@ function coarse_score(
     let square = 0;
     let product = 0;
 
-    for (let i = 0; i < n; i++) {
+    // 합산 순서는 유지하면서 반복문의 분기 횟수를 줄인다.
+    let i = 0;
+    for (; i + 3 < n; i += 4) {
+        const a = image[start + offsets[i]!]!;
+        const b = image[start + offsets[i + 1]!]!;
+        const c = image[start + offsets[i + 2]!]!;
+        const d = image[start + offsets[i + 3]!]!;
+        sum = sum + a + b + c + d;
+        square = square + a * a + b * b + c * c + d * d;
+        product = product + a * weights[i]! + b * weights[i + 1]!
+            + c * weights[i + 2]! + d * weights[i + 3]!;
+    }
+    for (; i < n; i++) {
         const a = image[start + offsets[i]!]!;
         sum += a;
         square += a * a;

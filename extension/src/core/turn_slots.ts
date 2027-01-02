@@ -157,33 +157,33 @@ export class TurnSlots {
         return this.options.eyes.slots(timeout, cell, iconCell);
     }
 
-    private async sample(timeout: number, cell?: number): Promise<SlotView | null> {
+    // 판독 요청 하나를 유지하고 위험 판단에서 발생한 예외는 그대로 전파한다.
+    private async sample(timeout: number, cell?: number, watch = false): Promise<SlotView | null> {
         this.options.check();
-
-        if (timeout <= 0) {
-            return null;
-        }
-
-        try {
-            const supply = this.supply;
-            const view = await this.read_view(timeout, cell);
-            this.options.check();
-
-            if (supply !== this.supply) {
-                return null;
+        if (timeout <= 0) return null;
+        const supply = this.supply;
+        const end = this.now() + timeout;
+        const request = this.read_view(timeout, cell).catch(() => null);
+        let view: SlotView | null | undefined;
+        if (watch) {
+            void request.then(value => { view = value; });
+            await this.options.read();
+            while (view === undefined) {
+                const left = end - this.now();
+                if (left <= 0) return null;
+                await Promise.race([request, this.options.clock.wait(Math.min(50, left))]);
+                await this.options.read();
             }
-
-            if (!this.settings.tele_magic && uses_tab(this.settings, "tele")) {
-                supply.observe_number(
-                    slot_value(view, this.settings, "tele")
-                );
-            }
-
-            return view;
-        } catch {
-            this.options.check();
-            return null;
+        } else {
+            view = await request;
         }
+        this.options.check();
+        if (!view || supply !== this.supply) return null;
+
+        if (!this.settings.tele_magic && uses_tab(this.settings, "tele")) {
+            supply.observe_number(slot_value(view, this.settings, "tele"));
+        }
+        return view;
     }
 
     /** 커서가 퀵슬롯 위에 있으면 물건 설명이 칸을 가린다. 커서를 치우고 다시 확인해도 되면 true */
@@ -227,51 +227,59 @@ export class TurnSlots {
             this.confirmed = null;
             this.confirmed_at = -Infinity;
 
-            const before = (await this.options.read()).sequence;
-
+            const initial = await this.options.read();
+            const field = !urgent && !initial.town_combat
+                && (initial.zone === "COMBAT" || (initial.zone === "UNKNOWN" && initial.ats));
             await this.options.key(tab);
             await this.options.pause(120);
 
-            const end = this.now() + CONFIRM_MS;
-            let wrong = false;
-            let sequence = before;
+            const started = this.now();
+            let end = started + CONFIRM_MS;
+            let retry = false;
+            let reason = "새 화면 없음";
+            let elapsed = 0;
+            let sequence = initial.sequence;
+            let last_frame = started;
 
-            do {
+            for (;;) {
                 const look = await this.options.read();
-
-                if (look.sequence > sequence) {
+                if (look.sequence > sequence && this.now() < end) {
                     sequence = look.sequence;
-
-                    const view = await this.sample(
-                        urgent ? 60 : Math.min(SLOT_READ_MS, end - this.now())
-                    );
+                    const at = this.now();
+                    last_frame = at;
+                    const limit = retry ? Math.min(3000, end - at) : 3000;
+                    const view = await this.sample(urgent ? 60 : limit, undefined, field);
+                    elapsed = this.now() - at;
+                    reason = view ? "탭 안 보임" : elapsed >= limit ? "늦음" : "새 화면 없음";
 
                     if (view && view.tab !== null) {
                         if (view.tab === tab_number(tab)) {
                             this.remember(tab);
                             return;
                         }
-
-                        wrong = true;
-                        break;
+                        reason = "다른 탭 표시";
+                        if (!field || (attempt === 0 && !retry && elapsed < SLOT_READ_MS)) {
+                            this.options.log(tab + " 탭 판독 " + elapsed + "ms · " + reason);
+                            break;
+                        }
                     }
                 }
-
-                if (urgent) {
-                    return;
+                if (urgent) return;
+                if (this.now() >= end) {
+                    if (this.now() - last_frame - elapsed >= CONFIRM_MS) reason = "새 화면 없음";
+                    const details = " · 판독 " + elapsed + "ms · " + reason
+                        + " · 전체 " + (this.now() - started) + "ms";
+                    if (!field || retry) {
+                        const message = tab + " 탭을 확인하지 못했어요" + details;
+                        this.options.log(message);
+                        throw new SlotFailure(message, !field && reason === "탭 안 보임");
+                    }
+                    retry = true;
+                    end = this.now() + 5000;
+                    this.options.log(tab + details + " → 5초 재확인");
                 }
-
                 const left = end - this.now();
-
-                if (left <= 0) {
-                    break;
-                }
-
-                await this.options.pause(Math.min(50, left));
-            } while (this.now() <= end);
-
-            if (!wrong) {
-                throw new SlotFailure(`${tab} 탭을 확인하지 못했어요`, true);
+                if (left > 0) await this.options.pause(Math.min(50, left));
             }
         }
 
@@ -748,7 +756,7 @@ export class TurnSlots {
     // 사냥 중에는 화살 칸을 누르지 않고 개수만 읽는다.
     async arrow_count(): Promise<SlotValue> {
         const cell = slot_cell(this.settings, "arrow");
-        const view = await this.sample(SLOT_READ_MS, cell);
+        const view = await this.sample(3000, cell, true);
         this.arrow_range = null;
 
         if (!view || view.tab !== Math.floor(cell / 8) + 1) {

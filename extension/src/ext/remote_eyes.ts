@@ -21,6 +21,13 @@ import type { SlotValue } from "../core/slots.ts";
 import type { SceneAsk } from "./protocol.ts";
 
 const REQUEST_MS = 3000;
+
+// 동시 요청마다 양보한 시간이 다르므로 요청 단위로 바깥 재시도 한도에도 돌려준다.
+const delays = new WeakMap<Promise<unknown>, { ms: number }>();
+
+export function deferred_ms(request: Promise<unknown>): number {
+    return delays.get(request)?.ms ?? 0;
+}
 const WIDTH = 1440;
 const HEIGHT = 1080;
 const THUMB_SIZE = 72 * 42;
@@ -40,6 +47,7 @@ const LOOK_FIELDS = [
 type Timer = ReturnType<typeof setTimeout>;
 
 interface Pending {
+    defer(paused: boolean): void;
     timer: Timer;
     answer: (value: unknown) => void;
     fail: (error: Error) => void;
@@ -378,6 +386,12 @@ export class RemoteEyes implements Eyes {
             return;
         }
 
+        if (message.action === "defer" && integer(message.id, 1, Number.MAX_SAFE_INTEGER)
+            && typeof message.paused === "boolean") {
+            this.pending.get(message.id)?.defer(message.paused);
+            return;
+        }
+
         if (message.action !== "answer"
             || !integer(message.id, 1, Number.MAX_SAFE_INTEGER)) {
             return;
@@ -453,18 +467,36 @@ export class RemoteEyes implements Eyes {
         const id = ++request_id;
         const limit = Math.min(REQUEST_MS, timeout);
 
-        return new Promise<T>((resolve, reject) => {
-            const timer = setTimeout(() => {
+        const delay = { ms: 0 };
+        const request = new Promise<T>((resolve, reject) => {
+            let end = Date.now() + limit;
+            let since = 0;
+            const expire = () => {
                 this.pending.delete(id);
                 reject(new Error(limit === REQUEST_MS
                     ? "화면 판독 응답이 3초를 넘었습니다."
                     : "사냥 화면 판독 시간이 지났습니다."));
-            }, limit);
+            };
+            const timer = setTimeout(expire, limit);
 
             let kind = "?";
 
             this.pending.set(id, {
                 timer,
+                defer(paused) {
+                    const now = Date.now();
+                    if (paused === Boolean(since)) return;
+                    clearTimeout(this.timer);
+                    if (paused) {
+                        since = now;
+                        this.timer = setTimeout(expire, REQUEST_MS);
+                    } else {
+                        delay.ms += now - since;
+                        end += now - since;
+                        since = 0;
+                        this.timer = setTimeout(expire, Math.max(0, end - now));
+                    }
+                },
                 fail: reject,
                 answer(value) {
                     try {
@@ -492,6 +524,8 @@ export class RemoteEyes implements Eyes {
                 reject(error);
             }
         });
+        delays.set(request, delay);
+        return request;
     }
 
     find(name: ImageName, timeout = REQUEST_MS): Promise<Hit[]> {

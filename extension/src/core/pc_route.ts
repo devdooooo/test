@@ -70,6 +70,7 @@ export class PcNormalArrival extends Error {
 }
 
 export interface TalkRouteOptions {
+    stage?(name: string): void;
     now(): number;
     check(): void;
     read(): Promise<Look>;
@@ -213,6 +214,7 @@ export class TalkRoute<T extends TalkRouteOptions = TalkRouteOptions> {
             return false;
         }
 
+        this.options.stage?.("목록");
         await this.tap(inn, 27, 66);
 
         if (!await this.arrival(from.place === "TALK")) {
@@ -509,6 +511,7 @@ export class PcRoute extends TalkRoute<PcRouteOptions> {
                 this.options.status(`PC방 · ${this.label} 선택`);
 
                 if (await this.tap_floor(this.floor, end)) {
+                    this.options.stage?.("층 선택");
                     floor_selected = true;
                     last_floor = this.options.now();
                     end = last_floor + 10000;
@@ -616,6 +619,7 @@ export class PcRoute extends TalkRoute<PcRouteOptions> {
                 continue;
             }
 
+            this.options.stage?.("도착");
             const dialog = await this.open_oracle();
             if (!dialog) {
                 why = "오라클 대화창을 못 열었어요";
@@ -625,6 +629,7 @@ export class PcRoute extends TalkRoute<PcRouteOptions> {
 
             this.options.status(`PC방 · ${this.label}`);
 
+            this.options.stage?.("대화창");
             let base: number[];
             let before: Look;
             if (dialog === "floor") {
@@ -656,6 +661,7 @@ export class PcRoute extends TalkRoute<PcRouteOptions> {
 
                 before = await this.options.read();
 
+                if (!this.floor) this.options.stage?.("사냥터 선택");
                 await this.options.click(fresh);
                 await this._check_pc_only();
             }
