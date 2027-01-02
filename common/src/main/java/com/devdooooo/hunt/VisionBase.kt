@@ -1119,10 +1119,7 @@ abstract class VisionBase {
     fun chatNow(ctx: Context): ByteArray? {
         Cuts.need(Cuts.CHAT)
         if (!init(ctx)) return null
-        val part = Cuts.piece(Cuts.CHAT) { lm ->
-            intArrayOf(Math.round(lm.x(PickupReader.X.toFloat())), Math.round(lm.y(PickupReader.Y.toFloat())),
-                Math.round(PickupReader.W * lm.s), Math.round(PickupReader.H * lm.s))
-        } ?: return null
+        val part = Cuts.piece(Cuts.CHAT, PickupReader::chatRect) ?: return null
         return rgba(part, PickupReader.W, PickupReader.H)
     }
 

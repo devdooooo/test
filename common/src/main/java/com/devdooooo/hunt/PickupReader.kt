@@ -21,13 +21,24 @@ class PickupReader(names: PixelFont.Gray, private val font: PixelFont) {
     private fun cut(g: PixelFont.Gray, n: Int, w: Int) = Tpl(w, normalized(FloatArray(w * TH) { g.v[(n * TH + it / w) * g.w + it % w] }))
     private val nalppa = cut(names, 0, 106)
     private val mamul = cut(names, 1, 78)
+    private val mamulStart = cut(names, 3, 42)
     private val got = cut(names, 2, 47)
 
     private class Frame(val px: ByteArray) {
         val v = FloatArray(W * H) { maxOf(px[it * 4].toInt() and 255, px[it * 4 + 1].toInt() and 255, px[it * 4 + 2].toInt() and 255).toFloat() }
         /** 줄마다 밝은 글자 점 */
-        val lines = Array(LINES) { k -> BooleanArray(W * ROW) { i -> v[(top(k) - 3 + i / W) * W + i % W] > 165f } }
-        val empty = BooleanArray(LINES) { k -> lines[k].count { it } < 40 }
+        val lines = Array(LINES) { k ->
+            val bits = LongArray(ROW * WORDS)
+            for (r in 0 until ROW) {
+                val start = (top(k) - 3 + r) * W
+                for (x in 0 until W) if (v[start + x] > 165f) {
+                    val i = r * WORDS + x / 64
+                    bits[i] = bits[i] or (1L shl (x % 64))
+                }
+            }
+            bits
+        }
+        val empty = BooleanArray(LINES) { k -> lines[k].sumOf { it.countOneBits() } < 40 }
     }
 
     private var prev: Frame? = null
@@ -68,9 +79,11 @@ class PickupReader(names: PixelFont.Gray, private val font: PixelFont) {
         var best = 1f
         for (dy in -1..1) {
             var or = 0; var xor = 0
-            for (r in 2 until ROW - 2) for (c in 0 until W) {
-                val p = x[(r + dy) * W + c]; val q = y[r * W + c]
-                if (p || q) { or++; if (p != q) xor++ }
+            for (i in 2 * WORDS until (ROW - 2) * WORDS) {
+                val p = x[i + dy * WORDS]
+                val q = y[i]
+                or += (p or q).countOneBits()
+                xor += (p xor q).countOneBits()
             }
             if (or > 0) best = minOf(best, xor.toFloat() / or)
         }
@@ -87,11 +100,13 @@ class PickupReader(names: PixelFont.Gray, private val font: PixelFont) {
     private class At(val score: Float, val x: Int, val y: Int)
 
     private fun line(f: Frame, k: Int): Picked {
-        val a = search(f, nalppa, NAL_X - 5..NAL_X + 5, top(k) - 4..top(k) + 4)
-        val b = search(f, mamul, MAM_X - 5..MAM_X + 5, top(k) - 4..top(k) + 4)
+        val a = search(f, nalppa, NAL_X - 8..NAL_X + 8, top(k) - 6..top(k) + 6)
+        val b = search(f, mamul, MAM_X - 8..MAM_X + 8, top(k) - 6..top(k) + 6)
         val m = if (a.score >= b.score) a else b
         val t = if (m === a) nalppa else mamul
         if (m.score < 0.72f || !yellow(f, m, t.w)) return Picked()
+        // '의 기운' 앞의 '마물'도 확인해야 회복 안내를 기록하지 않는다.
+        if (m === b && search(f, mamulStart, m.x - 44..m.x - 40, m.y - 1..m.y + 1).score < 0.72f) return Picked()
         val end = m.x + t.w
         val g = search(f, got, end..minOf(end + 110, W - got.w), m.y - 2..m.y + 2)
         if (g.score < 0.72f) { strange = if (m === a) "날빠" else "마물"; return Picked() }
@@ -132,6 +147,20 @@ class PickupReader(names: PixelFont.Gray, private val font: PixelFont) {
         var best = At(-1f, 0, 0)
         for (y in ys) for (x in xs) {
             if (x < 0 || y < 0 || x + t.w > W || y + TH > H) continue
+            // 넓어진 탐색 범위에서는 일부 점으로 후보를 먼저 걸러낸다.
+            if (xs.last - xs.first >= 16) {
+                var dot = 0f
+                var energy = 0f
+                for (j in 0 until TH step 4) {
+                    val p = (y + j) * W + x
+                    for (i in 0 until t.w step 4) {
+                        val v = f.v[p + i] - 100f
+                        dot += v * t.v[j * t.w + i]
+                        energy += v * v
+                    }
+                }
+                if (dot < 0f || dot * dot < 0.005f * energy) continue
+            }
             var s = 0f; var q = 0f; var c = 0f
             for (j in 0 until TH) {
                 val p = (y + j) * W + x; val o = j * t.w
@@ -145,9 +174,15 @@ class PickupReader(names: PixelFont.Gray, private val font: PixelFont) {
     }
 
     companion object {
+        fun chatRect(lm: Layout.M) = intArrayOf(
+            lm.x(X.toFloat()).roundToInt(), lm.y(Y.toFloat()).roundToInt(),
+            (W * lm.s).roundToInt(), (H * lm.s).roundToInt()
+        )
+
         /** 기준 화면에서 읽는 자리 */
-        const val X = 700; const val Y = 944; const val W = 460; const val H = 120
+        const val X = 695; const val Y = 931; const val W = 460; const val H = 120
         private const val LINES = 4
+        private const val WORDS = (W + 63) / 64
         private const val ROW = 24
         private const val TH = 22
         private const val NAL_X = 62
