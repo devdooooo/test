@@ -350,3 +350,18 @@ test("3초 동안 답이 없으면 요청을 끝낸다", async () => {
     assert.equal(await next, 2);
     eyes.disconnect();
 });
+
+test("범위를 넘게 잘못 읽은 숫자는 오류가 아니라 못 읽음이다", async () => {
+    const { eyes, sent } = make_eyes();
+    const point = { x: 500, y: 300 };
+    const asks = [eyes.shop_qty(point), eyes.unit_price(point), eyes.weight()];
+
+    answer(eyes, sent[0]!.id, 99999);
+    answer(eyes, sent[1]!.id, 2147483647);
+    answer(eyes, sent[2]!.id, 101);
+    assert.deepEqual(await Promise.all(asks), [null, null, null]);
+
+    const wrong = eyes.shop_qty(point);
+    answer(eyes, sent[3]!.id, 1.5);
+    await assert.rejects(wrong, /응답이 올바르지 않습니다/);
+});

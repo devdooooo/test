@@ -718,10 +718,10 @@ test("새 판독의 잘못된 응답을 거절한다", async () => {
         await assert.rejects(pending, /올바르지/);
     }
 
-    await reject(eyes.shop_qty(point), 10000);
+    await reject(eyes.shop_qty(point), 1.5);
     await reject(eyes.unit_price(point), -1);
-    await reject(eyes.buy_total(), 2147483648);
-    await reject(eyes.weight(), 101);
+    await reject(eyes.buy_total(), "1");
+    await reject(eyes.weight(), -1);
     await reject(eyes.exp(), { level: 100, pct: 20 });
     await reject(eyes.exp(), { level: 1, pct: 20, extra: true });
     await reject(eyes.exp(), { level: null, pct: NaN });
@@ -789,5 +789,20 @@ test("귀환과 화살 그림이 가로·세로로 밀려도 그림에 맞춰 �
             assert.equal(screen.aligned_slot(crop, index + 5, m.dx, m.dy).value,
                 Number(number), JSON.stringify({ index, dx, dy, m }));
         }
+    }
+});
+
+test("잘린 숫자와 여섯 자리 숫자는 응답 검사에서 거절되지 않게 못 읽음으로 낸다", async () => {
+    const { valid_slot_view } = await import("../src/ext/remote_eyes.ts");
+    const font = new SlotFont(pgm(file("slotfont.pgm")));
+    const crop = (_x: number, _y: number, w: number, h: number) => new Uint32Array(w * h);
+
+    for (const text of ["?99999", "123456", "12*", "1234"]) {
+        font["_read"] = () => ({ text, plain: text, net: "", last: text.at(-1)!, score: 1 }) as never;
+        const { value, range } = font.read_detail(crop, 5);
+        assert.ok(valid_slot_view({
+            tab: 1, slots: Array(8).fill(value), ranges: Array(8).fill(range)
+        }), text);
+        assert.equal(value, text === "1234" ? 1234 : null, text);
     }
 });

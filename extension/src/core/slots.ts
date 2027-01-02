@@ -504,7 +504,7 @@ export class SlotFont {
 
             if (result.last !== last || result.score < 0.78
                 || (/\d$/.test(result.net) && result.net.at(-1) !== last)
-                || /^0\d/.test(result.text)) {
+                || /^0\d/.test(result.text) || value.exact > SlotNum.MAX) {
                 return unknown;
             }
 
@@ -523,13 +523,14 @@ export class SlotFont {
                 return unknown;
             }
 
-            return {
-                value: null,
-                range: {
-                    lo: value.lo,
-                    hi: result.text.startsWith("?") ? SlotNum.MAX : value.hi
-                }
-            };
+            const hi = result.text.startsWith("?") ? SlotNum.MAX : value.hi;
+
+            // 범위가 한 값으로 좁혀지면 앞이 잘린 숫자다. 확실한 값처럼 내보내지 않는다.
+            if (value.lo >= hi) {
+                return unknown;
+            }
+
+            return { value: null, range: { lo: value.lo, hi } };
         }
 
         if (/[\d*]/.test(result.plain + result.net)) {

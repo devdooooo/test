@@ -260,6 +260,11 @@ function read_number(value: unknown, maximum: number): number | null {
         return value;
     }
 
+    // 범위를 넘는 숫자는 잘못 읽은 것이다. 응답 오류로 멈추지 않고 못 읽은 것으로 본다.
+    if (integer(value, 0, Number.MAX_SAFE_INTEGER)) {
+        return null;
+    }
+
     throw invalid();
 }
 
