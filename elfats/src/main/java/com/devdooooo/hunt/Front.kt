@@ -12,6 +12,7 @@ import android.view.accessibility.AccessibilityWindowInfo
  */
 class Front(svc: TapService) : PurpleFront(svc) {
     companion object {
+        private val verifier = java.util.concurrent.Executors.newSingleThreadExecutor()
         /** 우리 앱의 설정 화면(MainActivity)이 앞에 있음 */
         @Volatile var mainOpen = false
         /** 다른 앱이 이만큼 앞에 있으면 바를 숨김 */
@@ -35,9 +36,62 @@ class Front(svc: TapService) : PurpleFront(svc) {
     var awayAt = 0L; private set
     private var home = false
 
+    private val keyboard = KeyboardGuard()
+    private var inputVisible: Boolean? = null
+    private var gameOnTop = false
+
+    private fun visibleInput(list: List<AccessibilityWindowInfo>?): Boolean? {
+        if (list.isNullOrEmpty()) return null
+        val size = Util.screenSize(svc)
+        val rect = Rect()
+        return list.any {
+            it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD && run {
+                it.getBoundsInScreen(rect)
+                !rect.isEmpty && rect.intersects(0, 0, size.x, size.y)
+            }
+        }
+    }
+
+    // 위험 입력은 평소 창 목록에서 키보드를 본 경우에만 재확인한다.
+    private fun dismissInput(): Boolean {
+        val now = SystemClock.uptimeMillis()
+        if (!keyboard.due(now, false)) return false
+        return keyboard.attempt(now, false, svc.hunter.running && !away && gameOnTop, {
+            if (check(force = true) || !gameOnTop || !svc.canTapNow() || !svc.hunter.running) null
+            else visibleInput(svc.windows)
+        }, { DLog.i("키보드를 세 번 내렸지만 계속 보여요") }, {
+            svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        })
+    }
+
+    internal suspend fun beforeDanger() {
+        if (!keyboard.due(SystemClock.uptimeMillis(), true) || !gameOnTop || away || !svc.hunter.running) return
+        // 창 조회가 늦어도 뒤늦은 BACK을 보내지 않는다. 입력은 메인 스레드에서만 한다.
+        val result = kotlinx.coroutines.CompletableDeferred<Boolean?>()
+        runCatching {
+            verifier.execute {
+                result.complete(runCatching {
+                    val list = svc.windows
+                    val top = list.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+                    val pkg = top?.root?.packageName?.toString()
+                    if (pkg != null && isGame(pkg)) visibleInput(list) else null
+                }.getOrNull())
+            }
+        }.onFailure { return }
+        val visible = kotlinx.coroutines.withTimeoutOrNull(80) { result.await() }
+        val pressed = keyboard.attempt(SystemClock.uptimeMillis(), true,
+            svc.hunter.running && !away && gameOnTop && !svc.checkingRejoin && !RecentExit.closed,
+            { visible }, {}, {
+                svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+            })
+        if (pressed) kotlinx.coroutines.delay(120)
+    }
+
     private fun readPackages(): List<String?> {
         val scr = Util.screenSize(svc); val b = Rect()
-        val ws = runCatching { svc.windows }.getOrNull().orEmpty().filter {
+        val list = runCatching { svc.windows }.getOrNull()
+        inputVisible = if (svc.hunter.running) runCatching { visibleInput(list) }.getOrNull() else false
+        val ws = list.orEmpty().filter {
             // 화면 절반을 넘는 창만 (홈 화면 위에 작게 뜬 퍼플(PIP)을 게임으로 보지 않게)
             it.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
                 run { it.getBoundsInScreen(b); b.width().toLong() * b.height() * 2 > scr.x.toLong() * scr.y }
@@ -65,6 +119,8 @@ class Front(svc: TapService) : PurpleFront(svc) {
             else -> true
         }
         if (now != null && now != away) { away = now; if (now) awayAt = t }
+        gameOnTop = top != null && isGame(top)
+        keyboard.observe(t, inputVisible, svc.hunter.running && !away && gameOnTop)
         // 다른 앱 이름은 적지 않음 (신고 기록에 사용자가 쓴 앱이 보이지 않게)
         val s = when { away -> "다른 앱"; top == null -> "게임 (이름 못 읽음)"; top in SYSTEM -> "시스템 창"; top == svc.packageName -> "두두 앱"; else -> "게임" }
         if (s != logged) { logged = s; DLog.i("앞 화면: $s") }
@@ -89,7 +145,10 @@ class Front(svc: TapService) : PurpleFront(svc) {
         svc.h.removeCallbacks(update)
         svc.h.post(update); svc.h.postDelayed(update, AWAY_HIDE_MS + 100)
     }
-    override fun onTick() = updateBar()
+    override fun onTick() {
+        updateBar()
+        dismissInput()
+    }
     override fun onReset() { forceShow = true; hidesBar = false }
 
     /** 퍼플이 앞에 있을 때만 바를 보임. 다른 앱이 0.5초 넘게 앞에 있으면 숨기고, 돌아오면 바로 보임 */

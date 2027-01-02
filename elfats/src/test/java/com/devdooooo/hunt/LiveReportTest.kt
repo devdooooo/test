@@ -174,6 +174,27 @@ class LiveReportTest {
         awaitText("2회")
         check("보냈어요" !in texts(panel()!!))
     }
+    @Test fun immediateSettingsReport() {
+        val page = SettingsPage()
+        page.tab(3)
+        val card = page.card("문제 신고")
+        check(all(card).none { it is EditText })
+        val button = all(card).filterIsInstance<TextView>().first { it.text == "문제 신고" && it.hasOnClickListeners() }
+        var count = 0
+        lateinit var finish: (Boolean) -> Unit
+        page.a.sendReport = { message, done ->
+            check(message == GENERAL_NOTE)
+            count++
+            finish = done
+        }
+        repeat(2) { button.performClick() }
+        check(count == 1 && button.text == "보내는 중")
+        check(org.robolectric.shadows.ShadowDialog.getLatestDialog()?.isShowing != true)
+        finish(false)
+        check(button.text == "다시 보내기")
+        page.a.finish()
+    }
+
     @Test fun stopped() {
         val s = hunting()
         s.onHuntEnded("오류", false)

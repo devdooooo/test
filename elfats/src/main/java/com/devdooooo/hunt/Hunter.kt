@@ -1637,6 +1637,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     /** HP 위험: ATS 끄기·말하는 두루마리보다 귀환 주문서를 제일 먼저 (Doo 12/25). 그대로면 텔레포트로 자리를 피하고 평소 순서로 */
     internal suspend fun homeFirst() {
         setStatus("HP 위험 → 귀환 주문서")
+        svc.front.beforeDanger()
         val safe = pressBer("HP 위험") && reachedSafe()
         if (safe) leaveTownCombat { pressBer("마을 안 컴뱃존") }
         DLog.i(if (safe) "  귀환 주문서로 안전존" else "  귀환 주문서로 안전존이 안 됨 (${CaptureService.reading?.text()})")
@@ -2709,6 +2710,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             DLog.i("  텔레포트: ${u.why} → 바로 텔포")
             dangerSince = u.since
             try {
+                svc.front.beforeDanger()
                 if (press(Spot.TELE, 300, attack = u)) combo?.teleported()
             } finally {
                 if (dangerSince == u.since) dangerSince = 0L
