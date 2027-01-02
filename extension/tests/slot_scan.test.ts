@@ -408,7 +408,7 @@ test("장비교환이 턴 언데드 칸이면 오류로 보이고 맞는 칸을 
     // 맞는 칸에 있으면 같은 그림이 다른 칸에 또 있어도 옮기지 않는다.
     assert.deepEqual(slot_fixes({ ...settings, set_tab: "F2" }, icons, () => true), []);
     // 다른 기능이 쓰는 칸으로는 옮기지 않는다.
-    assert.deepEqual(slot_fixes({ ...settings, buff1: "F9", buff1_tab: "F2" }, icons, () => true),
+    assert.deepEqual(slot_fixes({ ...settings, potion_on: true, potion: "F9", potion_tab: "F2" }, icons, () => true),
         [{ action: "set", tab: "F3", key: "F5" }]);
     // 못 알아본 그림은 그대로 둔다.
     icons.F1.ids = Array(8).fill(null);

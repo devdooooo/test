@@ -116,7 +116,6 @@ export const PROFILE_ITEMS: readonly ProfileItem[] = [
     prof_num("undead_spin_ms", "턴 언데드 간격", "ms"),
     prof_switch("sell_nalppa", "날빠 판매"),
     prof_switch("sell_mamul", "마물의 기운 판매"),
-    prof_num("buff_gap_ms", "장비교환·버프 간격", "ms"),
     prof_switch("potion_on", "파란물약"),
     prof_switch("buy_scroll", "축순 구매"),
     prof_num("scroll_min", "축순 구매 기준", "개 미만"),

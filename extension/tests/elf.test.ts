@@ -20,7 +20,7 @@ test("폰 ATS 매니저와 단축키 이름, 순서, 처음 값이 같다", () =
     assert.equal(check_turn_settings(s).error, null);
     assert.deepEqual(check_turn_settings(s).settings, s);
 
-    for (const action of ["medi", "set", "buff1", "buff2", "buff3", "potion", "inn", "undead"] as const) {
+    for (const action of ["medi", "set", "potion", "inn", "undead"] as const) {
         assert.equal(product_action("ats", action), false);
         assert.equal(product_action("turn", action), true);
     }

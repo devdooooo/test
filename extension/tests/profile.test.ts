@@ -71,7 +71,6 @@ test("프로필은 설정 복사본과 단축키를 복원하고 현재 레벨�
         potion: "F10",
         potion_tab: "F3",
         potion_on: true,
-        buff1: "F5",
         set_swap: true,
         tele_magic: false,
         place: 1,
@@ -92,7 +91,6 @@ test("프로필은 설정 복사본과 단축키를 복원하고 현재 레벨�
     assert.equal(applied.potion, "F10");
     assert.equal(applied.potion_tab, "F3");
     assert.equal(applied.potion_on, true);
-    assert.equal(applied.buff1, "F5");
     assert.equal(applied.set_swap, true);
     assert.equal(applied.tele_magic, false);
     assert.equal(applied.last_level, 56);

@@ -91,7 +91,6 @@ const CASES = [
     ["aa_on", "켜진 파란물약 추가 사용 없음"],
     ["bb", "사냥 중 귀환 HP 저장 즉시 적용"],
     ["cc", "트리아 시장에서 축순 27개 구매 뒤 사냥"],
-    ["dd", "출발 전 F1 탭 버프 두 개를 설정 간격으로 사용"],
     ["ee", "턴 언데드 1범위 순환"],
     ["ff", "HP 비상 귀환과 회복 뒤 한 번만 사냥 재개"],
     ["gg", "두 화면에서 왼쪽 HP 판독과 한 바퀴 완료"],
@@ -711,10 +710,7 @@ function check_inputs(value) {
     }
 
     for (const code of ["F6", "F8", "F10", "F11"]) {
-        const inputs = keys(value, code).filter((item) =>
-            !(value.mode === "buff" && code === "F6"
-                && item.tab === 1 && item.stage === "inn")
-        );
+        const inputs = keys(value, code);
 
         assert.ok(inputs.every((item) => item.tab === 2),
             `${code}을 F2 탭 밖에서 눌렀습니다.`);
@@ -3087,52 +3083,6 @@ async function run() {
         assert.equal(keys(value, "NumpadEnter").length, 0);
         assert.equal(value.leaked_letters, 0);
         assert.equal(value.leaked_digits, 0);
-
-        check_inputs(value);
-    });
-
-    const buff_gap_ms = 1000;
-
-    await new_case("dd", {
-        buff1: "F5",
-        buff1_tab: "F1",
-        buff2: "F6",
-        buff2_tab: "F1",
-        buff_gap_ms
-    }, async () => {
-        await start("buff");
-        await wait_hunting("버프 두 개 사용 뒤 사냥 시작");
-        await stop_if_running();
-
-        const value = await game();
-        const first = keys(value, "F5");
-        const second = keys(value, "F6").filter((item) => item.tab === 1);
-        const scroll = keys(value, "F6").filter((item) => item.tab === 2);
-
-        assert.equal(first.length, 1);
-        assert.equal(second.length, 1);
-        assert.equal(scroll.length, 1);
-        assert.equal(history_count(value, "buff1"), 1);
-        assert.equal(history_count(value, "buff2"), 1);
-
-        assert.equal(first[0].tab, 1);
-        assert.equal(second[0].tab, 1);
-        assert.equal(first[0].stage, "inn");
-        assert.equal(second[0].stage, "inn");
-        assert.equal(first[0].zone, "SAFE");
-        assert.equal(second[0].zone, "SAFE");
-
-        const gap = second[0].at - first[0].at;
-
-        assert.ok(gap >= buff_gap_ms,
-            `버프 간격 ${gap}ms · 설정 ${buff_gap_ms}ms`);
-        assert.ok(second[0].at < scroll[0].at,
-            "축순 출발 전에 버프가 끝나지 않았습니다.");
-
-        ordered(value.history.map((item) => item.name), [
-            "inn", "buff1", "buff2", "book", "double",
-            "portal", "combat", "ats_on"
-        ]);
 
         check_inputs(value);
     });

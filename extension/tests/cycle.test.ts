@@ -2707,22 +2707,20 @@ test("출발 전 비안전존은 서로 다른 화면에서 연속 확인 후 �
     assert.equal(game.count("F6"), 0);
 });
 
-test("버프 전과 버프 후 출발 직전에 각각 HP를 회복한다", async () => {
+test("출발 직전에 HP를 회복한다", async () => {
     const game = new FakeGame();
-    const cycle = game.cycle({ buff1: "F8" });
+    const cycle = game.cycle();
     let hits = 0;
     game.r.hp = 70;
     game.on_tick = (g) => { g.r.hp = 90; };
     cycle["slots"].departure = async () => {};
     cycle["_slot"] = async () => {
         assert.equal(game.r.hp, 90);
-        if (++hits === 2) throw new Error("출발 확인");
-        game.r.hp = 60;
+        hits++;
+        throw new Error("출발 확인");
     };
-    await cycle["_buffs"]();
-    assert.equal(hits, 1);
     await assert.rejects(cycle["_go"](), /출발 확인/);
-    assert.equal(hits, 2);
+    assert.equal(hits, 1);
 });
 
 test("출발 전 HP를 계속 읽지 못하면 종료한다", async () => {

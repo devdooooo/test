@@ -1993,20 +1993,6 @@ export class TurnCycle {
         this.report("파란물약 효과를 확인하지 못했어요. 개수와 키 자리를 확인해 주세요", "log");
     }
 
-    private async _buffs(): Promise<void> {
-        const buffs = ["buff1", "buff2", "buff3"] as const;
-        if (!buffs.some(action => this.settings[action] !== NONE)) return;
-        await this._depart_hp();
-        for (const action of buffs) {
-            if (this.settings[action] === NONE) {
-                continue;
-            }
-
-            this._status(`버프 ${action.slice(-1)}`);
-            await this._slot(action, this.settings.buff_gap_ms);
-        }
-    }
-
     /** MP를 채우는 자리. ATS 매니저는 마을이다. */
     private _rest_place(r: Look): boolean {
         return this.settings.product === "ats"
@@ -4646,7 +4632,6 @@ export class TurnCycle {
                                     await this._town_trips();
                                 });
 
-                                await this._buffs();
                                 this.phase = "GO";
                                 break;
 

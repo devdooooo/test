@@ -720,13 +720,13 @@ export function install_shortcut_panel(
     }
 
     // 고르는 곳에는 그 기능의 실제 게임 그림을 보인다. 지정한 칸의 그림이 다른 물건이면 쓰지 않는다.
-    function skill_icon(s: TurnSettings, action: TurnAction, here: string | null): string | null {
+    function skill_icon(s: TurnSettings, action: TurnAction): string | null {
         const pictures = slot_pictures(s, action);
         const mine = judge_slot(s, action, book);
 
-        // 버프는 정해진 그림이 없어 지정한 칸이나 지금 고르는 칸의 그림을 보인다.
+        // ATS와 파란물약은 정해진 그림이 없다. 지정한 칸의 그림이 있으면 그것을 보인다.
         if (!pictures) {
-            return is_buff(action) ? mine.icon ?? here : null;
+            return mine.icon;
         }
 
         if (book) {
@@ -744,10 +744,6 @@ export function install_shortcut_panel(
         }
 
         return `skills/${pictures[0]!.toLowerCase()}.png`;
-    }
-
-    function is_buff(action: TurnAction): boolean {
-        return action === "buff1" || action === "buff2" || action === "buff3";
     }
 
     function place_name(tab: string, key: string): string {
@@ -813,8 +809,7 @@ export function install_shortcut_panel(
             control.title = clear ? name + " 비우기" : name;
             control.setAttribute("aria-pressed", String(!clear && used.includes(action)));
             if (!clear) {
-                const icon = skill_icon(s, action,
-                    book?.[tab].icons[Number(key.slice(1)) - 5] ?? null);
+                const icon = skill_icon(s, action);
                 if (icon) {
                     const image = make("img");
                     image.src = icon;

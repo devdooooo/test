@@ -27,9 +27,6 @@ export interface TurnSettings {
     inn: string;
     set: string;
     medi: string;
-    buff1: string;
-    buff2: string;
-    buff3: string;
     potion: string;
     soul: string;
     heal: string;
@@ -117,9 +114,6 @@ export interface TurnSettings {
     inn_tab: TurnTab;
     set_tab: TurnTab;
     medi_tab: TurnTab;
-    buff1_tab: TurnTab;
-    buff2_tab: TurnTab;
-    buff3_tab: TurnTab;
     potion_tab: TurnTab;
     undead_tab: TurnTab;
     place: number;
@@ -153,6 +147,7 @@ export interface TurnSettings {
     undead_ring: number;
     potion_on: boolean;
     set_swap: boolean;
+    // 버프 기능은 없앴다. 예전 설정과 공유 코드를 그대로 읽으려고 값만 남긴다.
     buff_gap_ms: number;
     talk_wait_ms: number;
     last_level: number;
@@ -187,9 +182,6 @@ export const DEFAULT_TURN_SETTINGS: Readonly<TurnSettings> = Object.freeze({
     inn: "F10",
     set: "F9",
     medi: "F7",
-    buff1: NONE,
-    buff2: NONE,
-    buff3: NONE,
     potion: NONE,
     soul: NONE,
     heal: NONE,
@@ -277,9 +269,6 @@ export const DEFAULT_TURN_SETTINGS: Readonly<TurnSettings> = Object.freeze({
     inn_tab: "F2",
     set_tab: "F1",
     medi_tab: "F1",
-    buff1_tab: "F1",
-    buff2_tab: "F1",
-    buff3_tab: "F1",
     potion_tab: "F3",
     undead_tab: "F2",
     place: 0,
@@ -330,7 +319,7 @@ export const DEFAULT_TURN_SETTINGS: Readonly<TurnSettings> = Object.freeze({
 
 export const ACTIONS = [
     "scroll", "talk", "ats", "tele", "home", "inn", "set", "medi",
-    "buff1", "buff2", "buff3", "potion", "undead", "soul", "heal", "arrow",
+    "potion", "undead", "soul", "heal", "arrow",
     "red", "whet", "party", "gheal", "remove", "ware1", "ware2"
 ] as const;
 
@@ -346,9 +335,6 @@ export const LABELS: Record<TurnAction, string> = {
     inn: "여관열쇠",
     set: "장비교환",
     medi: "메디테이션",
-    buff1: "버프 1",
-    buff2: "버프 2",
-    buff3: "버프 3",
     potion: "파란물약",
     soul: "소울",
     heal: "힐",
@@ -444,7 +430,7 @@ export function drop_foreign(settings: TurnSettings): void {
     }
 }
 
-// ATS 매니저의 처음 값은 폰 앱과 같다. 장비 교체, 메디테이션, 버프 칸은 없다.
+// ATS 매니저의 처음 값은 폰 앱과 같다. 장비교환과 메디테이션 칸은 없다.
 export function product_defaults(product: Product): TurnSettings {
     return product === "ats"
         ? {
@@ -620,8 +606,7 @@ export function allowed_turn_key(action: TurnAction, key: string): boolean {
     if (key === NONE) {
         return action === "talk" || action === "tele"
             || action === "set" || action === "medi"
-            || action === "buff1" || action === "buff2"
-            || action === "buff3" || action === "potion"
+            || action === "potion"
             || action === "undead" || action === "soul" || action === "heal"
             || action === "gheal" || action === "red" || action === "whet"
             || action === "party" || action === "remove" || is_ware(action);

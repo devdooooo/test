@@ -1373,19 +1373,6 @@ function install_game(templates, token, size, twin = false) {
             return;
         }
 
-        if (state.mode === "buff"
-            && state.slot === 1
-            && ["F5", "F6"].includes(event.code)) {
-            if (state.stage !== "inn") {
-                state.unexpected.push(item);
-                return;
-            }
-
-            mark(event.code === "F5" ? "buff1" : "buff2");
-            draw();
-            return;
-        }
-
         if (state.mode === "elf" && event.code === "Tab") {
             state.bag = !state.bag;
             state.bag_info = false;

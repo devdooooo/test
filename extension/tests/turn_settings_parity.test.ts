@@ -27,22 +27,22 @@ import {
 test("새 단축키 기본값과 이름표가 맞는다", () => {
     const s = DEFAULT_TURN_SETTINGS;
 
-    const actions = ACTIONS.slice(-15, -10);
+    const actions = ACTIONS.slice(-12, -10);
 
     assert.deepEqual(ACTIONS.slice(-10), [
         "soul", "heal", "arrow", "red", "whet", "party", "gheal", "remove", "ware1", "ware2"
     ]);
     assert.deepEqual(actions, [
-        "buff1", "buff2", "buff3", "potion", "undead"
+        "potion", "undead"
     ]);
 
     assert.deepEqual(actions.map((id) => LABELS[id]), [
-        "버프 1", "버프 2", "버프 3", "파란물약", "턴 언데드"
+        "파란물약", "턴 언데드"
     ]);
 
     assert.deepEqual(
-        [s.buff1, s.buff2, s.buff3, s.potion, s.undead],
-        [NONE, NONE, NONE, NONE, "F5"]
+        [s.potion, s.undead],
+        [NONE, "F5"]
     );
 
     assert.equal(s.potion_tab, "F3");
@@ -111,20 +111,19 @@ test("꺼진 파란물약과 턴 언데드는 중복을 막지 않는다", () =>
     );
 });
 
-test("버프 키는 같은 탭에서 중복을 검사한다", () => {
+test("없앤 버프 칸이 저장돼 있어도 오류 없이 버리고 그 칸을 다시 쓸 수 있다", () => {
     const raw = {
-        buff1: "F5",
-        buff2: "F5",
-        buff1_tab: "F1",
-        buff2_tab: "F1"
+        buff1: "F9", buff1_tab: "F2",
+        buff2: "F9", buff2_tab: "F2",
+        set: "F9", set_tab: "F2"
     };
 
-    assert.match(check_turn_settings(raw).error ?? "", /버프 1/);
-
-    assert.equal(
-        check_turn_settings({ ...raw, buff2_tab: "F3" }).error,
-        null
-    );
+    const checked = check_turn_settings(raw);
+    assert.equal(checked.error, null);
+    assert.equal(checked.settings.set_tab, "F2");
+    assert.equal("buff1" in checked.settings, false);
+    assert.equal("buff2_tab" in checked.settings, false);
+    assert.equal(ACTIONS.some((action) => String(action).startsWith("buff")), false);
 });
 
 test("예전 공통 탭이 새 기능의 기본 탭을 바꾸지 않는다", () => {
@@ -204,7 +203,6 @@ test("숫자와 문자열을 섞은 저장값은 해당 항목만 기본값으�
         death_resume: 0,
         undead_spin_ms: 500.5,
         last_level: NaN,
-        buff1: 5,
         potion_tab: 3,
         turns: Infinity
     };
@@ -219,7 +217,6 @@ test("숫자와 문자열을 섞은 저장값은 해당 항목만 기본값으�
     assert.equal(settings.death_resume, true);
     assert.equal(settings.undead_spin_ms, 500);
     assert.equal(settings.last_level, 0);
-    assert.equal(settings.buff1, NONE);
     assert.equal(settings.potion_tab, "F3");
     assert.equal(settings.turns, 0);
 });
