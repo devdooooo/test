@@ -3359,6 +3359,58 @@ test("다른 탭의 화살은 드물게 보고 바로 순간이동 탭으로 돌
     }
 });
 
+test("ATS 매니저는 사냥 중 꺼진 ATS를 다시 누르지 않고 화살을 확인한 뒤 귀환한다", async () => {
+    for (const shooting of [false, true]) {
+        const game = elf_game();
+        let arrows = 5000;
+        let off = false;
+
+        game.on_tick = (g) => {
+            if (g.first_tele === null || g.r.zone !== "COMBAT") return;
+            g.r.mp = 100;
+            const time = g.clock.now() - g.first_tele;
+            if (shooting) g.inventory[3][2] = --arrows;
+            if (time >= 10_000) { off = true; g.r.ats = false; }
+            if (time >= 60_000) g.r.hp = 20;
+        };
+
+        const result = await elf_cycle(game, {
+            soul_on: false, heal_on: false, arrow_idle_sec: 0,
+            death_resume: false, urgent_resume: false, trouble_resume: false, turns: 3
+        }).run();
+        const field = game.inputs.filter((i) => i.zone === "COMBAT").map((i) => i.name);
+
+        assert.equal(off, true);
+        // 켜기 한 번뿐이다. 잘못 누르면 켜진 ATS가 꺼진다.
+        assert.ok(field.filter((name) => name === "Alt+G").length <= 1, field.join(" "));
+        if (shooting) assert.match(result.message, /HP/);
+        else assert.match(result.message, /ATS가 꺼졌어요.*귀환하고 멈췄어요/);
+    }
+});
+
+test("ATS 매니저를 사냥터에서 사냥 중에 시작하면 텔레포트 없이 이어서 사냥한다", async () => {
+    const game = elf_game();
+    game.r.zone = "COMBAT";
+    game.r.ats = true;
+    game.r.mp = 100;
+    game.r.hp = 100;
+    let end = 0;
+
+    game.on_tick = (g) => {
+        end ||= g.clock.now() + 15_000;
+        if (g.clock.now() >= end) g.r.hp = 20;
+    };
+
+    await elf_cycle(game, {
+        soul_on: false, heal_on: false, arrow_idle_sec: 0,
+        death_resume: false, urgent_resume: false, trouble_resume: false
+    }).run();
+
+    const field = game.inputs.filter((i) => i.zone === "COMBAT").map((i) => i.name);
+    assert.ok(field.includes("F12"), field.join(" "));
+    assert.equal(field.filter((name) => name === "F11").length, 0, field.join(" "));
+});
+
 test("ATS 매니저 단축키 그림이 다르면 출발 전에 멈춘다", async () => {
     const game = elf_game("RET");
     const result = await elf_cycle(game).run();

@@ -296,6 +296,8 @@ export class TurnCycle {
 
     private entry_scan: { at: number | null; blocked: number; sequence: number } | null = null;
     private entry_done = false;
+    /** 시작할 때 이미 사냥터에서 ATS가 돌고 있었다 */
+    private resume_hunt = false;
     private entry_attempt: { at: number; retries: number } | null = null;
     private last_tele = -Infinity;
     private last_drop = 0;
@@ -3274,7 +3276,12 @@ export class TurnCycle {
         this._start_guard();
         this.ready = false;
 
-        if (!this.entry_done && this.settings.tele !== NONE) {
+        const ats = this.settings.product === "ats";
+        // ATS 매니저는 폰처럼 이미 사냥 중이면 첫 텔레포트를 건너뛰고 이어서 사냥한다.
+        const resumed = ats && this.resume_hunt && (await this._read()).ats;
+        this.resume_hunt = false;
+
+        if (!resumed && !this.entry_done && this.settings.tele !== NONE) {
             this.entry_scan = { at: null, blocked: 0, sequence: -1 };
             try {
                 await this._ensure_ats();
@@ -3296,14 +3303,12 @@ export class TurnCycle {
         this.last_drop = this._now();
         this.last_mp = null;
 
-        const ats = this.settings.product === "ats";
-
-        if (this._now() - this.last_tele >= 15_000) {
+        if (!resumed && this._now() - this.last_tele >= 15_000) {
             await this._tele(ats ? 900 : 300);
         }
 
         // ATS 매니저는 폰처럼 ATS를 켠 직후 두 번 텔레포트한다.
-        if (ats && this.settings.tele !== NONE && Number.isFinite(this.last_tele)) {
+        if (ats && !resumed && this.settings.tele !== NONE && Number.isFinite(this.last_tele)) {
             const left = 900 - (this._now() - this.last_tele);
             if (left > 0) await this._pause(left);
             await this._tele(900);
@@ -3567,7 +3572,17 @@ export class TurnCycle {
                 if (!r.ats && on_field(r) && t - this.last_drop > 6000) {
                     ats_off ??= t;
 
-                    if (t - ats_off > 6000) {
+                    if (ats && t - ats_off > 6000) {
+                        // 켜진 ATS를 다시 누르면 꺼진다. 폰처럼 누르지 않고 화살이 줄고 있는지만 본다.
+                        if (!await this._still_shooting()
+                            && !await this._wait_for(1200, (look) => look.ats)) {
+                            throw new ReturnRequest("trouble", "ATS가 꺼졌어요. ATS 시간을 확인해 주세요");
+                        }
+
+                        ats_off = null;
+                        this.last_drop = this._now();
+                        this.last_mp = null;
+                    } else if (t - ats_off > 6000) {
                         ats_retry++;
 
                         if (ats_retry > 3) {
@@ -3595,6 +3610,34 @@ export class TurnCycle {
                 if (this.weapon.opened) await this.weapon.close();
             }
         }
+    }
+
+    /** ATS 표시가 안 보일 때 화살을 3초 간격으로 두 번 세어 아직 쏘고 있는지 본다 */
+    private async _still_shooting(): Promise<boolean> {
+        if (this.settings.arrow === NONE) return false;
+
+        const count = async () => {
+            await this._prepare_slot("arrow", true);
+            return this.slots.arrow_count();
+        };
+        const first = await count();
+
+        if (typeof first !== "number") {
+            await this._back_to_tele("arrow");
+            return false;
+        }
+
+        await this._pause(3000);
+
+        const second = await count();
+
+        await this._back_to_tele("arrow");
+
+        const shooting = typeof second === "number"
+            && first - second >= 1 && first - second <= 100;
+
+        if (shooting) this.report("ATS가 꺼져 보이지만 화살이 줄고 있어요 → 사냥 계속", "log");
+        return shooting;
     }
 
     private _note_time(): void {
@@ -4645,6 +4688,7 @@ export class TurnCycle {
                                 this._apply_route();
                                 this._allow_turn();
                                 this.phase = await this._start();
+                                this.resume_hunt = this.phase === "HUNT";
                                 break;
 
                             case "REST":
