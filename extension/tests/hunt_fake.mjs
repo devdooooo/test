@@ -1041,7 +1041,7 @@ function install_game(templates, token, size) {
         if (state.chat && state.stage === "combat") {
             const rows = state.chat === "chat_before" ? [4, 6, 0, 1] : [0, 1, 2, 9];
             rows.forEach((n, k) => context.drawImage(pictures.chat, 0, n * 27, 412, 27,
-                700, 951 + Math.round(k * 80 / 3), 412, 27));
+                245, 938 + Math.round(k * 80 / 3), 412, 27));
         }
 
         paste(`equip${state.equip}`, 1141, 951);

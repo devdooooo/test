@@ -1,5 +1,5 @@
 import pickup from "../../static/reader/pickup.pgm";
-import { PickupReader } from "../core/pickup.ts";
+import { PickupReader, pickup_crop } from "../core/pickup.ts";
 import sheet from "../../static/reader/slot_icons.ppm";
 import glow from "../../static/reader/slot_glow.pgm";
 import { SlotIdentity } from "../core/slot_identity.ts";
@@ -423,7 +423,7 @@ export class SceneWorker {
                     this.chat = new PickupReader(pgm(pickup), this.screen.pixel);
                 }
                 const crop = game_crop(image, { x: 0, y: 0, width: SCENE_WIDTH, height: SCENE_HEIGHT });
-                return run_work(this.chat.feed(crop(700, 944, 460, 120)), current, yield_recovery);
+                return run_work(this.chat.feed(pickup_crop(crop)), current, yield_recovery);
             }
 
             switch (message.kind) {

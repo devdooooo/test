@@ -1,4 +1,4 @@
-import type { Gray } from "./pixels.ts";
+import type { Crop, Gray } from "./pixels.ts";
 import type { PixelFont } from "./font.ts";
 import type { Work } from "./match.ts";
 
@@ -11,12 +11,27 @@ export interface Picked {
 const W = 460, H = 120, TH = 22;
 const top = (k: number) => 10 + Math.round(k * 80 / 3);
 
+export function pickup_crop(crop: Crop) {
+    return crop(245, 931, W, H);
+}
+
 function frame(px: Uint32Array) {
-    const v = Uint8Array.from(px, p => Math.max(p >>> 16 & 255, p >> 8 & 255, p & 255));
+    const v = new Uint8Array(px.length);
+    for (let i = 0; i < px.length; i++) {
+        const p = px[i]!;
+        v[i] = Math.max(p >>> 16 & 255, p >> 8 & 255, p & 255);
+    }
     const lines = Array.from({ length: 4 }, (_, k) => {
         const y = top(k) - 3;
-        const bits = v.slice(y * W, (y + 24) * W).map(n => Number(n > 165));
-        return bits.reduce((s, b) => s + b, 0) < 40 ? null : bits;
+        const bits = new Uint8Array(24 * W);
+        let count = 0;
+        for (let i = 0; i < bits.length; i++) {
+            if (v[y * W + i]! > 165) {
+                bits[i] = 1;
+                count++;
+            }
+        }
+        return count < 40 ? null : bits;
     });
     return { v, px, lines };
 }
@@ -58,7 +73,8 @@ function cut(g: Gray, row: number, w: number) {
 function* search(f: Frame, t: ReturnType<typeof cut>, left: number, right: number,
     y0: number, radius: number) {
     let best = { score: -1, x: 0, y: 0 };
-    for (let y = y0 - radius; y <= y0 + radius; y++) {
+    for (let step = 0; step <= radius * 2; step++) {
+        const y = y0 + (step % 2 ? -(step + 1) / 2 : step / 2);
         if (y < 0 || y + TH > H) continue;
         for (let x = left; x <= Math.min(right, W - t.w); x++) {
             let sum = 0, sq = 0, dot = 0;
@@ -72,6 +88,7 @@ function* search(f: Frame, t: ReturnType<typeof cut>, left: number, right: numbe
                 }
             }
             const score = dot / Math.sqrt(Math.max(1, sq - sum * sum / t.v.length));
+            if (score >= 0.92) return { score, x, y };
             if (score > best.score) best = { score, x, y };
         }
         yield;
@@ -99,7 +116,7 @@ export class PickupReader {
     private odd: Frame | null = null;
 
     constructor(names: Gray, font: PixelFont) {
-        this.names = [cut(names, 0, 106), cut(names, 1, 78), cut(names, 2, 47)] as const;
+        this.names = [cut(names, 0, 106), cut(names, 1, 78), cut(names, 2, 47), cut(names, 3, 40)] as const;
         this.font = font;
     }
 
@@ -130,14 +147,21 @@ export class PickupReader {
     }
 
     private *count(f: Frame, n: number, result: Picked): Work<void> {
-        const [nalppa, mamul, got] = this.names;
+        const [nalppa, mamul, got, prefix] = this.names;
         for (let k = 4 - n; k < 4; k++) {
             if (!f.lines[k]) continue;
-            const a = yield* search(f, nalppa, 57, 67, top(k), 4);
-            const b = yield* search(f, mamul, 49, 59, top(k), 4);
-            const m = a.score >= b.score ? a : b;
+            const a = yield* search(f, nalppa, 54, 70, top(k), 6);
+            // 마물 그림은 날빠보다 윗여백이 2픽셀 더 있다.
+            const b = a.score >= 0.9 ? null : yield* search(f, mamul, 44, 60, top(k) - 2, 6);
+            const m = !b || a.score >= b.score ? a : b;
             const w = m === a ? nalppa.w : mamul.w;
             if (m.score < 0.72 || !yellow(f, m.x, m.y, w)) continue;
+            // '의 기운' 앞의 두 글자도 확인해야 회복 메시지를 걸러낼 수 있다.
+            if (m === b) {
+                const start = b.x - prefix.w;
+                const head = yield* search(f, prefix, start - 1, start + 1, b.y, 1);
+                if (head.score < 0.72) continue;
+            }
             const end = m.x + w;
             const g = yield* search(f, got, end, end + 110, m.y, 2);
             if (g.score < 0.72) {
