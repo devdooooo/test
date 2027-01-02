@@ -869,6 +869,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         }
 
     /** 물건 개수 읽기: 그 물건의 퀵슬롯 탭으로 바꿔서 칸 숫자를 읽고 → F1 탭으로 돌아옴 */
+    /** 귀환·축순은 1개면 게임이 숫자를 안 그림 → 그림으로 1개 확인 (턴사냥과 같음). 이름 뒤의 ' · F2 탭'은 뺌 */
+    internal override fun scrollStock(label: String) = turnScrollStock(label.substringBefore(" · "))
+
     private suspend fun readStock(st: Stock): SlotNum.Range =
         readStockTab(st) { k, what -> readSlotRange(k, what) }
 
@@ -3607,7 +3610,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             val counts = readStocks(sts, HashMap())
             return sts.mapNotNull { st ->
                 val r = counts[st]
-                val n = r?.let { buyCount(it, pr.lessNow(st) - 1, pr.keepNow(st)) }
+                val n = r?.let { resumeNeed(buyName(st), it, pr.lessNow(st), pr.keepNow(st)) }
                 if (n == null) DLog.i("  재개 점검 · ${buyName(st)} 개수를 못 읽음")
                 if ((n ?: 0) > 0) buyName(st) else null
             }
