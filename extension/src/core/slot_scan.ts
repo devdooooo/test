@@ -1,6 +1,8 @@
 import {
     ACTIONS,
     NONE,
+    PLANNED_ACTIONS,
+    product_action,
     TURN_TABS,
     uses_tab
 } from "./turn_settings.ts";
@@ -9,7 +11,7 @@ import type {
     TurnSettings,
     TurnTab
 } from "./turn_settings.ts";
-import { elf_icon } from "./slot_check.ts";
+import { ELF_ICONS } from "./slot_check.ts";
 import type { SlotValue } from "./slots.ts";
 
 export interface SlotIcons {
@@ -146,8 +148,7 @@ export function judge_slot(
     const value = page?.slots[index];
     const icon = page?.icons[index] ?? null;
     const id = page?.ids?.[index];
-    const elf = action === "soul" || action === "heal" || action === "arrow"
-        ? elf_icon(settings, action) : null;
+    const elf = ELF_ICONS[action] ?? null;
     const single = value === "none" && ((action === "home" && id === "RET")
         || (action === "tele" && !settings.tele_magic && id === "TP")
         || (action === "scroll" && id === "TELE"));
@@ -159,8 +160,21 @@ export function judge_slot(
         return { level: "normal", message: "PC방에서는 안 씀", icon, count };
     }
 
+    // 아직 사냥에서 쓰지 않는 칸은 잘못돼 있어도 시작을 막지 않는다.
+    if (PLANNED_ACTIONS.has(action)) {
+        const other = Boolean(page && elf && id && !elf.includes(id));
+        return {
+            level: other ? "warning" : "normal",
+            message: other ? "다른 그림 · 아직 쓰지 않아요" : "아직 쓰지 않아요",
+            icon,
+            count
+        };
+    }
+
     const duplicate = ACTIONS.some((other) =>
         other !== action
+        && !PLANNED_ACTIONS.has(other)
+        && product_action(settings.product, other)
         && !(pc && other === "scroll")
         && uses_tab(settings, other)
         && settings[other] === key
@@ -204,7 +218,7 @@ export function judge_slot(
         };
     }
 
-    if (elf && id && id !== elf) {
+    if (elf && id && !elf.includes(id)) {
         return { level: "error", message: "다른 그림", icon, count };
     }
 

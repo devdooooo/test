@@ -961,7 +961,7 @@ function install_game(templates, token, size, twin = false) {
             fill(520, 230, 400, 280, "#57422f");
         } else {
             // 오래 사냥하는 두 번째 게임은 순간이동마다 배경도 바뀐다.
-            fill(0, 0, 1440, 790, twin && state.tele_count % 2 ? "#4a3a30" : "#314554");
+            fill(0, 0, 1440, 790, (twin || state.mode === "elf") && state.tele_count % 2 ? "#4a3a30" : "#314554");
             fill(120, 120, 1200, 520, "#364c61");
         }
 
@@ -1331,6 +1331,21 @@ function install_game(templates, token, size, twin = false) {
         }
 
         if (state.mode === "elf" && state.slot === 1 && ["F5", "F8"].includes(event.code)) {
+            if (["town", "oren"].includes(state.stage)) {
+                // 마을에서도 소울로 MP를, 힐로 HP를 채운다.
+                if (event.code === "F5") {
+                    state.hp = Math.max(5, state.hp - 9);
+                    state.mp = Math.min(100, state.mp + 5);
+                } else {
+                    state.hp = Math.min(100, state.hp + 8);
+                    state.mp = Math.max(0, state.mp - 1);
+                }
+
+                mark(event.code === "F5" ? "town_soul" : "town_heal");
+                draw();
+                return;
+            }
+
             if (state.stage !== "combat" || !state.ats) {
                 state.unexpected.push(item);
                 return;

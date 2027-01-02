@@ -2,7 +2,7 @@ import { BLOCK, InputBlocked } from "../src/core/guard.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-    Supply, arrow_threshold, stock_need, stock_range
+    Supply, arrow_goal, arrow_threshold, stock_need, stock_range
 } from "../src/core/supply.ts";
 import type { SupplyIo } from "../src/core/supply.ts";
 import type { Goods } from "../src/core/shop.ts";
@@ -455,7 +455,12 @@ test("은 화살을 5발 단위로 목표까지 나눠 사고 넉넉하면 사�
 
     await f.supply.run();
     assert.equal(f.s.calls.length, 2);
-    assert.equal(arrow_threshold(f.settings), 2456);
+    assert.equal(arrow_threshold(f.settings), 5001);
+    assert.equal(arrow_threshold({ ...f.settings, arrow_less: 0, loop_on: true, loop_min: 20 }), 2456);
+
+    // 자동 조합은 변신 속도로 계산한 만큼만 산다.
+    const combo = { ...f.settings, combo_on: true, loop_on: true, loop_min: 20, combo_poly: 1 };
+    assert.equal(arrow_goal(combo), 2350);
 });
 
 test("화살을 다 써서 칸이 비어도 구매한다", async () => {

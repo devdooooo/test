@@ -1,6 +1,7 @@
 import {
     check_turn_settings,
-    DEFAULT_TURN_SETTINGS
+    DEFAULT_TURN_SETTINGS,
+    upgrade_ats
 } from "../core/turn_settings.ts";
 import type {
     CheckedTurnSettings,
@@ -47,7 +48,8 @@ export function read_hunt_settings(raw: unknown): CheckedTurnSettings {
         }
     }
 
-    return check_turn_settings(raw);
+    return check_turn_settings(typeof raw === "object" && raw !== null && !Array.isArray(raw)
+        ? upgrade_ats(raw as Record<string, unknown>) : raw);
 }
 
 export function range_message(name: keyof TurnSettings): string {
@@ -78,13 +80,21 @@ export function range_message(name: keyof TurnSettings): string {
         buff_gap_ms: "세트·버프 간격은 300부터 10000ms까지 입력해 주세요.",
         talk_wait_ms: "두루마리 이동 대기는 1000부터 20000ms까지 입력해 주세요.",
         last_level: "레벨은 0부터 200까지 입력해 주세요.",
-        soul_hp: "소울 사용 HP는 10부터 100까지 입력해 주세요.",
+        soul_hp: "소울 사용 HP는 0부터 100까지 입력해 주세요.",
         soul_sec: "소울 간격은 5부터 600초까지 입력해 주세요.",
         soul_low: "소울 간격은 5부터 600초까지 입력해 주세요.",
         soul_high: "소울 간격은 5부터 600초까지 입력해 주세요.",
+        soul_low_mp: "소울 MP 부족 기준은 0부터 100까지 입력해 주세요.",
+        soul_high_mp: "소울 MP 여유 기준은 0부터 100까지 입력해 주세요.",
+        gheal_delay: "소울 후 익힐 대기는 0부터 30초까지 입력해 주세요.",
+        refill_hp: "출발 HP는 90부터 100까지 입력해 주세요.",
+        arrow_less: "화살 구매 기준은 0부터 30000까지 입력해 주세요.",
+        arrow_idle_sec: "화살 유지 시간은 0부터 120초까지 입력해 주세요.",
+        combo_triple_sec: "트리플 간격은 0부터 600초까지 입력해 주세요.",
+        combo_rate: "공속은 500부터 5000까지 입력해 주세요.",
         heal_delay: "소울 후 힐 대기는 0부터 30초까지 입력해 주세요.",
-        heal_hp: "힐 HP는 1부터 100까지 입력해 주세요.",
-        heal_mp: "힐 MP는 1부터 100까지 입력해 주세요.",
+        heal_hp: "힐 HP는 0부터 100까지 입력해 주세요.",
+        heal_mp: "힐 MP는 0부터 100까지 입력해 주세요.",
         heal_sec: "힐 간격은 1부터 600초까지 입력해 주세요.",
         arrow_keep: "화살 유지 수량은 5부터 30000까지 입력해 주세요.",
         arrow_min: "화살 귀환 기준은 0부터 9999까지 입력해 주세요."

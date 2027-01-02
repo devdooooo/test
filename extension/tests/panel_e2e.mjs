@@ -251,7 +251,7 @@ async function prepare() {
 
     await wait_for(() => panel.evaluate(`Boolean(
         document.querySelectorAll("#tabs button").length === 5
-        && document.querySelectorAll("#hunt-keys select").length === 32
+        && document.querySelectorAll("#hunt-keys select").length === 42
         && !document.getElementById("hunt-fields").disabled
     )`), "패널 초기화");
 }

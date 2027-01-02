@@ -518,7 +518,7 @@ async function prepare() {
 
     await wait_for(async () => panel.evaluate(`Boolean(
         document.getElementById("hunt-start")
-        && document.querySelectorAll("#hunt-keys select").length === 32
+        && document.querySelectorAll("#hunt-keys select").length === 42
     )`), "턴사냥 조작 창 준비");
 
     await wait_state(
@@ -573,7 +573,7 @@ async function prepare() {
     await delay(400);
 
     await wait_for(async () => panel.evaluate(`Boolean(
-        document.querySelectorAll("#hunt-keys select").length === 32
+        document.querySelectorAll("#hunt-keys select").length === 42
         && !document.getElementById("hunt-fields").disabled
     )`), "시험 설정 다시 읽기");
 }
@@ -947,7 +947,7 @@ async function write_turn_settings(settings) {
 
     await wait_for(async () => panel.evaluate(`Boolean(
         document.readyState === "complete"
-        && document.querySelectorAll("#hunt-keys select").length === 32
+        && document.querySelectorAll("#hunt-keys select").length === 42
         && !document.getElementById("hunt-fields").disabled
     )`), "변경한 시험 설정 다시 읽기");
 }
@@ -1237,7 +1237,7 @@ async function open_screens() {
     await wait_for(async () => panel.evaluate(`(() => {
         const frames = document.querySelectorAll("iframe");
         return frames.length === 2 && [...frames].every((frame) =>
-            frame.contentDocument.querySelectorAll("#hunt-keys select").length === 32
+            frame.contentDocument.querySelectorAll("#hunt-keys select").length === 42
             && !frame.contentDocument.getElementById("hunt-fields").disabled);
     })()`), "두 화면 나란히 보는 창", 8000);
 
@@ -1418,10 +1418,11 @@ async function run() {
         medi: "없음", set: "없음", undead: "없음", potion: "없음",
         soul: "F5", soul_tab: "F1", heal: "F8", heal_tab: "F1",
         arrow: "F7", arrow_tab: "F3",
+        gheal: "없음", refill_on: true, refill_hp: 90, arrow_idle_sec: 60,
         soul_on: true, soul_sec: 5, soul_low: 5, soul_high: 5,
         arrow_on: true, arrow_min: 300, buy_arrow: false,
         tele_magic: false, tele_idle_sec: 60, tele_max_sec: 0,
-        mp_full: 50, turns: 1, route: "SCROLL", place: 0, loop_on: false,
+        mp_full: 70, turns: 1, route: "SCROLL", place: 0, loop_on: false,
         buy_tele: false, buy_home: false, buy_scroll: false, sell_nalppa: false,
         urgent_resume: false, trouble_resume: false, death_resume: false
     };
@@ -1466,6 +1467,27 @@ async function run() {
             assert.equal(await shown('[data-action="undead"]'), false);
             assert.equal(await shown("#ats-setup"), false);
 
+            // 단축키는 폰 앱과 같은 이름과 순서로 보인다.
+            assert.deepEqual(await panel.evaluate(`[...document.querySelectorAll("#hunt-keys .shortcut-item")]
+                .filter((row) => getComputedStyle(row).display !== "none")
+                .map((row) => row.querySelector(".shortcut-title span").textContent)`), [
+                "축순", "말하는 두루마리", "귀환 주문서", "순간이동", "화살", "체력 회복제", "힐",
+                "숫돌", "파티 초대", "소울", "익힐", "리무브", "ATS"
+            ]);
+
+            if (process.env.PANEL_SHOT) {
+                for (const name of ["shortcuts", "settings"]) {
+                    await panel.evaluate(`document.querySelector('#tabs button[data-page="${name}"]')?.click()`);
+                    await panel.evaluate(`document.querySelector('[data-group="hunt"] .group-head')?.click()`);
+                    const size = await panel.evaluate("[document.documentElement.scrollWidth, document.documentElement.scrollHeight]");
+                    const shot = await panel.send("Page.captureScreenshot", {
+                        captureBeyondViewport: true,
+                        clip: { x: 0, y: 0, width: size[0], height: Math.min(size[1], 3000), scale: 1 }
+                    });
+                    await writeFile(`${process.env.PANEL_SHOT}-${name}.png`, Buffer.from(shot.data, "base64"));
+                }
+            }
+
             const refused = await command({ action: "ats_setup", confirmed: true });
             assert.equal(refused.ok, false);
 
@@ -1478,12 +1500,14 @@ async function run() {
             await wait_game((value) => marks(value, "soul") >= 1 && marks(value, "heal") >= 2,
                 "소울 뒤 힐 두 번", 40000);
             await trigger("arrow");
-            const done = await wait_state((value) => !value.hunting && value.halt, "화살 부족 정지", 15000);
+            const done = await wait_state((value) => !value.hunting && value.halt, "화살 부족 정지", 40000);
             assert.match(done.halt.reason, /화살/);
             const value = await game();
             assert.equal(value.zone, "SAFE");
             // 폰 앱처럼 오렌에서 준비하고 여관열쇠는 쓰지 않는다.
             assert.ok(marks(value, "talk_town") >= 1);
+            // 출발 전에 마을에서 소울과 힐로 MP 70%를 채운다.
+            assert.ok(marks(value, "town_soul") >= 2);
             assert.equal(keys(value, "F10").length, 0);
             assert.equal(keys(value, "F7").length, 0);
             assert.deepEqual(value.unexpected, []);

@@ -1,7 +1,9 @@
 import {
     ACTIONS,
-    LABELS,
+    ATS_ACTIONS,
+    ATS_HELP,
     NONE,
+    action_label,
     TURN_TABS,
     allowed_turn_key,
     is_turn_tab,
@@ -9,6 +11,7 @@ import {
     uses_tab
 } from "../core/turn_settings.ts";
 import type {
+    Product,
     TurnAction,
     TurnSettings,
     TurnTab
@@ -23,6 +26,7 @@ import type { PanelReply, PanelState } from "./protocol.ts";
 interface ShortcutRow {
     row: HTMLDivElement;
     title: HTMLButtonElement;
+    name: HTMLSpanElement;
     tab: HTMLSelectElement;
     key: HTMLSelectElement;
     image: HTMLImageElement;
@@ -364,6 +368,7 @@ export function install_shortcut_panel(
     const rows = new Map<TurnAction, ShortcutRow>();
     const cells: ShortcutCell[] = [];
 
+    let shown: Product | null = null;
     let selected: TurnAction | null = null;
     let book: SlotBook | null = null;
     let current: PanelState | null = null;
@@ -379,7 +384,7 @@ export function install_shortcut_panel(
         }
 
         selected = action;
-        selection.textContent = `선택한 물건 · ${LABELS[action]}`;
+        selection.textContent = `선택한 물건 · ${action_label(settings_value?.product ?? "turn", action)}`;
 
         if (settings_value) {
             render(settings_value);
@@ -387,9 +392,11 @@ export function install_shortcut_panel(
     }
 
     for (const action of ACTIONS) {
-        const label = LABELS[action];
+        const label = action_label(product_action("turn", action) ? "turn" : "ats", action);
         const row = make("div", "shortcut-item");
-        const name = make("button", "shortcut-title", label);
+        const name = make("button", "shortcut-title");
+        const name_text = make("span", "", label);
+        name.append(name_text);
         const tab = make("select");
         const key = make("select");
         const picture = make("span", "shortcut-picture");
@@ -409,7 +416,15 @@ export function install_shortcut_panel(
         name.setAttribute("aria-pressed", "false");
 
         if (action === "talk") {
-            name.append(make("small", "hunt-unused", "PC방 이동과 마을·여관 갈 때"));
+            const note = make("small", "hunt-unused", "PC방 이동과 마을·여관 갈 때");
+            note.dataset.only = "turn";
+            name.append(note);
+        }
+
+        if (ATS_HELP[action]) {
+            const note = make("small", "hunt-unused", ATS_HELP[action]);
+            note.dataset.only = "ats";
+            name.append(note);
         }
 
         tab.id = `hunt-tab-${action}`;
@@ -455,6 +470,7 @@ export function install_shortcut_panel(
         rows.set(action, {
             row,
             title: name,
+            name: name_text,
             tab,
             key,
             image,
@@ -522,6 +538,10 @@ export function install_shortcut_panel(
 
     function read(settings: TurnSettings): void {
         for (const [action, row] of rows) {
+            if (!product_action(settings.product, action)) {
+                continue;
+            }
+
             settings[action] = row.key.value;
 
             if (is_turn_tab(row.tab.value)) {
@@ -534,7 +554,30 @@ export function install_shortcut_panel(
         settings_value = settings;
         const errors: string[] = [];
 
+        if (shown !== settings.product) {
+            shown = settings.product;
+            selected = null;
+            selection.textContent = "물건을 먼저 골라 주세요.";
+
+            // ATS 매니저는 폰 앱과 같은 순서로 보여 준다.
+            for (const action of shown === "ats" ? ATS_ACTIONS : ACTIONS) {
+                const row = rows.get(action)!;
+                row.name.textContent = action_label(shown, action);
+                keys!.append(row.row);
+
+                // 폰에서 [안 씀]이 없는 물건은 여기서도 고를 수 없다.
+                for (const option of row.key.options) {
+                    option.hidden = option.disabled = shown === "ats" && option.value === NONE
+                        && action === "talk";
+                }
+            }
+        }
+
         for (const [action, row] of rows) {
+            if (!product_action(settings.product, action)) {
+                continue;
+            }
+
             const result = judge_slot(settings, action, book);
             const active = selected === action;
 
@@ -549,7 +592,7 @@ export function install_shortcut_panel(
             show_image(row.image, result.icon);
 
             if (result.level === "error") {
-                errors.push(`${LABELS[action]} ${result.message}`);
+                errors.push(`${action_label(settings.product, action)} ${result.message}`);
             }
         }
 

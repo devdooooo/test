@@ -1,3 +1,5 @@
+import { combo_drain } from "./combo.ts";
+import { REFILL_MISS, Refill } from "./refill.ts";
 import { ArrowGuard, ElfSkills } from "./elf.ts";
 import type { Clock, Point } from "./ports.ts";
 import { CHAT_POINT } from "./geometry.ts";
@@ -11,7 +13,7 @@ import {
     NormalStay, StrayNormal, TownFight, TeleGate, town_fight
 } from "./zone_rules.ts";
 import {
-    ACTIONS, check_turn_settings, NONE
+    ACTIONS, LABELS, check_turn_settings, NONE
 } from "./turn_settings.ts";
 import type { TurnAction, TurnSettings } from "./turn_settings.ts";
 import { HomeEmpty, NO_TELE, SlotFailure, TurnSlots } from "./turn_slots.ts";
@@ -200,6 +202,8 @@ export class TurnCycle {
     private turn_started = 0;
     private pending_turn: { report: Turn | null; rest_ms: number; since: number | null } | null = null;
     private before_departure = true;
+    private elf: ElfSkills | null = null;
+    private refilling = false;
     // 화면 표시용. 사냥 판단에는 쓰지 않는다.
     private live_exp: Exp | null = null;
     private live_seen: Exp | null = null;
@@ -442,12 +446,16 @@ export class TurnCycle {
     }
 
     private _loop_due(): boolean {
-        return hunt_loop_due(
-            this.settings.loop_on,
+        const due = (at: number) => hunt_loop_due(
+            this.settings.loop_on || combo_drain(this.settings),
             this.settings.loop_min,
             Math.max(1, Math.floor(this.hunt_started)),
-            Math.floor(this._now())
+            Math.floor(at)
         );
+
+        // 소울 뒤의 힐이 남아 있으면 10초까지만 기다렸다가 귀환한다.
+        return due(this._now())
+            && !(this.elf?.waiting === true && !due(this._now() - 10_000));
     }
 
     stop(): void {
@@ -1090,11 +1098,15 @@ export class TurnCycle {
             this._check_recovery(r);
 
             // 탭을 준비하는 동안 위험해졌거나 사냥 시간이 끝났으면 마법을 쓰지 않는다.
-            if ((action === "soul" || action === "heal")
-                && (r.zone !== "COMBAT" || r.town_combat || !r.ats || this._loop_due()
-                    || r.hp === null || r.mp === null
-                    || r.hp <= this.settings.hp_return || r.mp <= this.settings.mp_return
-                    || (action === "soul" && (r.hp < this.settings.soul_hp || r.mp >= 100)))) {
+            const skill = action === "soul" || action === "heal" || action === "gheal";
+
+            if (skill && (r.hp === null || r.mp === null || r.hp <= 3 || r.town_combat
+                || (this.refilling ? r.zone !== "SAFE"
+                    : r.zone !== "COMBAT" || !r.ats || this._loop_due()
+                        || r.hp <= this.settings.hp_return
+                        || (this.settings.mp_return > 0 && r.mp <= this.settings.mp_return)
+                        || (action === "soul" && !this.settings.combo_on
+                            && (r.hp < this.settings.soul_hp || r.mp >= 100))))) {
                 return false;
             }
 
@@ -1109,6 +1121,14 @@ export class TurnCycle {
             }
 
             await this.hands.press(key);
+
+            // 힐은 한 번만 누르면 대상을 고르는 상태가 된다. 바로 두 번 눌러 나에게 쓴다.
+            if (action === "heal" || action === "gheal") {
+                await this.clock.wait(50);
+                await this.clock.wait(40);
+                await this.hands.press(key);
+            }
+
             this._check_stop();
 
             if (action === "tele") {
@@ -2169,6 +2189,11 @@ export class TurnCycle {
             throw new ReturnRequest("fatal", "안전존을 확인하지 못했어요");
         }
 
+        if (this.settings.product === "ats") {
+            await this._refill(wait_hp);
+            return;
+        }
+
         const hp_ready = (r: Look): boolean =>
             r.hp !== null && r.hp > 3 && (!wait_hp || r.hp >= REST_HP);
 
@@ -2241,13 +2266,6 @@ export class TurnCycle {
                 || (t >= end && !(valid && mp_ready && hp_ready(r)))) {
                 if (r.zone !== "SAFE") {
                     throw new Finish("회복 제한 시간 안에 안전존을 확인하지 못했어요");
-                }
-
-                // 폰 ATS 매니저처럼 HP만 충분하면 MP를 더 기다리지 않는다.
-                if (this.settings.product === "ats" && !mp_ready
-                    && valid && r.hp !== null && r.hp >= REST_HP) {
-                    this.report(`MP ${r.mp}% · ${minutes}분이 지나 그대로 출발해요`, "log");
-                    break;
                 }
 
                 if (wait_hp && mp_ready && !hp_ready(r)) {
@@ -2357,6 +2375,126 @@ export class TurnCycle {
         await this._switch_set(1);
     }
 
+    // ATS 매니저: 폰 앱처럼 소울과 힐을 번갈아 써서 HP와 MP를 채운다.
+    private async _refill(wait_hp: boolean): Promise<void> {
+        const s = { ...this.settings };
+        const drain = combo_drain(s);
+        const active = drain || s.refill_on;
+        const hp_goal = drain ? 100 : active ? s.refill_hp : REST_HP;
+        const mp_goal = drain ? 99 : active ? s.mp_full : 0;
+        const minutes = drain ? 10 : active ? s.rest_max_min : 10;
+        const heal = s.heal !== NONE ? "heal" : "gheal";
+        const can_heal = active && s[heal] !== NONE;
+        const can_soul = active && s.soul !== NONE && (s.soul_on || s.combo_on);
+        const started = this._now();
+        const end = started + minutes * 60_000;
+        const last_end = drain ? end : Math.max(end, started + 10 * 60_000);
+        let plan = new Refill(can_soul, can_heal, hp_goal, mp_goal, drain);
+        let hp_only = false;
+        let sequence = -1;
+        let seen_at = started;
+        let used_at = -Infinity;
+        let full = 0;
+        let out = 0;
+        let souls = 0;
+        let heals = 0;
+        let r = await this._read();
+
+        this.refilling = true;
+
+        try {
+            while (true) {
+                const t = this._now();
+
+                if (t >= last_end) break;
+
+                if (!hp_only && t >= end) {
+                    // 정한 시간이 지나면 MP는 그만 기다리고 HP만 채운다.
+                    hp_only = true;
+                    full = 0;
+                    plan = new Refill(false, can_heal, wait_hp ? REST_HP : 0, 0);
+                }
+
+                // 화면이 그대로면 1초에 한 번만 같은 값을 다시 쓴다.
+                if (r.sequence === sequence && t - used_at < 1000) {
+                    r = await this._pause(100);
+                    continue;
+                }
+
+                sequence = r.sequence;
+                used_at = t;
+
+                if (r.zone !== "SAFE" || r.town_combat) {
+                    full = 0;
+
+                    if (r.zone === "UNKNOWN" && t - seen_at < 10_000) {
+                        r = await this._pause(200);
+                        continue;
+                    }
+
+                    if (++out >= 3) {
+                        throw new ReturnRequest("fatal", "회복 중에 안전존을 벗어났어요");
+                    }
+
+                    r = await this._pause(300);
+                    continue;
+                }
+
+                out = 0;
+
+                if (r.hp === null || r.hp <= 0 || r.mp === null) {
+                    full = 0;
+                    r = await this._pause(200);
+                    continue;
+                }
+
+                seen_at = t;
+
+                if (plan.full(r.hp, r.mp)) {
+                    if (++full >= 2) {
+                        if (souls + heals > 0) {
+                            this.report(`출발 전 회복 끝 · HP ${r.hp}% · MP ${r.mp}% (소울 ${souls}번 · 힐 ${heals}번)`, "log");
+                        }
+                        return;
+                    }
+                    r = await this._pause(200);
+                    continue;
+                }
+
+                full = 0;
+                this._status(`출발 전 회복 · HP ${r.hp}/${hp_only ? REST_HP : hp_goal}% · MP ${r.mp}/${hp_only ? 0 : mp_goal}%`);
+
+                const act = plan.next(r.hp, r.mp);
+
+                if (plan.gave_up) {
+                    this.report(`출발 전 회복: ${plan.gave_up === "SOUL" ? "소울" : "힐"}을 ${REFILL_MISS}번 눌러도 그대로예요. 자연 회복을 기다려요 (키와 MP 확인)`, "log");
+                }
+
+                if (act === "SOUL" && await this._slot("soul", 1250)) {
+                    souls++;
+                } else if (act === "HEAL" && await this._slot(heal, 750)) {
+                    heals++;
+                } else {
+                    await this._pause(1000);
+                }
+
+                r = await this._read();
+            }
+        } finally {
+            this.refilling = false;
+        }
+
+        r = await this._read();
+
+        if (drain) {
+            throw new Finish(`만피·만엠을 채우지 못해 마을에서 멈췄어요 (HP ${r.hp ?? "?"}% · MP ${r.mp ?? "?"}%)`);
+        }
+
+        if (wait_hp && (r.hp === null || r.hp < REST_HP)) {
+            throw new Finish(`HP가 ${r.hp ?? "?"}%라서 출발하지 않고 마을에서 멈췄어요 (${REST_HP}% 이상이어야 출발). 힐 키와 MP를 확인해 주세요`);
+        }
+    }
+
     private async _bookmark_from_top(): Promise<Hit | null> {
         const end = this._now() + 4500;
         while (this._now() < end) {
@@ -2378,7 +2516,9 @@ export class TurnCycle {
     }
 
     private async _depart_hp(): Promise<void> {
-        const end = this._now() + this.settings.rest_max_min * 60_000;
+        const minutes = this.settings.product === "ats"
+            ? Math.max(10, this.settings.rest_max_min) : this.settings.rest_max_min;
+        const end = this._now() + minutes * 60_000;
         let sequence = -1;
         let outside = 0;
         let since = 0;
@@ -2975,6 +3115,7 @@ export class TurnCycle {
                 this.last_tele = this._now();
                 this.last_drop = this.last_tele;
                 this.last_mp = null;
+                this.elf?.teleported();
             }
         } finally {
             this.teleporting = false;
@@ -3008,8 +3149,17 @@ export class TurnCycle {
         this.last_drop = this._now();
         this.last_mp = null;
 
+        const ats = this.settings.product === "ats";
+
         if (this._now() - this.last_tele >= 15_000) {
-            await this._tele(300);
+            await this._tele(ats ? 900 : 300);
+        }
+
+        // ATS 매니저는 폰처럼 ATS를 켠 직후 두 번 텔레포트한다.
+        if (ats && this.settings.tele !== NONE && Number.isFinite(this.last_tele)) {
+            const left = 900 - (this._now() - this.last_tele);
+            if (left > 0) await this._pause(left);
+            await this._tele(900);
         }
 
         this.ready = true;
@@ -3027,8 +3177,8 @@ export class TurnCycle {
         let spinning = false;
         let unread_mp: number | null = null;
 
-        const ats = this.settings.product === "ats";
-        const elf = new ElfSkills(this._now());
+        const elf = new ElfSkills(this._now(), (message) => this.report(message, "log"));
+        this.elf = ats ? elf : null;
         const arrows = new ArrowGuard();
         let arrow_at = -Infinity;
         let arrow_left: number | null = null;
@@ -3040,7 +3190,8 @@ export class TurnCycle {
                 const sampleStart = this._now();
                 // MP 부족은 기존대로 새 화면을 120ms 간격으로 확인한다.
                 const wait = () => {
-                    const left = (low_mp > 0 ? 120 : 500) - (this._now() - sampleStart);
+                    const left = (low_mp > 0 || (ats && elf.waiting) ? 120 : 500)
+                        - (this._now() - sampleStart);
                     return spinning && !low_mp ? Math.min(left, this.undead.delay()) : left;
                 };
                 if (!ats && this.eyes.ats_sample && wait() > 230) {
@@ -3119,19 +3270,31 @@ export class TurnCycle {
 
                 if (ats && low_mp === 0 && r.mp !== null && r.ats
                     && r.zone === "COMBAT" && !r.town_combat) {
-                    if (this.settings.arrow_on && t - arrow_at >= 3000) {
+                    // 화살이 다른 탭에 있으면 탭을 자주 바꾸지 않도록 천천히 읽는다.
+                    const arrow_gap = this.settings.arrow_idle_sec > 0
+                        && this.settings.arrow_tab === "F1" ? 1000 : 3000;
+
+                    if (!elf.waiting && t - arrow_at >= arrow_gap
+                        && this.settings.arrow !== NONE
+                        && (this.settings.arrow_on || this.settings.arrow_idle_sec > 0)) {
                         await this._prepare_slot("arrow", true);
 
                         const count = await this.slots.arrow_count();
                         const left = typeof count === "number" ? count : null;
-                        const reason = arrows.check(count, this.settings.arrow_min);
+                        const reason = arrows.check(count,
+                            this.settings.arrow_on ? this.settings.arrow_min : -1, this._now());
 
-                        if (left === null || left !== arrow_left) {
+                        // 못 읽은 동안에는 몬스터가 없다고 보지 않는다.
+                        if (left === null || arrow_left === null || left !== arrow_left) {
                             arrow_idle_at = this._now();
                         }
 
                         arrow_left = left;
                         arrow_at = this._now();
+
+                        if (arrows.unread === 10) {
+                            this.report("화살 개수를 계속 못 읽고 있어요. 사냥은 계속해요. 화살 칸을 확인해 주세요", "log");
+                        }
 
                         if (reason) {
                             // 개수를 확실히 읽었고 자동 구매가 켜져 있으면 사러 돌아간다.
@@ -3148,9 +3311,14 @@ export class TurnCycle {
 
                     const skill = elf.next(this.settings, t, r.hp, r.mp);
 
+                    if (elf.stuck) {
+                        this._status("MP·HP 부족 → 귀환");
+                        return;
+                    }
+
                     if (skill && await this._slot(skill)) {
                         elf.sent(this.settings, skill, this._now());
-                        this.report(skill === "soul" ? "소울 사용" : "힐 사용", "log");
+                        this.report(`${LABELS[skill]} 사용`, "log");
                         continue;
                     }
                 }
@@ -3172,12 +3340,13 @@ export class TurnCycle {
                     return;
                 }
 
-                const idle_ms = this.settings.tele_idle_sec * 1000;
-                const max_ms = this.settings.tele_max_sec * 1000;
+                const idle_ms = (ats ? this.settings.arrow_idle_sec : this.settings.tele_idle_sec) * 1000;
+                const max_ms = ats ? 0 : this.settings.tele_max_sec * 1000;
                 // 턴사냥은 MP, ATS 매니저는 화살이 줄지 않으면 몬스터가 없다고 본다.
                 const quiet = !ats ? t - this.last_drop >= idle_ms
-                    : this.settings.arrow_on && arrow_left !== null
-                        && arrow_left > this.settings.arrow_min && t - arrow_idle_at >= idle_ms;
+                    : idle_ms > 0 && arrow_left !== null && arrow_left > 0
+                        && !(this.settings.arrow_on && arrow_left <= this.settings.arrow_min)
+                        && t - arrow_idle_at >= idle_ms;
                 const idle = quiet && t - this.last_tele >= idle_ms;
                 const too_long = max_ms > 0 && Number.isFinite(this.last_tele)
                     && t - this.last_tele >= max_ms;
@@ -4039,6 +4208,8 @@ export class TurnCycle {
                                     await this._hunt();
                                 } finally {
                                     this.hunt_ended = this._now();
+                                    this.elf?.finish(this.hunt_ended);
+                                    this.elf = null;
                                     this.live_rate = this.undead.live();
                                     const total = this.undead.finish(Date.now());
                                     if (total) this.events?.undead_done?.(place ? { ...total, place } : total);

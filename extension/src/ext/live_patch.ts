@@ -24,7 +24,8 @@ const DEPART_SETTINGS = new Set<keyof TurnSettings>([
     "buy_tele", "tele_min", "tele_keep",
     "buy_home", "home_min", "home_keep",
     "home_clan", "sell_nalppa", "sell_mamul",
-    "potion_on", "mp_full", "rest_max_min"
+    "potion_on", "mp_full", "rest_max_min",
+    "refill_on", "refill_hp", "buy_arrow", "arrow_less", "arrow_keep"
 ]);
 
 const BOOLEAN_KEYS = new Set<string>(BOOLEAN_SETTINGS);

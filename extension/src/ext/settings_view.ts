@@ -7,6 +7,10 @@ import {
     set_turn_route,
     set_route_place
 } from "../core/turn_settings.ts";
+import {
+    COMBO_GOALS, COMBO_KINDS, COMBO_POLYS,
+    combo_gheal, combo_guide, combo_need_arrows, combo_triple
+} from "../core/combo.ts";
 import type {
     BooleanSetting,
     NumberSetting,
@@ -640,6 +644,11 @@ export function install_settings_view(
         draws.push((s) => render(s[key] ? 1 : 0));
     }
 
+    // 한 프로그램에만 있는 설정은 다른 프로그램을 고르면 숨긴다.
+    function only(body: HTMLElement, product: Product): void {
+        body.closest<HTMLElement>("[data-card]")!.dataset.only = product;
+    }
+
     const area = group("place", "1", "사냥터 선택", "다음 출발부터", (s) => {
         const name = s.route === "PC"
             ? PC_PLACES[s.place]?.name : PORTAL_PLACES[s.place];
@@ -764,11 +773,23 @@ export function install_settings_view(
     prepare.append(hint("마을에서 쓰는 설정이라 사냥 중에 바꾸면 다음 준비나 출발부터 적용돼요."));
 
     const recovery = fold(prepare, "recovery", "출발 전 회복",
-        (s) => `MP ${s.mp_full}% · 최대 ${s.rest_max_min}분`);
+        (s) => s.product === "ats"
+            ? s.refill_on ? `HP ${s.refill_hp}% · MP ${s.mp_full}% · 최대 ${s.rest_max_min}분` : "HP 90%만 확인"
+            : `MP ${s.mp_full}% · 최대 ${s.rest_max_min}분`);
+
+    const refill = el("div");
+    refill.dataset.only = "ats";
+    recovery.append(refill);
+    toggle(refill, "refill_on", "출발 전에 소울·힐로 회복");
+    num(refill, "refill_hp", "HP", "% 이상이면 출발", "%");
 
     num(recovery, "mp_full", "MP", "% 이상이면 출발", "%");
     num(recovery, "rest_max_min", "회복은 최대", "분까지", "분");
     recovery.append(hint("HP가 90% 이상일 때만 출발해요."));
+
+    const refill_hint = hint("끄면 소울과 힐을 쓰지 않고 HP 90%만 기다려요. 시간이 지나면 MP는 그만 기다려요.");
+    refill_hint.dataset.only = "ats";
+    recovery.append(refill_hint);
 
     function stock_item(
         title: string,
@@ -831,10 +852,16 @@ export function install_settings_view(
     stock_item("순간이동 주문서 구매", "buy_tele", "tele_min", "tele_keep");
     stock_item("귀환 주문서 구매", "buy_home", "home_min", "home_keep");
 
-    // 한 프로그램에만 있는 설정은 다른 프로그램을 고르면 숨긴다.
-    function only(body: HTMLElement, product: Product): void {
-        body.closest<HTMLElement>("[data-card]")!.dataset.only = product;
-    }
+    const arrow_buy = fold(prepare, "buy_arrow", "은 화살 구매",
+        (s) => {
+            const need = combo_need_arrows(s);
+            return need === null ? `${s.arrow_less}발 미만 → ${s.arrow_keep}발` : `자동 조합 계산 ${need}발`;
+        }, "buy_arrow");
+
+    only(arrow_buy, "ats");
+    num(arrow_buy, "arrow_less", "", "발보다 적으면", "발");
+    num(arrow_buy, "arrow_keep", "", "발까지 채우기 (5발 단위)", "발");
+    arrow_buy.append(hint("말하는 두루마리 즐겨찾기에 '[하이네] 무기 방어구 상인'이 필요해요."));
 
     const meat = fold(prepare, "eat_meat", "배고프면 고기 먹기",
         s => s.eat_meat ? "19개" : "꺼짐", "eat_meat");
@@ -852,6 +879,8 @@ export function install_settings_view(
 
     const potion = fold(prepare, "potion", "파란물약",
         (s) => `${s.potion_tab} 탭 · ${s.potion}`, "potion_on");
+
+    only(potion, "turn");
 
     potion.append(hint("마을이나 여관에서 MP를 채울 때 효과가 꺼져 있으면 마셔요."));
     potion.append(el("p", "small-title", "퀵슬롯 탭과 칸"));
@@ -901,13 +930,149 @@ export function install_settings_view(
 
     const hunt = group("hunt", "3", "사냥 중", "바꾸면 바로 적용",
         (s) => join_summary(
-            (s.hp_tele_on || s.tele_drop > 0 || s.tele_idle_sec > 0
-                || s.tele_max_sec > 0) && "텔레포트",
-            s.undead_on && "턴 언데드",
-            s.soul_on && "소울",
-            s.heal_on && "힐",
-            s.arrow_on && "화살"
+            s.combo_on && "자동 조합",
+            !s.combo_on && s.soul_on && "소울",
+            !s.combo_on && s.heal_on && "힐",
+            (s.hp_tele_on || s.tele_drop > 0
+                || (s.product === "ats" ? s.arrow_idle_sec > 0
+                    : s.tele_idle_sec > 0 || s.tele_max_sec > 0)) && "텔레포트",
+            s.undead_on && "턴 언데드"
         ) || "꺼짐");
+
+    function pick(
+        parent: HTMLElement,
+        key: NumberSetting,
+        names: readonly string[],
+        from = 0
+    ): void {
+        const render = choice(parent, names, (index) => {
+            edit(key, (s) => {
+                s[key] = index + from;
+
+                // 소진형은 트리플이 있는 조합에서만 쓴다.
+                if (s.combo_kind < 2 && s.combo_goal === 2) {
+                    s.combo_goal = 1;
+                }
+            });
+        });
+
+        if (from === 0) {
+            message_line(parent, key);
+        }
+
+        draws.push((s) => render(s[key] - from));
+    }
+
+    function key_warning(body: HTMLElement, missing: (s: TurnSettings) => string): void {
+        const line = hint("");
+        line.classList.add("bad");
+        body.prepend(line);
+
+        draws.push((s) => {
+            const name = s.product === "ats" ? missing(s) : "";
+            line.hidden = !name;
+            line.textContent = `${name} 키가 없어서 쉬고 있어요. 단축키 설정에서 칸을 정해 주세요.`;
+        });
+    }
+
+    const combo = fold(hunt, "combo", "자동 조합",
+        (s) => `${COMBO_GOALS[s.combo_goal]} · ${COMBO_KINDS[s.combo_kind]}`, "combo_on");
+
+    only(combo, "ats");
+    key_warning(combo, (s) => s.combo_on ? [
+        s.soul === NONE && "소울",
+        combo_gheal(s) ? s.gheal === NONE && "익힐" : s.heal === NONE && "힐"
+    ].filter(Boolean).join("·") : "");
+    combo.append(hint("켜면 아래 소울·힐 설정은 쉬고 프로그램이 HP·MP를 보고 써요. 끄면 원래 설정대로 돌아가요."));
+    combo.append(el("p", "small-title", "조합"));
+    pick(combo, "combo_kind", COMBO_KINDS.slice(0, 2));
+    pick(combo, "combo_kind", COMBO_KINDS.slice(2), 2);
+
+    const combo_more = el("div");
+    combo.append(combo_more);
+    combo_more.append(el("p", "small-title", "목표"));
+    pick(combo_more, "combo_goal", COMBO_GOALS);
+
+    const combo_goal_hint = hint("");
+    const combo_triple_hint = hint("");
+    const combo_triple_box = el("div");
+    combo_more.append(combo_goal_hint, combo_triple_hint, combo_triple_box);
+    num(combo_triple_box, "combo_triple_sec", "게임에 넣은 트리플 간격", "초 (0 = 안 적음)", "초");
+    combo_more.append(el("p", "small-title", "변신"));
+    pick(combo_more, "combo_poly", COMBO_POLYS.slice(0, 3));
+    pick(combo_more, "combo_poly", COMBO_POLYS.slice(3), 3);
+
+    const combo_rate_box = el("div");
+    const combo_arrow_hint = hint("");
+    combo_more.append(combo_rate_box, combo_arrow_hint);
+    num(combo_rate_box, "combo_rate", "공속 × 1000", "", "");
+    combo_more.append(el("p", "small-title", "내 캐릭터 수치"));
+    num(combo_more, "combo_max_hp", "최대 HP", "", "");
+    num(combo_more, "combo_max_mp", "최대 MP", "", "");
+    num(combo_more, "combo_soul_hp", "소울로 쓰는 HP", "", "");
+    num(combo_more, "combo_soul_mp", "소울로 얻는 MP", "", "");
+    num(combo_more, "combo_heal_mp", "힐 MP", "", "");
+    num(combo_more, "combo_gheal_mp", "익힐 MP", "", "");
+    num(combo_more, "combo_triple_mp", "트리플 MP", "", "");
+
+    draws.push((s) => {
+        combo_more.hidden = !s.combo_on;
+        combo_triple_box.hidden = !combo_triple(s);
+        combo_rate_box.hidden = s.combo_poly !== 5;
+        combo_goal_hint.textContent = [
+            "MP를 95%까지 채워요.",
+            "출발할 때의 MP를 50~90% 안에서 유지해요.",
+            `${s.loop_min}분 뒤 MP 5%로 귀환해요. 만피·만엠으로 다시 출발해요.`
+        ][s.combo_goal] + (combo_triple(s) ? "" : " 소진형은 트리플이 있는 조합에서만 고를 수 있어요.");
+        combo_triple_hint.textContent = combo_guide(s);
+
+        const need = combo_need_arrows(s);
+        combo_arrow_hint.textContent = s.combo_poly === 0 ? "변신을 고르면 출발 화살을 계산해요."
+            : need === null ? "사냥 시간이 꺼져 있어 출발 화살을 계산할 수 없어요."
+                : `출발할 때 화살 ${need.toLocaleString("ko-KR")}발이 필요해요. 촐기·와퍼를 쓸 때 기준이에요.`;
+    });
+
+    const soul = fold(hunt, "soul", "소울 (MP 회복)",
+        (s) => s.combo_on ? "자동 조합이 켜져 있어 쉬는 중"
+            : `MP ${s.soul_low_mp}% 이하 ${s.soul_low}초 · ${s.soul_high_mp}% 이상 ${s.soul_high}초`,
+        "soul_on", true);
+
+    only(soul, "ats");
+    key_warning(soul, (s) => !s.combo_on && s.soul_on && s.soul === NONE ? "소울" : "");
+    soul.append(hint("소울과 그 뒤의 힐은 한 세트라, 힐을 꺼도 함께 나가요."));
+    soul.append(el("p", "small-title", "MP에 따른 간격"));
+    num(soul, "soul_low_mp", "MP 부족 기준", "% 이하", "%");
+    num(soul, "soul_low", "MP가 부족하면", "초마다 소울", "초");
+    num(soul, "soul_high_mp", "MP 여유 기준", "% 이상", "%");
+    num(soul, "soul_high", "MP가 넉넉하면", "초마다 소울", "초");
+    num(soul, "soul_sec", "그 사이면", "초마다 소울", "초");
+    soul.append(el("p", "small-title", "사용 조건"));
+    num(soul, "soul_hp", "HP", "% 이상일 때만 사용", "%");
+    soul.append(el("p", "small-title", "소울 뒤에 쓸 힐"));
+    binary_choice(soul, "greater", ["일반 힐 2번", "익힐 1번"]);
+
+    const normal_delay = el("div");
+    const greater_delay = el("div");
+    soul.append(normal_delay, greater_delay);
+    num(normal_delay, "heal_delay", "소울", "초 뒤에 사용", "초");
+    num(greater_delay, "gheal_delay", "소울", "초 뒤에 사용", "초");
+
+    draws.push((s) => {
+        normal_delay.hidden = s.greater;
+        greater_delay.hidden = !s.greater;
+    });
+
+    const heal = fold(hunt, "heal", "힐",
+        (s) => s.combo_on ? "자동 조합이 켜져 있어 쉬는 중"
+            : `MP ${s.heal_mp}% 이상 · HP ${s.heal_hp}% 미만 · ${s.heal_sec}초 간격`,
+        "heal_on", true);
+
+    only(heal, "ats");
+    key_warning(heal, (s) => !s.combo_on && s.heal_on && s.heal === NONE ? "힐" : "");
+    heal.append(hint("MP가 넉넉하고 HP가 낮을 때 써요. 소울 뒤에 나가는 힐과는 따로예요."));
+    num(heal, "heal_mp", "MP", "% 이상", "%");
+    num(heal, "heal_hp", "HP", "% 미만일 때 힐", "%");
+    num(heal, "heal_sec", "", "초 간격", "초");
 
     const danger = fold(hunt, "danger", "위험할 때 텔레포트",
         (s) => join_summary(
@@ -928,60 +1093,21 @@ export function install_settings_view(
 
     const tele = fold(hunt, "tele", "MP가 안 줄면 텔레포트",
         (s) => join_summary(
-            s.product === "ats"
-                ? s.arrow_on && `화살 유지 ${s.tele_idle_sec}초`
-                : `MP 유지 ${s.tele_idle_sec}초`,
+            `MP 유지 ${s.tele_idle_sec}초`,
             s.tele_max_sec > 0 && `최대 ${s.tele_max_sec}초`
         ) || "꺼짐", undefined, true);
 
     num(tele, "tele_idle_sec", "MP가", "초 동안 안 줄면 이동", "초");
     num(tele, "tele_max_sec", "길어도", "초마다 이동 (0 = 끔)", "초");
 
-    const tele_hint = hint("ATS 매니저는 화살이 안 줄면 몬스터가 없다고 봐요. 아래 [화살 잔량 확인]을 켜야 움직여요.");
-    tele_hint.dataset.only = "ats";
-    tele.append(tele_hint);
+    only(tele, "turn");
 
-    const tele_title = tele.closest("[data-card]")!.querySelector(".fold-head strong")!;
-    const tele_word = tele.querySelector(".sentence span")!;
+    const arrow_idle = fold(hunt, "arrow_idle", "화살이 안 줄면 텔레포트",
+        (s) => s.arrow_idle_sec === 0 ? "꺼짐" : `${s.arrow_idle_sec}초`);
 
-    draws.push((s) => {
-        tele_title.textContent = s.product === "ats"
-            ? "화살이 안 줄면 텔레포트" : "MP가 안 줄면 텔레포트";
-        tele_word.textContent = s.product === "ats" ? "화살이" : "MP가";
-    });
-
-    const soul = fold(hunt, "soul", "소울 후 힐",
-        (s) => `${s.soul_sec}초마다 · HP ${s.soul_hp}% 이상`, "soul_on");
-
-    only(soul, "ats");
-    num(soul, "soul_hp", "HP", "% 이상일 때만 소울", "%");
-    num(soul, "soul_sec", "보통", "초마다 소울", "초");
-    num(soul, "soul_low", "MP 50% 이하면", "초마다 소울", "초");
-    num(soul, "soul_high", "MP 80% 이상이면", "초마다 소울", "초");
-    num(soul, "heal_delay", "소울 뒤", "초 기다리고 힐", "초");
-    toggle(soul, "greater", "익힐 1회 (끄면 일반 힐 2회)");
-    soul.append(hint("단축키 탭에서 소울과 힐 칸을 먼저 정해 주세요. 익힐을 쓰면 힐 칸에 익힐을 정해요."));
-
-    const heal = fold(hunt, "heal", "주기 힐",
-        (s) => `HP ${s.heal_hp}% 이하 · ${s.heal_sec}초마다`, "heal_on");
-
-    only(heal, "ats");
-    num(heal, "heal_hp", "HP", "% 이하일 때 힐", "%");
-    num(heal, "heal_mp", "MP", "% 이상일 때만 힐", "%");
-    num(heal, "heal_sec", "", "초마다 힐", "초");
-
-    const arrow = fold(hunt, "arrow", "화살 잔량 확인",
-        (s) => `${s.arrow_min}발 이하면 귀환${s.buy_arrow ? ` · ${s.arrow_keep}발까지 구매` : ""}`,
-        "arrow_on");
-
-    only(arrow, "ats");
-    num(arrow, "arrow_min", "화살이", "발 이하면 귀환", "발");
-    toggle(arrow, "buy_arrow", "은 화살 자동 구매");
-    num(arrow, "arrow_keep", "", "발까지 채우기 (5발 단위)", "발");
-    arrow.append(hint(
-        "화살 칸은 누르지 않고 3초마다 읽어요. 자동 구매가 꺼져 있으면 귀환하고 멈춰요.\n"
-        + "자동 구매에는 말하는 두루마리 즐겨찾기에 '[하이네] 무기 방어구 상인'이 필요해요."
-    ));
+    only(arrow_idle, "ats");
+    num(arrow_idle, "arrow_idle_sec", "화살이", "초 동안 안 줄면 텔레포트 (0 = 끔)", "초");
+    arrow_idle.append(hint("화살이 F1 탭에 있으면 1초마다, 다른 탭에 있으면 3초마다 개수를 읽어요."));
 
     const undead = fold(hunt, "undead", "턴 언데드",
         (s) => `${s.undead_ring}범위 · ${ms_text(s.undead_spin_ms)}초`, "undead_on", true);
@@ -1049,6 +1175,13 @@ export function install_settings_view(
     num(return_hp, "hp_return", "HP", "% 이하면 귀환", "%");
     num(return_hp, "move_hp", "오렌 설벽에서는 HP", "% 이하면 귀환", "%");
 
+    const arrow = fold(back, "arrow", "귀환 화살",
+        (s) => `${s.arrow_min}발 이하면 귀환`, "arrow_on");
+
+    only(arrow, "ats");
+    num(arrow, "arrow_min", "화살이", "발 이하면 귀환", "발");
+    arrow.append(hint("은 화살 구매가 꺼져 있으면 귀환하고 멈춰요."));
+
     const trouble = group("trouble", "5", "문제 생겼을 때", "바꾸면 바로 적용",
         (s) => {
             const names = join_summary(
@@ -1107,19 +1240,24 @@ export function install_settings_view(
     sound.addEventListener("sound-loaded", draw);
 
     const advanced = group("advanced", "", "고급", "바꾸면 바로 적용",
-        () => "세트 · 버프 간격 · 이동 대기");
+        (s) => s.product === "ats" ? "이동 대기" : "세트 · 버프 간격 · 이동 대기");
 
     const gear = fold(advanced, "gear", "장비 세트",
         (s) => s.set_swap ? "지능 2번 · MP 회복 1번" : "지능 1번 · MP 회복 2번");
 
+    only(gear, "turn");
     gear.append(el("p", "small-title", "지능 세트 번호"));
     binary_choice(gear, "set_swap", ["1번", "2번"]);
     gear.append(hint("MP 회복 세트는 나머지 번호를 써요."));
 
-    const intervals = fold(advanced, "intervals", "세트·버프 간격과 이동 대기",
-        (s) => `${ms_text(s.buff_gap_ms)}초 · ${ms_text(s.talk_wait_ms)}초`);
+    const intervals = fold(advanced, "intervals", "간격과 이동 대기",
+        (s) => (s.product === "ats" ? "" : `${ms_text(s.buff_gap_ms)}초 · `)
+            + `${ms_text(s.talk_wait_ms)}초`);
 
-    num(intervals, "buff_gap_ms", "세트·버프 간격", "초", "초");
+    const buff_gap = el("div");
+    buff_gap.dataset.only = "turn";
+    intervals.append(buff_gap);
+    num(buff_gap, "buff_gap_ms", "세트·버프 간격", "초", "초");
     num(intervals, "talk_wait_ms", "말하는 두루마리 이동 대기", "초", "초");
 
     show_group(selected, false);

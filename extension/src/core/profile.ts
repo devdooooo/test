@@ -1,6 +1,8 @@
 import {
+    ACTIONS,
     DEFAULT_TURN_SETTINGS,
     check_turn_settings,
+    product_action,
     route_place,
     set_route_place
 } from "./turn_settings.ts";
@@ -154,6 +156,12 @@ function is_record(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function is_foreign(name: keyof TurnSettings): boolean {
+    return ACTIONS.some((action) => !product_action("ats", action)
+        && (name === action || name === `${action}_tab`))
+        || name === "potion_on" || name === "set_swap";
+}
+
 function is_profile_id(value: unknown): value is ProfileId {
     return value === 1 || value === 2 || value === 3;
 }
@@ -168,7 +176,13 @@ const LATER_FIELDS: ReadonlySet<keyof TurnSettings> = new Set([
     "soul", "heal", "arrow", "soul_tab", "heal_tab", "arrow_tab",
     "soul_on", "soul_hp", "soul_sec", "soul_low", "soul_high", "heal_delay",
     "greater", "heal_on", "heal_hp", "heal_mp", "heal_sec",
-    "arrow_on", "arrow_min", "buy_arrow", "arrow_keep"
+    "arrow_on", "arrow_min", "buy_arrow", "arrow_keep",
+    "red", "whet", "party", "gheal", "remove",
+    "red_tab", "whet_tab", "party_tab", "gheal_tab", "remove_tab",
+    "soul_low_mp", "soul_high_mp", "gheal_delay", "arrow_less", "arrow_idle_sec",
+    "refill_on", "refill_hp", "combo_on", "combo_kind", "combo_goal", "combo_triple_sec",
+    "combo_poly", "combo_rate", "combo_max_hp", "combo_max_mp", "combo_soul_hp",
+    "combo_soul_mp", "combo_heal_mp", "combo_gheal_mp", "combo_triple_mp"
 ] as const);
 
 // 손상된 프로필을 기본 설정으로 덮어씌우지 않도록 검사한다.
@@ -195,6 +209,8 @@ function profile_settings(raw: unknown): TurnSettings | null {
         const value = raw[name];
         if (name === "hp_return" && typeof value === "number"
             && Number.isInteger(value) && value >= 81 && value <= 95) continue;
+        // 없어진 ATS 매니저 칸은 버리고 나머지를 살린다.
+        if (raw.product === "ats" && is_foreign(name)) continue;
         if (value !== checked.settings[name]) {
             return null;
         }

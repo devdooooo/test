@@ -33,13 +33,19 @@ export function slot_cell(s: TurnSettings, action: TurnAction): number {
 }
 
 // 출발 전에 그림을 확인하는 요정 기능
-export type ElfAction = "soul" | "heal" | "arrow";
+export type ElfAction = "soul" | "heal" | "gheal" | "arrow";
 
-export function elf_icon(s: TurnSettings, action: ElfAction): string {
-    return action === "soul" ? "SOUL"
-        : action === "arrow" ? "ARROW"
-        : s.greater ? "EXTRA" : "HEAL";
-}
+// ATS 매니저 단축키마다 들어 있어야 할 그림. 폰 앱과 같다.
+export const ELF_ICONS: Partial<Record<TurnAction, readonly string[]>> = {
+    soul: ["SOUL"],
+    heal: ["HEAL", "EXTRA", "GREATER"],
+    gheal: ["EXTRA", "GREATER"],
+    arrow: ["ARROW"],
+    red: ["RED"],
+    whet: ["WHET"],
+    party: ["PARTY"],
+    remove: ["REMOVE"]
+};
 
 export function target(s: TurnSettings, action: StockAction) {
     const tab = action_tab(s, action);

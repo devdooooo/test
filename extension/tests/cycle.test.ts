@@ -3236,7 +3236,9 @@ const ELF = {
     product: "ats" as const,
     undead: "없음",
     soul_on: true, soul: "F5", heal: "F8", soul_low: 5,
-    arrow_on: true, arrow: "F7", arrow_tab: "F3" as const, tele_idle_sec: 60
+    arrow_on: true, arrow: "F7", arrow_tab: "F3" as const, arrow_idle_sec: 60,
+    scroll: "F6", tele_tab: "F2" as const, talk: "F8", home_min: 5, scroll_min: 1,
+    buy_arrow: false, refill_on: false, sell_nalppa: false, death_resume: true
 };
 
 test("ATS 매니저는 소울과 힐을 쓰고 화살이 부족하면 화살 칸을 누르지 않고 귀환한다", async () => {
@@ -3255,7 +3257,9 @@ test("ATS 매니저는 소울과 힐을 쓰고 화살이 부족하면 화살 칸
     const result = await elf_cycle(game).run();
     assert.match(result.message, /화살.*귀환/);
     assert.ok(game.count("F5") >= 1);
-    assert.ok(game.count("F8") >= 2);
+    // 힐은 나에게 쓰도록 늘 두 번씩 이어서 누른다.
+    const heals = game.inputs.filter((i) => i.zone === "COMBAT" && i.name === "F8").length;
+    assert.ok(heals >= 4 && heals % 2 === 0, String(heals));
     assert.equal(game.inputs.filter((i) => i.zone === "COMBAT" && i.name === "F7").length, 0);
     assert.equal(game.r.zone, "SAFE");
 });
@@ -3279,9 +3283,9 @@ test("화살이 줄지 않으면 텔레포트하고 줄고 있으면 머문다",
             }
         };
 
-        await elf_cycle(game, { soul_on: false, tele_idle_sec: 7 }).run();
+        await elf_cycle(game, { soul_on: false, heal_on: false, arrow_idle_sec: 7 }).run();
         const moves = game.inputs.filter((i) => i.name === "F11" && i.zone === "COMBAT").length;
-        assert.ok(shooting ? moves <= 1 : moves >= 4, `${shooting} ${moves}`);
+        assert.ok(shooting ? moves === 2 : moves >= 4, `${shooting} ${moves}`);
     }
 });
 
@@ -3335,6 +3339,27 @@ test("ATS 매니저는 위험하면 귀환 주문서를 먼저 쓰고 오렌으�
     assert.ok(at > 0);
     assert.ok(names.indexOf("OREN", at) > at);
     assert.equal(game.count("F10"), 0);
+});
+
+test("ATS 매니저는 마을에서 소울과 힐을 번갈아 써서 회복하고 출발한다", async () => {
+    const game = elf_game();
+    game.field();
+    game.r.zone = "SAFE";
+    game.r.hp = 60;
+    game.r.mp = 60;
+    let seen = 0;
+
+    game.on_tick = (g) => {
+        for (; seen < g.inputs.length; seen++) {
+            const name = g.inputs[seen]!.name;
+            if (name === "F5") { g.r.hp! -= 9; g.r.mp! += 5; }
+            if (name === "F8") { g.r.hp! = Math.min(100, g.r.hp! + 5); g.r.mp! -= 1; }
+        }
+    };
+
+    await game.cycle({ ...ELF, refill_on: true, mp_full: 90 })["_refill"](true);
+    assert.ok(game.count("F5") >= 3 && game.count("F8") >= 4);
+    assert.ok(game.r.hp === 100 && game.r.mp! >= 90, `${game.r.hp} ${game.r.mp}`);
 });
 
 test("ATS 매니저가 오렌에 못 가면 여관열쇠를 쓰지 않고 멈춘다", async () => {

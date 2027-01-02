@@ -305,7 +305,8 @@ test("모든 설정의 적용 시점이 약속과 일치한다", () => {
         "buy_tele", "tele_min", "tele_keep",
         "buy_home", "home_min", "home_keep",
         "home_clan", "sell_nalppa", "sell_mamul",
-        "potion_on", "mp_full", "rest_max_min"
+        "potion_on", "mp_full", "rest_max_min",
+        "refill_on", "refill_hp", "buy_arrow", "arrow_less", "arrow_keep"
     ]);
     const start = new Set<keyof TurnSettings>(["potion", "potion_tab"]);
     const keys = Object.keys(DEFAULT_TURN_SETTINGS) as (keyof TurnSettings)[];

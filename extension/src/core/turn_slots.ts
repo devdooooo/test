@@ -1,4 +1,4 @@
-import { descriptions, elf_icon, slot_cell, target, type ElfAction } from "./slot_check.ts";
+import { descriptions, ELF_ICONS, slot_cell, target, type ElfAction } from "./slot_check.ts";
 import type { Eyes, Look, SlotView } from "./eyes.ts";
 import type { Clock } from "./ports.ts";
 import type { SlotValue } from "./slots.ts";
@@ -290,7 +290,7 @@ export class TurnSlots {
         const position = this.position(action);
         const label = LABELS[action];
 
-        if (action === "soul" || action === "heal") {
+        if (action === "soul" || action === "heal" || action === "gheal") {
             if (value !== "none") {
                 throw new SlotFailure(`${position} ${label} 마법 칸을 확인해 주세요`, value === null);
             }
@@ -300,9 +300,11 @@ export class TurnSlots {
         }
 
         if (action === "arrow") {
-            if (typeof value !== "number" || value <= this.settings.arrow_min) {
+            const min = this.settings.arrow_on ? this.settings.arrow_min : 0;
+
+            if (typeof value !== "number" || value <= min) {
                 throw new SlotFailure(
-                    `${position} 화살 수량을 확인하고 ${this.settings.arrow_min}발보다 많이 준비해 주세요`,
+                    `${position} 화살 수량을 확인하고 ${min}발보다 많이 준비해 주세요`,
                     value === null
                 );
             }
@@ -601,7 +603,7 @@ export class TurnSlots {
 
     // 요정 단축키를 잘못 등록한 채로 출발하지 않도록 시작할 때 한 번 그림을 본다.
     async check_icons(): Promise<void> {
-        for (const action of ["soul", "heal", "arrow"] as const) {
+        for (const action of ["soul", "heal", "gheal", "arrow"] as const) {
             if (action_enabled(this.settings, action) && uses_tab(this.settings, action)) {
                 await this.check_icon(action);
             }
@@ -647,7 +649,7 @@ export class TurnSlots {
     }
 
     private async check_icon(action: ElfAction): Promise<void> {
-        const expected = elf_icon(this.settings, action);
+        const expected = ELF_ICONS[action]!;
         const cell = slot_cell(this.settings, action);
         const end = this.now() + COUNT_MS;
         let sequence = -1;
@@ -686,7 +688,7 @@ export class TurnSlots {
             }
 
             if (id && id === previous) {
-                if (id === expected) {
+                if (expected.includes(id)) {
                     this.options.log(`${this.position(action)} ${LABELS[action]} · 그림 확인`);
                     return;
                 }

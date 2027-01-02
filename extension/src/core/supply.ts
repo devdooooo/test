@@ -3,6 +3,7 @@ import { descriptions, judge, slot_cell, target, type Sample } from "./slot_chec
 import type { Look, SlotRange, SlotView } from "./eyes.ts";
 import type { TurnSettings } from "./turn_settings.ts";
 import { LABELS, NONE, action_tab } from "./turn_settings.ts";
+import { combo_drain, combo_need_arrows } from "./combo.ts";
 import { BiusFailures, buy_need } from "./hunt_loop.ts";
 import type { Goods, Shop } from "./shop.ts";
 
@@ -127,12 +128,23 @@ export function arrow_range(view: SlotView, settings: TurnSettings): SlotRange |
         ? { lo: value, hi: value } : null;
 }
 
-// 다음 사냥이 끝날 때까지 귀환 잔량 위로 남을 만큼이 있어야 한다.
+// 이보다 적으면 산다. 다음 사냥이 끝날 때까지 귀환 기준 위로 남을 만큼은 늘 있어야 한다.
 export function arrow_threshold(s: TurnSettings): number {
-    const minutes = s.loop_on ? s.loop_min : 20;
+    const combo = combo_need_arrows(s);
+    const less = combo ?? s.arrow_less;
+    const keep = arrow_goal(s);
+    const reserve = s.arrow_on ? s.arrow_min : 0;
+    const minutes = s.loop_on || combo_drain(s) ? s.loop_min : 0;
+    const floor = Math.max(less, reserve + 1);
     const expected = Math.ceil(1950 * minutes * 105 / 1900);
 
-    return Math.min(s.arrow_keep, s.arrow_min + expected);
+    return minutes > 0 ? Math.max(floor, Math.min(keep, reserve + expected)) : floor;
+}
+
+// 채울 화살 수. 자동 조합에서 계산할 수 있으면 그만큼만 산다.
+export function arrow_goal(s: TurnSettings): number {
+    const combo = combo_need_arrows(s);
+    return combo === null ? s.arrow_keep : combo + 5;
 }
 
 const ORDER: readonly StockAction[] = ["tele", "home", "scroll"];
@@ -549,7 +561,7 @@ export class Supply {
     private async _silver(): Promise<void> {
         const s = { ...this.io.settings() };
 
-        if (s.product !== "ats" || !s.arrow_on || !s.buy_arrow
+        if (s.product !== "ats" || !s.buy_arrow
             || s.arrow === NONE || s.talk === NONE) {
             return;
         }
@@ -565,10 +577,11 @@ export class Supply {
         }
 
         let have = start.lo;
+        const keep = arrow_goal(s);
 
         // 5발 단위. 결제 결과와 재고 증가가 일치해야 다음 묶음을 산다.
-        for (let n = 0; n < 7 && have + 5 <= s.arrow_keep; n++) {
-            const units = Math.min(999, Math.floor((s.arrow_keep - have) / 5));
+        for (let n = 0; n < 7 && have + 5 <= keep; n++) {
+            const units = Math.min(999, Math.floor((keep - have) / 5));
             const r = await this.io.read();
 
             if (r.zone !== "SAFE" || r.town_combat) {

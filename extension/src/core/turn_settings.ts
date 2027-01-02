@@ -34,22 +34,52 @@ export interface TurnSettings {
     soul: string;
     heal: string;
     arrow: string;
+    red: string;
+    whet: string;
+    party: string;
+    gheal: string;
+    remove: string;
     soul_tab: TurnTab;
     heal_tab: TurnTab;
     arrow_tab: TurnTab;
+    red_tab: TurnTab;
+    whet_tab: TurnTab;
+    party_tab: TurnTab;
+    gheal_tab: TurnTab;
+    remove_tab: TurnTab;
     soul_on: boolean;
     soul_hp: number;
     soul_sec: number;
     soul_low: number;
     soul_high: number;
+    soul_low_mp: number;
+    soul_high_mp: number;
     heal_delay: number;
+    gheal_delay: number;
     greater: boolean;
     heal_on: boolean;
     heal_hp: number;
     heal_mp: number;
     heal_sec: number;
+    combo_on: boolean;
+    combo_kind: number;
+    combo_goal: number;
+    combo_triple_sec: number;
+    combo_poly: number;
+    combo_rate: number;
+    combo_max_hp: number;
+    combo_max_mp: number;
+    combo_soul_hp: number;
+    combo_soul_mp: number;
+    combo_heal_mp: number;
+    combo_gheal_mp: number;
+    combo_triple_mp: number;
+    refill_on: boolean;
+    refill_hp: number;
     buy_arrow: boolean;
+    arrow_less: number;
     arrow_keep: number;
+    arrow_idle_sec: number;
     arrow_on: boolean;
     arrow_min: number;
     undead: string;
@@ -138,22 +168,52 @@ export const DEFAULT_TURN_SETTINGS: Readonly<TurnSettings> = Object.freeze({
     soul: NONE,
     heal: NONE,
     arrow: NONE,
+    red: NONE,
+    whet: NONE,
+    party: NONE,
+    gheal: NONE,
+    remove: NONE,
     soul_tab: "F1",
     heal_tab: "F1",
     arrow_tab: "F1",
+    red_tab: "F1",
+    whet_tab: "F2",
+    party_tab: "F2",
+    gheal_tab: "F1",
+    remove_tab: "F1",
     soul_on: false,
     soul_hp: 60,
     soul_sec: 40,
     soul_low: 30,
     soul_high: 50,
+    soul_low_mp: 50,
+    soul_high_mp: 80,
     heal_delay: 1,
+    gheal_delay: 1,
     greater: false,
     heal_on: false,
     heal_hp: 80,
     heal_mp: 80,
     heal_sec: 20,
+    combo_on: false,
+    combo_kind: 0,
+    combo_goal: 1,
+    combo_triple_sec: 0,
+    combo_poly: 0,
+    combo_rate: 1700,
+    combo_max_hp: 576,
+    combo_max_mp: 296,
+    combo_soul_hp: 50,
+    combo_soul_mp: 15,
+    combo_heal_mp: 4,
+    combo_gheal_mp: 11,
+    combo_triple_mp: 15,
+    refill_on: false,
+    refill_hp: 100,
     buy_arrow: false,
+    arrow_less: 5001,
     arrow_keep: 10000,
+    arrow_idle_sec: 5,
     arrow_on: false,
     arrow_min: 300,
     undead: "F5",
@@ -218,7 +278,8 @@ export const DEFAULT_TURN_SETTINGS: Readonly<TurnSettings> = Object.freeze({
 
 export const ACTIONS = [
     "scroll", "talk", "ats", "tele", "home", "inn", "set", "medi",
-    "buff1", "buff2", "buff3", "potion", "undead", "soul", "heal", "arrow"
+    "buff1", "buff2", "buff3", "potion", "undead", "soul", "heal", "arrow",
+    "red", "whet", "party", "gheal", "remove"
 ] as const;
 
 export type TurnAction = typeof ACTIONS[number];
@@ -238,10 +299,45 @@ export const LABELS: Record<TurnAction, string> = {
     buff3: "버프 3",
     potion: "파란물약",
     soul: "소울",
-    heal: "힐 / 익힐",
-    arrow: "화살 (수량만 확인)",
+    heal: "힐",
+    arrow: "화살",
+    red: "체력 회복제",
+    whet: "숫돌",
+    party: "파티 초대",
+    gheal: "익힐",
+    remove: "리무브",
     undead: "턴 언데드"
 };
+
+// 폰 ATS 매니저의 단축키 순서와 같다. ATS는 폰에서 따로 정하므로 맨 뒤에 둔다.
+export const ATS_ACTIONS: readonly TurnAction[] = [
+    "scroll", "talk", "home", "tele", "arrow", "red", "heal",
+    "whet", "party", "soul", "gheal", "remove", "ats"
+];
+
+export const ATS_HELP: Partial<Record<TurnAction, string>> = {
+    scroll: "사냥터로 이동해요. 개수도 확인해요.",
+    talk: "마을과 상점으로 이동해요.",
+    home: "개수를 확인하고 자동으로 구매해요.",
+    tele: "사냥 중 자리를 옮겨요. 개수도 확인해요.",
+    arrow: "개수만 확인해요.",
+    red: "개수를 확인하고 자동으로 구매해요. 누르지는 않아요.",
+    heal: "HP가 줄면 써요.",
+    whet: "손상된 무기를 수리해요.",
+    party: "출발 전 어스를 받을 때 써요.",
+    soul: "MP를 회복해요. 없으면 [안 씀]을 골라 주세요.",
+    gheal: "소울과 함께 쓰는 힐이에요. 없으면 [안 씀]을 골라 주세요.",
+    remove: "커스 같은 나쁜 마법을 풀어요. 없으면 [안 씀]을 골라 주세요."
+};
+
+// 칸은 정할 수 있지만 아직 사냥에서 쓰지 않는 단축키
+export const PLANNED_ACTIONS: ReadonlySet<TurnAction> = new Set<TurnAction>([
+    "red", "whet", "party", "remove"
+]);
+
+export function action_label(product: Product, action: TurnAction): string {
+    return product === "ats" && action === "home" ? "귀환 주문서" : LABELS[action];
+}
 
 export function action_tab(
     settings: TurnSettings,
@@ -257,13 +353,15 @@ export function uses_tab(settings: TurnSettings, action: TurnAction): boolean {
 
 // 그 프로그램에 있는 단축키인지 본다.
 export function product_action(product: Product, action: TurnAction): boolean {
-    return product === "ats"
-        ? action !== "undead" && action !== "inn"
-        : action !== "soul" && action !== "heal" && action !== "arrow";
+    return product === "ats" ? ATS_ACTIONS.includes(action)
+        : action === "scroll" || action === "talk" || action === "ats"
+            || action === "tele" || action === "home" || !ATS_ACTIONS.includes(action);
 }
 
-const TURN_ONLY = ["undead_on", "eat_meat"] as const;
-const ATS_ONLY = ["soul_on", "greater", "heal_on", "arrow_on", "buy_arrow"] as const;
+const TURN_ONLY = ["undead_on", "eat_meat", "potion_on", "set_swap"] as const;
+const ATS_ONLY = [
+    "soul_on", "greater", "heal_on", "arrow_on", "buy_arrow", "combo_on", "refill_on"
+] as const;
 
 // 다른 프로그램의 기능은 저장돼 있어도 켜지지 않는다.
 export function drop_foreign(settings: TurnSettings): void {
@@ -272,8 +370,7 @@ export function drop_foreign(settings: TurnSettings): void {
     }
 }
 
-// ATS 매니저는 처음에 장비 교체와 메디테이션을 쓰지 않고 시간마다 귀환한다.
-// 회복은 폰 앱처럼 MP 90%까지 3분만 기다리고 MP로는 귀환하지 않는다.
+// ATS 매니저의 처음 값은 폰 앱과 같다. 장비 교체, 메디테이션, 버프 칸은 없다.
 export function product_defaults(product: Product): TurnSettings {
     return product === "ats"
         ? {
@@ -282,12 +379,79 @@ export function product_defaults(product: Product): TurnSettings {
             medi: NONE,
             set: NONE,
             undead: NONE,
+            scroll: "F11",
+            talk: "F9",
+            tele_tab: "F1",
+            heal: "F6",
+            arrow: "F7",
+            red: "F5",
+            whet: "F12",
+            party: "F5",
+            soul_on: true,
+            heal_on: true,
+            arrow_on: true,
+            buy_arrow: true,
+            refill_on: true,
+            scroll_min: 11,
+            home_min: 20,
+            sell_nalppa: true,
+            death_resume: false,
             loop_on: true,
             mp_return: 0,
             mp_full: 90,
             rest_max_min: 3
         }
         : { ...DEFAULT_TURN_SETTINGS };
+}
+
+// 소울 뒤에 쓸 힐. 고른 힐의 키가 없으면 다른 일반 힐을 쓰고, 둘 다 없으면 소울만 쓴다.
+export function soul_heal(s: TurnSettings): "gheal" | "heal" | null {
+    return s.greater && s.gheal !== NONE ? "gheal" : s.heal !== NONE ? "heal" : null;
+}
+
+// 화살을 읽어야 하는 기능이 하나라도 켜져 있는지 본다.
+export function reads_arrows(s: TurnSettings): boolean {
+    return s.product === "ats" && (s.arrow_on || s.arrow_idle_sec > 0 || s.buy_arrow);
+}
+
+// 시험판의 예전 ATS 처음 값. 손대지 않은 값은 폰과 같은 새 처음 값으로 바꾼다.
+const OLD_ATS: Partial<TurnSettings> = {
+    scroll: "F6", scroll_tab: "F2", talk: "F8", talk_tab: "F2",
+    tele: "F11", tele_tab: "F2", home: "F12", home_tab: "F1",
+    soul: NONE, soul_tab: "F1", heal: NONE, heal_tab: "F1", arrow: NONE, arrow_tab: "F1",
+    soul_on: false, heal_on: false, arrow_on: false, buy_arrow: false,
+    scroll_min: 1, home_min: 5, sell_nalppa: false, death_resume: true
+};
+
+export function upgrade_ats(source: Record<string, unknown>): Record<string, unknown> {
+    if (source.product !== "ats" || Object.hasOwn(source, "gheal")) {
+        return source;
+    }
+
+    const next = { ...source };
+
+    for (const name of Object.keys(OLD_ATS) as (keyof TurnSettings)[]) {
+        if (name.endsWith("_tab")) continue;
+
+        const tab = `${name}_tab` as keyof TurnSettings;
+        const same = next[name] === OLD_ATS[name]
+            && (!Object.hasOwn(OLD_ATS, tab) || next[tab] === OLD_ATS[tab]);
+
+        if (same) {
+            delete next[name];
+            delete next[tab];
+        }
+    }
+
+    // 예전에는 익힐을 쓸 때 힐 칸에 익힐을 넣었다.
+    if (next.greater === true && next.heal !== undefined) {
+        next.gheal = next.heal;
+        next.gheal_tab = next.heal_tab;
+        delete next.heal;
+        delete next.heal_tab;
+    }
+
+    return next;
 }
 
 // 단축키 편집 여부와 실제 사용 여부를 구분한다.
@@ -303,15 +467,21 @@ export function action_enabled(
         return false;
     }
 
-    if (action === "soul" && !settings.soul_on) {
+    if (PLANNED_ACTIONS.has(action)) {
         return false;
     }
 
-    if (action === "heal" && !settings.heal_on && !settings.soul_on) {
-        return false;
+    if (settings.combo_on && (action === "soul" || action === "heal" || action === "gheal")) {
+        const unused = settings.combo_kind % 2 === 1 ? "heal" : "gheal";
+        return action !== unused && settings[action] !== NONE;
     }
 
-    if (action === "arrow" && !settings.arrow_on) {
+    const set = settings.soul_on && settings.soul !== NONE ? soul_heal(settings) : null;
+
+    if ((action === "soul" && !settings.soul_on)
+        || (action === "heal" && !settings.heal_on && set !== "heal")
+        || (action === "gheal" && set !== "gheal")
+        || (action === "arrow" && !reads_arrows(settings))) {
         return false;
     }
 
@@ -370,7 +540,9 @@ export function allowed_turn_key(action: TurnAction, key: string): boolean {
             || action === "set" || action === "medi"
             || action === "buff1" || action === "buff2"
             || action === "buff3" || action === "potion"
-            || action === "undead" || action === "soul" || action === "heal" || action === "arrow";
+            || action === "undead" || action === "soul" || action === "heal"
+            || action === "gheal" || action === "red" || action === "whet"
+            || action === "party" || action === "remove";
     }
 
     if (key === "Alt+G") {
@@ -392,20 +564,39 @@ export const BOOLEAN_SETTINGS = [
     "loop_on", "stop_on", "death_resume", "urgent_resume", "trouble_resume",
     "hp_tele_on", "tele_magic", "buy_scroll", "eat_meat", "buy_tele", "buy_home",
     "home_clan", "sell_nalppa", "sell_mamul", "undead_on",
-    "soul_on", "greater", "heal_on", "arrow_on", "buy_arrow", "potion_on", "set_swap"
+    "soul_on", "greater", "heal_on", "arrow_on", "buy_arrow", "potion_on", "set_swap",
+    "combo_on", "refill_on"
 ] as const satisfies readonly BooleanSetting[];
 
 export const LIMITS: Readonly<Record<
     NumberSetting,
     readonly [number, number]
 >> = {
-    soul_hp: [10, 100],
+    soul_low_mp: [0, 100],
+    soul_high_mp: [0, 100],
+    gheal_delay: [0, 30],
+    combo_kind: [0, 3],
+    combo_goal: [0, 2],
+    combo_triple_sec: [0, 600],
+    combo_poly: [0, 5],
+    combo_rate: [500, 5000],
+    combo_max_hp: [1, 99999],
+    combo_max_mp: [1, 99999],
+    combo_soul_hp: [1, 9999],
+    combo_soul_mp: [1, 9999],
+    combo_heal_mp: [1, 9999],
+    combo_gheal_mp: [1, 9999],
+    combo_triple_mp: [1, 9999],
+    refill_hp: [90, 100],
+    arrow_less: [0, 30000],
+    arrow_idle_sec: [0, 120],
+    soul_hp: [0, 100],
     soul_sec: [5, 600],
     soul_low: [5, 600],
     soul_high: [5, 600],
     heal_delay: [0, 30],
-    heal_hp: [1, 100],
-    heal_mp: [1, 100],
+    heal_hp: [0, 100],
+    heal_mp: [0, 100],
     heal_sec: [1, 600],
     arrow_keep: [5, 30000],
     arrow_min: [0, 9999],
@@ -491,9 +682,12 @@ export function check_turn_settings(raw: unknown): CheckedTurnSettings {
             ? tab
             : tab === undefined && legacy !== null && LEGACY_ACTIONS.has(action)
                 ? legacy
-                : DEFAULT_TURN_SETTINGS[field];
+                : settings[field];
 
-        if (action === "talk" && value === "안 씀") {
+        // ATS 매니저는 마을에 갈 때 말하는 두루마리를 꼭 쓴다.
+        if (product === "ats" && action === "talk" && (value === NONE || value === "안 씀")) {
+            // 처음 값을 그대로 둔다.
+        } else if (action === "talk" && value === "안 씀") {
             settings.talk = NONE;
         } else if (typeof value === "string" && allowed_turn_key(action, value)) {
             settings[action] = value;
@@ -568,21 +762,24 @@ export function check_turn_settings(raw: unknown): CheckedTurnSettings {
         }
     }
 
-    if (settings.soul_on && settings.soul === NONE) {
-        error = "소울 단축키를 지정해 주세요.";
+    // 소진형은 트리플이 있는 조합에서만 쓴다.
+    if (settings.combo_on && settings.combo_kind < 2 && settings.combo_goal === 2) {
+        settings.combo_goal = 1;
     }
 
-    if ((settings.soul_on || settings.heal_on) && settings.heal === NONE) {
-        error = "힐 또는 익힐 단축키를 지정해 주세요.";
+    // 소울과 힐은 폰처럼 키가 없으면 그 기능만 쉰다. 자동 조합은 키가 있어야 시작한다.
+    if (settings.combo_on) {
+        const missing = (["soul", settings.combo_kind % 2 === 1 ? "gheal" : "heal"] as const)
+            .filter((action) => settings[action] === NONE).map((action) => LABELS[action]);
+
+        if (missing.length > 0) {
+            error = `자동 조합에 필요한 ${missing.join("·")} 키를 단축키 설정에서 정해 주세요.`;
+        }
     }
 
-    if (settings.arrow_on && settings.arrow === NONE) {
-        error = "화살 수량을 확인할 칸을 지정해 주세요.";
-    }
-
-    if (settings.buy_arrow && (!settings.arrow_on || settings.talk === NONE
-        || settings.arrow_keep < settings.arrow_min + 5)) {
-        error = "자동 구매에는 화살 확인, 말하는 두루마리, 귀환 잔량보다 5발 이상 큰 목표가 필요해요.";
+    if (settings.arrow_on && settings.buy_arrow
+        && settings.arrow_keep < settings.arrow_min + 5) {
+        error = "화살은 귀환 기준보다 5발 이상 많게 채우도록 정해 주세요.";
     }
 
     return { settings, error };
