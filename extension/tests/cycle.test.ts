@@ -3717,7 +3717,7 @@ for (const elf of [false, true]) {
         assert.ok(game.count("F12") >= 1 && game.count("F12") <= 12, `${game.count("F12")}`);
     });
 
-    test(`${label}: 판독 오류 때 마을 안 전투존이면 비상 귀환을 누르지 않는다`, async () => {
+    test(`${label}: 판독 오류 때 마을 안 전투존이면 그대로 두지 않고 귀환한다`, async () => {
         const game = start();
         const thumb = game.thumb.bind(game);
         game.thumb = async () => {
@@ -3731,7 +3731,7 @@ for (const elf of [false, true]) {
         const result = await make(game, { turns: 1 }).run();
 
         assert.match(result.message, /올바르지/);
-        assert.equal(game.count("F12"), 0);
+        assert.ok(game.count("F12") >= 1);
     });
 
     test(`${label}: 오류가 난 순간 사용자가 멈추면 귀환 키를 누르지 않는다`, async () => {

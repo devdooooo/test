@@ -4544,8 +4544,8 @@ export class TurnCycle {
         const r = this.eyes.look();
 
         if (r && r.zone !== "UNKNOWN") {
-            // 마을 안 전투존 이탈은 정상 절차에서만 처리한다.
-            return r.zone !== "SAFE";
+            // 마을 안 전투존도 공격받을 수 있어 그대로 멈추지 않고 귀환한다.
+            return r.zone !== "SAFE" || r.town_combat;
         }
 
         // 존을 모르면 마을을 떠난 단계일 때만 밖으로 본다.
