@@ -200,6 +200,12 @@ export class TurnSlots {
             }
         }
 
+        return this.move_cursor();
+    }
+
+    private async move_cursor(): Promise<boolean> {
+        if (!this.options.clear) return false;
+
         this.options.log("퀵슬롯을 못 읽음 → 채팅창을 눌러 커서를 치우고 다시 확인");
         await try_clear_cursor(() => this.options.clear!(), message => this.options.log(message));
         await this.options.pause(CLEAR_MS);
@@ -273,6 +279,9 @@ export class TurnSlots {
                         const message = tab + " 탭을 확인하지 못했어요" + details;
                         this.options.log(message);
                         throw new SlotFailure(message, !field && reason === "탭 안 보임");
+                    }
+                    if (reason === "탭 안 보임") {
+                        await this.move_cursor();
                     }
                     retry = true;
                     end = this.now() + 5000;

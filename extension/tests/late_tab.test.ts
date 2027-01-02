@@ -12,8 +12,8 @@ function rig() {
     let tab: 1 | 2 | 3 = 1;
     const keys: string[] = [];
     const held: (() => void)[] = [];
-    const s = { hold: false, unread: false };
-    const look = () => ({ at: time, sequence: ++sequence } as Look);
+    const s = { hold: false, unread: false, field: false, late: false, clears: 0 };
+    const look = () => ({ at: time, zone: s.field ? "COMBAT" : undefined, sequence: ++sequence } as Look);
     const view = (): SlotView => ({
         tab: s.unread ? null : tab, slots: Array(8).fill(50) as number[]
     });
@@ -22,6 +22,11 @@ function rig() {
         clock: { now: () => time, wait: async (ms) => { time += ms; } },
         eyes: {
             slots: async () => {
+                if (s.late) {
+                    s.late = false;
+                    time += 3000;
+                    return null;
+                }
                 const seen = view();
                 if (s.hold) {
                     s.hold = false;
@@ -33,6 +38,7 @@ function rig() {
         read: async () => look(),
         pause: async (ms) => { time += ms; return look(); },
         key: async (name) => { keys.push(name); tab = Number(name.slice(1)) as 1 | 2 | 3; },
+        clear: async () => { s.clears++; s.unread = false; return true; },
         check() {},
         log() {}
     });
@@ -57,6 +63,22 @@ test("F2로 바꾼 뒤 늦게 온 F1 판독으로 순간이동 탭이 열려 있
         await r.slots.prepare("tele", true);
         assert.deepEqual(r.keys, ["F1"], String(unread));
     }
+});
+
+test("사냥터에서 탭이 안 보이면 커서를 한 번 치우고 같은 탭을 확인한다", async () => {
+    const r = rig();
+    r.s.field = r.s.unread = true;
+    await r.slots.prepare("arrow");
+    assert.equal(r.s.clears, 1);
+    assert.deepEqual(r.keys, ["F2"]);
+});
+
+test("사냥터에서 탭 판독이 늦으면 커서를 치우지 않고 다시 확인한다", async () => {
+    const r = rig();
+    r.s.field = r.s.late = true;
+    await r.slots.prepare("arrow");
+    assert.equal(r.s.clears, 0);
+    assert.deepEqual(r.keys, ["F2"]);
 });
 
 test("밖에서 탭을 누르면 아는 탭을 지운다", async () => {
