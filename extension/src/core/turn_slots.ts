@@ -608,6 +608,44 @@ export class TurnSlots {
         }
     }
 
+    // 말하는 두루마리 칸에 다른 물건이 확실히 보이면 누르기 전에 멈춘다. 애매하면 예전처럼 쓴다.
+    async check_talk(): Promise<void> {
+        const cell = slot_cell(this.settings, "talk");
+        const end = this.now() + COUNT_MS;
+        let sequence = -1;
+        let previous: string | null = null;
+
+        for (let seen = 0; seen < 4 && this.now() < end;) {
+            const r = await this.options.pause(100);
+
+            if (r.sequence === sequence) {
+                continue;
+            }
+
+            sequence = r.sequence;
+            seen++;
+
+            const view = await this.sample(SLOT_READ_MS, cell);
+
+            if (!view || view.tab !== Math.floor(cell / 8) + 1 || view.icon?.cell !== cell) {
+                previous = null;
+                continue;
+            }
+
+            const id = view.icon.id;
+
+            if (id === "TALK") {
+                return;
+            }
+
+            if (id && id === previous) {
+                throw new SlotFailure(`${this.position("talk")} 그림이 말하는 두루마리가 아니에요 (${descriptions[id] ?? "다른 것"}). 단축키에서 키 자리를 확인해 주세요`);
+            }
+
+            previous = id;
+        }
+    }
+
     private async check_icon(action: ElfAction): Promise<void> {
         const expected = elf_icon(this.settings, action);
         const cell = slot_cell(this.settings, action);

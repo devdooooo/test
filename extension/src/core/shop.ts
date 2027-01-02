@@ -269,6 +269,18 @@ export class Shop {
         return false;
     }
 
+    /** 방금 말하는 두루마리로 와서 오렌 텔레포터 앞에 있는지 */
+    async at_oren(): Promise<boolean> {
+        const r = await this.io.read();
+
+        return this.near_bius && r.place === "OREN" && r.zone === "SAFE" && !r.town_combat;
+    }
+
+    /** 마을을 떠난다. 다음에 같은 마을로 돌아와도 텔레포터 앞으로 여기지 않는다. */
+    leave(): void {
+        this.near_bius = false;
+    }
+
     async refuge(): Promise<boolean> {
         this.near_bius = false;
         return this._travel("talk_inn", "TALK");

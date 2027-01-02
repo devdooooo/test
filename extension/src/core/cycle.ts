@@ -233,6 +233,7 @@ export class TurnCycle {
     private phase: Phase = "START";
     private stopped = false;
     private rescue_used = false;
+    private talk_checked = false;
     private recovery: "start" | "rescue" | null = null;
     private started = false;
     private turns = 0;
@@ -1054,6 +1055,12 @@ export class TurnCycle {
             // 첫 텔은 ATS를 기다리는 동안 이미 탭을 선택하고 확인했다.
             const entry = action === "tele" ? this.entry_attempt : null;
             if (!entry) await this._prepare_slot(action, urgent);
+
+            if (action === "talk" && !this.talk_checked) {
+                await this.slots.check_talk();
+                this.talk_checked = true;
+            }
+
             if (action === "scroll") {
                 await this._check_exp_recover("축순 사용 직전");
             } else if (action === "talk" && this.pc_travel) {
@@ -1414,7 +1421,9 @@ export class TurnCycle {
         const oracle = pc && Boolean(await this._hit("ora_npc"));
 
         if (r.zone === "SAFE" || oracle) {
-            return this._town_start(oracle || !in_room(r), oracle);
+            return this._town_start(
+                this.settings.product === "ats" || oracle || !in_room(r), oracle
+            );
         }
 
         if (r.zone === "NORMAL") {
@@ -1742,7 +1751,7 @@ export class TurnCycle {
         for (let n = 0; n < 5; n++) {
             const r = await this._pause(350);
 
-            if (!in_room(r) || !this.settings.potion_on
+            if (!this._rest_place(r) || !this.settings.potion_on
                 || r.mp === null || r.mp >= this.settings.mp_full) {
                 return;
             }
@@ -1774,7 +1783,7 @@ export class TurnCycle {
             }
         }
 
-        if (off < 2 || !in_room(await this._read())) {
+        if (off < 2 || !this._rest_place(await this._read())) {
             return;
         }
 
@@ -1789,7 +1798,7 @@ export class TurnCycle {
             // 물약 효과와 탭을 확인하는 동안 MP가 찰 수 있다.
             const latest = await this._read();
 
-            if (this.settings.potion_on && in_room(latest)
+            if (this.settings.potion_on && this._rest_place(latest)
                 && latest.mp !== null && latest.mp < this.settings.mp_full) {
                 this._check_stop();
                 await this.hands.press(this.settings.potion);
@@ -1848,6 +1857,12 @@ export class TurnCycle {
         }
     }
 
+    /** MP를 채우는 자리. ATS 매니저는 마을이다. */
+    private _rest_place(r: Look): boolean {
+        return this.settings.product === "ats"
+            ? r.zone === "SAFE" && !r.town_combat : in_room(r);
+    }
+
     private async _shopping<T>(work: () => Promise<T>): Promise<T> {
         this.shopping = true;
 
@@ -1897,7 +1912,7 @@ export class TurnCycle {
 
         await this._shopping(async () => {
             if (!await this.shop.sell(this.settings.sell_mamul)) {
-                this.report("판매를 완료하지 못해 여관으로 돌아가요", "log");
+                this.report("판매를 완료하지 못해 그대로 돌아가요", "log");
             }
         });
     }
@@ -2228,6 +2243,13 @@ export class TurnCycle {
                     throw new Finish("회복 제한 시간 안에 안전존을 확인하지 못했어요");
                 }
 
+                // 폰 ATS 매니저처럼 HP만 충분하면 MP를 더 기다리지 않는다.
+                if (this.settings.product === "ats" && !mp_ready
+                    && valid && r.hp !== null && r.hp >= REST_HP) {
+                    this.report(`MP ${r.mp}% · ${minutes}분이 지나 그대로 출발해요`, "log");
+                    break;
+                }
+
                 if (wait_hp && mp_ready && !hp_ready(r)) {
                     throw new Finish(`HP가 ${minutes}분 안에 ${REST_HP}%까지 차지 않았어요`);
                 }
@@ -2393,6 +2415,7 @@ export class TurnCycle {
     }
 
     private async _go(): Promise<void> {
+        this.shop.leave();
         this._check_place();
         this._status("출발 전 키 자리와 주문서 확인");
 
@@ -3070,7 +3093,8 @@ export class TurnCycle {
                         low_mp = 0;
                     }
 
-                    low_mp = reserve.low(r, t) ? low_mp + 1 : 0;
+                    // ATS 매니저에서 0은 MP로 귀환하지 않는다는 뜻이다.
+                    low_mp = !(ats && reserve_limit === 0) && reserve.low(r, t) ? low_mp + 1 : 0;
                 }
 
                 if (on_field(r)) {
@@ -3263,7 +3287,7 @@ export class TurnCycle {
             return this._leave_town();
         }
 
-        const actions: TurnAction[] = allow_inn
+        const actions: TurnAction[] = allow_inn && this.settings.product !== "ats"
             ? ["home", "home", "inn"]
             : ["home", "home"];
 
@@ -3410,7 +3434,64 @@ export class TurnCycle {
         await this._rent_inn(safe);
     }
 
+    /** ATS 매니저는 폰 앱처럼 여관 대신 말하는 두루마리로 오렌에 간다. 위험하면 귀환 주문서를 먼저 쓴다. */
+    private async _back_town(urgent: boolean): Promise<void> {
+        await this._returning(async () => {
+            if (!urgent && await this.shop.at_oren()) {
+                return;
+            }
+
+            this.shop.leave();
+
+            if (urgent) {
+                this._status("위험 → 귀환 주문서");
+                await this._home(true, 6000, false);
+            }
+
+            if (this.settings.talk === NONE) {
+                if (!await this._home(false, 6000, false)) {
+                    throw new Finish("귀환 주문서로 마을에 가지 못했어요. 캐릭터 위치를 확인해 주세요");
+                }
+
+                return;
+            }
+
+            let reason = "말하는 두루마리로 오렌에 가지 못했어요. 두루마리 목록을 확인해 주세요";
+
+            for (let n = 0; n < 2; n++) {
+                try {
+                    const moved = await this._shopping(async () => {
+                        await this._escape_before_talk();
+                        return this.shop.to_oren();
+                    });
+
+                    if (moved) {
+                        return;
+                    }
+                } catch (error) {
+                    if (!(error instanceof SlotFailure)) {
+                        throw error;
+                    }
+
+                    reason = error.message;
+                    this.report(error.message, "log");
+                }
+
+                // 사냥터에 남아 있으면 귀환 주문서로 먼저 빠져나온다.
+                const safe = await this._home(true, 6000, false);
+
+                if (n > 0 || reason.includes("그림이")) {
+                    throw new Finish(safe ? reason : `${reason}. 귀환도 확인하지 못했어요`);
+                }
+            }
+        });
+    }
+
     private async _back(urgent: boolean, oracle = false): Promise<void> {
+        if (this.settings.product === "ats") {
+            return this._back_town(urgent);
+        }
+
         await this._returning(async () => {
             this._status("여관열쇠 사용");
 
@@ -3541,7 +3622,10 @@ export class TurnCycle {
                         return true;
                     }
 
-                    for (const action of ["inn", "home"] as const) {
+                    const actions = this.settings.product === "ats"
+                        ? ["home"] as const : ["inn", "home"] as const;
+
+                    for (const action of actions) {
                         try {
                             await this._slot(action);
 
@@ -3653,7 +3737,7 @@ export class TurnCycle {
         }
 
         if (next === "rest") {
-            this.report("입장 3번 실패 · 여관에서 5분 쉬고 다시 시작해요", "log");
+            this.report("입장 3번 실패 · 5분 쉬고 다시 시작해요", "log");
             await this._back(false);
             await this._wait_in_town(ENTRY_REST_MS, "입장 3번 실패 · 다시 시작");
             return "REST";
@@ -3668,7 +3752,7 @@ export class TurnCycle {
         const look = await this._read();
 
         if (look.hp === null || look.hp < REST_HP) {
-            this.report(`HP ${look.hp ?? "?"}% → 여관에서 회복한 뒤 출발`, "log");
+            this.report(`HP ${look.hp ?? "?"}% → 회복한 뒤 출발`, "log");
             await this._back(false);
             return "REST";
         }

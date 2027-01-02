@@ -853,7 +853,7 @@ export function install_settings_view(
     const potion = fold(prepare, "potion", "파란물약",
         (s) => `${s.potion_tab} 탭 · ${s.potion}`, "potion_on");
 
-    potion.append(hint("여관에서 MP를 채울 때 효과가 꺼져 있으면 마셔요."));
+    potion.append(hint("마을이나 여관에서 MP를 채울 때 효과가 꺼져 있으면 마셔요."));
     potion.append(el("p", "small-title", "퀵슬롯 탭과 칸"));
     potion.append(el("span", "timing-badge", "다음 사냥 시작부터"));
 
@@ -1028,7 +1028,7 @@ export function install_settings_view(
     const back = group("return", "4", "귀환 조건", "바꾸면 바로 적용",
         (s) => join_summary(
             s.loop_on && `${s.loop_min}분`,
-            `MP ${s.mp_return}%`,
+            !(s.product === "ats" && s.mp_return === 0) && `MP ${s.mp_return}%`,
             `HP ${s.hp_return}% 이하`
         ));
 
@@ -1038,9 +1038,14 @@ export function install_settings_view(
     num(loop, "loop_min", "", "분마다 귀환해서 다시 준비", "분");
 
     const return_hp = fold(back, "return_hp", "귀환 MP · HP",
-        (s) => `MP ${s.mp_return}% · HP ${s.hp_return}% 이하`);
+        (s) => s.product === "ats" && s.mp_return === 0
+            ? `HP ${s.hp_return}% 이하` : `MP ${s.mp_return}% · HP ${s.hp_return}% 이하`);
 
     num(return_hp, "mp_return", "MP", "% 이하면 귀환", "%");
+
+    const mp_off = hint("MP를 0%로 두면 MP로는 귀환하지 않아요.");
+    mp_off.dataset.only = "ats";
+    return_hp.append(mp_off);
     num(return_hp, "hp_return", "HP", "% 이하면 귀환", "%");
     num(return_hp, "move_hp", "오렌 설벽에서는 HP", "% 이하면 귀환", "%");
 

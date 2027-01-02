@@ -409,7 +409,7 @@ export function install_shortcut_panel(
         name.setAttribute("aria-pressed", "false");
 
         if (action === "talk") {
-            name.append(make("small", "hunt-unused", "PC방 이동과 여관 갈 때"));
+            name.append(make("small", "hunt-unused", "PC방 이동과 마을·여관 갈 때"));
         }
 
         tab.id = `hunt-tab-${action}`;

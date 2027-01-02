@@ -258,7 +258,7 @@ export function uses_tab(settings: TurnSettings, action: TurnAction): boolean {
 // 그 프로그램에 있는 단축키인지 본다.
 export function product_action(product: Product, action: TurnAction): boolean {
     return product === "ats"
-        ? action !== "undead"
+        ? action !== "undead" && action !== "inn"
         : action !== "soul" && action !== "heal" && action !== "arrow";
 }
 
@@ -273,6 +273,7 @@ export function drop_foreign(settings: TurnSettings): void {
 }
 
 // ATS 매니저는 처음에 장비 교체와 메디테이션을 쓰지 않고 시간마다 귀환한다.
+// 회복은 폰 앱처럼 MP 90%까지 3분만 기다리고 MP로는 귀환하지 않는다.
 export function product_defaults(product: Product): TurnSettings {
     return product === "ats"
         ? {
@@ -281,7 +282,10 @@ export function product_defaults(product: Product): TurnSettings {
             medi: NONE,
             set: NONE,
             undead: NONE,
-            loop_on: true
+            loop_on: true,
+            mp_return: 0,
+            mp_full: 90,
+            rest_max_min: 3
         }
         : { ...DEFAULT_TURN_SETTINGS };
 }
