@@ -1,4 +1,3 @@
-import { CHAT_POINT } from "../core/geometry.ts";
 import { AtsWarning } from "../core/ats_off.ts";
 import type { LiveTurn } from "../core/report.ts";
 import { TurnCycle } from "../core/cycle.ts";
@@ -54,12 +53,10 @@ export class HuntRunner {
         const retry = (
             action: () => Promise<void>,
             still_open?: () => Promise<boolean>,
-            point?: Point
+            kind?: "click" | "cursor"
         ) => retry_hunt_input({
-            skip_covered: point === CHAT_POINT
-                ? () => options.report("채팅창 자리가 가려져 커서를 치우지 않고 계속해요", "log")
-                : undefined,
-            covered: point && point !== CHAT_POINT ? options.close_chat : undefined,
+            cursor: kind === "cursor",
+            covered: kind === "click" ? options.close_chat : undefined,
             clock: options.clock,
             current: () => !this.stopped && options.current(),
             sent: options.sent,
@@ -84,7 +81,7 @@ export class HuntRunner {
                 }, still_open);
             },
 
-            click: async (point, times = 1) => {
+            click: async (point, times = 1, cursor = false) => {
                 if (!Number.isFinite(point.x)
                     || !Number.isFinite(point.y)
                     || point.x < 0 || point.x >= 1440
@@ -100,7 +97,7 @@ export class HuntRunner {
                 await retry(async () => {
                     this.check();
                     await options.click(ratio, times);
-                }, undefined, point);
+                }, undefined, cursor ? "cursor" : "click");
             }
         };
 

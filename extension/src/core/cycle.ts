@@ -60,7 +60,7 @@ export interface HuntEvents {
 export interface Hands {
     finish_purchase?(): Promise<void>;
     press(key_name: string, still_open?: () => Promise<boolean>): Promise<void>;
-    click(point: Point, times?: 1 | 2): Promise<void>;
+    click(point: Point, times?: 1 | 2, cursor?: boolean): Promise<void>;
 }
 
 export interface CycleOptions {
@@ -330,7 +330,7 @@ export class TurnCycle {
             key: (name) => this._key(name),
             check: () => this._check_stop(),
             log: (message) => this.report(message, "log"),
-            clear: () => this._click(CHAT_POINT)
+            clear: () => this._click(CHAT_POINT, 1, true)
         });
 
         const shop_io: ShopIo = {
@@ -359,7 +359,7 @@ export class TurnCycle {
             pause: (ms) => this._pause(ms),
             status: (message) => this._status(message),
             log: (message) => this.report(message, "log"),
-            clear: () => this._click(CHAT_POINT),
+            clear: () => this._click(CHAT_POINT, 1, true),
             shop: this.shop,
             ware: new Warehouse(shop_io, this.shop)
         });
@@ -1082,10 +1082,10 @@ export class TurnCycle {
         this._check_stop();
     }
 
-    private async _click(point: Point, times: 1 | 2 = 1): Promise<void> {
+    private async _click(point: Point, times: 1 | 2 = 1, cursor = false): Promise<void> {
         this._check_recovery(await this._read());
         this._check_stop();
-        await this.hands.click(point, times);
+        await this.hands.click(point, times, cursor);
         this._check_stop();
     }
 
@@ -1463,6 +1463,7 @@ export class TurnCycle {
         try {
             const route = new PcRoute({
                 ...this._talk_options(),
+                click: (point, cursor) => this._click(point, 1, cursor),
                 place: this.settings.place,
                 arrived: () => {
                     this.pc_travel = false;
@@ -2058,7 +2059,7 @@ export class TurnCycle {
                 },
                 pause: ms => this._pause(ms),
                 key: key => this._key(key),
-                click: (point, times) => this._click(point, times),
+                click: (point, times, cursor) => this._click(point, times, cursor),
                 log: message => this.report(message, "log")
             });
         } finally {

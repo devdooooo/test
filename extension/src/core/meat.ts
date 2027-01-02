@@ -1,3 +1,4 @@
+import { try_clear_cursor } from "./cursor.ts";
 import { ShopCloseError } from "./shop.ts";
 import type { Shop } from "./shop.ts";
 import type { Point } from "./ports.ts";
@@ -14,7 +15,7 @@ interface MeatIo {
     view(): Promise<MeatView>;
     pause(ms: number): Promise<unknown>;
     key(name: string): Promise<void>;
-    click(point: Point, times?: 1 | 2): Promise<void>;
+    click(point: Point, times?: 1 | 2, cursor?: boolean): Promise<void>;
     log(message: string): void;
 }
 
@@ -67,7 +68,7 @@ export class Meat {
                     await io.pause(500);
                 }
                 if (v.row || (!v.bag && reason) || (await io.view()).bag) await io.shop.close();
-                await io.click(CHAT_POINT);
+                await try_clear_cursor(() => io.click(CHAT_POINT, 1, true), message => io.log(message));
                 await io.pause(400);
                 const after = (await io.view()).pct;
                 io.log(`고기 종료 · 배고픔 ${after === null ? "판독 실패" : after+"%"}`);

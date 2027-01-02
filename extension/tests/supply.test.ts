@@ -1,3 +1,4 @@
+import { HuntRunner } from "../src/ext/hunt_runner.ts";
 import { BLOCK, InputBlocked } from "../src/core/guard.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -359,6 +360,55 @@ test("커서를 못 치운 흐린 그림은 여섯 번 읽어도 다른 물건�
     assert.equal(reads, 6);
     assert.ok(logs.some(line => line.includes("UNSURE")));
     assert.equal(s.calls.length, 0);
+});
+
+test("HuntRunner에서 결제 뒤 커서 이동이 가려지면 실패를 반환하고 추가 구매하지 않는다", async () => {
+    const { io, supply, s, logs } = covered_fixture();
+    s.partial = true;
+    let attempts = 0;
+    const runner = new HuntRunner({
+        settings: io.settings(),
+        clock: { now: () => s.time, wait: async ms => { s.time += ms; } },
+        current: () => true,
+        sent: () => 0,
+        post: () => assert.fail(),
+        press: async () => 0,
+        focus: async () => true,
+        click: async () => {
+            attempts++;
+            throw new InputBlocked(BLOCK.covered);
+        },
+        close_chat: async () => assert.fail(),
+        report: message => logs.push(message),
+        finish: () => assert.fail()
+    });
+    const cycle = runner["cycle"];
+    cycle["_read"] = io.read;
+    io.clear = cycle["supply"]["io"].clear!;
+    const clear = supply["_clear_cursor"].bind(supply);
+    const results: boolean[] = [];
+    supply["_clear_cursor"] = async () => {
+        const cleared = await clear();
+        results.push(cleared);
+        return cleared;
+    };
+    const slots = io.slots;
+    io.slots = async cell => {
+        const view = await slots();
+        if (s.tab !== 1) return view;
+        const visible = !s.calls.length || attempts > 0;
+        return {
+            ...view,
+            slots: visible ? view.slots : Array(8).fill(null),
+            ranges: visible ? view.ranges : undefined,
+            icon: { cell, sequence: s.time, at: s.time, id: "RET", score: 1, ret: 1, tp: 0 }
+        };
+    };
+    await supply.run();
+    assert.deepEqual(results, [false]);
+    assert.equal(attempts, 1);
+    assert.equal(logs.filter(line => line.includes("채팅창 자리")).length, 1);
+    assert.equal(s.calls.length, 1);
 });
 
 for (const icons of [false, true]) {

@@ -1,5 +1,5 @@
 import { CHAT_POINT } from "./geometry.ts";
-import { BLOCK, InputBlocked } from "./guard.ts";
+import { try_clear_cursor } from "./cursor.ts";
 import { PcOnly, pc_only_at_bottom } from "./pc_only.ts";
 import type { Hit, ImageName, Look } from "./eyes.ts";
 import type { Point } from "./ports.ts";
@@ -75,7 +75,7 @@ export interface TalkRouteOptions {
     read(): Promise<Look>;
     pause(ms: number): Promise<Look>;
     find(name: ImageName): Promise<Hit[]>;
-    click(point: Point): Promise<void>;
+    click(point: Point, cursor?: boolean): Promise<void>;
     talk(): Promise<void>;
     close(): Promise<void>;
     status(message: string): void;
@@ -257,11 +257,10 @@ export class PcRoute extends TalkRoute<PcRouteOptions> {
 
     private async clear_cursor(): Promise<void> {
         this.options.check();
-        try {
-            await this.options.click(CHAT_POINT);
-        } catch (error) {
-            if (!(error instanceof InputBlocked) || error.message !== BLOCK.covered) throw error;
-        }
+        await try_clear_cursor(
+            () => this.options.click(CHAT_POINT, true),
+            message => this.options.log(message)
+        );
         this.options.check();
     }
 

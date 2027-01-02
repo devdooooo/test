@@ -1,4 +1,4 @@
-import { BLOCK, InputBlocked } from "./guard.ts";
+import { try_clear_cursor } from "./cursor.ts";
 import { descriptions, judge, slot_cell, target, type Sample } from "./slot_check.ts";
 import type { Look, SlotRange, SlotView } from "./eyes.ts";
 import type { TurnSettings } from "./turn_settings.ts";
@@ -213,14 +213,7 @@ export class Supply {
 
     private async _clear_cursor(): Promise<boolean> {
         if (!this.io.clear) return false;
-        try {
-            await this.io.clear();
-            return true;
-        } catch (error) {
-            if (!(error instanceof InputBlocked) || error.message !== BLOCK.covered) throw error;
-            this.io.log("채팅창 자리를 다른 화면이 가려 커서를 치우지 못했어요 · 그대로 계속해요");
-            return false;
-        }
+        return try_clear_cursor(() => this.io.clear!(), message => this.io.log(message));
     }
 
     private async _inspect(action: StockAction, s: TurnSettings, after?: SlotRange) {

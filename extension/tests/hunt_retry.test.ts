@@ -40,10 +40,10 @@ function fixture() {
 
 test("선택 클릭이 가려지면 기다리거나 다시 보내지 않는다", async () => {
     const { state, options } = fixture();
-    await retry_hunt_input({ ...options, skip_covered: () => undefined }, async () => {
+    await assert.rejects(retry_hunt_input({ ...options, cursor: true }, async () => {
         state.attempts++;
         throw new InputBlocked(BLOCK.covered);
-    });
+    }), new InputBlocked(BLOCK.covered));
     assert.equal(state.attempts, 1);
     assert.equal(state.now, 10000);
 });

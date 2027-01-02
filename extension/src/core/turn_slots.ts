@@ -1,3 +1,4 @@
+import { try_clear_cursor } from "./cursor.ts";
 import { descriptions, ELF_ICONS, slot_cell, slot_pictures, target, type ElfAction } from "./slot_check.ts";
 import type { Eyes, Look, SlotRange, SlotView } from "./eyes.ts";
 import type { Clock } from "./ports.ts";
@@ -200,7 +201,7 @@ export class TurnSlots {
         }
 
         this.options.log("퀵슬롯을 못 읽음 → 채팅창을 눌러 커서를 치우고 다시 확인");
-        await this.options.clear();
+        await try_clear_cursor(() => this.options.clear!(), message => this.options.log(message));
         await this.options.pause(CLEAR_MS);
         return true;
     }
