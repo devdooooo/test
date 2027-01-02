@@ -1028,8 +1028,112 @@ async function run() {
     console.log("패널 자동 시험 완료");
 }
 
+async function split_test() {
+    assert.equal(await panel.evaluate('document.querySelector("#slot-picker") === null && !document.body.classList.contains("split")'), true);
+    const size = (width, height) => panel.send("Emulation.setDeviceMetricsOverride", {
+        width, height, deviceScaleFactor: 1, mobile: false
+    });
+    const frame = expression => panel.evaluate(`(() => {
+        const w = frames[0], d = w.document, q = selector => d.querySelector(selector);
+        return ${expression};
+    })()`);
+    async function open() {
+        await panel.send("Page.navigate", { url: extension_url + "/screens.html" });
+        await wait_for(() => panel.evaluate(`frames.length === 2 && [...document.querySelectorAll("iframe")].every(f =>
+            f.contentDocument?.querySelector("#shortcut-fields:enabled")) &&
+            document.querySelector("aside span")?.textContent.includes("로그")`), "두 화면 준비");
+    }
+    async function capture(name) {
+        await wait_for(() => frame('!q("#notice").textContent'), "안내 사라짐");
+        await delay(350);
+        const result = await panel.send("Page.captureScreenshot", { format: "png" });
+        if (name !== "keys-preview") {
+            await writeFile(join(dist, "ui-" + name + ".png"), Buffer.from(result.data, "base64"));
+        }
+        const widths = await panel.evaluate(`[document, ...[...document.querySelectorAll("iframe")].map(f => f.contentDocument)]
+            .map(d => d.documentElement.scrollWidth - d.documentElement.clientWidth)`);
+        assert.deepEqual(widths, [0, 0, 0]);
+        assert.equal(await frame('q("header").scrollWidth <= q("header").clientWidth'), true);
+        assert.equal(await panel.evaluate(`[...document.querySelectorAll("iframe")].every(f => {
+            const buttons = [...f.contentDocument.querySelectorAll("header button")].filter(b => b.offsetWidth);
+            return buttons.every((b, i) => buttons.slice(i + 1).every(other => {
+                const a = b.getBoundingClientRect(), c = other.getBoundingClientRect();
+                return a.right <= c.left || c.right <= a.left || a.bottom <= c.top || c.bottom <= a.top;
+            }));
+        })`), true);
+    }
+    await size(1200, 640);
+    await panel.evaluate('localStorage.setItem("last-page", "settings")');
+    await open();
+    await wait_for(() => panel.evaluate('document.querySelector("aside").innerText.includes("오른쪽 턴사냥 로그")'), "같은 프로그램 제목");
+    await frame(`(() => {
+        w.sample_logs = count => window.dispatchEvent(new MessageEvent("message", {
+            origin: w.location.origin, source: w, data: {
+            kind: "lane-log", product: "턴사냥",
+            lines: Array.from({length: count}, (_, i) => "주의 " + i).join("\\n")
+            }
+        }));
+        w.sample_logs(80);
+    })()`);
+    const scroll = () => panel.evaluate('document.querySelector("aside pre").scrollTop');
+    await wait_for(async () => (await scroll()) > 0, "새 로그 따라가기");
+    await panel.evaluate('document.querySelector("aside pre").scrollTop = 20');
+    await frame("w.sample_logs(81)");
+    await wait_for(() => panel.evaluate('document.querySelectorAll("aside pre .warn").length === 81'), "주의 표시");
+    assert.equal(await scroll(), 20);
+    await frame('q("#product [value=ats]").click()');
+    await wait_for(() => panel.evaluate('document.querySelector("aside").innerText.includes("ATS 매니저 로그")'), "다른 프로그램 제목");
+    await capture("open");
+    assert.equal(await frame('[...d.querySelectorAll(".items b")].every(b => b.textContent === "—")'), true);
+    assert.equal(await frame('q("#ats-setup").offsetWidth'), 0);
+    assert.equal(await frame('q("[data-group=finish]").getBoundingClientRect().bottom <= 580'), true);
+    await click("#toggle-log");
+    await open();
+    assert.equal(await panel.evaluate('document.querySelector("aside").hidden'), true);
+    await click("#rail");
+    await size(960, 720);
+    await open();
+    assert.equal(await panel.evaluate('document.querySelector("aside").hidden'), true);
+    await capture("closed");
+    await frame('q("#product [value=turn]").click()');
+    await wait_for(() => frame('d.body.dataset.product === "turn" && !q("#shortcut-fields").disabled'), "턴사냥 전환");
+    await frame('q("[data-page=shortcuts]").click()');
+    await frame('q(".shortcut-cell:not([data-action])").click()');
+    await frame("w.scrollTo(0, 0)");
+    await capture("keys-preview");
+    const pick = action => frame(`q("#slot-picker [data-action=${action}]").click()`);
+    await pick("medi");
+    await wait_for(() => frame('q(".shortcut-cell[data-selected=true]").dataset.action === "medi"'), "메디 이동");
+    await pick("home");
+    assert.match(await frame('q("#slot-selection").textContent'), /이미 쓰는/);
+    await pick("clear");
+    await wait_for(() => frame('q("#hunt-key-medi").value === "없음"'), "메디 비우기");
+    await frame(`(() => {
+        const send = w.chrome.runtime.sendMessage.bind(w.chrome.runtime);
+        w.chrome.runtime.sendMessage = async message => {
+            const reply = await send(message);
+            if (message.action === "state") {
+                reply.state.hunting = true;
+                reply.state.slot_counts = Object.fromEntries(Array.from({length:24}, (_, i) => [i, i % 2 ? 0 : 9999]));
+            }
+            return reply;
+        };
+    })()`);
+    await wait_for(() => frame('q("#shortcut-fields").disabled && q(".items .bad b")?.textContent === "0"'), "사냥 중 잠금과 물품 부족");
+    assert.equal(await frame('q("#slot-picker button").matches(":disabled")'), true);
+    assert.equal(await frame('q(".items").textContent.includes("9,999")'), true);
+    assert.equal(await frame(`(() => {
+        const halt = q("#halt");
+        halt.hidden = false;
+        halt.dispatchEvent(new w.KeyboardEvent("keydown", {key: "Enter"}));
+        return halt.getAttribute("aria-expanded") === "true" && q("#halt-guide").getClientRects().length > 0;
+    })()`), true);
+}
+
 try {
-    await run();
+    if (!process.argv.includes("--split-only")) await run();
+    else await prepare();
+    if (!shots && !process.argv.includes("--report-only")) await split_test();
 } finally {
     for (const connection of connections) {
         connection.close();

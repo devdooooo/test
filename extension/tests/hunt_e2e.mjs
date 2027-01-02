@@ -2166,6 +2166,26 @@ async function run() {
             "같은 칸 해제", 3000);
 
         await no_more_inputs(500);
+
+        if (process.env.SPLIT_SHOT) {
+            await panel.send("Emulation.setDeviceMetricsOverride",
+                { width: 1200, height: 840, deviceScaleFactor: 1, mobile: false });
+            await panel.evaluate('document.getElementById("two-screens").click()');
+            await wait_for(() => panel.evaluate('frames[0]?.document.querySelector("#slot-scan:enabled") != null'),
+                "두 화면 단축키 준비");
+            await lane_eval(1, 'document.querySelector("[data-page=shortcuts]").click()');
+            await lane_click(1, "slot-scan");
+            await wait_for(() => lane_eval(1, 'document.querySelectorAll("#slot-grid img[src]").length === 24'),
+                "두 화면 24칸 읽기", 12000);
+            await lane_eval(1, 'document.querySelector(".shortcut-cell[data-action=medi]").click()');
+            await delay(600);
+            assert.equal(await lane_eval(1, 'document.querySelector("#slot-picker [data-action=medi] img").src === document.querySelector(".shortcut-cell[data-action=medi] img").src'), true);
+            const shot = await panel.send("Page.captureScreenshot", { format: "png" });
+            await writeFile(join(DIST, "ui-keys.png"), Buffer.from(shot.data, "base64"));
+            await panel.evaluate('document.getElementById("one-screen").click()');
+            await wait_for(() => panel.evaluate('!!document.querySelector("#hunt-fields:enabled")'), "한 화면 복귀");
+            await panel.send("Emulation.clearDeviceMetricsOverride");
+        }
     });
 
     await new_case("k", { tele_magic: true }, async () => {
