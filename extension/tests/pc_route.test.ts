@@ -1,3 +1,4 @@
+import { CHAT_POINT } from "../src/core/geometry.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 
@@ -47,6 +48,11 @@ function fixture(place = 0) {
         sequence: 1,
         stage: "inn",
         npc: true,
+        miss: false,
+        clears: 0,
+        reveal_after: 1,
+        no_title: false,
+        direct_floor: false,
         white: false,
         stuck: false,
         normal: false,
@@ -90,7 +96,7 @@ function fixture(place = 0) {
             return [hit(600, 300)];
         }
 
-        if (name === "ora_title" && state.stage === "dialog") {
+        if (name === "ora_title" && !state.no_title && state.stage === "dialog") {
             return [hit(60, 90)];
         }
 
@@ -178,10 +184,14 @@ function fixture(place = 0) {
         async click(point) {
             state.clicks.push(point);
 
-            if (point.x === 97 && point.y === 186) {
+            if (point === CHAT_POINT && state.miss && ++state.clears >= state.reveal_after) {
+                state.miss = false;
+                state.npc = true;
+            } else if (point.x === 97 && point.y === 186) {
                 state.stage = "oracle";
             } else if (point.x === 703 && point.y === 362) {
-                state.stage = "dialog";
+                if (state.miss) state.npc = false;
+                else state.stage = state.direct_floor ? "floor" : "dialog";
             } else if (point.x === 110 && point.y === 332 && !state.stuck) {
                 state.stage = place === 2 || place === 3 || state.unexpected_floor
                     ? "floor" : "land";
@@ -246,6 +256,43 @@ test("PC방 이동은 여관과 오라클의 지정 위치를 누른다", async 
     assert.equal(state.entry_at - state.arrived_at, 1200);
 });
 
+test("첫 클릭 뒤 가린 이름표를 다시 찾아 두루마리를 재사용하지 않는다", async () => {
+    const { state, route } = fixture();
+    state.miss = true;
+    await route.run();
+    assert.equal(state.talk, 1);
+    assert.equal(state.clicks[2], CHAT_POINT);
+    assert.equal(state.clicks.filter(p => p.x === 703).length, 2);
+    assert.ok(state.entry_at >= 0);
+});
+
+test("다음 시도에서 커서를 치워 이름표가 돌아오면 두루마리를 아낀다", async () => {
+    const { state, route } = fixture();
+    state.miss = true;
+    state.reveal_after = 2;
+    await route.run();
+    assert.equal(state.close, 1);
+    assert.equal(state.talk, 1);
+    assert.ok(state.logs.some(line => line.includes("시도 1/3 실패 · 오라클 대화창")));
+    assert.ok(state.entry_at >= 0);
+});
+
+test("제목 없이 목적지 줄만 보여도 입장한다", async () => {
+    const { state, route } = fixture();
+    state.no_title = true;
+    await route.run();
+    assert.equal(state.clicks.length, 3);
+    assert.ok(state.entry_at >= 0);
+});
+
+test("제목 없이 층 창이 먼저 열려도 층을 검증한다", async () => {
+    const { state, route } = fixture(3);
+    state.direct_floor = true;
+    await route.run();
+    assert.deepEqual(state.floor_clicks, [2]);
+    assert.ok(state.entry_at >= 0);
+});
+
 test("오라클을 못 찾으면 세 번 시도하고 멈춘다", async () => {
     const { state, route } = fixture();
 
@@ -254,6 +301,7 @@ test("오라클을 못 찾으면 세 번 시도하고 멈춘다", async () => {
     await assert.rejects(route.run(), /3번 실패/);
 
     assert.equal(state.talk, 3);
+    assert.equal(state.logs.filter(line => line.includes("/3 실패 ·")).length, 3);
     assert.equal(state.arrived_at, -1);
     assert.equal(state.entry_at, -1);
 });

@@ -364,7 +364,7 @@ function install_game(templates, token, size, twin = false) {
             potion_active: mode === "potion_on",
             potion_mode: ["potion_off", "potion_on"].includes(mode),
             pc: [
-                "pc", "pc_empty", "pc_white",
+                "pc", "oracle_miss", "pc_empty", "pc_white",
                 "pc_floor2", "pc_abyss_floor", "pc_only", "pc_old"
             ].includes(mode),
             floor_clicks: [],
@@ -1050,7 +1050,7 @@ function install_game(templates, token, size, twin = false) {
 
         if (["oracle", "oracle_dialog"].includes(state.stage)) {
             fill(700, 260, 206, 180, "#865c40");
-            option("ora_npc");
+            if (!state.oracle_hidden) option("ora_npc");
 
             if (state.stage === "oracle_dialog") {
                 fill(0, 0, 570, 710, "#191919");
@@ -1993,12 +1993,24 @@ function install_game(templates, token, size, twin = false) {
         }
 
         if (state.stage === "oracle") {
-            if (!near("ora_npc", 103, 62)) {
+            if (state.oracle_hidden && Math.abs(x - 943) <= 5 && Math.abs(y - 1005) <= 5) {
+                state.oracle_hidden = false;
+                mark("oracle_clear");
+                draw();
+                return;
+            }
+            if (state.oracle_hidden || !near("ora_npc", 103, 62)) {
                 state.unexpected.push(state.inputs.at(-1));
                 return;
             }
 
             mark("oracle_click");
+            if (state.mode === "oracle_miss" && !state.oracle_missed) {
+                state.oracle_missed = true;
+                state.oracle_hidden = true;
+                draw();
+                return;
+            }
             change("oracle_dialog", "COMBAT");
             return;
         }

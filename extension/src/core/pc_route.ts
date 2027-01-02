@@ -1,3 +1,5 @@
+import { CHAT_POINT } from "./geometry.ts";
+import { BLOCK, InputBlocked } from "./guard.ts";
 import { PcOnly, pc_only_at_bottom } from "./pc_only.ts";
 import type { Hit, ImageName, Look } from "./eyes.ts";
 import type { Point } from "./ports.ts";
@@ -253,8 +255,19 @@ export class PcRoute extends TalkRoute<PcRouteOptions> {
         this.floor = place.floor;
     }
 
-    private async reach_oracle(): Promise<boolean> {
-        if (await this.hit("ora_npc")) {
+    private async clear_cursor(): Promise<void> {
+        this.options.check();
+        try {
+            await this.options.click(CHAT_POINT);
+        } catch (error) {
+            if (!(error instanceof InputBlocked) || error.message !== BLOCK.covered) throw error;
+        }
+        this.options.check();
+    }
+
+    private async reach_oracle(retry: boolean): Promise<boolean> {
+        if (retry) await this.clear_cursor();
+        if (await this.hit("ora_npc", retry ? 1000 : 0)) {
             return true;
         }
 
@@ -274,24 +287,38 @@ export class PcRoute extends TalkRoute<PcRouteOptions> {
         return true;
     }
 
-    private async open_oracle(): Promise<boolean> {
+    private async open_oracle(): Promise<"list" | "floor" | null> {
         this.options.status("PC방 · 오라클 대화");
+        let npc = await this.hit("ora_npc", 3000);
 
-        for (let attempt = 0; attempt < 3; attempt++) {
-            const npc = await this.hit("ora_npc", 3000);
-
-            if (!npc) {
-                return false;
+        for (let attempt = 1; attempt <= 3 && npc; attempt++) {
+            await this.tap(npc, 103, 62);
+            const title = await this.hit("ora_title", 2500);
+            if (title) {
+                this.options.log(`오라클 클릭 ${attempt}/3 · 이름표 ${npc.score.toFixed(2)} · 제목 ${title.score.toFixed(2)}`);
+                return "list";
             }
 
-            await this.tap(npc, 103, 62);
-
-            if (await this.hit("ora_title", 2500)) {
-                return true;
+            const row = await this.hit(this.destination);
+            const floor = await this.hit("ora_floor_ask");
+            npc = await this.hit("ora_npc");
+            const look = await this.options.read();
+            const score = (hit: Hit | null) => hit ? hit.score.toFixed(2) : "없음";
+            this.options.log(`오라클 클릭 ${attempt}/3 · 제목 없음 · 이름표 ${score(npc)}`
+                + ` · 목적지 줄 ${score(row)} · 층 창 ${score(floor)}`
+                + ` · 지역 ${look.place ?? "미확인"} · 존 ${look.zone}`);
+            if (floor) return "floor";
+            if (row) return "list";
+            if (!npc) {
+                await this.clear_cursor();
+                npc = await this.hit("ora_npc", 3000);
+                if (await this.hit("ora_floor_ask")) return "floor";
+                if (await this.hit("ora_title") || await this.hit(this.destination)) return "list";
+                this.options.log(`커서 이동 후 오라클 이름표 ${score(npc)}`);
             }
         }
 
-        return false;
+        return null;
     }
 
     private async choice(): Promise<Hit | null> {
@@ -570,6 +597,13 @@ export class PcRoute extends TalkRoute<PcRouteOptions> {
         return false;
     }
 
+    private async failed_attempt(attempt: number, why: string): Promise<void> {
+        const look = await this.options.read();
+        this.options.log(`시도 ${attempt}/3 실패 · ${why}`
+            + ` · 지역 ${look.place ?? "미확인"} · 존 ${look.zone}`);
+        await this.options.close();
+    }
+
     async run(): Promise<void> {
         let why = "오라클을 찾지 못했어요";
 
@@ -577,47 +611,55 @@ export class PcRoute extends TalkRoute<PcRouteOptions> {
             this.options.check();
             this.options.log(`PC방 이동 시도 ${attempt}/3`);
 
-            if (!await this.reach_oracle()) {
+            if (!await this.reach_oracle(attempt > 1)) {
                 why = "말하는 섬 여관 앞에서 오라클을 못 찾았어요";
-                await this.options.close();
+                await this.failed_attempt(attempt, why);
                 continue;
             }
 
-            if (!await this.open_oracle()) {
+            const dialog = await this.open_oracle();
+            if (!dialog) {
                 why = "오라클 대화창을 못 열었어요";
-                await this.options.close();
+                await this.failed_attempt(attempt, why);
                 continue;
             }
 
             this.options.status(`PC방 · ${this.label}`);
 
-            const pick = await this.choice();
+            let base: number[];
+            let before: Look;
+            if (dialog === "floor") {
+                base = (await this.find("time_over")).map((hit) => hit.y);
+                this.pc_only = new PcOnly(await this._pc_only_tops());
+                before = await this.options.read();
+            } else {
+                const pick = await this.choice();
 
-            if (!pick) {
-                why = `오라클 목록에 ${this.label}이 안 보여요`;
-                await this.options.close();
-                continue;
+                if (!pick) {
+                    why = `오라클 목록에 ${this.label}이 안 보여요`;
+                    await this.failed_attempt(attempt, why);
+                    continue;
+                }
+
+                base = (await this.find("time_over")).map((hit) => hit.y);
+                // 목록이 바뀌었으면 이전 좌표를 누르지 않는다.
+                const fresh = (await this.find(this.destination)).find((hit) =>
+                    hit.yellow && Math.abs(hit.y - pick.y) < 10
+                );
+
+                if (!fresh) {
+                    why = "고른 줄이 바뀌었어요";
+                    await this.failed_attempt(attempt, why);
+                    continue;
+                }
+
+                this.pc_only = new PcOnly(await this._pc_only_tops());
+
+                before = await this.options.read();
+
+                await this.options.click(fresh);
+                await this._check_pc_only();
             }
-
-            const base = (await this.find("time_over")).map((hit) => hit.y);
-
-            // 목록이 바뀌었으면 이전 좌표를 누르지 않는다.
-            const fresh = (await this.find(this.destination)).find((hit) =>
-                hit.yellow && Math.abs(hit.y - pick.y) < 10
-            );
-
-            if (!fresh) {
-                why = "고른 줄이 바뀌었어요";
-                await this.options.close();
-                continue;
-            }
-
-            this.pc_only = new PcOnly(await this._pc_only_tops());
-
-            const before = await this.options.read();
-
-            await this.options.click(fresh);
-            await this._check_pc_only();
 
             if (!await this.moved(before.sequence)) {
                 // 채팅이 모두 같은 안내로 차 있으면 새 줄을 구별할 수 없다.
@@ -635,7 +677,7 @@ export class PcRoute extends TalkRoute<PcRouteOptions> {
                     await this.floor_failure(why);
                 }
 
-                await this.options.close();
+                await this.failed_attempt(attempt, why);
                 continue;
             }
 

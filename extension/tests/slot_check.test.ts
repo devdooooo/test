@@ -376,3 +376,19 @@ test("어두워진 마법 그림은 빈 칸 판독보다 우선하되 실제 빈
         await assert.rejects(slots.field_start());
     }
 });
+
+test("순간이동 마법은 구매와 출발 때 수량 미확인으로 안내하지 않는다", async () => {
+    const f = fixture();
+    only(f, "tele");
+    f.s.cells.tele = { id: "TELEPORT", value: "none" };
+    const supply = f.supply();
+    await supply.run();
+    await supply.run();
+    assert.ok(!f.s.logs.some(line => line.includes("개수를 확실히")));
+    assert.equal(f.s.calls.length, 0);
+    assert.ok(f.s.logs.some(line => line.includes("마법이라 개수가 없어요")));
+    f.s.logs.length = 0;
+    await f.turn_slots().field_start();
+    assert.ok(f.s.logs.some(line => line.includes("마법이라 개수가 없어요")));
+    assert.ok(!f.s.logs.some(line => line.includes("순간이동 주문서") && line.includes("수량 미확인")));
+});

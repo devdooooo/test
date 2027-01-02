@@ -606,7 +606,9 @@ export class TurnSlots {
             if (icon) {
                 if (icon === "scroll") this.supply.confirm_scroll_icon();
                 if (icon === "spell") this.supply.confirm("none");
-                this.options.log(`${this.position(action)} ${LABELS[action]} · 수량 미확인, 아이콘 2회 확인`);
+                this.options.log(icon === "spell"
+                    ? `${this.position(action)} 순간이동 마법이라 개수가 없어요 · 아이콘 2회 확인`
+                    : `${this.position(action)} ${LABELS[action]} · 수량 미확인, 아이콘 2회 확인`);
                 if (action === "home") this.home_checked = true;
                 continue;
             }

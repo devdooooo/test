@@ -273,12 +273,16 @@ export class Supply {
         }
         const score = frames.length ? Math.max(...frames.map(v => t.expected === "RET" ? v.ret
             : t.expected === "RED" ? v.score : v.tp)).toFixed(2) : "?";
-        this.io.log(`${t.name} · ${t.place} · ${result.kind} · 점수 ${score}`);
+        const spell = action === "tele" && result.kind === "OK" && !result.id
+            && frames.some(frame => frame.id === "TELEPORT");
+        this.io.log(spell
+            ? `순간이동 마법이라 개수가 없어요 · ${t.place} · OK · 주문서 점수 ${score}`
+            : `${t.name} · ${t.place} · ${result.kind} · 점수 ${score}`);
         // 결제 뒤 커서를 치우지 못했다면 남은 수량으로 추가 구매하지 않는다.
         if (after) {
             // 0개 또는 증가 없음이 확인되면 기존 재구매 차단을 유지한다.
             if (covered && range && range.lo > after.hi) range = null;
-            return { result, range };
+            return { result, range, spell };
         }
         const saved = await this.io.memory?.get(action);
         if (saved && (saved !== t.key || result.kind === "OK" || result.kind === "WRONG")) {
@@ -292,7 +296,7 @@ export class Supply {
             if (buying && saved === t.key) {
                 throw new Error(`지난번에 산 ${t.name}${action === "scroll" ? "이" : "가"} ${t.place}에 아직 없어요. 물건을 칸에 넣거나 단축키 설정에서 칸을 바꿔 주세요`);
             }
-            return { result, range: { lo: 0, hi: 0 } };
+            return { result, range: { lo: 0, hi: 0 }, spell };
         }
         if (result.kind === "UNSURE") {
             const goods = stock_goods(s, action);
@@ -304,7 +308,7 @@ export class Supply {
             }
         }
         if (!result.id || count < 2) range = null;
-        return { result, range };
+        return { result, range, spell };
     }
 
     private async _stock(
@@ -482,7 +486,7 @@ export class Supply {
         }
 
         if (!range || need === null) {
-            this.io.log(`${LABELS[action]} 개수를 확실히 읽지 못해 구매를 건너뛰어요`);
+            if (!check?.spell) this.io.log(`${LABELS[action]} 개수를 확실히 읽지 못해 구매를 건너뛰어요`);
             return;
         }
 

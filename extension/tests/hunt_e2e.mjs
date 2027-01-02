@@ -68,6 +68,7 @@ const CASES = [
     ["j", "순간이동 두 장 소진 뒤 여관열쇠 귀환"],
     ["k", "순간이동 마법으로 한 바퀴 완료"],
     ["q", "단축키 칸 읽기는 탭만 바꾸고 원래 탭으로 복귀"],
+    ["oracle_miss", "오라클 첫 클릭 실패 후 커서를 치우고 입장"],
     ["l", "PC방 오라클로 한 바퀴 완료"],
     ["m", "축순 칸이 비어도 PC방 출발"],
     ["n", "오라클 흰 줄이면 선택 없이 정지"],
@@ -773,7 +774,7 @@ async function start(mode = "normal", hunt = true) {
     }
 
     const route = [
-        "pc", "pc_empty", "pc_white", "pc_floor2", "pc_abyss_floor",
+        "pc", "oracle_miss", "pc_empty", "pc_white", "pc_floor2", "pc_abyss_floor",
         "pc_only", "pc_old"
     ].includes(mode) ? "PC" : "SCROLL";
 
@@ -2305,7 +2306,7 @@ async function run() {
         await no_more_inputs(500);
     });
 
-    for (const [id, mode] of [["l", "pc"], ["m", "pc_empty"]]) {
+    for (const [id, mode] of [["l", "pc"], ["oracle_miss", "oracle_miss"], ["m", "pc_empty"]]) {
         await run_case(id, async () => {
             await start(mode);
 
@@ -2318,6 +2319,12 @@ async function run() {
 
             assert.equal(keys(hunting, "F6").length, 0);
             assert.equal(keys(hunting, "F8").length, 1);
+
+            if (mode === "oracle_miss") {
+                ordered(hunting.history.map(item => item.name), [
+                    "oracle_click", "oracle_clear", "oracle_click", "oracle_dialog"
+                ]);
+            }
 
             if (mode === "pc_empty") {
                 assert.equal(hunting.scroll_remaining, 0);
