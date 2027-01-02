@@ -15,7 +15,7 @@ import org.robolectric.shadows.ShadowLooper
 import java.io.File
 import java.util.concurrent.TimeUnit
 
-/** 사냥 중 실시간 리포트 창 (Doo 1/1): 사냥 중에만 보임, 탭 네 개, 설정 창과 번갈아, 기록이 남음 */
+/** 사냥 중과 정지 뒤 리포트 창, 설정 창 전환과 기록 유지 */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w891dp-h411dp-land-420dpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -28,7 +28,7 @@ class LiveReportTest {
     }
     private fun all(v: View): List<View> = listOf(v) + if (v is ViewGroup) (0 until v.childCount).flatMap { all(v.getChildAt(it)) } else emptyList()
     private fun texts(v: View) = all(v).filterIsInstance<TextView>().map { it.text.toString() }
-    private fun panel() = windows().lastOrNull { "주간" in texts(it) }
+    private fun panel() = windows().lastOrNull { "경험치 분석" in texts(it) }
     private fun settings() = windows().lastOrNull { "실시간 설정" in texts(it) }
     private fun shown(v: View?) = v?.visibility == View.VISIBLE
     private fun click(l: String) { all(panel()!!).filterIsInstance<TextView>().first { it.text == l }.performClick(); tick(20) }
@@ -83,7 +83,7 @@ class LiveReportTest {
         v.measure(spec(w.width), spec(w.height)); v.layout(0, 0, v.measuredWidth, v.measuredHeight)
         val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
         v.draw(Canvas(b))
-        File("build/preview").apply { mkdirs() }.resolve("$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        (System.getenv("REPORT_IO")?.let { File(it, "shots") } ?: File("build/preview")).apply { mkdirs() }.resolve("$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     @Test fun onlyWhileHunting() {
@@ -124,9 +124,73 @@ class LiveReportTest {
         click("주간"); t = texts(panel()!!); check("최근 7일" in t && t.any { it.startsWith("23회") }) { "$t" }; save("${size}_주간")
         click("실시간"); check("Lv.56 기록" in texts(panel()!!))
         windows().first { w -> all(w).any { it is BarButton } }.let { save("${size}_버튼줄", it) }
+        val now = System.currentTimeMillis()
+        val hit = Attack(now, "HP 급감", 81, 70, false, "그림자 신전 1층", true, 5000)
+        AttackLog.save(s, hit)
+        AttackLog.save(s, hit.copy(at = now + 1, elapsed = 1000))
+        AttackLog.confirm(s, now + 1)
+        AttackLog.time(s, Report.dayStart(now) + hourOf(now) * 3600000L, Report.dayStart(now) + hourOf(now) * 3600000L + 900000)
+        EventLog.clear(s)
+        EventLog.add(s, EventLog.Kind.FAIL, "어스 못 봄")
+        EventLog.add(s, EventLog.Kind.STOP, "정지 (사용자)")
+        fun awaitText(value: String) {
+            repeat(200) {
+                Thread.sleep(10)
+                tick(40)
+                if (texts(panel()!!).any { value in it }) return
+            }
+            error(texts(panel()!!).toString())
+        }
+        click("공격 리포트")
+        awaitText("소울로 보이는 텔레포트 1번")
+        save("${size}_공격")
+        click("오류 분석")
+        awaitText("어스 받기")
+        check(texts(panel()!!).none { "모름" in it })
+        save("${size}_오류")
+        click("▸ 어스 받기")
+        save("${size}_펼침")
+        var calls = 0
+        lateinit var finish: (Boolean) -> Unit
+        s.live.report!!.send = { note, done ->
+            check("어스 못 봄" in note)
+            calls++
+            finish = done
+        }
+        click("문제 신고")
+        click("보내는 중")
+        check(calls == 1)
+        save("${size}_전송")
+        finish(false)
+        save("${size}_실패")
+        click("다시 보내기")
+        finish(true)
+        save("${size}_성공")
+        click("경험치 분석")
+        click("오류 분석")
+        awaitText("보냈어요")
+        check("▾ 어스 받기" in texts(panel()!!))
+        EventLog.add(s, EventLog.Kind.FAIL, "어스 못 봄")
+        awaitText("2회")
+        check("보냈어요" !in texts(panel()!!))
     }
+    @Test fun stopped() {
+        val s = hunting()
+        s.onHuntEnded("오류", false)
+        s.hunter.stop()
+        s.refreshPlay()
+        tick(800)
+        bar("리포트").performClick()
+        tick(50)
+        check(shown(panel()) && "오늘" in texts(panel()!!))
+        click("닫기")
+        bar("리포트").performClick()
+        tick(50)
+        check("주간" in texts(panel()!!))
+    }
+
     @Test fun phoneTabs() = tour("폰", hunting())
-    @Config(sdk = [34], qualifiers = "w1600dp-h1001dp-land-280dpi")
+    @Config(sdk = [34], qualifiers = "w1600dp-h1200dp-land-280dpi")
     @Test fun tabletTabs() {
         val s = hunting(admin = true); tour("태블릿", s)
         bar("접기").performClick(); tick(20)

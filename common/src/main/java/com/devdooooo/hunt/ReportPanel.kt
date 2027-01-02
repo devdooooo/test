@@ -37,6 +37,7 @@ class ReportPanel(private val svc: TapService, private val area: () -> IntArray)
         val PANEL = 0xF7182230.toInt(); val CARD = 0xFF223044.toInt(); val BUTTON = 0xFF33465B.toInt()
         val SUB = 0xFFB4C1D0.toInt(); val GAIN = 0xFF8CE99A.toInt(); val INK = 0xFF10222F.toInt()
         val TAG = 0xFF52697F.toInt(); val NOW_ROW = 0xFF254A6C.toInt(); val NOW_BAR = 0xFF2A5F8F.toInt(); val BAR = 0xFF2C4058.toInt()
+        val reader = java.util.concurrent.Executors.newSingleThreadExecutor()
         const val REFRESH_MS = 1000L
     }
 
@@ -59,8 +60,30 @@ class ReportPanel(private val svc: TapService, private val area: () -> IntArray)
     private var drawn: Any? = null
     private var liveCard: LiveCard? = null
 
-    fun show() { open = true }
-    fun close() { open = false; hide() }
+    private enum class Page(val title: String) { EXP("경험치 분석"), ATTACK("공격 리포트"), ERROR("오류 분석") }
+    private var page = Page.EXP
+    private var week = false
+    private var limit = 30
+    private val expanded = mutableSetOf<String>()
+    private val sends = mutableMapOf<Pair<String, Long>, ReportSend>()
+    internal var send: (String, (Boolean) -> Unit) -> Unit = { note, done -> uploadReport(svc, note, done) }
+    private var loading = false
+    private var generation = 0
+    private var top: LinearLayout? = null
+    private var sub: LinearLayout? = null
+    private val positions = mutableMapOf<Pair<Page, Boolean>, Int>()
+
+    fun show() {
+        open = true
+        body?.removeAllViews()
+        page = if (svc.errorReportPending) Page.ERROR else Page.EXP
+        svc.errorReportPending = false
+        drawn = null
+        drawnAt = 0
+        generation++
+        headers()
+    }
+    fun close() { open = false; generation++; hide() }
     fun hide() { root?.let { if (it.visibility != View.INVISIBLE) it.visibility = View.INVISIBLE } }
 
     /** [allowed] = 지금 사냥 중이라 창을 보여도 됨 */
@@ -83,10 +106,12 @@ class ReportPanel(private val svc: TapService, private val area: () -> IntArray)
             v.visibility = View.INVISIBLE
             runCatching { wm.removeViewImmediate(v) }.onFailure { DLog.i("실시간 리포트 창 지우기 실패: $it") }
         }
+        generation++
+        top = null; sub = null
         root = null; body = null; scroll = null; liveCard = null; drawn = null; tabs.clear(); rect = IntArray(4)
     }
 
-    fun clear() { open = false; tab = Tab.LIVE; remove() }
+    fun clear() { positions.clear(); expanded.clear(); week = false; limit = 30; open = false; tab = Tab.LIVE; remove() }
 
     // ---------- 그리는 조각 ----------
     private fun round(color: Int, radius: Int = 7) = GradientDrawable().apply { setColor(color); cornerRadius = dp(radius).toFloat() }
@@ -142,21 +167,9 @@ class ReportPanel(private val svc: TapService, private val area: () -> IntArray)
             isClickable = true
             visibility = View.INVISIBLE
         }
-        val head = row()
-        for (t in Tab.values()) {
-            val b = label(t.title, if (wide) 15f else 12.5f).apply {
-                gravity = Gravity.CENTER; isFocusable = false
-                setOnClickListener { pick(t) }
-            }
-            tabs[t] = b
-            head.addView(b, (if (wide) LinearLayout.LayoutParams(dp(78), dp(30)) else LinearLayout.LayoutParams(0, dp(30), 1f)).apply { rightMargin = dp(3) })
-        }
-        if (wide) head.addView(View(svc), LinearLayout.LayoutParams(0, 1, 1f))
-        head.addView(label("닫기", 13f).apply {
-            gravity = Gravity.CENTER; background = round(BUTTON); isFocusable = false
-            setOnClickListener { close(); svc.reportChanged() }
-        }, LinearLayout.LayoutParams(dp(52), dp(30)).apply { leftMargin = dp(3) })
-        panel.addView(head, LinearLayout.LayoutParams(-1, dp(36)))
+        top = row().also { panel.addView(it, LinearLayout.LayoutParams(-1, dp(if (wide) 36 else 29))) }
+        sub = row().also { panel.addView(it, LinearLayout.LayoutParams(-1, dp(if (wide) 31 else 24))) }
+        headers()
 
         val content = LinearLayout(svc).apply { orientation = LinearLayout.VERTICAL }
         body = content
@@ -174,6 +187,182 @@ class ReportPanel(private val svc: TapService, private val area: () -> IntArray)
         root = panel
         showTabs()
         runCatching { wm.addView(panel, lp) }.onFailure { DLog.i("실시간 리포트 창 열기 실패: $it"); remove() }
+    }
+
+    private data class Data(val attacks: AttackSummary?, val disabled: Boolean, val cards: List<ErrorCard>)
+
+    private fun load(box: LinearLayout) {
+        if (loading) return
+        val id = generation
+        val current = page
+        val seven = week
+        loading = true
+        reader.execute {
+            val result = runCatching {
+                val today = Report.dayStart(System.currentTimeMillis())
+                val from = if (seven) today - 6 * 86400000L else today
+                if (current == Page.ATTACK) Data(AttackLog.read(svc, from),
+                    !Prefs(svc).attackTele || !AttackNoti.allowed(svc), emptyList())
+                else Data(null, false, errors(App.failures(svc, from), today))
+            }
+            svc.h.post {
+                loading = false
+                if (id != generation) {
+                    if (open && root?.visibility == View.VISIBLE) draw()
+                } else result.onSuccess {
+                    if (drawn != it) render(box, it)
+                }.onFailure {
+                    if (drawn == null && box.childCount == 0) box.addView(note("기록을 읽지 못했어요"))
+                }
+            }
+        }
+    }
+
+    private fun render(box: LinearLayout, data: Data) {
+        if (drawn != null) positions[page to week] = scroll?.scrollY ?: 0
+        drawn = data
+        box.removeAllViews()
+        if (data.attacks != null) attackRows(box, data.attacks, data.disabled, data)
+        else errorRows(box, data)
+        restore()
+    }
+
+    private fun action(text: String) = label(text, if (wide) 13f else 11f).apply {
+        gravity = Gravity.CENTER
+        background = round(BUTTON, 5)
+        setPadding(dp(7), dp(5), dp(7), dp(5))
+    }
+
+    private fun line(text: String, color: Int = Color.WHITE) = label(text, if (wide) 13f else 11f, color).apply {
+        setSingleLine(false)
+        ellipsize = null
+    }
+
+    private fun errorRows(box: LinearLayout, data: Data) {
+        fun report(card: ErrorCard?): TextView {
+            val button = action("문제 신고")
+            val key = (card?.key ?: "") to (card?.last?.at ?: data.cards.firstOrNull()?.last?.at ?: 0L)
+            sends.getOrPut(key) { ReportSend() }.bind(button) { done -> send(card?.note ?: GENERAL_NOTE, done) }
+            return button
+        }
+        if (data.cards.isEmpty()) box.addView(note("기록된 오류가 없어요"), lineParams(4))
+        for (item in data.cards) {
+            val g = item.guide
+            val open = item.key in expanded
+            val view = card()
+            val title = label((if (open) "▾ " else "▸ ") + g.task, 12f, App.barColor, true)
+            title.setOnClickListener { view.performClick() }
+            view.addView(pair(title,
+                label("${stamp(item.last.at)} · ${item.rows.size}회", 10f, SUB)))
+            view.addView(line(g.reason), lineParams(3))
+            view.addView(line(g.fix, GAIN), lineParams(2))
+            if (item.today >= 3) view.addView(line("계속되면 문제 신고로 보내 주세요", SUB), lineParams(2))
+            if (open) for (row in item.rows) view.addView(line("${stamp(row.at)}  ${row.raw}", SUB), lineParams(4))
+            view.setOnClickListener {
+                if (!expanded.add(item.key)) expanded.remove(item.key)
+                render(box, data)
+            }
+            view.addView(report(item), lineParams(5))
+            box.addView(view, lineParams(4))
+        }
+        box.addView(report(null), lineParams(7))
+    }
+
+    private fun attackRows(box: LinearLayout, a: AttackSummary, disabled: Boolean, data: Data) {
+        if (disabled) box.addView(line("공격 알림이 꺼져 있어 HP로만 판단해요", SUB), lineParams(3))
+        if (a.log.isEmpty()) {
+            box.addView(note("아직 공격받은 기록이 없어요", "이 버전부터 기록해요"), lineParams(4))
+            return
+        }
+        fun low(n: AttackCount) = n.low?.let { "$it%" } ?: "–"
+        val n = a.total
+        box.addView(note("공격 ${n.groups}회   텔레포트 ${n.tele}회", "위험 귀환 ${n.home}회   최저 HP ${low(n)}",
+            "소울로 보이는 텔레포트 ${a.souls}번"), lineParams(4))
+        a.peak?.let { box.addView(heading("가장 위험한 시간대", "${it}시 ~ ${(it + 1) % 24}시")) }
+        fun table(title: String, rows: List<Pair<String, AttackCount>>) {
+            if (rows.isEmpty()) return
+            fun rowOf(values: List<String>, header: Boolean) = row().apply {
+                background = round(if (header) BUTTON else CARD, 4)
+                for ((index, text) in values.withIndex()) {
+                    val weight = listOf(1.6f, 1f, 1.6f, 1f, 1.45f)[index]
+                    addView(label(text, if (wide) 13f else 10f, if (header) SUB else Color.WHITE).apply {
+                        gravity = Gravity.CENTER
+                        setSingleLine(false)
+                        setPadding(0, dp(4), 0, dp(4))
+                    }, LinearLayout.LayoutParams(0, -2, weight))
+                }
+            }
+            box.addView(rowOf(listOf(title, "공격", "텔레포트", "귀환", "최저 HP"), true), lineParams(5))
+            for ((key, value) in rows) box.addView(rowOf(listOf(key, value.groups.toString(),
+                value.tele.toString(), value.home.toString(), low(value)), false), lineParams(1))
+        }
+        table("시간", a.hours.map { "${it.key}시" to it.value })
+        table("사냥터", a.places.toList())
+        box.addView(heading("로그", "${a.log.size}건"))
+        for (hit in a.log.take(limit)) {
+            val hp = if (hit.before == hit.hp) "${hit.hp}%" else "${hit.before}→${hit.hp}%"
+            val date = stamp(hit.at).let { if (week) it else it.takeLast(8) }
+            val hint = if (hit.soul) " · 소울 추정" else ""
+            box.addView(line("$date  ${hit.why}  $hp  ${hit.action}$hint", if (hit.soul) SUB else Color.WHITE), lineParams(4))
+        }
+        if (a.log.size > limit) box.addView(action("더 보기").apply {
+            setOnClickListener { limit += 30; render(box, data) }
+        }, lineParams(5))
+    }
+
+    private fun headers() {
+        val first = top ?: return
+        val second = sub ?: return
+        first.removeAllViews()
+        second.removeAllViews()
+        tabs.clear()
+        fun add(row: LinearLayout, text: String, selected: Boolean, weight: Float, click: () -> Unit): TextView {
+            val size = if (wide) 14f else if (row === first) 11.5f else 10.5f
+            val v = label(text, size, if (selected) INK else Color.WHITE, selected).apply {
+                gravity = Gravity.CENTER
+                background = round(if (selected) App.barColor else BUTTON, 5)
+                isFocusable = false
+                setOnClickListener { click() }
+                ellipsize = null
+                addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                    if (width > 0) {
+                        val measured = paint.measureText(text.toString()) / textScaleX
+                        textScaleX = minOf(1f, (width - dp(3)) / measured)
+                    }
+                }
+            }
+            row.addView(v, LinearLayout.LayoutParams(0, -1, weight).apply { setMargins(dp(1), dp(1), dp(1), dp(1)) })
+            return v
+        }
+        for (p in Page.values()) add(first, p.title, page == p, if (p == Page.ERROR) 5f else 6f) {
+            if (page != p) switch(p, week)
+        }
+        add(first, "닫기", false, 3f) { close(); svc.reportChanged() }
+        if (page == Page.EXP) {
+            for (t in Tab.values()) tabs[t] = add(second, t.title, t == tab, 1f) { pick(t) }
+        } else {
+            for (seven in listOf(false, true)) add(second, if (seven) "7일" else "오늘", seven == week, 1f) {
+                if (week != seven) switch(page, seven)
+            }
+        }
+    }
+
+    private fun switch(next: Page, seven: Boolean) {
+        positions[page to week] = scroll?.scrollY ?: 0
+        page = next
+        week = seven
+        generation++
+        drawn = null
+        body?.removeAllViews()
+        headers()
+        draw()
+        if (page == Page.EXP) restore()
+    }
+
+    private fun restore() {
+        val y = positions[page to week] ?: 0
+        val id = generation
+        scroll?.post { if (id == generation) scroll?.scrollTo(0, y) }
     }
 
     private fun pick(t: Tab) {
@@ -195,6 +384,10 @@ class ReportPanel(private val svc: TapService, private val area: () -> IntArray)
     private fun draw() {
         val box = body ?: return
         runCatching {
+            if (page != Page.EXP) {
+                load(box)
+                return
+            }
             if (tab == Tab.LIVE) {
                 val level = live.exp?.level ?: live.start?.level ?: HuntStats.lastLevel(svc)
                 val rank = if (level == null) emptyList() else HuntStats.ranking(svc, level)

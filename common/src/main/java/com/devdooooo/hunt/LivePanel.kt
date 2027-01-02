@@ -128,7 +128,7 @@ class LivePanel(private val svc: TapService) {
             open = false
             hide()
             r.show()
-            if (!ready()) Notice.show(svc, "리포트는 사냥 중에 열려요")
+            if (svc.hunter.running && !ready()) Notice.show(svc, "리포트는 사냥 중에 열려요")
             sync()
         }
         svc.reportChanged()
@@ -151,7 +151,10 @@ class LivePanel(private val svc: TapService) {
     fun sync() = main {
         val blocked = resizing || (!open && report?.open != true) || !ready() ||
             SystemClock.uptimeMillis() < hiddenUntil
-        report?.sync(!blocked)
+        if (report?.open == true) {
+            report.sync(!resizing && SystemClock.uptimeMillis() >= hiddenUntil && svc.reportAllowed &&
+                (!svc.hunter.running || ready()))
+        }
         if (!open || blocked) {
             if (root?.visibility == View.VISIBLE) hide()
             return@main

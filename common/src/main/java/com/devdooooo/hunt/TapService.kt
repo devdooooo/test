@@ -454,6 +454,7 @@ abstract class TapService : AccessibilityService() {
     /** 사냥이 멈춤 (오류 또는 목표 완료) → 알림 + 진동 */
     open fun onHuntEnded(msg: String, done: Boolean) {
         live.clear()
+        if (App.liveReport) errorReportPending = !done
         ShareLog.huntEnded()
         // 화면 공유가 끊겨서 멈췄으면 어떤 상태에서 끊겼는지도 알려 줌
         @Suppress("NAME_SHADOWING")
@@ -568,6 +569,9 @@ abstract class TapService : AccessibilityService() {
     @Volatile private var barHidden = false
     /** 화면을 읽느라 잠깐 숨김, 퍼플이 아님, 다른 두두 앱의 바가 보임. [끄기]로 닫은 바는 아예 없으므로 여기서 다시 뜨지 않음 */
     private val hideNow get() = barHidden || front.hidesBar || other.hidesBar
+    internal var errorReportPending = false
+    internal val reportAllowed get() = bar != null && !hideNow && !front.blocksTap() &&
+        !editor.isOpen && !Prefs(this).let { if (compact) it.runLogHidden else it.barFolded }
     internal val liveHidden get() = hideNow || !compact || bar == null
     /** 지금 바가 맞춰진 (왼쪽 여백, 화면 짧은 쪽) — 바뀌면 다시 만듦 */
     private var builtFor = 0 to 0
@@ -750,6 +754,9 @@ abstract class TapService : AccessibilityService() {
             true
         }
         playBtn = btn(BarIcon.PLAY, "시작", App.barColor) { togglePlay() }
+        if (App.liveReport) {
+            reportBtn = btn(BarIcon.REPORT, "리포트", App.barColor) { live.toggleReport() }
+        }
         btn(BarIcon.EYE, "키찾기", App.barColor) { scanKeys() }
         addAppButtons(::btn)
         // 녹화 (관리자만, refreshPlay 에서 보임·숨김) — 실행 중에도 보임
@@ -796,6 +803,7 @@ abstract class TapService : AccessibilityService() {
      * 로그는 터치가 통과하는 별도 창. 게임 쪽으로는 안 들어감 — 지역 이름·상점 목록·대화창 왼쪽 끝을 가리면 이미지 찾기가 틀어짐
      */
     private fun buildRunBar() {
+        if (App.liveReport) errorReportPending = false
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val p = Prefs(this)
         val dp = resources.displayMetrics.density
