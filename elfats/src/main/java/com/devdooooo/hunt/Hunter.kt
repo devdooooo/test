@@ -978,7 +978,6 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             if (!stay) tabReset()
             return false
         }
-        if (s == Spot.TELE) cancelSoulPass()
         if (tabDirty && !stay && s !in pickAfter) { pause(TAB_GAP); tabReset(); pause((after - 420).coerceAtLeast(0)) }
         else pause(after)
         return true
