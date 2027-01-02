@@ -3209,6 +3209,29 @@ function elf_game(arrow_id = "ARROW"): FakeGame {
     return game;
 }
 
+// 말하는 두루마리로 오렌에 가는 것까지 흉내 낸다.
+function elf_cycle(game: FakeGame, settings: object = {}, oren = true) {
+    const cycle = game.cycle({ ...ELF, ...settings });
+    const shop = (cycle as unknown as { shop: {
+        near_bius: boolean;
+        to_oren(): Promise<boolean>;
+    } }).shop;
+
+    shop.to_oren = async () => {
+        game.inputs.push({ name: "OREN", at: game.clock.now(), zone: game.r.zone } as InputRecord);
+
+        if (oren) {
+            game.safe(false);
+            game.r.place = "OREN";
+            shop.near_bius = true;
+        }
+
+        return oren;
+    };
+
+    return cycle;
+}
+
 const ELF = {
     product: "ats" as const,
     undead: "없음",
@@ -3229,7 +3252,7 @@ test("ATS 매니저는 소울과 힐을 쓰고 화살이 부족하면 화살 칸
         }
     };
 
-    const result = await game.cycle(ELF).run();
+    const result = await elf_cycle(game).run();
     assert.match(result.message, /화살.*귀환/);
     assert.ok(game.count("F5") >= 1);
     assert.ok(game.count("F8") >= 2);
@@ -3256,7 +3279,7 @@ test("화살이 줄지 않으면 텔레포트하고 줄고 있으면 머문다",
             }
         };
 
-        await game.cycle({ ...ELF, soul_on: false, tele_idle_sec: 7 }).run();
+        await elf_cycle(game, { soul_on: false, tele_idle_sec: 7 }).run();
         const moves = game.inputs.filter((i) => i.name === "F11" && i.zone === "COMBAT").length;
         assert.ok(shooting ? moves <= 1 : moves >= 4, `${shooting} ${moves}`);
     }
@@ -3264,8 +3287,92 @@ test("화살이 줄지 않으면 텔레포트하고 줄고 있으면 머문다",
 
 test("ATS 매니저 단축키 그림이 다르면 출발 전에 멈춘다", async () => {
     const game = elf_game("RET");
-    const result = await game.cycle(ELF).run();
+    const result = await elf_cycle(game).run();
     assert.equal(result.ok, false);
     assert.match(result.message, /F3 탭 F7 그림이 귀환 주문서/);
     for (const key of ["F5", "F7", "F8", "F6", "F12", "Alt+G"]) assert.equal(game.count(key), 0);
+});
+
+test("ATS 매니저는 여관 대신 오렌에서 준비하고 사냥 뒤에도 오렌으로 돌아온다", async () => {
+    const game = elf_game();
+    game.clock.limit = 900_000;
+
+    game.on_tick = (g) => {
+        if (g.r.zone === "COMBAT") {
+            g.r.mp = 0;
+        }
+    };
+
+    const started = game.clock.now();
+    const result = await elf_cycle(game, {
+        turns: 2, loop_on: true, loop_min: 1, mp_return: 0, mp_full: 90, rest_max_min: 3
+    }).run();
+    const names = game.inputs.map((item) => item.name);
+
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.turns, 2);
+    assert.equal(game.count("F10"), 0);
+    assert.equal(game.count("OREN"), 3);
+    assert.ok(names.indexOf("OREN") < names.indexOf("F6"));
+    // MP가 0이어도 정한 시간까지 사냥한다.
+    assert.ok(game.clock.now() - started >= 120_000);
+});
+
+test("ATS 매니저는 위험하면 귀환 주문서를 먼저 쓰고 오렌으로 간다", async () => {
+    const game = elf_game();
+    let hit = false;
+
+    game.on_tick = (g) => {
+        if (!hit && g.first_tele !== null && g.r.zone === "COMBAT") {
+            hit = true;
+            g.r.hp = 20;
+        }
+    };
+
+    await elf_cycle(game, { turns: 1 }).run();
+    const names = game.inputs.map((item) => item.name);
+    const at = names.lastIndexOf("F12");
+    assert.ok(at > 0);
+    assert.ok(names.indexOf("OREN", at) > at);
+    assert.equal(game.count("F10"), 0);
+});
+
+test("ATS 매니저가 오렌에 못 가면 여관열쇠를 쓰지 않고 멈춘다", async () => {
+    const game = elf_game();
+    const result = await elf_cycle(game, {}, false).run();
+    assert.equal(result.ok, false);
+    assert.match(result.message, /오렌에 가지 못했어요/);
+    assert.equal(game.count("F10"), 0);
+    assert.equal(game.count("F6"), 0);
+});
+
+test("말하는 두루마리 칸이 다른 물건이면 한 번도 누르지 않고 멈춘다", async () => {
+    for (const product of ["ats", "turn"] as const) {
+        const game = elf_game();
+        const slots = game.slots.bind(game);
+
+        game.clock.limit = 900_000;
+        game.r.place = "OREN";
+        game.inn_available = false;
+        game.slots = async (...args: Parameters<typeof slots>) => {
+            const view = await slots(...args);
+            const cell = (args as unknown[])[2];
+
+            if (cell === 11) {
+                view.icon = {
+                    id: "WAFER", score: 1, tp: 0, ret: 0,
+                    sequence: game.look()!.sequence, at: game.clock.now(), cell: 11
+                };
+            }
+
+            return view;
+        };
+
+        const cycle = game.cycle(product === "ats" ? { ...ELF, talk: "F8", talk_tab: "F2" }
+            : { talk: "F8", talk_tab: "F2" });
+        const result = await cycle.run();
+        assert.equal(result.ok, false);
+        assert.match(result.message, /F2 탭 F8 그림이 말하는 두루마리가 아니에요/, product);
+        assert.equal(game.count("F8"), 0);
+    }
 });

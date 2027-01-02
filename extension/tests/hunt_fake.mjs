@@ -315,7 +315,7 @@ function install_game(templates, token, size, twin = false) {
                 : mode === "two_tele" ? 2 : 14,
             scroll_remaining: mode === "pc_empty" ? 0
                 : mode === "no_number" ? 1 : mode === "market" ? 3 : 28,
-            shop_mode: ["buy", "buy_wrong", "sell", "market", "field_buy", "slot_empty", "slot_wrong"].includes(mode),
+            shop_mode: ["elf", "buy", "buy_wrong", "sell", "market", "field_buy", "slot_empty", "slot_wrong"].includes(mode),
             market_ime: false,
             market_query: "",
             market_focused: false,
@@ -1443,7 +1443,8 @@ function install_game(templates, token, size, twin = false) {
                 break;
 
             case "F10":
-                if (state.slot !== 2) {
+                // ATS 매니저는 여관열쇠를 쓰지 않는다.
+                if (state.slot !== 2 || state.mode === "elf") {
                     state.unexpected.push(item);
                     return;
                 }

@@ -1414,7 +1414,7 @@ async function run() {
         product: "ats", keys_version: 1,
         scroll: "F6", scroll_tab: "F2", talk: "F8", talk_tab: "F2",
         ats: "Alt+G", ats_tab: "F1", tele: "F11", tele_tab: "F2",
-        home: "F12", home_tab: "F1", inn: "F10", inn_tab: "F2",
+        home: "F12", home_tab: "F1",
         medi: "없음", set: "없음", undead: "없음", potion: "없음",
         soul: "F5", soul_tab: "F1", heal: "F8", heal_tab: "F1",
         arrow: "F7", arrow_tab: "F3",
@@ -1482,6 +1482,9 @@ async function run() {
             assert.match(done.halt.reason, /화살/);
             const value = await game();
             assert.equal(value.zone, "SAFE");
+            // 폰 앱처럼 오렌에서 준비하고 여관열쇠는 쓰지 않는다.
+            assert.ok(marks(value, "talk_town") >= 1);
+            assert.equal(keys(value, "F10").length, 0);
             assert.equal(keys(value, "F7").length, 0);
             assert.deepEqual(value.unexpected, []);
             assert.ok(fake_server.apps.includes("elfats:check"));
@@ -1560,7 +1563,7 @@ async function run() {
             })()`);
 
             const late = await Promise.all([1, 2].map(async (lane) => await wait_for(async () =>
-                keys(await lane_game(lane), "F10").find((item) => item.at >= at)?.at,
+                keys(await lane_game(lane), lane === elf ? "F12" : "F10").find((item) => item.at >= at)?.at,
             `${lane}번 비상 귀환`, 4000, 50) - at));
 
             console.log(`ATS ${elf}번 · 동시 위험 귀환 ${late.join("ms, ")}ms`);
@@ -1569,7 +1572,8 @@ async function run() {
 
             for (const lane of [1, 2]) {
                 const value = await lane_inputs(lane, since);
-                assert.equal(value.stage, "inn");
+                assert.equal(value.zone, "SAFE");
+                assert.equal(lane === elf || value.stage === "inn", true);
                 assert.equal(marks(value, "soul") > 0, lane === elf);
                 await lane_wait(lane, (item) => !item.hunting && !item.attached, "정지", 15000);
             }
