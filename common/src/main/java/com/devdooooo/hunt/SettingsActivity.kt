@@ -1332,8 +1332,11 @@ abstract class SettingsActivity : Activity() {
         val dialog = ThemeWindow(this, R.drawable.win_report_problem, "문제 신고")
         val et = dialog.input("어떤 문제였나요? (선택)", code = false, multiline = true)
         dialog.buttons("취소", okLabel, dismissOnClick = false) {
-            send(et.text.toString())
+            val message = et.text.toString()
             dialog.dismiss()
+            runCatching { send(message) }.onFailure {
+                Notice.show(this, "보내기 실패 · 인터넷 연결을 확인해 주세요", long = true)
+            }
         }
         showProfileWindow(dialog)
     }

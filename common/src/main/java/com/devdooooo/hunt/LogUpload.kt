@@ -54,26 +54,21 @@ object LogUpload {
 
     /** 백그라운드에서 보냄. done(성공, 안내 글) 은 백그라운드 스레드에서 불림 */
     fun send(ctx: Context, note: String, done: (Boolean, String) -> Unit) {
-        Thread {
-            val url = serverUrl()
-            if (url.isEmpty()) { done(false, "로그 서버가 아직 준비되지 않았어요"); return@Thread }
-            val v = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: ""
-            val body = org.json.JSONObject()
-                .put("app", App.id).put("v", v).put("code", License.deviceCode(ctx))
-                .put("note", note.take(500)).put("log", text(ctx).takeLast(390_000))
-                .toString().toByteArray(Charsets.UTF_8)
-            val ok = runCatching {
-                val c = URL(url).openConnection() as HttpURLConnection
-                c.requestMethod = "POST"; c.doOutput = true; c.instanceFollowRedirects = false
-                c.connectTimeout = 15000; c.readTimeout = 30000
-                c.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                c.outputStream.use { it.write(body) }
-                val rc = c.responseCode   // Apps Script 는 처리 후 302(결과 주소로 이동)를 돌려줌
-                c.disconnect()
-                rc == 200 || rc == 302
-            }.getOrDefault(false)
-            DLog.i(if (ok) "📤 최근 기록 서버로 보냄 (${body.size / 1024}KB)" else "📤 최근 기록 보내기 실패")
-            done(ok, if (ok) "보냈어요. 관리자가 확인할게요 (7일 보관)" else "보내기 실패 · 인터넷 연결을 확인해 주세요")
-        }.start()
+        val failure = "보내기 실패 · 인터넷 연결을 확인해 주세요"
+        val task = Runnable {
+            val result = runCatching {
+                val url = serverUrl()
+                if (url.isEmpty()) return@runCatching false to "로그 서버가 아직 준비되지 않았어요"
+                val body = org.json.JSONObject()
+                    .put("app", App.id).put("v", version(ctx)).put("code", License.deviceCode(ctx))
+                    .put("note", note.take(500)).put("log", text(ctx).takeLast(390_000))
+                    .toString().toByteArray(Charsets.UTF_8)
+                val ok = post(url, body)?.optBoolean("ok") == true
+                DLog.i(if (ok) "📤 최근 기록 서버로 보냄 (${body.size / 1024}KB)" else "📤 최근 기록 보내기 실패")
+                ok to if (ok) "보냈어요. 관리자가 확인할게요 (7일 보관)" else failure
+            }.getOrDefault(false to failure)
+            done(result.first, result.second)
+        }
+        runCatching { Thread(task).start() }.onFailure { done(false, failure) }
     }
 }

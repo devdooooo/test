@@ -354,6 +354,19 @@ class ProfileWindowTest {
     }
 
     @Test
+    fun reportWindowClosesBeforeThrow() {
+        var closed = false
+        lateinit var window: android.app.Dialog
+        activity.reportWindow("보내기") {
+            closed = !window.isShowing
+            error("전송 실패")
+        }
+        window = dialog()
+        tap("보내기")
+        check(closed && !window.isShowing)
+    }
+
+    @Test
     fun reportWindowSendsOriginalTextOnlyOnConfirm() {
         val sent = mutableListOf<String>()
         val message = "  첫 줄\n두 번째 줄  "
