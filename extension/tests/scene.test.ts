@@ -8,6 +8,7 @@ import type { Gray, Raster } from "../src/core/pixels.ts";
 import { SceneReader } from "../src/core/scene.ts";
 import type { SceneAssets } from "../src/core/scene.ts";
 import type { Look, Zone } from "../src/core/eyes.ts";
+import { RemoteEyes } from "../src/ext/remote_eyes.ts";
 import { PlaceReader } from "../src/core/place.ts";
 import { ZoneMemory } from "../src/core/zone_memory.ts";
 
@@ -993,4 +994,32 @@ test("제너레이터와 동기 도우미가 같은 결과를 돌려준다", () 
     }
 
     assert.deepEqual(step.value, expected);
+});
+
+test("글자 줄 높이가 홀수여도 짝수여도 사냥 화면 검사를 통과한다", async () => {
+    for (const tall of [9, 10, 11, 12, 33, 34]) {
+        for (const top of [0, 101, 544]) {
+            const image = frame();
+
+            for (let y = top; y < top + tall; y++) {
+                for (let x = 100; x < 200; x++) {
+                    const i = (y * image.width + x) * 4;
+                    image.data[i] = 220;
+                    image.data[i + 1] = 210;
+                    image.data[i + 2] = 40;
+                }
+            }
+
+            const rows = finish(reader().lines(image));
+            assert.equal(rows.length, 1, `${tall}줄`);
+
+            const sent: { id: number }[] = [];
+            const eyes = new RemoteEyes((message) => sent.push(message as { id: number }));
+            const result = eyes.lines();
+            eyes.receive({ action: "answer", id: sent[0]!.id, value: rows });
+            assert.deepEqual(await result, rows);
+            assert.ok(Math.abs(rows[0]!.y - (top + tall / 2)) <= 0.5);
+            eyes.disconnect();
+        }
+    }
 });

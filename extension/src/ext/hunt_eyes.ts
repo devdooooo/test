@@ -166,7 +166,7 @@ export class HuntEyes implements Eyes {
     }
 
     async entry_scan(enabled: boolean): Promise<void> {
-        await this.eyes.entry_scan?.(enabled);
+        await this.ask(async () => this.eyes.entry_scan?.(enabled));
     }
 
     async pickup(fresh: boolean) {

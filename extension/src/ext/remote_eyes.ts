@@ -456,6 +456,8 @@ export class RemoteEyes implements Eyes {
                     : "사냥 화면 판독 시간이 지났습니다."));
             }, limit);
 
+            let kind = "?";
+
             this.pending.set(id, {
                 timer,
                 fail: reject,
@@ -463,7 +465,9 @@ export class RemoteEyes implements Eyes {
                     try {
                         resolve(decode(value));
                     } catch (error) {
-                        reject(error);
+                        // 어떤 판독이 거절됐는지 기록에 남긴다. 화면 값은 적지 않는다.
+                        reject(error instanceof Error
+                            ? new Error(`${error.message} (${kind})`) : error);
                     }
                 }
             });
@@ -475,6 +479,7 @@ export class RemoteEyes implements Eyes {
                     throw new Error("화면 판독 요청이 올바르지 않습니다.");
                 }
 
+                kind = message.kind === "find" ? `find ${message.name}` : message.kind;
                 this.send(message);
             } catch (error) {
                 clearTimeout(timer);

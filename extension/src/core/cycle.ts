@@ -6,7 +6,7 @@ import { CHAT_POINT } from "./geometry.ts";
 import { ats_off_outside, OREN_RESULT } from "./ats_off.ts";
 import { TOWNS } from "./place.ts";
 import type { Eyes, Hit, ImageName, Look, MenuLine } from "./eyes.ts";
-import { InputBlocked } from "./guard.ts";
+import { BLOCK, InputBlocked } from "./guard.ts";
 import { DangerTele, HuntGuard } from "./danger.ts";
 import type { Urgent } from "./danger.ts";
 import { DeathWatch, death_window } from "./death.ts";
@@ -19,7 +19,7 @@ import {
 import type { TurnAction, TurnSettings } from "./turn_settings.ts";
 import { HomeEmpty, NO_TELE, SlotFailure, TurnSlots } from "./turn_slots.ts";
 import {
-    PcRoute, PcRouteFailure, PcNormalArrival,
+    PcRoute, PcRouteFailure, PcFloorFailure, PcNormalArrival,
     PC_NORMAL_START, PC_NORMAL_ARRIVAL
 } from "./pc_route.ts";
 import type { TalkRouteOptions } from "./pc_route.ts";
@@ -83,6 +83,10 @@ export interface CycleResult {
 type Phase = "START" | "REST" | "GO" | "ENTER" | "HUNT" | "BACK";
 type Route = "urgent" | "move" | "normal" | "town" | "portal"
     | "fatal" | "time" | "frozen" | "depleted" | "slot" | "trouble";
+
+// 멈추기 전 마지막 귀환 횟수와 한 번에 기다리는 시간
+const LAST_RETURNS = 4;
+const LAST_RETURN_MS = 4000;
 
 class Finish extends Error {}
 class StartChanged extends Error {}
@@ -4432,6 +4436,136 @@ export class TurnCycle {
             "예약 귀환 실패 · 5회 시도 후 마을을 확인하지 못했어요. 캐릭터 위치와 귀환 주문서를 확인하세요."));
     }
 
+    /** 마을 밖에서 난 뜻밖의 오류는 제자리에서 멈추지 않고 귀환 요청으로 바꾼다. */
+    private _field_failure(error: unknown): ReturnRequest | null {
+        if (this.stopped || !(error instanceof Error)
+            || error instanceof Finish || error instanceof InputBlocked
+            || error instanceof Died || error instanceof ScheduledReturn
+            || error instanceof RentBlocked || error instanceof StartChanged
+            || this.settings.home === NONE || this._at_oracle(error) || !this._outside()) {
+            return null;
+        }
+
+        this.report(`${this.phase} 단계 오류 · ${error.message}`, "log");
+
+        // 입장은 마을에서 다시 시작할 수 있다. 횟수는 입장 재시도 규칙이 제한한다.
+        return new ReturnRequest(
+            this.phase === "GO" || this.phase === "ENTER" ? "portal" : "fatal",
+            error.message || "사냥을 진행하지 못했어요"
+        );
+    }
+
+    private _outside(): boolean {
+        const r = this.eyes.look();
+
+        if (r && r.zone !== "UNKNOWN") {
+            return r.zone !== "SAFE" || r.town_combat;
+        }
+
+        // 존을 모르면 마을을 떠난 단계일 때만 밖으로 본다.
+        return this.phase === "ENTER" || this.phase === "HUNT" || this.phase === "BACK"
+            || (this.phase === "GO" && r !== null);
+    }
+
+    /** PC방 이동 중 말하는 섬의 오라클 앞은 사냥터가 아니다. 이동 단계가 일부러 멈춘 것을 따른다. */
+    private _at_oracle(error: unknown): boolean {
+        return this.phase === "GO" && this.settings.route === "PC"
+            && (error instanceof Finish || error instanceof PcFloorFailure
+                || this.eyes.look()?.place === "TALK");
+    }
+
+    private _left_outside(error: unknown): boolean {
+        if (this.stopped || this.settings_error !== null || this.settings.home === NONE) {
+            return false;
+        }
+
+        // 포커스나 연결이 막힌 입력은 그대로 멈춘다. 클릭할 곳만 가려졌으면 키는 쓸 수 있다.
+        if (error instanceof InputBlocked && error.message !== BLOCK.covered) {
+            return false;
+        }
+
+        // 시작 위치가 맞지 않아 일부러 멈춘 경우는 움직이지 않는다.
+        if (this.phase === "START" && error instanceof Finish) {
+            return false;
+        }
+
+        // 게임 화면이 굳었으면 이미 귀환을 눌렀다. 확인할 수 없는 주문서를 더 쓰지 않는다.
+        if (error instanceof Finish && error.message.startsWith(FROZEN)) {
+            return false;
+        }
+
+        if (this._at_oracle(error)) {
+            return false;
+        }
+
+        return this._outside();
+    }
+
+    /** 사냥 화면 판독에 기대지 않는 마지막 귀환. 멈추기 전에 한 번만 부른다. */
+    private async _last_return(reason: string): Promise<string> {
+        this._end_guard();
+        this.scenes = [];
+        this.homing = true;
+        this.scheduled = true;
+        this.report(`멈추기 전에 귀환해요 · ${reason}`, "log");
+
+        try {
+            for (let i = 1; i <= LAST_RETURNS; i++) {
+                const first = this.eyes.look();
+
+                if (this._fresh(first) && first.hp !== 0 && !this.death_menu) {
+                    await this.hands.press(this.settings.home_tab);
+
+                    for (let n = 0; n < 4; n++) {
+                        this._check_stop();
+                        await this.clock.wait(50);
+                    }
+
+                    const view = await this.slots.read_view(350).catch(() => null);
+                    this._check_stop();
+
+                    // 탭을 못 읽으면 이번 사냥에서 귀환 주문서로 확인한 자리만 누른다.
+                    const ready = view && view.tab !== null
+                        ? "F" + view.tab === this.settings.home_tab
+                        : this.slots.home_checked;
+
+                    if (ready && this._outside()) {
+                        await this.hands.press(this.settings.home);
+                        this._check_stop();
+                    }
+                }
+
+                const end = this.clock.now() + LAST_RETURN_MS;
+                let safe = 0;
+                let sequence = -1;
+
+                while (this.clock.now() < end) {
+                    this._check_stop();
+                    const r = this.eyes.look();
+
+                    if (this._fresh(r) && r.sequence !== sequence) {
+                        sequence = r.sequence;
+                        safe = r.zone === "SAFE" && !r.town_combat ? safe + 1 : 0;
+
+                        if (safe >= 2) {
+                            return `${reason}\n귀환하고 마을에서 멈췄어요`;
+                        }
+                    }
+
+                    await this.clock.wait(50);
+                }
+            }
+        } catch (error) {
+            if (!this.stopped) {
+                this.report("마지막 귀환 오류 · " + String(error), "log");
+            }
+        } finally {
+            this.homing = false;
+        }
+
+        return `${reason}\n귀환을 확인하지 못했어요. 캐릭터 위치를 바로 확인해 주세요`;
+    }
+
     async run(): Promise<CycleResult> {
         if (this.started) {
             return { ok: false, message: "이미 실행한 사이클이에요", turns: this.turns };
@@ -4566,13 +4700,15 @@ export class TurnCycle {
                                 break;
                         }
                     } catch (error) {
-                        if (!(error instanceof ReturnRequest
-                            || error instanceof TeleRequest)) {
+                        const request = error instanceof ReturnRequest
+                            || error instanceof TeleRequest ? error : this._field_failure(error);
+
+                        if (!request) {
                             throw error;
                         }
 
                         const during_back = this.phase === "BACK";
-                        const resolved = await this._resolve_request(error);
+                        const resolved = await this._resolve_request(request);
                         this.phase = resolved.phase;
 
                         if (resolved.count_turn
@@ -4622,6 +4758,10 @@ export class TurnCycle {
                 message = error.message;
             } else if (error instanceof Error) {
                 message = error.message || message;
+            }
+
+            if (this._left_outside(error)) {
+                message = await this._last_return(message);
             }
 
             return { ok: false, message, turns: this.turns };

@@ -3508,3 +3508,131 @@ test("사냥 최대 시간이 지나면 귀환하고 멈춘다", async () => {
     // 2분씩 두 번 돌아온 뒤 세 번째 사냥에서 멈춘다.
     assert.equal(game.count("F6"), 3);
 });
+
+const READ_FAIL = "화면 판독 응답이 올바르지 않습니다. (lines)";
+
+for (const elf of [false, true]) {
+    const label = elf ? "ATS 매니저" : "턴사냥";
+    const make = (game: FakeGame, settings: object) => elf
+        ? elf_cycle(game, settings) : game.cycle(settings);
+    const start = () => elf ? elf_game() : new FakeGame();
+
+    test(`${label}: 입장 중 판독이 한 번 실패하면 귀환하고 다시 입장한다`, async () => {
+        const game = start();
+        const lines = game.lines.bind(game);
+        let failed = 0;
+
+        game.lines = async () => {
+            if (game.dialog === "portal" && failed === 0) {
+                failed++;
+                throw new Error(READ_FAIL);
+            }
+
+            return lines();
+        };
+
+        game.clock.limit = 900_000;
+        const result = await make(game, {
+            turns: 1, place: 2, ...(elf ? { loop_on: true, loop_min: 1, mp_return: 0 } : {})
+        }).run();
+
+        assert.equal(result.ok, true, result.message);
+        assert.equal(failed, 1);
+        assert.ok(game.count("F12") >= 1);
+    });
+
+    test(`${label}: 입장 중 판독이 계속 실패하면 마을로 돌아와 멈춘다`, async () => {
+        const game = start();
+        game.clock.limit = 1_800_000;
+        game.lines = async () => {
+            if (game.dialog === "portal") throw new Error(READ_FAIL);
+            return [];
+        };
+
+        const result = await make(game, { turns: 1, place: 2 }).run();
+
+        assert.equal(result.ok, false);
+        assert.match(result.message, /입장에 3번 실패/);
+        assert.equal(game.r.zone, "SAFE");
+        assert.ok(game.count("F12") >= 6);
+    });
+
+    test(`${label}: 사냥 중 뜻밖의 오류가 나면 귀환부터 하고 멈춘다`, async () => {
+        const game = start();
+        const thumb = game.thumb.bind(game);
+        game.thumb = async () => {
+            if (game.first_tele !== null && game.r.zone === "COMBAT") throw new Error(READ_FAIL);
+            return thumb();
+        };
+
+        const result = await make(game, { turns: 1 }).run();
+
+        assert.equal(result.ok, false);
+        assert.match(result.message, /올바르지.*귀환하고/s);
+        assert.equal(game.r.zone, "SAFE");
+        assert.ok(game.count("F12") >= 1);
+    });
+
+    test(`${label}: 사냥 화면 판독이 모두 죽어도 확인해 둔 귀환 자리를 누른다`, async () => {
+        const game = start();
+        const dead = () => game.first_tele !== null && game.r.zone === "COMBAT";
+        const slots = game.slots.bind(game);
+        const thumb = game.thumb.bind(game);
+        const find = game.find.bind(game);
+        game.slots = async (...args: Parameters<Eyes["slots"]>) => {
+            if (dead()) throw new Error("화면 판독 응답이 3초를 넘었습니다.");
+            return (slots as Eyes["slots"])(...args);
+        };
+        game.thumb = async () => {
+            if (dead()) throw new Error(READ_FAIL);
+            return thumb();
+        };
+        game.find = async (name) => {
+            if (dead()) throw new Error(READ_FAIL);
+            return find(name);
+        };
+
+        const result = await make(game, { turns: 1 }).run();
+
+        assert.equal(result.ok, false);
+        assert.match(result.message, /귀환하고/);
+        assert.equal(game.r.zone, "SAFE");
+        assert.equal(game.count("F12"), 1);
+    });
+
+    test(`${label}: 귀환이 안 되면 정한 횟수만 누르고 위치를 확인하라고 한다`, async () => {
+        const game = start();
+        game.home_available = false;
+        game.inn_available = false;
+        const thumb = game.thumb.bind(game);
+        game.thumb = async () => {
+            if (game.first_tele !== null) throw new Error(READ_FAIL);
+            return thumb();
+        };
+
+        const result = await make(game, { turns: 1 }).run();
+
+        assert.equal(result.ok, false);
+        assert.match(result.message, /귀환을 확인하지 못했어요/);
+        assert.ok(game.count("F12") >= 1 && game.count("F12") <= 12, `${game.count("F12")}`);
+    });
+
+    test(`${label}: 오류가 난 순간 사용자가 멈추면 귀환 키를 누르지 않는다`, async () => {
+        const game = start();
+        const thumb = game.thumb.bind(game);
+        const cycle = make(game, { turns: 1 });
+        game.thumb = async () => {
+            if (game.first_tele !== null) {
+                cycle.stop();
+                throw new Error(READ_FAIL);
+            }
+            return thumb();
+        };
+
+        const result = await cycle.run();
+
+        assert.equal(result.ok, false);
+        assert.equal(game.count("F12"), 0);
+        assert.equal(game.r.zone, "COMBAT");
+    });
+}

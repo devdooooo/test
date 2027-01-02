@@ -1337,7 +1337,8 @@ export class SceneReader {
             if (bottom - y >= 8 && bottom - y <= 34
                 && rx - lx >= 60 && total >= 20) {
                 out.push({
-                    y: (y + bottom) / 2,
+                    // 줄 높이가 홀수여도 좌표는 정수로 낸다.
+                    y: Math.round((y + bottom) / 2),
                     yellow: colored / total >= 0.3
                 });
             }

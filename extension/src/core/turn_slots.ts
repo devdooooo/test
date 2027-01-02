@@ -113,6 +113,8 @@ export class TurnSlots {
     private supply = new TeleSupply();
     private exhausted = false;
 
+    /** 이번 사냥에서 귀환 주문서를 지정한 칸에서 확인했는지 */
+    home_checked = false;
     /** 마지막으로 본 여관열쇠 칸이 비어 있었는지 */
     inn_empty = false;
 
@@ -584,6 +586,7 @@ export class TurnSlots {
 
         for (const action of actions) {
             const icon = icons.get(action);
+            if (action === "home") this.home_checked = false;
             if (action === "tele" && this.settings.tele_magic) {
                 if (icon !== "spell") {
                     throw new SlotFailure(`${this.position(action)}에서 순간이동 마법 아이콘을 확인하지 못했어요. 단축키와 마법 설정을 확인해 주세요`, true);
@@ -596,9 +599,11 @@ export class TurnSlots {
                 if (icon === "scroll") this.supply.confirm_scroll_icon();
                 if (icon === "spell") this.supply.confirm("none");
                 this.options.log(`${this.position(action)} ${LABELS[action]} · 수량 미확인, 아이콘 2회 확인`);
+                if (action === "home") this.home_checked = true;
                 continue;
             }
             this.validate(action, values.get(action) ?? null, departure);
+            if (action === "home") this.home_checked = true;
         }
     }
 
