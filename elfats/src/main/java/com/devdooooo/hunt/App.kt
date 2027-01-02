@@ -368,6 +368,11 @@ object App : AppSpec {
         addLiveFinish(unit)
     }
 
+    override fun failures(ctx: Context, from: Long) = EventLog.all(ctx)
+        .filter { it.t >= from && (it.k == EventLog.Kind.FAIL ||
+            (it.k == EventLog.Kind.STOP && it.m != "정지 (사용자)")) }
+        .map { Failure(it.t, it.m) }
+
     override fun recentEvents(ctx: Context) = EventLog.text(ctx, limit = 400)
 
     override fun activityCounts(ctx: Context, from: Long): String {

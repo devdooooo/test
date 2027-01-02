@@ -64,6 +64,7 @@ interface AppSpec {
 
     /** 문제 신고에 같이 보내는 활동 기록 */
     fun recentEvents(ctx: Context): String = ""
+    fun failures(ctx: Context, from: Long): List<Failure> = emptyList()
     /** 사냥 기록에 넣는 [from] 이후 활동 횟수 한 줄 (null = 안 넣음) */
     fun activityCounts(ctx: Context, from: Long): String? = null
     /** 녹화를 공유할 때 같이 보낼 기록 파일 (null = 녹화만 보냄) */
