@@ -1213,17 +1213,41 @@ async function lane_combat(lane) {
 }
 
 // 프로그램이 보냈다고 적은 키와 게임이 받은 키가 화면마다 같아야 한다.
+function check_lane_keys(got, sent, old_count, lane) {
+    // 게임을 읽은 직후 기록된 마지막 한 키만 다음 입력일 수 있다.
+    for (const pending of [0, 1]) {
+        const count = sent.length - pending;
+        const skipped = got.length - count;
+        if (count < 0 || skipped < 0 || skipped > old_count) continue;
+        if (sent.slice(0, count).every((key, i) => got[skipped + i] === key)) return;
+    }
+    assert.fail(lane + "번 화면 키 순서 또는 개수 불일치 " + JSON.stringify({ got, sent }));
+}
+
+check_lane_keys(["A", "B"], ["A", "B", "C"], 0, 1);
+check_lane_keys(["X", "A", "B"], ["A", "B"], 1, 1);
+check_lane_keys(["X", "A", "B"], ["A", "B", "C"], 1, 1);
+for (const prefix of [[], ["X"]]) {
+    const sent = ["A", "B", "C"];
+    assert.throws(() => check_lane_keys([...prefix, "A", "C"], sent, prefix.length, 1));
+    assert.throws(() => check_lane_keys([...prefix, "A", "Y", "C"], sent, prefix.length, 2));
+    assert.throws(() => check_lane_keys([...prefix, "Y", ...sent], sent, prefix.length, 2));
+    assert.throws(() => check_lane_keys([...prefix, "A"], sent, prefix.length, 1));
+}
+
 async function lane_inputs(lane, since) {
     const value = await lane_game(lane);
     const current = await lane_state(lane);
-    const got = value.inputs.filter((item) => item.type === "keydown"
-        && item.at >= since).map((item) => item.code);
+    const inputs = value.inputs.filter((item) => item.type === "keydown" && item.at >= since);
+    // 보관된 첫 기록보다 늦게 들어온 키는 비교에서 뺄 수 없다.
+    const old_count = current.logs.length === 300
+        ? inputs.filter((item) => item.at <= current.logs[0].at).length : 0;
+    const got = inputs.map((item) => item.code);
     const sent = current.logs.filter((item) => item.at >= since - 200
         && item.message.startsWith("키 입력 "))
         .map((item) => item.message.slice(5));
 
-    assert.deepEqual(got, sent.slice(-got.length), `${lane}번 화면 키 순서`);
-    assert.ok(Math.abs(got.length - sent.length) <= 1, `${lane}번 화면 키 개수`);
+    check_lane_keys(got, sent, old_count, lane);
     assert.deepEqual(value.unexpected, [], `${lane}번 화면 엉뚱한 입력`);
 
     for (const item of value.inputs) {
@@ -2182,6 +2206,20 @@ async function run() {
             assert.equal(await lane_eval(1, 'document.querySelector("#slot-picker [data-action=medi] img").src === document.querySelector(".shortcut-cell[data-action=medi] img").src'), true);
             const shot = await panel.send("Page.captureScreenshot", { format: "png" });
             await writeFile(join(DIST, "ui-keys.png"), Buffer.from(shot.data, "base64"));
+            await panel.send("Emulation.setDeviceMetricsOverride",
+                { width: 1200, height: 640, deviceScaleFactor: 1, mobile: false });
+            await choose(1, "ats");
+            if (!(await lane_state(1)).attached) await lane_click(1, "start");
+            await lane_eval(1, 'document.querySelector("[data-page=shortcuts]").click()');
+            await lane_click(1, "slot-scan");
+            await wait_for(() => lane_eval(1, 'document.querySelectorAll("#slot-grid img[src]").length === 24 && !document.querySelector("#shortcut-fields").disabled'),
+                "ATS 아이콘 읽기", 12000);
+            await wait_for(() => lane_eval(1, '!document.querySelector("#notice").textContent'), "전환 안내 사라짐");
+            await lane_eval(1, 'document.querySelector("main").scrollTop = 0');
+            assert.equal(await lane_eval(1, 'document.querySelector("#slot-grid").getBoundingClientRect().bottom <= innerHeight'), true);
+            const ats = await panel.send("Page.captureScreenshot", { format: "png" });
+            await writeFile(join(DIST, "ui-keys-ats.png"), Buffer.from(ats.data, "base64"));
+            await choose(1, "turn");
             await panel.evaluate('document.getElementById("one-screen").click()');
             await wait_for(() => panel.evaluate('!!document.querySelector("#hunt-fields:enabled")'), "한 화면 복귀");
             await panel.send("Emulation.clearDeviceMetricsOverride");

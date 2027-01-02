@@ -1103,7 +1103,7 @@ async function split_test() {
         w.sample_logs = count => window.dispatchEvent(new MessageEvent("message", {
             origin: w.location.origin, source: w, data: {
             kind: "lane-log", product: "턴사냥",
-            lines: Array.from({length: count}, (_, i) => "주의 " + i).join("\\n")
+            lines: Array.from({length: count}, (_, i) => i ? "주의 " + i : "주의 클릭 1회차 (139.16666666666666, 12)").join("\\n")
             }
         }));
         w.sample_logs(80);
@@ -1114,13 +1114,20 @@ async function split_test() {
     await frame("w.sample_logs(81)");
     await wait_for(() => panel.evaluate('document.querySelectorAll("aside pre .warn").length === 81'), "주의 표시");
     assert.equal(await scroll(), 20);
+    assert.deepEqual(await panel.evaluate(`(() => {
+        const row = document.querySelector("aside pre .warn");
+        return [row.textContent, row.dataset.original];
+    })()`), ["주의 클릭 1회차 (139.2, 12)", "주의 클릭 1회차 (139.16666666666666, 12)"]);
     await frame('q("#product [value=ats]").click()');
     await wait_for(() => panel.evaluate('document.querySelector("aside").innerText.includes("ATS 매니저 로그")'), "다른 프로그램 제목");
     await wait_for(() => frame('q(".items").textContent.includes("화살")'), "ATS 물품");
     await capture("open");
-    await frame('q("[data-group=hunt] .group-head").click()');
+    await frame('q("[data-page=shortcuts]").click()');
+    assert.equal(await frame('q("#slot-grid").getBoundingClientRect().bottom <= w.innerHeight'), true);
+    await frame('q("[data-page=settings]").click()');
+    await frame('q("[data-group=prepare] .group-head").click()');
     await capture("settings-open");
-    await frame('q("[data-group=hunt] .group-head").click()');
+    await frame('q("[data-group=prepare] .group-head").click()');
     for (const page of ["reports", "images", "home", "settings"]) {
         await frame(`q("[data-page=${page}]").click()`);
         if (page !== "settings") await capture(page === "home" ? "more" : page);
@@ -1173,6 +1180,7 @@ async function split_test() {
             const reply = await send(message);
             if (message.action === "state") {
                 reply.state.hunting = true;
+                reply.state.capturing = true;
                 reply.state.slot_counts = Object.fromEntries(Array.from({length:24}, (_, i) => [i, i % 2 ? 0 : 9999]));
             }
             return reply;
@@ -1181,6 +1189,19 @@ async function split_test() {
     await wait_for(() => frame('q("#shortcut-fields").disabled && q(".items .bad b")?.textContent === "0"'), "사냥 중 잠금과 물품 부족");
     assert.equal(await frame('q("#slot-picker button").matches(":disabled")'), true);
     assert.equal(await frame('q(".items").textContent.includes("9,999")'), true);
+    assert.equal(await frame(`(() => {
+        const send = w.chrome.runtime.sendMessage.bind(w.chrome.runtime);
+        w.chrome.runtime.sendMessage = message => {
+            if (message.action === "stop") w.stop_requested = true;
+            return send(message);
+        };
+        const main = q("main");
+        main.scrollTop = main.scrollHeight;
+        const rect = q("#stop").getBoundingClientRect();
+        if (!main.scrollTop || q("#tabs").getBoundingClientRect().top < 0) return false;
+        d.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)?.click();
+        return w.stop_requested === true;
+    })()`), true);
     assert.equal(await frame(`(() => {
         const halt = q("#halt");
         halt.hidden = false;
