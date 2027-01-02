@@ -10,9 +10,12 @@ import { BLOCK, InputBlocked } from "../core/guard.ts";
 import { RemoteEyes } from "./remote_eyes.ts";
 import { HuntEyes } from "./hunt_eyes.ts";
 import { retry_hunt_input } from "./hunt_retry.ts";
+import { lane_key } from "./lane_id.ts";
+import type { LaneId } from "./lane_id.ts";
 import type { PageCommand } from "./protocol.ts";
 
 export interface HuntOptions {
+    lane?: LaneId;
     warn?(message: string): void;
     clock: Clock;
     settings: TurnSettings;
@@ -104,7 +107,7 @@ export class HuntRunner {
                 warn: message => { if (options.current()) options.warn?.(message); },
                 memory: {
                     async get(action) {
-                        const key = "empty_purchase_" + action;
+                        const key = lane_key("empty_purchase_" + action, options.lane ?? 1);
                         try {
                             const value = (await chrome.storage.local.get(key))[key];
                             return typeof value === "string" ? value : null;
@@ -113,7 +116,7 @@ export class HuntRunner {
                         }
                     },
                     async set(action, value) {
-                        const key = "empty_purchase_" + action;
+                        const key = lane_key("empty_purchase_" + action, options.lane ?? 1);
                         try {
                             if (value === null) await chrome.storage.local.remove(key);
                             else await chrome.storage.local.set({ [key]: value });
@@ -141,6 +144,11 @@ export class HuntRunner {
         if (this.stopped || !this.options.current()) {
             throw new InputBlocked(BLOCK.cancelled);
         }
+    }
+
+    // 다른 화면보다 먼저 눌러야 하는 때
+    urgent(): boolean {
+        return !this.stopped && this.cycle.urgent;
     }
 
     start(): void {

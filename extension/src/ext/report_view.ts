@@ -13,6 +13,7 @@ import {
     report_summary
 } from "../core/report.ts";
 import { raw_log_text, summary_text } from "./round_store.ts";
+import { lane_key, page_lane } from "./lane_id.ts";
 import {
     button,
     by_id,
@@ -23,6 +24,9 @@ import {
     notice,
     send
 } from "./ui.ts";
+
+const REPORT_KEY = lane_key(REPORT_STORAGE, page_lane);
+const UNDEAD_KEY = lane_key(UNDEAD_STORAGE, page_lane);
 
 const PHASES = {
     ready: "출발 준비 중",
@@ -58,9 +62,9 @@ async function open_report(): Promise<void> {
     let undead: ReturnType<typeof read_undead> = [];
 
     async function load(): Promise<void> {
-        const stored = await chrome.storage.local.get([REPORT_STORAGE, UNDEAD_STORAGE]);
-        list = read_report(stored[REPORT_STORAGE]);
-        undead = read_undead(stored[UNDEAD_STORAGE]);
+        const stored = await chrome.storage.local.get([REPORT_KEY, UNDEAD_KEY]);
+        list = read_report(stored[REPORT_KEY]);
+        undead = read_undead(stored[UNDEAD_KEY]);
     }
 
     await load();
@@ -146,7 +150,7 @@ async function open_report(): Promise<void> {
 
     // 판이 저장되면 고른 기간, 스크롤, 지우기 확인 상태를 둔 채 숫자만 다시 그린다.
     const changed = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
-        if (area === "local" && (REPORT_STORAGE in changes || UNDEAD_STORAGE in changes)) {
+        if (area === "local" && (REPORT_KEY in changes || UNDEAD_KEY in changes)) {
             void load().then(render).catch(() => undefined);
         }
     };

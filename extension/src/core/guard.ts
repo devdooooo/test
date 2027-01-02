@@ -157,6 +157,9 @@ export class Guard {
     }
 }
 
+// 화면이 둘일 때 누르기 하나가 끝날 때까지 차례를 잡는다.
+export type InputTurn = <T>(work: () => Promise<T>) => Promise<T>;
+
 export class SafeInput {
     private readonly guard: Guard;
     private readonly port: InputPort;
@@ -172,10 +175,18 @@ export class SafeInput {
     private releasing: Promise<void> | null = null;
     private last_down = -Infinity;
 
-    constructor(guard: Guard, port: InputPort, clock: Clock) {
+    private readonly turn: InputTurn;
+
+    constructor(
+        guard: Guard,
+        port: InputPort,
+        clock: Clock,
+        turn: InputTurn = (work) => work()
+    ) {
         this.guard = guard;
         this.port = port;
         this.clock = clock;
+        this.turn = turn;
     }
 
     private enqueue(action: () => Promise<void>): Promise<void> {
@@ -254,7 +265,6 @@ export class SafeInput {
         validate: () => Promise<void>
     ): Promise<number> {
         this.guard.assert_current(token);
-        let sent_at = 0;
 
         const remaining = 100 - (this.clock.now() - this.last_down);
 
@@ -263,6 +273,17 @@ export class SafeInput {
             this.guard.assert_current(token);
         }
 
+        // 같은 화면의 누르기 간격은 차례를 잡기 전에 기다린다.
+        return this.turn(() => this.press_now(key, token, validate));
+    }
+
+    private async press_now(
+        key: KeyDefinition,
+        token: number,
+        validate: () => Promise<void>
+    ): Promise<number> {
+        this.guard.assert_current(token);
+        let sent_at = 0;
         const sequence = key_sequence(key);
 
         try {
@@ -311,18 +332,28 @@ export class SafeInput {
             throw new RangeError("클릭 횟수는 1 또는 2여야 합니다.");
         }
 
-        const first = await this.click_once(token, locate, 1);
+        await this.turn(async () => {
+            const first = await this.click_once(token, locate, 1);
 
-        if (times === 2) {
-            await this.clock.wait(80);
-            this.guard.assert_current(token);
-            await this.click_once(token, locate, 2, first);
-        }
+            if (times === 2) {
+                await this.clock.wait(80);
+                this.guard.assert_current(token);
+                await this.click_once(token, locate, 2, first);
+            }
+        });
 
         this.guard.assert_current(token);
     }
 
-    async drag(
+    drag(
+        token: number,
+        locate: () => Promise<[Point, Point]>,
+        move: (point: Point) => Promise<void>
+    ): Promise<void> {
+        return this.turn(() => this.drag_now(token, locate, move));
+    }
+
+    private async drag_now(
         token: number,
         locate: () => Promise<[Point, Point]>,
         move: (point: Point) => Promise<void>

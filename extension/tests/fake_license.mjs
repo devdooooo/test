@@ -207,7 +207,7 @@ export async function fake_license() {
 
     return {
         origin,
-        dist: resolve(ROOT, "dist-test"),
+        dist: resolve(ROOT, "dist-test", process.env.DUDU_TEST_PART ?? ""),
         reports,
         calls,
         profiles,

@@ -251,6 +251,12 @@ export class TurnCycle {
     private ready = false;
     private teleporting = false;
     private homing = false;
+
+    // 위험 순간이동이나 위험해서 여관으로 돌아가는 중
+    get urgent(): boolean {
+        return this.danger_tele || this.homing && this.skip_thumb;
+    }
+
     private entry_scan: { at: number | null; blocked: number; sequence: number } | null = null;
     private entry_done = false;
     private entry_attempt: { at: number; retries: number } | null = null;

@@ -22,11 +22,12 @@ import { SceneWorker } from "./scene_worker.ts";
 import type { PageCommand, PageEvent } from "./protocol.ts";
 import { create_video_selector } from "./video_world.ts";
 import type { VideoSelector, VideoWorld } from "./video_world.ts";
+import type { LaneId } from "./lane_id.ts";
 
 const SOLID_LIMIT_MS = 5000;
 
 interface ReaderWorld extends VideoWorld {
-    dudu_page_reader_close?: () => void;
+    dudu_page_reader_closes?: Partial<Record<LaneId, () => void>>;
 }
 
 function install(): void {
@@ -36,12 +37,11 @@ function install(): void {
         return;
     }
 
-    // 격리된 세계에서만 중복 실행을 막는다.
+    // 격리된 세계에서만 화면 번호마다 하나씩 읽는다.
     const world = globalThis as typeof globalThis & ReaderWorld;
-
-    if (world.dudu_page_reader_close) {
-        return;
-    }
+    const selectors = world.dudu_video_selectors ??= {};
+    const closes = world.dudu_page_reader_closes ??= {};
+    let lane: LaneId = 1;
 
     const port = chrome.runtime.connect({ name: READER_PORT });
     const canvas = document.createElement("canvas");
@@ -129,8 +129,8 @@ function install(): void {
         canvas.height = 1;
         window.removeEventListener("pagehide", close);
 
-        if (world.dudu_page_reader_close === close) {
-            delete world.dudu_page_reader_close;
+        if (closes[lane] === close) {
+            delete closes[lane];
         }
 
         try {
@@ -289,7 +289,7 @@ function install(): void {
 
         last_time = now;
 
-        if (!selector || world.dudu_video_selector !== selector) {
+        if (!selector || selectors[lane] !== selector) {
             close();
             return;
         }
@@ -324,8 +324,10 @@ function install(): void {
         const text = (document.body?.innerText ?? "").replace(/\s+/g, "");
 
         // 다른 기기 안내는 실제 퍼플온 문구 확인이 필요하다.
-        const disconnected = text.includes("스트리밍연결이끊어졌습니다")
-            || text.includes("다른기기에서퍼플온을이용하고있습니다");
+        // 게임이 둘이면 안내가 어느 게임 것인지 몰라 내 영상이 멈춘 때만 따른다.
+        const disconnected = (text.includes("스트리밍연결이끊어졌습니다")
+                || text.includes("다른기기에서퍼플온을이용하고있습니다"))
+            && !(target.count >= 2 && freshness.fresh(now));
 
         if (!current || disconnected
             || current.readyState < 2
@@ -445,7 +447,6 @@ function install(): void {
         }
     }
 
-    world.dudu_page_reader_close = close;
     window.addEventListener("pagehide", close, { once: true });
     port.onDisconnect.addListener(close);
 
@@ -455,6 +456,11 @@ function install(): void {
         }
 
         if (message?.action === "close") {
+            // 화면 연결을 끝낼 때는 고른 영상도 놓아준다.
+            if (message.forget && selector && selectors[lane] === selector) {
+                delete selectors[lane];
+            }
+
             close();
             return;
         }
@@ -546,7 +552,8 @@ function install(): void {
             return;
         }
 
-        if ((message.video_side !== "left" && message.video_side !== "right")
+        if ((message.lane !== 1 && message.lane !== 2)
+            || (message.video_side !== "left" && message.video_side !== "right")
             || !Number.isSafeInteger(message.video_revision)
             || message.video_revision < 0) {
             close();
@@ -555,20 +562,26 @@ function install(): void {
 
         window.clearTimeout(handshake);
         session = message.session;
+        closes[message.lane]?.();
+        lane = message.lane;
+        closes[lane] = close;
+        const other: LaneId = lane === 1 ? 2 : 1;
 
         // 같은 확장의 최상위 프레임 격리 세계에서만 요소를 공유한다.
         // 탭 판독으로 전환해도 입력 검사를 위해 선택기는 남겨 둔다.
-        const previous = world.dudu_video_selector;
+        const previous = selectors[lane];
 
         selector = previous?.session === session
             ? previous
             : create_video_selector(
                 session,
                 message.video_side,
-                message.video_revision
+                message.video_revision,
+                lane,
+                () => selectors[other]?.owned() ?? null
             );
 
-        world.dudu_video_selector = selector;
+        selectors[lane] = selector;
 
         try {
             reader = new ScreenReader({ pixel, place, slot, net });

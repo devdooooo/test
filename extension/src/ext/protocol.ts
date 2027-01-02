@@ -1,3 +1,4 @@
+import type { LaneId } from "./lane_id.ts";
 import type {
     FrameStats,
     GameSnapshot,
@@ -185,12 +186,13 @@ export type PageCommand =
     | {
         action: "begin";
         session: number;
+        lane: LaneId;
         video_side: VideoSide;
         video_revision: number;
     }
     | { action: "scene"; enabled: boolean }
     | SceneAsk
-    | { action: "close" };
+    | { action: "close"; forget?: boolean };
 
 export type PageEvent =
     | SceneEvent
@@ -251,6 +253,10 @@ export interface PanelState {
     reading_history: ReadingReport[];
     session: number;
     connection_id?: number;
+    lane: LaneId;
+    // 미리보기 그림이 붙는 화면 받기 번호
+    capture_session: number;
+    other_hunting: boolean;
 }
 
 export type PanelAction =
@@ -271,6 +277,7 @@ export type PanelAction =
     | { action: "images" }
     | { action: "start"; emulate: boolean }
     | { action: "stop" }
+    | { action: "stop_all" }
     | { action: "focus" }
     | { action: "test"; threshold: number }
     | { action: "read_slots" }
@@ -284,8 +291,8 @@ export type ScreenAction =
     | { action: "start"; stream_id: string; session: number; layout?: Layout | null }
     | { action: "close"; session: number }
     | { action: "reset" }
-    | { action: "layout"; session: number; layout: Layout | null }
-    | { action: "testing"; session: number; enabled: boolean }
+    | { action: "layout"; session: number; layout: Layout | null; lane?: LaneId }
+    | { action: "testing"; session: number; enabled: boolean; lane?: LaneId }
     | { action: "tab_reader"; session: number; enabled: boolean }
     | {
         action: "sample";
@@ -338,4 +345,19 @@ export function own_sender(
 ): boolean {
     return sender.id === chrome.runtime.id
         && sender.url === chrome.runtime.getURL(page);
+}
+
+// 1번은 panel.html 그대로, 2번은 뒤에 번호가 붙은 같은 창이다.
+export function panel_lane(
+    sender: chrome.runtime.MessageSender
+): LaneId | null {
+    if (sender.id !== chrome.runtime.id) {
+        return null;
+    }
+
+    const url = sender.url?.replace(/#.*$/, "");
+
+    return url === chrome.runtime.getURL("panel.html")
+        || url === chrome.runtime.getURL("panel.html?lane=1") ? 1
+        : url === chrome.runtime.getURL("panel.html?lane=2") ? 2 : null;
 }

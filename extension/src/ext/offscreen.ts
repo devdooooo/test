@@ -53,10 +53,13 @@ let active_session = 0;
 let stream: MediaStream | null = null;
 let reader: ReadableStreamDefaultReader<VideoFrame> | null = null;
 let layout: Layout | null = null;
+let layout_two: Layout | null = null;
+let preview_two_at = 0;
 let stats = empty_stats();
 const SAMPLE_HISTORY_LIMIT = 40;
 const sample_history: PixelSample[] = [];
 let testing = false;
+let testing_lane: 1 | 2 = 1;
 let tab_reader_enabled = false;
 
 const read_canvas = new OffscreenCanvas(1, 1);
@@ -401,6 +404,7 @@ function close_stream(): void {
     stream = null;
     layout = null;
     testing = false;
+    layout_two = null;
     clear_samples();
     started_at = 0;
 
@@ -435,6 +439,23 @@ function draw_region(
     );
 }
 
+function send_preview(frame: VideoFrame, from: Layout, lane: 1 | 2): void {
+    const game = game_in_frame(from.game, from.viewport, {
+        width: frame.displayWidth,
+        height: frame.displayHeight
+    });
+
+    draw_region(preview_context!, frame, game, 320, 240);
+
+    const bitmap = preview_canvas.transferToImageBitmap();
+
+    try {
+        preview_channel.postMessage({ session: active_session, lane, bitmap });
+    } finally {
+        bitmap.close();
+    }
+}
+
 function process_frame(frame: VideoFrame): void {
     const now = Date.now();
 
@@ -455,6 +476,12 @@ function process_frame(frame: VideoFrame): void {
         stats.fps = Math.round(fps_count * 10000 / (now - fps_at)) / 10;
         fps_count = 0;
         fps_at = now;
+    }
+
+    if (layout_two && preview_context && now - preview_two_at >= 500
+        && fully_visible(layout_two.game, layout_two.viewport)) {
+        preview_two_at = now;
+        send_preview(frame, layout_two, 2);
     }
 
     if (!layout || !fully_visible(layout.game, layout.viewport)) {
@@ -480,34 +507,18 @@ function process_frame(frame: VideoFrame): void {
 
     if (now - preview_at >= 500 && preview_context) {
         preview_at = now;
-
-        const game = game_in_frame(
-            layout.game,
-            layout.viewport,
-            frame_size
-        );
-
-        draw_region(preview_context, frame, game, 320, 240);
-
-        const bitmap = preview_canvas.transferToImageBitmap();
-
-        try {
-            preview_channel.postMessage({
-                session: active_session,
-                bitmap
-            });
-        } finally {
-            bitmap.close();
-        }
+        send_preview(frame, layout, 1);
     }
 
     if (!testing || !sample_context) {
         return;
     }
 
+    const tested = testing_lane === 2 && layout_two ? layout_two : layout;
+
     const region = quick_slot_in_frame(
-        layout.game,
-        layout.viewport,
+        tested.game,
+        tested.viewport,
         frame_size
     );
 
@@ -676,6 +687,16 @@ async function handle(message: ScreenAction): Promise<ScreenReply> {
             return { ok: true };
 
         case "layout":
+            if (message.lane === 2) {
+                layout_two = message.layout;
+
+                if (!layout_two || !fully_visible(layout_two.game, layout_two.viewport)) {
+                    preview_channel.postMessage({ clear: true, lane: 2 });
+                }
+
+                return { ok: true };
+            }
+
             if (JSON.stringify(layout) !== JSON.stringify(message.layout)) {
                 clear_samples();
                 reset_reading();
@@ -686,7 +707,7 @@ async function handle(message: ScreenAction): Promise<ScreenReply> {
             }
 
             if (!layout || !fully_visible(layout.game, layout.viewport)) {
-                preview_channel.postMessage({ clear: true });
+                preview_channel.postMessage({ clear: true, lane: 1 });
             }
 
             return { ok: true };
@@ -709,7 +730,12 @@ async function handle(message: ScreenAction): Promise<ScreenReply> {
             return { ok: true };
 
         case "testing":
+            if (!message.enabled && testing_lane !== (message.lane ?? 1)) {
+                return { ok: true };
+            }
+
             testing = message.enabled;
+            testing_lane = message.lane ?? 1;
             clear_samples();
             return { ok: true };
 

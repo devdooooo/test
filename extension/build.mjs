@@ -25,7 +25,8 @@ if (test_args.length === 1) {
     test_origin = new URL(match[1]).origin;
 }
 
-const output = join(root, test_origin ? "dist-test" : "dist");
+const output = join(root, // 시험을 나눠 함께 돌릴 때는 dist-test 안의 폴더를 따로 쓴다.
+    test_origin ? join("dist-test", process.env.DUDU_TEST_PART ?? "") : "dist");
 
 const define = {
     __DUDU_TEST_ORIGIN__: JSON.stringify(test_origin)

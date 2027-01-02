@@ -12,6 +12,8 @@ import {
     read_report
 } from "../core/report.ts";
 import type { Turn, UndeadTotal } from "../core/report.ts";
+import { lane_key } from "./lane_id.ts";
+import type { LaneId } from "./lane_id.ts";
 import type { ProfileAction } from "./protocol.ts";
 
 declare const __DUDU_TEST_ORIGIN__: string;
@@ -123,26 +125,28 @@ export async function profile_call(action: ProfileAction) {
     return result;
 }
 
-export function save_report(turn: Turn | UndeadTotal | null): Promise<void> {
+export function save_report(turn: Turn | UndeadTotal | null, lane: LaneId): Promise<void> {
+    const report_key = lane_key(REPORT_STORAGE, lane);
+    const undead_key = lane_key(UNDEAD_STORAGE, lane);
     const task = report_queue.then(async () => {
         if (!turn) {
-            await chrome.storage.local.set({ [REPORT_STORAGE]: [], [UNDEAD_STORAGE]: [] });
+            await chrome.storage.local.set({ [report_key]: [], [undead_key]: [] });
             return;
         }
 
         if ("tries" in turn) {
-            const stored = await chrome.storage.local.get(UNDEAD_STORAGE);
-            const list = read_undead(stored[UNDEAD_STORAGE]);
+            const stored = await chrome.storage.local.get(undead_key);
+            const list = read_undead(stored[undead_key]);
             list.push(turn);
-            await chrome.storage.local.set({ [UNDEAD_STORAGE]: read_undead(list) });
+            await chrome.storage.local.set({ [undead_key]: read_undead(list) });
             return;
         }
 
-        const stored = await chrome.storage.local.get(REPORT_STORAGE);
-        const list = read_report(stored[REPORT_STORAGE]);
+        const stored = await chrome.storage.local.get(report_key);
+        const list = read_report(stored[report_key]);
 
         await chrome.storage.local.set({
-            [REPORT_STORAGE]: add_report(list, turn)
+            [report_key]: add_report(list, turn)
         });
     });
 
