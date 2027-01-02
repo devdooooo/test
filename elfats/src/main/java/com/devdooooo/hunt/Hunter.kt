@@ -204,7 +204,51 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         try { block() } finally { restMs += (now() - from).coerceAtLeast(0) }
     }
 
+    private val watches = java.util.concurrent.CopyOnWriteArrayList<SoulWatch>()
+    private val reportSoul = SoulPeriod()
+    private var savedHunt = 0L
+
+    override fun reportHp(at: Long, hp: Int) {
+        reportSoul.sample(at, hp)
+        for (watch in watches) watch.sample(at, hp)
+    }
+
+    private fun checkpoint(final: Boolean = false) {
+        val elapsed = now() - huntStartAt
+        val ms = elapsed - savedHunt
+        if (ms <= 0 || (!final && ms < 60000)) return
+        savedHunt = elapsed
+        val end = System.currentTimeMillis()
+        runCatching { AttackLog.time(svc, end - ms, end) }
+    }
+
+    private fun recordAttack(u: Urgent, moving: Boolean = false) {
+        runCatching {
+            val why = when {
+                moving -> "이동 중 피신"
+                u.home -> "위험 귀환"
+                u.why == "공격 알림" -> u.why
+                u.why.startsWith("1초") -> "HP 급감"
+                else -> "HP 기준"
+            }
+            val now = realNow()
+            val a = Attack(System.currentTimeMillis(), why, u.before, u.hp, u.home,
+                enteredPlace?.first ?: "이동 중", enteredPlace?.second == true,
+                reportSoul.elapsed(now))
+            AttackLog.save(svc, a)
+            if (possibleSoul(a, u.pending || reportSoul.recovered)) {
+                val watch = SoulWatch(a.hp, now + 3000)
+                watches.add(watch)
+                android.os.Handler(android.os.Looper.getMainLooper()).postAtTime({
+                    watches.remove(watch)
+                    if (watch.safe) AttackLog.confirm(svc, a.at)
+                }, watch.until)
+            }
+        }
+    }
+
     private fun beginReport() {
+        savedHunt = 0L
         huntLive.begin(enteredPlace?.first, enteredPlace?.second == true)
         liveReadAt = 0L; liveExpAt = 0L
         chatFresh = true
@@ -214,7 +258,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     /** 잘라 둔 화면에서 채팅 획득 줄과 경험치를 읽음. 기록은 덤이라 실패해도 사냥은 계속 */
     private suspend fun readReport(hunting: Boolean = true) {
         val t = now()
-        if (hunting) huntLive.time(t - huntStartAt)
+        if (hunting) {
+            huntLive.time(t - huntStartAt)
+            checkpoint()
+        }
         if (t - liveReadAt < 400 || ReportActivity.covering()) return
         liveReadAt = t
         try {
@@ -305,7 +352,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 if (guardHp < 0 || r.hp > guardHp) guardHp = r.hp
                 val hit = r.hp <= guardHp - 6 || (r.hp in 4..p.escapeHp.coerceIn(10, 95) && guardHp > p.escapeHp)
                 if (hit) {
-                    if (++lowHits >= 3) { lowHits = 0; val top = guardHp; guardHp = -1; DLog.i("  HP 감소 $top% → ${r.hp}%"); throw Danger(r.hp) }
+                    if (++lowHits >= 3) { lowHits = 0; val top = guardHp; guardHp = -1; DLog.i("  HP 감소 $top% → ${r.hp}%"); throw Danger(r.hp, top) }
                 } else lowHits = 0
             } else lowHits = 0
             val left = end - now()
@@ -962,7 +1009,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
      * 행동 실행: 퀵슬롯에 넣은 행동이면 [탭 → 단축키 → F1 탭], 아니면 단축키만. 키가 '안 씀'이면 false.
      * [stay] = F1 탭으로 되돌리지 않음 (부른 쪽에서 [tabReset])
      */
-    internal suspend fun press(s: Spot, after: Long = 700, stay: Boolean = false, soulDelayMs: Long? = null): Boolean {
+    internal suspend fun press(s: Spot, after: Long = 700, stay: Boolean = false, soulDelayMs: Long? = null, attack: Urgent? = null): Boolean {
         val k = p.key(s)
         if (k == Key.NONE) return false
         if (s in Spot.SLOT_TAB && (k.slot != null || k == Key.POS)) openTab(p.tab(s))
@@ -972,6 +1019,11 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             if (!stay) tabReset()
             return false
         }
+        if (s == Spot.SOUL) {
+            reportSoul.tap(realNow(), CaptureService.reading?.hp ?: 0)
+            watches.forEach { it.soul() }
+        }
+        if (attack != null) recordAttack(attack)
         if (tabDirty && !stay && s !in pickAfter) { pause(TAB_GAP); tabReset(); pause((after - 420).coerceAtLeast(0)) }
         else pause(after)
         return true
@@ -1179,7 +1231,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     } catch (d: Danger) {
                         guardOn = false
                         mark(Func.ENTER, false, "피격 HP ${d.hp}%")
-                        escape(d.hp)
+                        escape(d.hp, d.before)
                         Phase.REST
                     } catch (f: EntryFail) {
                         mark(Func.ENTER, false, f.msg)
@@ -1205,6 +1257,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     var returned = false
                     try {
                         urgentBack = try { hunt(); false } catch (u: Urgent) {
+                            recordAttack(u)
                             noteTrouble(u.why, urgent = true)
                             backReason = u.why; setStatus("${u.why} → 바로 귀환"); true
                         } catch (t: Trouble) {
@@ -1222,6 +1275,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                             false
                         } finally {
                             debugHuntEnd()
+                            checkpoint(final = true)
                             huntLive.end()
                             endGuard()
                         }
@@ -1278,7 +1332,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     }
 
     /** 이동·입장 중 맞음 → 귀환 주문서로 마을에 피신 (안 되면 말하는 두루마리) */
-    private suspend fun escape(hp: Int) {
+    private suspend fun escape(hp: Int, before: Int) {
+        recordAttack(Urgent("이동 중 피신", true, before = before, hp = hp), moving = true)
         setStatus("${turn + 1}사이클 · HP 감소(${hp}%) → 마을로 피신")
         DLog.i("  이동 중 HP ${hp}% → 마을로 피신"); DLog.shot("escape", force = true)
         EventLog.add(svc, EventLog.Kind.HIT, "이동 중 공격받음 (HP ${hp}%) → 마을로 피신")
@@ -2654,7 +2709,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             DLog.i("  텔레포트: ${u.why} → 바로 텔포")
             dangerSince = u.since
             try {
-                if (press(Spot.TELE, 300)) combo?.teleported()
+                if (press(Spot.TELE, 300, attack = u)) combo?.teleported()
             } finally {
                 if (dangerSince == u.since) dangerSince = 0L
             }

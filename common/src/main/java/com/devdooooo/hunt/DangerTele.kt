@@ -51,6 +51,9 @@ class DangerTele(
     private val minMs: Long = 0
 ) {
     private val hist = ArrayDeque<Pair<Long, Int>>()
+    internal var before = 0
+        private set
+    private var lowBefore = 0
     private var low = 0
     private var lowAt = 0L
     private var dropHits = 0
@@ -186,7 +189,10 @@ class DangerTele(
         val gapTrigger = afterGap && pass == null
         if (pass?.ended == true) soulPass = null
         if (lowHp) {
-            if (low == 0) lowAt = t
+            if (low == 0) {
+                lowAt = t
+                lowBefore = maxOf(top, prev?.hp ?: hp)
+            }
             low++
         } else low = 0
 
@@ -212,6 +218,12 @@ class DangerTele(
                 "HP $hp% (기준 $hpPct%) · 텔레포트 뒤에도 $fallTop% → $hp%"
             }
             else -> return null
+        }
+        before = when {
+            why.startsWith("1초") -> top
+            why.contains("뒤에도") -> fallTop
+            why.startsWith("HP") -> lowBefore
+            else -> top
         }
         fired(hp, t)
         return why
@@ -242,7 +254,8 @@ class DangerTele(
 }
 
 /** 사냥 중 위험함 → 하던 일(손상도 확인·힐·개수 읽기 등)을 그 자리에서 그만두고 바로 귀환([home]) 또는 텔레포트 */
-class Urgent(val why: String, val home: Boolean, val since: Long = 0) : Exception(why)
+class Urgent(val why: String, val home: Boolean, val since: Long = 0,
+    val before: Int = 0, val hp: Int = 0, val pending: Boolean = false) : Exception(why)
 
 /**
  * 사냥하는 동안 새 판독마다 위험한지 봄 (두 앱 공통, Doo 12/25: 위험할 때 텔레포트·귀환이 모든 조건보다 먼저).
@@ -268,6 +281,7 @@ class HuntGuard(
     private var near = 0
     private var nearAt = 0L
     private var lastAt: Long? = null
+    private var homeBefore = 0
     private var lastHp = 0
 
     internal fun restDropUntil(until: Long) {
@@ -297,7 +311,7 @@ class HuntGuard(
     fun checkAttack(r: Reading): Urgent? {
         val hp = if (lastAt != null) lastHp else r.hp
         if (hp <= 3 || hp <= homePct) return null
-        return tele.attackOnly(hp, canTele(r))?.let { Urgent(it, false) }
+        return tele.attackOnly(hp, canTele(r))?.let { Urgent(it, false, before = hp, hp = hp, pending = true) }
     }
 
     fun checkHp(t: Long, hp: Int, r: Reading, attack: Boolean): Urgent? {
@@ -314,6 +328,7 @@ class HuntGuard(
         val prev = lastAt
         if (prev != null && (t < prev || (minMs > 0 && t - prev > 5000L))) low = 0
         if (prev != null && (t < prev || (minMs > 0 && t - prev > 500L))) near = 0
+        if (low == 0 && near == 0) homeBefore = maxOf(lastHp, hp)
         lastAt = t
         lastHp = hp
 
@@ -329,7 +344,7 @@ class HuntGuard(
             if (near == 0) nearAt = t
             near++
             return if (near >= NEAR_HITS && (minMs <= 0 || t - nearAt >= 500L)) {
-                Urgent("HP 위험 $hp%", true, nearAt)
+                Urgent("HP 위험 $hp%", true, nearAt, homeBefore, hp, attack)
             } else null
         }
 
@@ -341,10 +356,10 @@ class HuntGuard(
         } else low = 0
 
         if (danger && low >= homeHits && t - lowAt >= minMs) {
-            return Urgent("HP 위험 $hp%", true, lowAt)
+            return Urgent("HP 위험 $hp%", true, lowAt, homeBefore, hp, attack)
         }
         return tele.feed(t, hp, !danger && canTeleport(), attack)?.let {
-            Urgent(it, false, tele.since)
+            Urgent(it, false, tele.since, tele.before, hp, attack)
         }
     }
 

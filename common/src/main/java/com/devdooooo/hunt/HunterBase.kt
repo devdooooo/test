@@ -23,7 +23,7 @@ internal const val CHAT_X = 1393f
 internal const val CHAT_Y = 1005f
 
 /** 오렌 설벽에서 맞아서 피신해야 함 */
-class Danger(val hp: Int) : Exception("HP $hp%")
+class Danger(val hp: Int, val before: Int = hp) : Exception("HP $hp%")
 
 /**
  * 두 앱의 사냥 진행이 같이 쓰는 부분: 화면 확인·기다리기, 상점(비우스) 개수 입력.
@@ -985,7 +985,10 @@ abstract class HunterBase(protected val svc: TapService) {
         CaptureService.wantAt = realNow()
     }
 
+    protected open fun reportHp(at: Long, hp: Int) {}
+
     private fun noteHpRead(at: Long, hp: Int, grey: Boolean?) {
+        if (App.liveReport) reportHp(at, hp)
         val tag = pendingHpShot
         if (tag != null && CaptureService.seq != pendingHpSeq) {
             pendingHpShot = null
