@@ -3,7 +3,8 @@ import { action_enabled, action_label, uses_tab } from "../core/turn_settings.ts
 import { arrow_threshold, stock_enabled } from "../core/supply.ts";
 import { slot_cell } from "../core/slot_check.ts";
 import { page_lane, product_key } from "./lane_id.ts";
-import { settings_value } from "./settings_store.ts";
+import { watch_settings } from "./settings_store.ts";
+import type { TurnSettings } from "../core/turn_settings.ts";
 import type { PanelState } from "./protocol.ts";
 import { by_id, el, send } from "./ui.ts";
 
@@ -102,20 +103,14 @@ export function install_dashboard() {
     }
     setInterval(() => void tick(), 1000);
 
-    return (state: PanelState, hp: string, mp: string) => {
-        const changed = current?.product !== state.product;
-        current = state;
-        if (changed) {
-            duration.textContent = gain.textContent = rate.textContent = "—";
-            void tick();
+    let settings: TurnSettings | undefined;
+    function draw_items() {
+        const state = current;
+        const s = settings;
+        if (!state || !s || state.product !== s.product) {
+            items.replaceChildren();
+            return;
         }
-        side.textContent = state.video_side === "right" ? "오른쪽 화면" : "왼쪽 화면";
-        auth.textContent = state.license?.licensed ? "인증 " + state.license.days_left + "일" : "인증 —";
-        meters[0]!(hp);
-        meters[1]!(mp);
-        turn.previousElementSibling!.textContent = state.product === "ats" ? "바퀴" : "턴";
-        turn.textContent = String(state.hunt_turns);
-        const s = settings_value();
         const rows = [];
         for (const action of ["arrow", "red", "home", "tele", "scroll", "whet", "inn", "potion", "ware1", "ware2"] as const) {
             if (!uses_tab(s, action) || !action_enabled(s, action) || (action === "tele" && s.tele_magic)) continue;
@@ -129,5 +124,25 @@ export function install_dashboard() {
             rows.push(row);
         }
         items.replaceChildren(...rows);
+    }
+    watch_settings(value => {
+        settings = value;
+        draw_items();
+    });
+
+    return (state: PanelState, hp: string, mp: string) => {
+        const changed = current?.product !== state.product;
+        current = state;
+        if (changed) {
+            duration.textContent = gain.textContent = rate.textContent = "—";
+            void tick();
+        }
+        side.textContent = state.video_side === "right" ? "오른쪽 화면" : "왼쪽 화면";
+        auth.textContent = state.license?.licensed ? "인증 " + state.license.days_left + "일" : "인증 —";
+        meters[0]!(hp);
+        meters[1]!(mp);
+        turn.previousElementSibling!.textContent = state.product === "ats" ? "바퀴" : "턴";
+        turn.textContent = String(state.hunt_turns);
+        draw_items();
     };
 }

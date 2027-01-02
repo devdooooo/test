@@ -56,7 +56,7 @@ const logs = Array.from(document.querySelectorAll("iframe"), frame => {
     head.append(title, copy);
     section.append(head, box);
     aside.append(section);
-    const log = { frame, title, box, product: "", follow: true };
+    const log = { frame, title, box, product: "", video_side: "", follow: true };
     box.onscroll = () => {
         if (!aside.hidden) log.follow = box.scrollHeight - box.scrollTop - box.clientHeight <= 2;
     };
@@ -90,9 +90,10 @@ window.addEventListener("message", event => {
     const log = logs.find(item => item.frame.contentWindow === event.source);
     if (!log || event.origin !== location.origin || event.data?.kind !== "lane-log") return;
     log.product = event.data.product;
+    log.video_side = event.data.video_side;
     const same = logs.every(item => item.product === log.product);
-    logs.forEach((item, index) => {
-        item.title.textContent = (same ? (index ? "오른쪽 " : "왼쪽 ") : "") + item.product + " 로그";
+    logs.forEach(item => {
+        item.title.textContent = (same ? (item.video_side === "right" ? "오른쪽 " : "왼쪽 ") : "") + item.product + " 로그";
     });
     const box = log.box;
     if (!aside.hidden) log.follow = box.scrollHeight - box.scrollTop - box.clientHeight <= 2;

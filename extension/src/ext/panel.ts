@@ -98,6 +98,7 @@ function text(id: string, value: string): void {
 // 두 화면 창에서는 바깥 창이 두 로그를 모아서 보여 준다.
 const split = window.parent !== window;
 let last_product = "";
+let last_side = "";
 
 if (split) {
     document.body.classList.add("split");
@@ -810,13 +811,15 @@ function render(state: PanelState): void {
         return `${time}  ${entry.message}`;
     }).join("\n");
 
-    if (lines !== last_log || (split && last_product !== state.product)) {
+    if (lines !== last_log || (split && (last_product !== state.product || last_side !== state.video_side))) {
         last_product = state.product;
+        last_side = state.video_side;
         last_log = lines;
 
         if (split) {
             window.parent.postMessage({
-                kind: "lane-log", product: PRODUCT_NAMES[state.product], lines: lines || "기록이 없습니다."
+                kind: "lane-log", video_side: state.video_side,
+                product: PRODUCT_NAMES[state.product], lines: lines || "기록이 없습니다."
             }, location.origin);
         }
 
