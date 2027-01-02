@@ -1,6 +1,6 @@
 import { combo_drain } from "./combo.ts";
 import { REFILL_MISS, Refill } from "./refill.ts";
-import { ArrowGuard, ElfSkills } from "./elf.ts";
+import { ArrowGuard, ArrowPace, ElfSkills } from "./elf.ts";
 import type { Clock, Point } from "./ports.ts";
 import { CHAT_POINT } from "./geometry.ts";
 import { ats_off_outside, OREN_RESULT } from "./ats_off.ts";
@@ -217,6 +217,8 @@ export class TurnCycle {
     private noted_at = 0;
     private hp_log: { at: number; hp: number }[] = [];
     private soul_at = -Infinity;
+    private soul_delay: number | null = null;
+    private soul_set = false;
     private soul_checks: { check: SoulCheck; done(soul: boolean): void }[] = [];
 
     private pending_settings: TurnSettings | null = null;
@@ -449,8 +451,10 @@ export class TurnCycle {
         });
 
         if (refresh_guard && this.guard !== null) {
+            const old = this.guard;
             this.guard = null;
             this._start_guard();
+            this._hunt_guard()?.take_soul(old);
             this.last_sequence = -1;
         }
     }
@@ -650,6 +654,10 @@ export class TurnCycle {
         } else {
             done(false);
         }
+    }
+
+    private _hunt_guard(): HuntGuard | null {
+        return this.guard;
     }
 
     private _start_guard(): void {
@@ -1104,6 +1112,14 @@ export class TurnCycle {
         }
     }
 
+    /** 다른 탭을 쓴 뒤에는 순간이동 탭으로 돌아와 위험할 때 바로 누른다 */
+    private async _back_to_tele(action: TurnAction): Promise<void> {
+        if (this.settings.tele !== NONE
+            && this.settings[`${action}_tab`] !== this.settings.tele_tab) {
+            await this._prepare_slot("tele", true);
+        }
+    }
+
     private async _danger_tele(): Promise<void> {
         this.danger_tele = true;
 
@@ -1208,7 +1224,22 @@ export class TurnCycle {
                 throw new ReturnRequest("depleted", NO_TELE);
             }
 
-            await this.hands.press(key);
+
+            // 소울은 HP를 깎는다. 그만큼은 위험으로 보지 않는다.
+            if (action === "soul") {
+                this.guard?.begin_soul(this._now(), this.soul_delay,
+                    (message) => this.report(message, "log"));
+            } else if (skill && this.soul_set) {
+                this.guard?.soul_heal(this._now());
+            }
+
+            try {
+                await this.hands.press(key);
+            } catch (error) {
+                if (action === "soul") this.guard?.cancel_soul();
+                throw error;
+            }
+
             if (action === "soul") this.soul_at = this._now();
 
             // 힐은 한 번만 누르면 대상을 고르는 상태가 된다. 바로 두 번 눌러 나에게 쓴다.
@@ -3296,7 +3327,9 @@ export class TurnCycle {
         const elf = new ElfSkills(this._now(), (message) => this.report(message, "log"));
         this.elf = ats ? elf : null;
         const arrows = new ArrowGuard();
+        const arrow_pace = new ArrowPace();
         let arrow_at = -Infinity;
+        let arrow_wait = 0;
         let arrow_left: number | null = null;
         let arrow_idle_at = this._now();
         const started = this._now();
@@ -3404,21 +3437,25 @@ export class TurnCycle {
                     return;
                 }
 
+                // 화살이 순간이동과 같은 탭에 있을 때만 탭을 안 바꾸고 자주 읽는다.
+                const arrow_here = this.settings.arrow_tab === this.settings.tele_tab;
+
                 if (ats && low_mp === 0 && r.mp !== null && r.ats
                     && r.zone === "COMBAT" && !r.town_combat) {
-                    // 화살이 다른 탭에 있으면 탭을 자주 바꾸지 않도록 천천히 읽는다.
-                    const arrow_gap = this.settings.arrow_idle_sec > 0
-                        && this.settings.arrow_tab === "F1" ? 1000 : 3000;
+                    // 화살이 다른 탭에 있으면 줄어드는 속도에 맞춰 드물게 읽는다.
+                    const arrow_gap = !arrow_here ? arrow_wait
+                        : this.settings.arrow_idle_sec > 0 ? 1000 : 3000;
 
                     if (!elf.waiting && t - arrow_at >= arrow_gap
                         && this.settings.arrow !== NONE
-                        && (this.settings.arrow_on || this.settings.arrow_idle_sec > 0)) {
+                        && (this.settings.arrow_on || (arrow_here && this.settings.arrow_idle_sec > 0))) {
                         await this._prepare_slot("arrow", true);
 
                         const count = await this.slots.arrow_count();
                         const left = typeof count === "number" ? count : null;
-                        const reason = arrows.check(count,
-                            this.settings.arrow_on ? this.settings.arrow_min : -1, this._now());
+                        const arrow_min = this.settings.arrow_on ? this.settings.arrow_min : -1;
+                        const reason = arrows.check(count, arrow_min, this._now(),
+                            this.slots.arrow_range);
 
                         // 못 읽은 동안에는 몬스터가 없다고 보지 않는다.
                         if (left === null || arrow_left === null || left !== arrow_left) {
@@ -3427,8 +3464,11 @@ export class TurnCycle {
 
                         arrow_left = left;
                         arrow_at = this._now();
+                        // 비었거나 적어 보이면 곧 다시 보고, 못 읽으면 세 번까지만 바로 다시 읽는다.
+                        arrow_wait = arrows.pending || (arrows.unread > 0 && arrows.unread < 3) ? 3000
+                            : arrow_pace.next(left, arrow_at, arrow_min);
 
-                        if (arrows.unread === 10) {
+                        if (arrows.unread === (arrow_here ? 10 : 3)) {
                             this.report("화살 개수를 계속 못 읽고 있어요. 사냥은 계속해요. 화살 칸을 확인해 주세요", "log");
                         }
 
@@ -3442,6 +3482,7 @@ export class TurnCycle {
                             throw new ReturnRequest("fatal", reason);
                         }
 
+                        await this._back_to_tele("arrow");
                         continue;
                     }
 
@@ -3452,9 +3493,13 @@ export class TurnCycle {
                         return;
                     }
 
+                    this.soul_delay = elf.soul_delay(this.settings);
+                    this.soul_set = elf.waiting;
+
                     if (skill && await this._slot(skill)) {
                         elf.sent(this.settings, skill, this._now());
                         this.report(`${LABELS[skill]} 사용`, "log");
+                        await this._back_to_tele(skill);
                         continue;
                     }
                 }
@@ -3499,7 +3544,7 @@ export class TurnCycle {
                 const max_ms = ats ? 0 : this.settings.tele_max_sec * 1000;
                 // 턴사냥은 MP, ATS 매니저는 화살이 줄지 않으면 몬스터가 없다고 본다.
                 const quiet = !ats ? t - this.last_drop >= idle_ms
-                    : idle_ms > 0 && arrow_left !== null && arrow_left > 0
+                    : arrow_here && idle_ms > 0 && arrow_left !== null && arrow_left > 0
                         && !(this.settings.arrow_on && arrow_left <= this.settings.arrow_min)
                         && t - arrow_idle_at >= idle_ms;
                 const idle = quiet && t - this.last_tele >= idle_ms;
@@ -4395,6 +4440,7 @@ export class TurnCycle {
             const first = this.eyes.look();
             if (this._fresh(first) && first.hp !== null && first.hp > 0) {
                 // 기존 입력 가드를 거치고, 퀵슬롯 탭을 실제로 읽은 경우만 주문서를 누른다.
+                this.slots.forget();
                 await this.hands.press(this.settings.home_tab);
                 for (let n = 0; n < 4; n++) {
                     this._check_stop();
@@ -4503,6 +4549,7 @@ export class TurnCycle {
                 const first = this.eyes.look();
 
                 if (this._fresh(first) && first.hp !== 0 && !this.death_menu) {
+                    this.slots.forget();
                     await this.hands.press(this.settings.home_tab);
 
                     for (let n = 0; n < 4; n++) {

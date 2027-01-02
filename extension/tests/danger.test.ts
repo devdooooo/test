@@ -174,3 +174,52 @@ test("이동하기 전에 맞은 값과 한 번 튄 값으로는 다시 이동�
         assert.equal(spike.feed(120 + n * 100, n === 20 ? 54 : 60, true), null);
     }
 });
+
+function soul_guard(delay: number | null = 1000) {
+    const guard = new HuntGuard(35, 2, new DangerTele(65, 10));
+    const logs: string[] = [];
+    let at = 0;
+    const feed = (t: number, hp: number) => guard.check_hp(at = t, hp, true);
+
+    for (let t = 0; t <= 400; t += 100) assert.equal(feed(t, 81), null);
+    guard.begin_soul(450, delay, (message) => logs.push(message));
+    return { guard, logs, feed, now: () => at };
+}
+
+test("소울로 깎인 HP는 급감으로 보지 않는다", () => {
+    const { feed, logs } = soul_guard();
+
+    // 시험 7 기록: 소울 직후 81% → 71%
+    for (let t = 500; t <= 3000; t += 100) assert.equal(feed(t, t < 1700 ? 78 : 69), null, String(t));
+    assert.equal(logs.length <= 1, true);
+
+    // 4초가 지나면 원래 기준으로 본다.
+    for (let t = 4500; t <= 5000; t += 100) assert.equal(feed(t, 80), null);
+    feed(5100, 69);
+    feed(5200, 69);
+    assert.match(feed(5300, 69)?.why ?? "", /^1초 안에/);
+});
+
+test("소울 뒤에도 20% 넘게 깎이거나 귀환 기준이면 바로 피한다", () => {
+    const fast = soul_guard();
+    for (let t = 500; t <= 1400; t += 100) assert.equal(fast.feed(t, 80), null);
+    fast.feed(1500, 58);
+    assert.match([1600, 1700].map((t) => fast.feed(t, 58)?.why ?? "").join(), /^,?1초 안에 HP 80% → 58%/);
+
+    const home = soul_guard();
+    home.feed(500, 30);
+    assert.equal(home.feed(700, 30)?.home, true);
+});
+
+test("소울 뒤 힐로 회복할 때까지만 HP 기준을 10% 낮춘다", () => {
+    const { guard, feed } = soul_guard();
+    for (let t = 500; t <= 1200; t += 100) assert.equal(feed(t, 62), null, String(t));
+    guard.soul_heal(1250);
+    assert.equal(feed(1300, 62), null);
+    // 안 나으면 2초 뒤 원래 기준으로 돌아간다.
+    assert.match([2460, 2600, 2700].map((t) => feed(t, 62)?.why ?? "").join(), /기준 65%/);
+
+    const none = soul_guard(null);
+    none.feed(500, 62);
+    assert.match([650, 800].map((t) => none.feed(t, 62)?.why ?? "").join(), /기준 65%/);
+});

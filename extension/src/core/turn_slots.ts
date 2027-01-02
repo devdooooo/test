@@ -1,5 +1,5 @@
 import { descriptions, ELF_ICONS, slot_cell, slot_pictures, target, type ElfAction } from "./slot_check.ts";
-import type { Eyes, Look, SlotView } from "./eyes.ts";
+import type { Eyes, Look, SlotRange, SlotView } from "./eyes.ts";
 import type { Clock } from "./ports.ts";
 import type { SlotValue } from "./slots.ts";
 import { TeleSupply, TELE_SPELL_LOG } from "./tele_supply.ts";
@@ -117,6 +117,8 @@ export class TurnSlots {
     home_checked = false;
     /** 마지막으로 본 여관열쇠 칸이 비어 있었는지 */
     inn_empty = false;
+    /** 화살 숫자를 일부만 읽었을 때의 범위 */
+    arrow_range: SlotRange | null = null;
 
     constructor(options: TurnSlotsOptions) {
         this.options = options;
@@ -131,6 +133,12 @@ export class TurnSlots {
     private remember(tab: TurnTab): void {
         this.confirmed = tab;
         this.confirmed_at = this.now();
+    }
+
+    /** 탭 키를 이 클래스 밖에서 눌렀으면 아는 탭을 지운다 */
+    forget(): void {
+        this.confirmed = null;
+        this.confirmed_at = -Infinity;
     }
 
     private recent(tab: TurnTab): boolean {
@@ -738,6 +746,7 @@ export class TurnSlots {
     async arrow_count(): Promise<SlotValue> {
         const cell = slot_cell(this.settings, "arrow");
         const view = await this.sample(SLOT_READ_MS, cell);
+        this.arrow_range = null;
 
         if (!view || view.tab !== Math.floor(cell / 8) + 1) {
             return null;
@@ -745,6 +754,8 @@ export class TurnSlots {
 
         const value = view.slots[cell % 8] ?? null;
         const id = view.icon?.cell === cell ? view.icon.id : null;
+
+        if (id === "ARROW") this.arrow_range = view.ranges?.[cell % 8] ?? null;
 
         return value === "empty" && !id || id === "ARROW" || (!id && typeof value === "number") ? value : null;
     }
@@ -932,7 +943,9 @@ export class TurnSlots {
             const raw = slot_value(view, this.settings, "tele");
             const value = raw === "none" && view.icon?.cell === cell && view.icon.id === "TP" ? 1 : raw;
 
-            if (view.tab === tab_number(this.settings.tele_tab)) {
+            // 그사이 다른 탭을 눌렀으면 늦게 온 결과로 탭을 되살리지 않는다.
+            if (this.confirmed === this.settings.tele_tab
+                && view.tab === tab_number(this.settings.tele_tab)) {
                 this.remember(this.settings.tele_tab);
             }
 

@@ -3230,7 +3230,7 @@ test("획득 판독 실패는 사냥을 계속하고 이름만 보인 안내는 
 function elf_game(arrow_id = "ARROW"): FakeGame {
     const game = new FakeGame();
     const slots = game.slots.bind(game);
-    const pictures: Record<number, string> = { 0: "SOUL", 3: "HEAL", 18: arrow_id };
+    const pictures: Record<number, string> = { 0: "SOUL", 3: "HEAL", 10: arrow_id, 18: arrow_id };
 
     game.drain = false;
     game.inventory[1][0] = "none";
@@ -3313,24 +3313,49 @@ test("화살이 줄지 않으면 텔레포트하고 줄고 있으면 머문다",
     for (const shooting of [true, false]) {
         const game = elf_game();
         let arrows = 5000;
+        game.inventory[2][2] = arrows;
 
         game.on_tick = (g) => {
             if (g.first_tele !== null && g.r.zone === "COMBAT") {
                 g.r.mp = 100;
 
                 if (shooting) {
-                    g.inventory[3][2] = --arrows;
+                    g.inventory[2][2] = --arrows;
                 }
 
                 if (g.clock.now() - g.first_tele >= 40_000) {
-                    g.inventory[3][2] = 290;
+                    g.inventory[2][2] = 290;
                 }
             }
         };
 
-        await elf_cycle(game, { soul_on: false, heal_on: false, arrow_idle_sec: 7 }).run();
+        await elf_cycle(game, { soul_on: false, heal_on: false, arrow_tab: "F2", arrow_idle_sec: 7 }).run();
         const moves = game.inputs.filter((i) => i.name === "F11" && i.zone === "COMBAT").length;
         assert.ok(shooting ? moves === 2 : moves >= 4, `${shooting} ${moves}`);
+    }
+});
+
+test("다른 탭의 화살은 드물게 보고 바로 순간이동 탭으로 돌아온다", async () => {
+    for (const unread of [false, true]) {
+        const game = elf_game();
+
+        game.on_tick = (g) => {
+            if (g.first_tele === null || g.r.zone !== "COMBAT") return;
+            g.r.mp = 100;
+            if (unread) g.inventory[3][2] = null;
+            if (g.clock.now() - g.first_tele >= 100_000) g.r.hp = 20;
+        };
+
+        await elf_cycle(game, { soul_on: false, heal_on: false, arrow_idle_sec: 5, death_resume: false, urgent_resume: false }).run();
+        const field = game.inputs.filter((i) => i.zone === "COMBAT").map((i) => i.name);
+        const looks = field.filter((name) => name === "F3").length;
+
+        assert.ok(looks >= 3 && looks <= 9, `${unread} ${looks}`);
+        field.forEach((name, n) => {
+            if (name === "F3") assert.equal(field[n + 1], "F2", field.join(" "));
+        });
+        // 화살이 다른 탭에 있으면 안 줄어 보여도 순간이동하지 않는다.
+        assert.ok(field.filter((name) => name === "F11").length <= 2, field.join(" "));
     }
 });
 

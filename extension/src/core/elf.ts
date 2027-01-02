@@ -4,6 +4,7 @@ import {
 import type { ComboCfg } from "./combo.ts";
 import { NONE, soul_heal } from "./turn_settings.ts";
 import type { TurnSettings } from "./turn_settings.ts";
+import type { SlotRange } from "./eyes.ts";
 
 export type ElfSkill = "soul" | "heal" | "gheal";
 
@@ -30,6 +31,15 @@ export class ElfSkills {
     /** 소울 뒤 힐을 기다리는 중이면 시간 귀환을 잠깐 미룬다. */
     get waiting(): boolean {
         return this.set?.waiting === true || this.combo?.waiting === true;
+    }
+
+    /** 소울 뒤 힐까지 기다리는 시간. 힐을 안 쓰면 null */
+    soul_delay(s: TurnSettings): number | null {
+        if (this.combo) return this.combo.soul_delay_ms;
+
+        const heal = soul_heal(s);
+
+        return heal ? (heal === "gheal" ? s.gheal_delay : s.heal_delay) * 1000 : null;
     }
 
     /** 자동 조합으로도 HP와 MP를 채울 수 없는 상태 */
@@ -142,6 +152,45 @@ export class ElfSkills {
     }
 }
 
+/** 다른 탭의 화살을 언제 다시 볼지 줄어드는 속도로 정한다. 폰 ArrowRules.kt의 ArrowPace와 같은 규칙 */
+export class ArrowPace {
+    private first = -1;
+    private first_at = 0;
+    private last = -1;
+    private last_at = 0;
+    private speed = 2;
+    private idle = false;
+
+    next(n: number | null, now: number, min: number): number {
+        if (n !== null) {
+            if (this.last < 0 || n > this.last) {
+                this.first = n;
+                this.first_at = now;
+                this.speed = 2;
+                this.idle = false;
+            } else {
+                this.idle = n === this.last;
+
+                if (now > this.last_at && now > this.first_at) {
+                    const recent = (this.last - n) * 1000 / (now - this.last_at);
+                    const average = (this.first - n) * 1000 / (now - this.first_at);
+                    this.speed = Math.min(10, Math.max(1, recent, average));
+                }
+            }
+
+            this.last = n;
+            this.last_at = now;
+        }
+
+        if (this.last < 0) return 30_000;
+
+        const left = this.last - Math.max(0, now - this.last_at) / 1000 * this.speed;
+        const gap = Math.round((left - min) / this.speed * 1000 + 1000);
+
+        return Math.min(30_000, Math.max(this.idle ? 10_000 : 5000, gap));
+    }
+}
+
 /** 화살 개수. 잠깐 잘못 읽은 값으로 귀환하지 않도록 이어서 확인한다. */
 export class ArrowGuard {
     private low = 0;
@@ -150,7 +199,12 @@ export class ArrowGuard {
     private empties = 0;
     unread = 0;
 
-    check(value: unknown, min: number, now: number): string | null {
+    /** 칸이 비어 보여 이어서 확인하는 중 */
+    get pending(): boolean {
+        return this.empties > 0 || this.low > 0;
+    }
+
+    check(value: unknown, min: number, now: number, range: SlotRange | null = null): string | null {
         let n = value;
 
         if (value === "empty") {
@@ -167,7 +221,8 @@ export class ArrowGuard {
 
         if (typeof n !== "number" || !Number.isSafeInteger(n) || n < 0) {
             this.low = 0;
-            this.unread++;
+            // 몇 자리를 못 읽었어도 기준보다 많은 것이 확실하면 제대로 본 것이다.
+            this.unread = range && range.lo > min ? 0 : this.unread + 1;
             return null;
         }
 
