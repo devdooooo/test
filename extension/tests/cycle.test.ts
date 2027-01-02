@@ -2801,7 +2801,32 @@ test("PC 시작 직전 새 화면에서 마을을 읽으면 이동하지 않는�
         return next(after, timeout);
     };
     assert.equal(await cycle["_start"](), "REST");
-    assert.deepEqual(game.names(), ["Escape", "Escape"]);
+    // 탭(F1)만 바꿔 그림을 확인하고 물건은 쓰지 않는다.
+    assert.deepEqual(game.names().filter((name) => name !== "F1"), ["Escape", "Escape"]);
+});
+
+test("장비교환 칸이 턴 언데드 그림이면 출발 전에 멈추고 누르지 않는다", async () => {
+    const game = elf_game();
+    const slots = game.slots.bind(game);
+
+    game.slots = async (...args: Parameters<Eyes["slots"]>) => {
+        const view = await (slots as Eyes["slots"])(...args);
+
+        if (args[2] === 4) {
+            view.icon = {
+                id: "TURN", score: 1, tp: 0, ret: 0,
+                sequence: game.look()!.sequence, at: game.clock.now(), cell: 4
+            };
+        }
+
+        return view;
+    };
+
+    const result = await game.cycle().run();
+    assert.equal(result.ok, false);
+    assert.match(result.message, /턴 언데드 그림이에요.*장비교환/);
+    assert.equal(game.count("F9"), 0);
+    assert.equal(game.count("F6"), 0);
 });
 
 for (const missing of ["화면", "HP"]) {

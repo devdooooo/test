@@ -83,6 +83,9 @@ export async function earth_party(io: TripIo, wait_sec: number): Promise<boolean
         if (!kicked) await io.pause(400);
     }
 
+    // 어스와 강퇴 안내가 거의 함께 나오면 어스 줄을 놓칠 수 있어 한 번 더 본다.
+    earth ||= is_new(await lines(io, "party_earth"), blessed);
+
     io.log(`${earth ? "어스 받음" : "어스 못 봄"} · `
         + (kicked ? "강퇴됨 → 출발" : `${wait_sec}초 동안 강퇴 안 됨 → 그냥 출발`));
     return earth;

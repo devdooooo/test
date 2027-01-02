@@ -96,7 +96,7 @@ const NUMBERS: readonly NumberRule[] = [
     { id: "teleMaxSec", label: "텔레포트 최대 간격", field: "tele_max_sec", min: 0, max: 600 },
     { id: "undeadSpinMs", label: "턴 언데드 간격", field: "undead_spin_ms", min: 300, max: 1000 },
     { id: "undeadRing", label: "턴 언데드 범위", field: "undead_ring", min: 1, max: 2 },
-    { id: "buffGap", label: "세트·버프 간격", field: "buff_gap_ms", min: 300, max: 10000 },
+    { id: "buffGap", label: "장비교환·버프 간격", field: "buff_gap_ms", min: 300, max: 10000 },
     { id: "scrollMin", label: "축순 구매 기준", field: "scroll_min", min: 0, max: 99999 },
     { id: "buyCount", label: "축순 유지", field: "scroll_keep", min: 1, max: 9999 },
     { id: "tpMin", label: "순간이동 주문서 구매 기준", field: "tele_min", min: 0, max: 99999 },

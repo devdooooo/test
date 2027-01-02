@@ -1,7 +1,4 @@
-import sheet from "../../static/reader/slot_icons.ppm";
-import { names } from "../core/slot_identity.ts";
-import { ELF_ICONS } from "../core/slot_check.ts";
-import { pnm } from "../core/pixels.ts";
+import { descriptions, slot_pictures } from "../core/slot_check.ts";
 import {
     ACTIONS,
     ATS_ACTIONS,
@@ -24,6 +21,7 @@ import type {
 } from "../core/turn_settings.ts";
 import {
     judge_slot,
+    slot_fixes,
     valid_slot_book
 } from "../core/slot_scan.ts";
 import type { SlotBook } from "../core/slot_scan.ts";
@@ -372,6 +370,21 @@ export function install_shortcut_panel(
     const choices = make("div");
     let chosen: HTMLButtonElement | null = null;
     let signature = "";
+    let undo_fix: {
+        product: Product;
+        items: { action: TurnAction; tab: TurnTab; key: string }[];
+        text: string;
+    } | null = null;
+    const fix_bar = make("div", "scan-bar");
+    const fix_text = make("p");
+    const fix_button = make("button");
+    const lock_text = make("p", "", "🔒 사냥 중에는 단축키를 바꿀 수 없어요. [멈춤]을 누른 뒤 바꿔 주세요.");
+    lock_text.id = "slot-lock";
+    lock_text.hidden = true;
+    fix_bar.id = "slot-fix";
+    fix_bar.hidden = true;
+    fix_button.type = "button";
+    fix_bar.append(fix_text, fix_button);
     if (split) {
         scan.textContent = "게임에서 아이콘 불러오기";
         scan.title = hint.textContent;
@@ -385,7 +398,7 @@ export function install_shortcut_panel(
         grid.append(make("span"), labels);
         const bar = make("div", "scan-bar");
         bar.append(scan_status, scan);
-        fields.replaceChildren(bar, grid, picker, error, more);
+        fields.replaceChildren(bar, lock_text, fix_bar, grid, picker, error, more);
     }
     section.append(heading, fields);
     details.remove();
@@ -630,7 +643,7 @@ export function install_shortcut_panel(
             show_image(row.image, result.icon);
 
             if (result.level === "error") {
-                errors.push(`${action_label(settings.product, action)} ${result.message}`);
+                errors.push(`${action_label(settings.product, action)}(${result.message})`);
             }
         }
 
@@ -654,7 +667,8 @@ export function install_shortcut_panel(
                 else delete cell.button.dataset.action;
                 if (page && result) cell.button.dataset.level = result.level;
                 else delete cell.button.dataset.level;
-                cell.count.textContent = label || "—";
+                // 지정하지 않은 칸도 알아본 물건은 흐리게 이름을 보인다.
+                cell.count.textContent = label || (id && descriptions[id]) || "—";
                 const reason = actions.map(action => action_label(settings.product, action)
                     + " · " + judge_slot(settings, action, book).message).join(", ");
                 cell.button.title = [cell.tab, key, reason || "미지정",
@@ -683,6 +697,8 @@ export function install_shortcut_panel(
             );
         }
 
+        show_fix(settings);
+
         const message = errors.length > 0
             ? `단축키를 확인해 주세요. ${errors.join(" · ")}`
             : "";
@@ -698,37 +714,87 @@ export function install_shortcut_panel(
 
     function short_name(s: TurnSettings, action: TurnAction): string {
         const short: Partial<Record<TurnAction, string>> = {
-            talk: "말두", home: "귀환", red: "회복제", medi: "메디", set: "세트",
-            party: "파티", undead: "턴", potion: "파물"
+            talk: "두루마리", home: "귀환", red: "회복제"
         };
-        return short[action] ?? action_label(s.product, action).replaceAll(" ", "");
+        return short[action] ?? action_label(s.product, action);
     }
 
-    const icons = new Map<string, string>();
-    function default_icon(s: TurnSettings, action: TurnAction): string | null {
-        const ids: Partial<Record<TurnAction, string>> = {
-            home: "RET", talk: "TALK", tele: s.tele_magic ? "TELEPORT" : "TP",
-            inn: "KEY", set: "EQUIP", medi: "MEDI", undead: "TURN"
-        };
-        const id = ELF_ICONS[action]?.[0] ?? ids[action];
-        if (!id || !names.includes(id)) return null;
-        if (!icons.has(id)) {
-            const pixels = pnm(sheet);
-            if (!("data" in pixels)) return null;
-            const canvas = make("canvas");
-            canvas.width = 28;
-            canvas.height = 20;
-            const ctx = canvas.getContext("2d")!;
-            const image = ctx.createImageData(28, 20);
-            const offset = names.indexOf(id) * 560;
-            for (let i = 0; i < 560; i++) {
-                const p = (offset + i) * 3;
-                image.data.set([pixels.data[p]!, pixels.data[p+1]!, pixels.data[p+2]!, 255], i * 4);
-            }
-            ctx.putImageData(image, 0, 0);
-            icons.set(id, canvas.toDataURL());
+    // 고르는 곳에는 그 기능의 실제 게임 그림을 보인다. 지정한 칸의 그림이 다른 물건이면 쓰지 않는다.
+    function skill_icon(s: TurnSettings, action: TurnAction, here: string | null): string | null {
+        const pictures = slot_pictures(s, action);
+        const mine = judge_slot(s, action, book);
+
+        // 버프는 정해진 그림이 없어 지정한 칸이나 지금 고르는 칸의 그림을 보인다.
+        if (!pictures) {
+            return is_buff(action) ? mine.icon ?? here : null;
         }
-        return icons.get(id)!;
+
+        if (book) {
+            for (const tab of TURN_TABS) {
+                const at = book[tab].ids?.findIndex((id) => id !== null && pictures.includes(id)) ?? -1;
+
+                if (at >= 0) {
+                    return book[tab].icons[at] ?? null;
+                }
+            }
+
+            if (mine.count !== null && mine.level === "normal" && mine.icon) {
+                return mine.icon;
+            }
+        }
+
+        return `skills/${pictures[0]!.toLowerCase()}.png`;
+    }
+
+    function is_buff(action: TurnAction): boolean {
+        return action === "buff1" || action === "buff2" || action === "buff3";
+    }
+
+    function place_name(tab: string, key: string): string {
+        return `${tab} 탭 ${key}`;
+    }
+
+    function show_fix(s: TurnSettings): void {
+        const fixes = split ? slot_fixes(s, book, allowed_turn_key) : [];
+        const undo = undo_fix;
+
+        if (fixes.length > 0) {
+            fix_text.textContent = "그림이 다른 칸이 있어요. "
+                + fixes.map((fix) => `${action_label(s.product, fix.action)} → ${place_name(fix.tab, fix.key)}`).join(", ");
+            fix_button.textContent = "한 번에 맞추기";
+            fix_button.onclick = () => {
+                if (fields.disabled || scanning) return;
+                undo_fix = {
+                    product: s.product,
+                    items: fixes.map((fix) => ({
+                        action: fix.action, tab: s[`${fix.action}_tab`], key: s[fix.action]
+                    })),
+                    text: fix_text.textContent!.replace("그림이 다른 칸이 있어요. ", "맞췄어요. ")
+                };
+                apply_places(fixes);
+            };
+        } else if (undo && undo.product === s.product) {
+            fix_text.textContent = undo.text;
+            fix_button.textContent = "되돌리기";
+            fix_button.onclick = () => {
+                if (fields.disabled || scanning) return;
+                undo_fix = null;
+                apply_places(undo.items);
+            };
+        }
+
+        fix_bar.hidden = fixes.length === 0 && !(undo && undo.product === s.product);
+    }
+
+    function apply_places(items: readonly { action: TurnAction; tab: TurnTab; key: string }[]): void {
+        for (const item of items) {
+            const row = rows.get(item.action)!;
+            row.tab.value = item.tab;
+            row.key.value = item.key;
+        }
+
+        signature = "";
+        changed();
     }
 
     function show_picker(s: TurnSettings, tab: TurnTab, key: string, used: TurnAction[]): void {
@@ -747,7 +813,8 @@ export function install_shortcut_panel(
             control.title = clear ? name + " 비우기" : name;
             control.setAttribute("aria-pressed", String(!clear && used.includes(action)));
             if (!clear) {
-                const icon = judge_slot(s, action, book).icon ?? default_icon(s, action);
+                const icon = skill_icon(s, action,
+                    book?.[tab].icons[Number(key.slice(1)) - 5] ?? null);
                 if (icon) {
                     const image = make("img");
                     image.src = icon;
@@ -834,6 +901,7 @@ export function install_shortcut_panel(
             }
 
             book = reply.slot_book;
+            undo_fix = null;
             scan_status.textContent = "세 탭 24칸을 읽었어요. 그림을 확인해 주세요.";
         }).catch((error: unknown) => {
             if (id !== revision) {
@@ -877,6 +945,7 @@ export function install_shortcut_panel(
         }
 
         fields.disabled = locked || scanning;
+        lock_text.hidden = state?.hunting !== true;
 
         scan.disabled = fields.disabled
             || pending > 0

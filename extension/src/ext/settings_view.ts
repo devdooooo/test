@@ -1355,17 +1355,16 @@ export function install_settings_view(
     sound.addEventListener("change", draw);
     sound.addEventListener("sound-loaded", draw);
 
-    const advanced_summary: Summary = s => s.product === "ats" ? "이동 대기" : "세트 · 버프 간격 · 이동 대기";
-    const advanced = split ? fold(prepare, "advanced", "고급", advanced_summary)
-        : group("advanced", "", "고급", "바꾸면 바로 적용", advanced_summary);
+    const advanced_summary: Summary = s => s.product === "ats" ? "이동 대기" : "장비교환 · 버프 간격 · 이동 대기";
+    const advanced = group("advanced", "", "고급", "바꾸면 바로 적용", advanced_summary);
 
-    const gear = fold(advanced, "gear", "장비 세트",
+    const gear = fold(advanced, "gear", "장비교환",
         (s) => s.set_swap ? "지능 2번 · MP 회복 1번" : "지능 1번 · MP 회복 2번");
 
     only(gear, "turn");
     gear.append(el("p", "small-title", "지능 세트 번호"));
     binary_choice(gear, "set_swap", ["1번", "2번"]);
-    gear.append(hint("MP 회복 세트는 나머지 번호를 써요."));
+    gear.append(hint("MP 회복 장비는 나머지 번호를 써요."));
 
     const intervals = fold(advanced, "intervals", "간격과 이동 대기",
         (s) => (s.product === "ats" ? "" : `${ms_text(s.buff_gap_ms)}초 · `)
@@ -1374,7 +1373,7 @@ export function install_settings_view(
     const buff_gap = el("div");
     buff_gap.dataset.only = "turn";
     intervals.append(buff_gap);
-    num(buff_gap, "buff_gap_ms", "세트·버프 간격", "초", "초");
+    num(buff_gap, "buff_gap_ms", "장비교환·버프 간격", "초", "초");
     num(intervals, "talk_wait_ms", "말하는 두루마리 이동 대기", "초", "초");
 
     if (split) {

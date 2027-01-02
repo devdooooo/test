@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
     judge_slot,
     scan_slots,
+    slot_fixes,
     SlotScanError,
     valid_slot_book,
     valid_slot_icon,
@@ -386,4 +387,31 @@ test("세 주문서는 그림이 맞고 숫자가 없으면 단축키 점검에 
     }
     values.F2.ids![6] = "TELEPORT";
     assert.equal(judge_slot(settings, "tele", values).count, null);
+});
+
+test("장비교환이 턴 언데드 칸이면 오류로 보이고 맞는 칸을 찾아 준다", () => {
+    const icons = book();
+    icons.F1.ids = [null, null, null, null, "TURN", null, null, null];
+    icons.F2.ids = ["TURN", null, null, "TALK", "EQUIP", null, null, null];
+    icons.F3.ids = ["EQUIP", null, null, null, null, null, null, null];
+    const settings = {
+        ...DEFAULT_TURN_SETTINGS, set: "F9", set_tab: "F1" as const,
+        undead: "F5", undead_tab: "F2" as const
+    };
+    const result = judge_slot(settings, "set", icons);
+
+    assert.equal(result.level, "error");
+    assert.match(result.message, /턴 언데드 그림/);
+    assert.deepEqual(slot_fixes(settings, icons, () => true),
+        [{ action: "set", tab: "F2", key: "F9" }]);
+
+    // 맞는 칸에 있으면 같은 그림이 다른 칸에 또 있어도 옮기지 않는다.
+    assert.deepEqual(slot_fixes({ ...settings, set_tab: "F2" }, icons, () => true), []);
+    // 다른 기능이 쓰는 칸으로는 옮기지 않는다.
+    assert.deepEqual(slot_fixes({ ...settings, buff1: "F9", buff1_tab: "F2" }, icons, () => true),
+        [{ action: "set", tab: "F3", key: "F5" }]);
+    // 못 알아본 그림은 그대로 둔다.
+    icons.F1.ids = Array(8).fill(null);
+    assert.deepEqual(slot_fixes(settings, icons, () => true), []);
+    assert.deepEqual(slot_fixes(settings, null, () => true), []);
 });

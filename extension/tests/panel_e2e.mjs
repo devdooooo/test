@@ -1167,6 +1167,93 @@ async function split_test() {
     await frame('q(".shortcut-cell:not([data-action])").click()');
     await frame("w.scrollTo(0, 0)");
     await capture("keys-preview");
+    // 사용자가 본 배치: 장비교환이 턴 언데드 칸에 있고 진짜 장비교환은 지정되지 않았다.
+    await frame(`(async () => {
+        const send = w.chrome.runtime.sendMessage.bind(w.chrome.runtime);
+        const png = async name => {
+            const bytes = new Uint8Array(await (await w.fetch("skills/" + name.toLowerCase() + ".png")).arrayBuffer());
+            return "data:image/png;base64," + w.btoa(Array.from(bytes, v => String.fromCharCode(v)).join(""));
+        };
+        const layout = {
+            F1: [null, "HEAL", "GREATER", null, "TURN", null, "TELEPORT", "RET"],
+            F2: ["TURN", "TELE", "MEDI", "TALK", "EQUIP", "KEY", "TP", null],
+            F3: [null, null, null, null, null, null, null, null]
+        };
+        const counted = ["RET", "TELE", "TP"];
+        const slot_book = {};
+        for (const [tab, names] of Object.entries(layout)) {
+            slot_book[tab] = {
+                tab: Number(tab[1]),
+                slots: names.map(name => !name ? "empty" : counted.includes(name) ? 32 : "none"),
+                icons: await Promise.all(names.map(name => png(name ?? "HEAL"))),
+                ids: names.map(name => name && !counted.includes(name) ? name : null)
+            };
+        }
+        const ready = state => Object.assign(state, {
+            state: "running", attached: true, capturing: true, video_reader: true,
+            session: 1, connection_id: 1, hunting: w.fake_hunt === true, busy: false
+        });
+        w.real_send = w.chrome.runtime.sendMessage;
+        w.chrome.runtime.sendMessage = async message => {
+            if (message.action === "read_slots") {
+                const reply = await send({ ...message, action: "state" });
+                return { ok: true, state: ready(reply.state), slot_book };
+            }
+            const reply = await send(message);
+            if (reply?.state) ready(reply.state);
+            return reply;
+        };
+        const { turn_settings } = await w.chrome.storage.local.get("turn_settings");
+        w.saved_turn = turn_settings;
+        await w.chrome.storage.local.set({ turn_settings: { ...turn_settings,
+            undead: "F5", undead_tab: "F2", set: "F9", set_tab: "F1", scroll: "F6", scroll_tab: "F2",
+            medi: "F7", medi_tab: "F2", talk: "F8", talk_tab: "F2", inn: "F10", inn_tab: "F2",
+            tele: "F11", tele_tab: "F2", home: "F12", home_tab: "F1" } });
+    })()`);
+    const cell = (tab, key) => `q('.shortcut-cell[data-tab="${tab}"][data-key="${key}"]')`;
+    await wait_for(() => frame('q("#hunt-key-undead").value === "F5" && !q("#slot-scan").disabled'), "사용자 배치");
+    await frame('q("#slot-scan").click()');
+    await wait_for(() => frame('!q("#slot-fix").hidden'), "맞추기 제안");
+    assert.equal(await frame(cell("F1", "F9") + ".dataset.level"), "error");
+    assert.match(await frame(cell("F2", "F9") + ".textContent"), /장비교환/);
+    assert.match(await frame('q("#slot-fix p").textContent'), /장비교환 → F2 탭 F9/);
+    await frame(cell("F2", "F9") + ".click()");
+    await capture("keys-wrong");
+    const pictures = await frame(`Object.fromEntries([...d.querySelectorAll("#slot-picker button")]
+        .filter(b => b.dataset.action !== "clear").map(b => [b.dataset.action, [b.textContent, b.querySelector("img")?.src ?? ""]]))`);
+    assert.equal(pictures.set[0], "장비교환");
+    assert.equal(pictures.talk[0], "두루마리");
+    assert.notEqual(pictures.set[1], pictures.undead[1]);
+    for (const [action, [, image]] of Object.entries(pictures)) {
+        if (!["ats", "potion"].includes(action)) assert.ok(image, action);
+    }
+    await frame('q("#slot-fix button").click()');
+    await wait_for(() => frame('q("#hunt-tab-set").value === "F2" && q("#hunt-key-set").value === "F9"'), "한 번에 맞추기");
+    await wait_for(() => frame(cell("F2", "F9") + '.dataset.level === "normal"'), "맞은 칸 초록");
+    await capture("keys");
+    assert.equal(await frame('q("#slot-fix button").textContent'), "되돌리기");
+    await frame('q("#slot-fix button").click()');
+    await wait_for(() => frame('q("#hunt-tab-set").value === "F1"'), "되돌리기");
+
+    // 사냥 중에는 잠기고 이유가 보인다. 멈추면 칸을 누르고 장비교환을 골라 바로 바꾼다.
+    assert.equal(await frame('q("#slot-lock").hidden'), true);
+    await frame("w.fake_hunt = true");
+    await wait_for(() => frame('!q("#slot-lock").hidden && q("#shortcut-fields").disabled'), "잠긴 이유");
+    await capture("keys-lock");
+    await frame("w.fake_hunt = false");
+    await wait_for(() => frame('q("#slot-lock").hidden && !q("#shortcut-fields").disabled'), "잠금 풀림");
+    await frame(cell("F2", "F9") + ".click()");
+    await frame('q("#slot-picker [data-action=set]").click()');
+    await wait_for(() => frame(`(async () => {
+        const { turn_settings } = await w.chrome.storage.local.get("turn_settings");
+        return turn_settings.set_tab === "F2" && turn_settings.set === "F9";
+    })()`), "직접 바꾼 장비교환 저장");
+    await frame('w.chrome.runtime.sendMessage = w.real_send');
+    await frame('w.chrome.storage.local.set({ turn_settings: w.saved_turn })');
+    await open();
+    await wait_for(() => frame('d.body.dataset.product === "turn" && !q("#shortcut-fields").disabled'), "원래 배치");
+    await frame('q("[data-page=shortcuts]").click()');
+    await frame('q(".shortcut-cell:not([data-action])").click()');
     const pick = action => frame(`q("#slot-picker [data-action=${action}]").click()`);
     await pick("medi");
     await wait_for(() => frame('q(".shortcut-cell[data-selected=true]").dataset.action === "medi"'), "메디 이동");

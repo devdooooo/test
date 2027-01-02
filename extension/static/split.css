@@ -132,11 +132,23 @@ body.split #tabs {
     position: static;
     background: white;
     border: 0;
-    border-bottom: 1px solid #d6e0da;
-    gap: 0;
+    border-bottom: 2px solid #14663b;
+    gap: 3px;
 }
-body.split header #tabs button { flex: 1; color: #5d6b64; border-radius: 0; padding: 0; }
-body.split header #tabs button[aria-selected="true"] { color: #14663b; box-shadow: inset 0 -2px #14663b; }
+body.split header #tabs button {
+    flex: 1;
+    padding: 0;
+    color: #33423a;
+    background: #e6ede9;
+    border: 1px solid #b9c8c0;
+    border-bottom: 0;
+    border-radius: 6px 6px 0 0;
+}
+body.split header #tabs button[aria-selected="true"] {
+    color: white;
+    background: #14663b;
+    border-color: #14663b;
+}
 body.split main, body.split #hunt-fields, body.split .page, body.split .setting-group,
 body.split #shortcut-settings, body.split #shortcut-fields {
     margin: 0;
@@ -205,9 +217,14 @@ body.split #slot-grid .shortcut-cell { height: auto; min-height: 58px; }
 #slot-grid [data-level="warning"] { background: #fff4cf; border-color: #e0b93c; }
 #slot-grid [data-level="error"] { background: #fde0e0; border-color: #d25a5a; color: #a01818; }
 #slot-grid [data-selected="true"] { outline: 2px solid #14663b; }
+:is(#slot-fix, #slot-lock)[hidden] { display: none; }
+body.split #slot-lock { margin: 6px 0 0; font-weight: bold; font-size: 12px; line-height: 1.4; }
+#slot-fix, #slot-lock { padding: 5px 7px; border: 1px solid #e0b93c; border-radius: 6px; background: #fff4cf; }
+#slot-fix p { margin: 0; font-size: 12px; line-height: 1.4; }
+body.split #slot-fix button { flex: none; width: auto; min-height: 26px; padding: 0 9px; font-size: 12px; }
 #slot-picker { border: 1px solid #14663b; padding: 6px; border-radius: 7px; margin: 6px 0; }
 #slot-picker div { display: flex; flex-wrap: wrap; gap: 4px; }
-body.split #shortcut-fields #slot-picker button { background: white; color: #17231d; border: 1px solid #cfdad4; box-shadow: none; width: 52px; height: auto; min-height: 30px; justify-content: center; }
+body.split #shortcut-fields #slot-picker button { background: white; color: #17231d; border: 1px solid #cfdad4; box-shadow: none; width: 62px; height: auto; min-height: 30px; justify-content: center; }
 #slot-picker img { width: 32px; height: 31px; object-fit: contain; }
 body.split #shortcut-fields #slot-picker button[aria-pressed="true"] { background: #14663b; color: white; }
 body.split #shortcut-fields details { margin-top: 6px; }
@@ -235,7 +252,7 @@ body.split #product button { min-width: max-content; }
 
 /* 조작부와 탭은 그대로 두고 내용만 내린다. */
 body.split header { flex: none; gap: 4px; }
-body.split main { flex: 1; min-height: 0; overflow: auto; }
+body.split main { flex: 1; min-height: 0; margin-top: 7px; overflow: auto; }
 body.split header .metrics div { padding: 2px 6px; }
 body.split header .items div { padding: 2px 6px; }
 body.split header .items { max-height: 15dvh; overflow: auto; }

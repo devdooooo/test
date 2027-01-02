@@ -1,4 +1,4 @@
-import { descriptions, ELF_ICONS, slot_cell, target, type ElfAction } from "./slot_check.ts";
+import { descriptions, ELF_ICONS, slot_cell, slot_pictures, target, type ElfAction } from "./slot_check.ts";
 import type { Eyes, Look, SlotView } from "./eyes.ts";
 import type { Clock } from "./ports.ts";
 import type { SlotValue } from "./slots.ts";
@@ -616,9 +616,24 @@ export class TurnSlots {
         }
     }
 
+    // 턴사냥의 장비교환·메디테이션·턴 언데드가 서로 뒤바뀌면 엉뚱한 마법이 나간다.
+    async check_turn_icons(): Promise<void> {
+        for (const action of ["set", "medi", "undead"] as const) {
+            if (action_enabled(this.settings, action) && uses_tab(this.settings, action)) {
+                await this.prepare(action);
+                await this.check_other(action);
+            }
+        }
+    }
+
     // 말하는 두루마리 칸에 다른 물건이 확실히 보이면 누르기 전에 멈춘다. 애매하면 예전처럼 쓴다.
     async check_talk(): Promise<void> {
-        const cell = slot_cell(this.settings, "talk");
+        await this.check_other("talk");
+    }
+
+    private async check_other(action: "talk" | "set" | "medi" | "undead"): Promise<void> {
+        const pictures = slot_pictures(this.settings, action)!;
+        const cell = slot_cell(this.settings, action);
         const end = this.now() + COUNT_MS;
         let sequence = -1;
         let previous: string | null = null;
@@ -642,12 +657,14 @@ export class TurnSlots {
 
             const id = view.icon.id;
 
-            if (id === "TALK") {
+            if (id && pictures.includes(id)) {
                 return;
             }
 
             if (id && id === previous) {
-                throw new SlotFailure(`${this.position("talk")} 그림이 말하는 두루마리가 아니에요 (${descriptions[id] ?? "다른 것"}). 단축키에서 키 자리를 확인해 주세요`);
+                throw new SlotFailure(action === "talk"
+                    ? `${this.position(action)} 그림이 말하는 두루마리가 아니에요 (${descriptions[id] ?? "다른 것"}). 단축키에서 키 자리를 확인해 주세요`
+                    : `${this.position(action)} 칸은 ${descriptions[id] ?? "다른"} 그림이에요. ${LABELS[action]} 키 자리를 확인해 주세요`);
             }
 
             previous = id;

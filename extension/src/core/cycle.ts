@@ -19,7 +19,7 @@ import {
 import type { TurnAction, TurnSettings } from "./turn_settings.ts";
 import { HomeEmpty, NO_TELE, SlotFailure, TurnSlots } from "./turn_slots.ts";
 import {
-    PcRoute, PcRouteFailure, PcFloorFailure, PcNormalArrival,
+    PcRoute, PcRouteFailure, PcFloorFailure, PcOnlyFailure, PcNormalArrival,
     PC_NORMAL_START, PC_NORMAL_ARRIVAL
 } from "./pc_route.ts";
 import type { TalkRouteOptions } from "./pc_route.ts";
@@ -1294,7 +1294,7 @@ export class TurnCycle {
             }
         }
 
-        this.report("장비 세트 전환을 확인하지 못했어요", "log");
+        this.report("장비교환을 확인하지 못했어요", "log");
     }
 
     private async _prepare_after_rent(reason: string): Promise<void> {
@@ -1525,6 +1525,8 @@ export class TurnCycle {
         if (this.settings.product === "ats") {
             this._status("시작 전 단축키 그림 확인");
             await this.slots.check_icons();
+        } else if (r.zone === "SAFE") {
+            await this.slots.check_turn_icons();
         }
 
         const oracle = pc && Boolean(await this._hit("ora_npc"));
@@ -4471,6 +4473,7 @@ export class TurnCycle {
     private _at_oracle(error: unknown): boolean {
         return this.phase === "GO" && this.settings.route === "PC"
             && (error instanceof Finish || error instanceof PcFloorFailure
+                || error instanceof PcOnlyFailure
                 || this.eyes.look()?.place === "TALK");
     }
 

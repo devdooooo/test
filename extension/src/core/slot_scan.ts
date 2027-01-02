@@ -12,7 +12,7 @@ import type {
     TurnSettings,
     TurnTab
 } from "./turn_settings.ts";
-import { ELF_ICONS } from "./slot_check.ts";
+import { descriptions, slot_pictures } from "./slot_check.ts";
 import type { SlotValue } from "./slots.ts";
 
 export interface SlotIcons {
@@ -149,7 +149,7 @@ export function judge_slot(
     const value = page?.slots[index];
     const icon = page?.icons[index] ?? null;
     const id = page?.ids?.[index];
-    const elf = ELF_ICONS[action] ?? null;
+    const pictures = slot_pictures(settings, action);
     const single = value === "none" && ((action === "home" && id === "RET")
         || (action === "tele" && !settings.tele_magic && id === "TP")
         || (action === "scroll" && id === "TELE"));
@@ -163,7 +163,7 @@ export function judge_slot(
 
     // 기능을 꺼 둔 칸은 잘못돼 있어도 시작을 막지 않는다.
     if (town_action(action) && !action_enabled(settings, action)) {
-        const other = Boolean(page && elf && id && !elf.includes(id));
+        const other = Boolean(page && pictures && id && !pictures.includes(id));
         return {
             level: other ? "warning" : "normal",
             message: other ? "다른 그림 · 기능 꺼짐" : "기능 꺼짐",
@@ -223,8 +223,13 @@ export function judge_slot(
         };
     }
 
-    if (elf && id && !elf.includes(id)) {
-        return { level: "error", message: "다른 그림", icon, count };
+    if (pictures && id && !pictures.includes(id)) {
+        return {
+            level: "error",
+            message: descriptions[id] ? `${descriptions[id]} 그림이에요` : "다른 그림",
+            icon,
+            count
+        };
     }
 
     if (!single && value === "none" && (action === "scroll" || action === "home" || action === "arrow")) {
@@ -237,6 +242,60 @@ export function judge_slot(
     }
 
     return { level: "normal", message: "아이콘 확인", icon, count };
+}
+
+export interface SlotFix {
+    action: TurnAction;
+    tab: TurnTab;
+    key: string;
+}
+
+/** 지정한 칸의 그림이 확실히 다른 물건이면, 맞는 그림이 있는 빈자리를 찾아 준다. */
+export function slot_fixes(
+    settings: TurnSettings,
+    book: SlotBook | null,
+    allowed: (action: TurnAction, key: string) => boolean
+): SlotFix[] {
+    if (!book) {
+        return [];
+    }
+
+    const actions = ACTIONS.filter((action) =>
+        product_action(settings.product, action) && uses_tab(settings, action));
+    const wrong = (action: TurnAction): boolean => {
+        const pictures = slot_pictures(settings, action);
+        const id = book[settings[`${action}_tab`]].ids?.[Number(settings[action].slice(1)) - 5];
+
+        return Boolean(pictures && id && !pictures.includes(id));
+    };
+    const place = (tab: TurnTab, key: string): string => `${tab}/${key}`;
+    const moving = actions.filter(wrong);
+    const taken = new Set(actions.filter((action) => !moving.includes(action))
+        .map((action) => place(settings[`${action}_tab`], settings[action])));
+    const fixes: SlotFix[] = [];
+
+    for (const action of moving) {
+        const pictures = slot_pictures(settings, action)!;
+
+        find: for (const tab of TURN_TABS) {
+            for (let i = 0; i < 8; i++) {
+                const key = `F${i + 5}`;
+                const id = book[tab].ids?.[i];
+
+                if (id && pictures.includes(id) && allowed(action, key)
+                    && !taken.has(place(tab, key))) {
+                    fixes.push({ action, tab, key });
+                    taken.add(place(tab, key));
+                    break find;
+                }
+            }
+        }
+    }
+
+    // 옮기지 못하는 물건이 아직 쓰는 칸으로는 옮기지 않는다.
+    return fixes.filter((fix) => !moving.some((action) =>
+        !fixes.some((item) => item.action === action)
+        && place(settings[`${action}_tab`], settings[action]) === place(fix.tab, fix.key)));
 }
 
 export async function scan_slots(port: SlotScanPort): Promise<SlotBook> {

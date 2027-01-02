@@ -271,7 +271,8 @@ export class Supply {
         if (after && result.kind === "UNSURE") {
             result = judge(frames.slice(-4), t.expected, buying);
         }
-        const score = frames.length ? Math.max(...frames.map(v => t.expected === "RET" ? v.ret : v.tp)).toFixed(2) : "?";
+        const score = frames.length ? Math.max(...frames.map(v => t.expected === "RET" ? v.ret
+            : t.expected === "RED" ? v.score : v.tp)).toFixed(2) : "?";
         this.io.log(`${t.name} · ${t.place} · ${result.kind} · 점수 ${score}`);
         // 결제 뒤 커서를 치우지 못했다면 남은 수량으로 추가 구매하지 않는다.
         if (after) {

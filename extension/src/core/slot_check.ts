@@ -47,6 +47,23 @@ export const ELF_ICONS: Partial<Record<TurnAction, readonly string[]>> = {
     remove: ["REMOVE"]
 };
 
+// 그 기능의 칸에 보여야 하는 그림. 정해진 그림이 없는 기능은 null이다.
+export function slot_pictures(s: TurnSettings, action: TurnAction): readonly string[] | null {
+    const ids: Partial<Record<TurnAction, readonly string[]>> = {
+        ...ELF_ICONS,
+        scroll: ["TELE"],
+        talk: ["TALK"],
+        tele: s.tele_magic ? ["TELEPORT"] : ["TP", "TELE", "TELEPORT"],
+        home: ["RET"],
+        inn: ["KEY"],
+        set: ["EQUIP"],
+        medi: ["MEDI"],
+        undead: ["TURN"]
+    };
+
+    return ids[action] ?? null;
+}
+
 export function target(s: TurnSettings, action: StockAction) {
     const tab = action_tab(s, action);
     const key = s[action];
@@ -92,5 +109,5 @@ export const descriptions: Record<string, string> = {
     MIGHT: "마이트", HASTE: "헤이스트", DEX: "덱스", TORNADO: "토네이도",
     REMOVE: "리무브 커스", BLESSW: "블레스 웨폰", ARROW: "화살", WHET: "숫돌",
     RED: "빨간 물약", WAFER: "와퍼", PARTY: "파티", ORANGE: "주황 물약",
-    GREEN: "초록 물약", FEATHER: "깃털", PET: "펫", EQUIP: "장비", HOLYWALK: "홀리 워크"
+    GREEN: "초록 물약", FEATHER: "깃털", PET: "펫", EQUIP: "장비교환", HOLYWALK: "홀리 워크"
 };

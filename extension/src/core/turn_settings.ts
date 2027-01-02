@@ -344,7 +344,7 @@ export const LABELS: Record<TurnAction, string> = {
     tele: "순간이동",
     home: "귀환",
     inn: "여관열쇠",
-    set: "장비 세트",
+    set: "장비교환",
     medi: "메디테이션",
     buff1: "버프 1",
     buff2: "버프 2",
