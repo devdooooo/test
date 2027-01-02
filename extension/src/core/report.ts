@@ -1,3 +1,5 @@
+import type { Product } from "./turn_settings.ts";
+
 export const REPORT_STORAGE = "turn_report";
 export const UNDEAD_STORAGE = "undead_report";
 // 한 판씩 자세히 남기는 개수. 더 오래된 판은 사냥터별 하루 합계로 줄인다.
@@ -688,7 +690,8 @@ function turn_rate(records: readonly UndeadTotal[], start: number, end: number):
 export function report_summary(
     list: readonly Turn[],
     now: number = Date.now(),
-    undead: readonly UndeadTotal[] = []
+    undead: readonly UndeadTotal[] = [],
+    product: Product = "turn"
 ): string {
     const groups = report_groups(list, now);
     const { last, base, base_name, today, week, days } = groups;
@@ -701,17 +704,20 @@ export function report_summary(
     const weekly = turn_rate(undead, day_start(now, -6), now);
     const note = undead.some(r => r.cooldown) ? "턴 언데드 쿨타임 시작당 1회, 경험치가 오르면 성공입니다. 미판정과 이전 방식 기록은 제외합니다. 시간당은 최근 60분입니다." : "이전 방식의 추정 기록입니다. 시간당은 최근 60분 기준입니다.";
 
+    // ATS 매니저에는 턴 언데드가 없어 성공률 줄을 뺀다.
+    const undead_lines = product === "ats" ? [recent, hour, daily, weekly, note] : [];
+
     if (last === null) {
         if (days.length) {
             return ["■ 일간 (오늘)", loot_text(today), daily, "", "■ 주간 (최근 7일)", loot_text(week), weekly,
-                ...days.map(d => day_text(d.start) + "  " + loot_text(d))].join("\n");
+                ...days.map(d => day_text(d.start) + "  " + loot_text(d))].filter((line) => !undead_lines.includes(line)).join("\n");
         }
         if (latest >= day_start(now, -6)) {
             return ["■ 1회당", recent, "", "■ 시간당", hour, "", "■ 일간 (오늘)", daily,
                 "", "■ 주간 (최근 7일)", weekly, "", note].join("\n");
         }
         return "아직 기록이 없어요.\n"
-            + "턴사냥을 한 번 돌고 여관에 돌아오면 기록돼요.\n"
+            + `${product === "ats" ? "ATS 사냥" : "턴사냥"}을 한 번 돌고 여관에 돌아오면 기록돼요.\n`
             + "(경험치는 화면 왼쪽 아래 % 숫자를 읽어요)";
     }
 
@@ -781,5 +787,5 @@ export function report_summary(
         "레벨이 오르면 (100 - 시작%) + 끝%  예) Lv.45 90.9555% → Lv.46 10.9555% = +20.0000%"
     );
 
-    return lines.join("\n");
+    return lines.filter((line) => !undead_lines.includes(line)).join("\n");
 }

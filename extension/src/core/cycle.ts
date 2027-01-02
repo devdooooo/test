@@ -1,3 +1,4 @@
+import { ArrowGuard, ElfSkills } from "./elf.ts";
 import type { Clock, Point } from "./ports.ts";
 import { CHAT_POINT } from "./geometry.ts";
 import { ats_off_outside, OREN_RESULT } from "./ats_off.ts";
@@ -1081,6 +1082,15 @@ export class TurnCycle {
 
             this._check_recovery(r);
 
+            // 탭을 준비하는 동안 위험해졌거나 사냥 시간이 끝났으면 마법을 쓰지 않는다.
+            if ((action === "soul" || action === "heal")
+                && (r.zone !== "COMBAT" || r.town_combat || !r.ats || this._loop_due()
+                    || r.hp === null || r.mp === null
+                    || r.hp <= this.settings.hp_return || r.mp <= this.settings.mp_return
+                    || (action === "soul" && (r.hp < this.settings.soul_hp || r.mp >= 100)))) {
+                return false;
+            }
+
             const time = this._now();
 
             if (action === "home" || action === "inn") {
@@ -1394,6 +1404,11 @@ export class TurnCycle {
 
         if (!pc && (r.zone === "SAFE" || r.zone === "NORMAL")) {
             await this._check_level();
+        }
+
+        if (this.settings.product === "ats") {
+            this._status("시작 전 단축키 그림 확인");
+            await this.slots.check_icons();
         }
 
         const oracle = pc && Boolean(await this._hit("ora_npc"));
@@ -2989,6 +3004,13 @@ export class TurnCycle {
         let spinning = false;
         let unread_mp: number | null = null;
 
+        const ats = this.settings.product === "ats";
+        const elf = new ElfSkills(this._now());
+        const arrows = new ArrowGuard();
+        let arrow_at = -Infinity;
+        let arrow_left: number | null = null;
+        let arrow_idle_at = this._now();
+
         while (true) {
             try {
                 this._pickup();
@@ -2998,7 +3020,7 @@ export class TurnCycle {
                     const left = (low_mp > 0 ? 120 : 500) - (this._now() - sampleStart);
                     return spinning && !low_mp ? Math.min(left, this.undead.delay()) : left;
                 };
-                if (this.eyes.ats_sample && wait() > 230) {
+                if (!ats && this.eyes.ats_sample && wait() > 230) {
                     const mid = await this._pause(230);
                     await this.undead.observe_ats(mid);
                 }
@@ -3012,8 +3034,11 @@ export class TurnCycle {
                 const t = this._now();
 
                 this._status(`사냥 · MP ${r.mp ?? "?"}% HP ${r.hp ?? "?"}%`);
-                await this.undead.observe(r);
-                await this.undead.observe_ats(r);
+
+                if (!ats) {
+                    await this.undead.observe(r);
+                    await this.undead.observe_ats(r);
+                }
 
                 if (r.hp === null || r.hp <= 3) {
                     continue;
@@ -3068,6 +3093,44 @@ export class TurnCycle {
                     return;
                 }
 
+                if (ats && low_mp === 0 && r.mp !== null && r.ats
+                    && r.zone === "COMBAT" && !r.town_combat) {
+                    if (this.settings.arrow_on && t - arrow_at >= 3000) {
+                        await this._prepare_slot("arrow", true);
+
+                        const count = await this.slots.arrow_count();
+                        const left = typeof count === "number" ? count : null;
+                        const reason = arrows.check(count, this.settings.arrow_min);
+
+                        if (left === null || left !== arrow_left) {
+                            arrow_idle_at = this._now();
+                        }
+
+                        arrow_left = left;
+                        arrow_at = this._now();
+
+                        if (reason) {
+                            // 개수를 확실히 읽었고 자동 구매가 켜져 있으면 사러 돌아간다.
+                            if (this.settings.buy_arrow && (left !== null || count === "empty")) {
+                                this._status(reason);
+                                return;
+                            }
+
+                            throw new ReturnRequest("fatal", reason);
+                        }
+
+                        continue;
+                    }
+
+                    const skill = elf.next(this.settings, t, r.hp, r.mp);
+
+                    if (skill && await this._slot(skill)) {
+                        elf.sent(this.settings, skill, this._now());
+                        this.report(skill === "soul" ? "소울 사용" : "힐 사용", "log");
+                        continue;
+                    }
+                }
+
                 spinning = low_mp === 0 && r.mp !== null
                     && r.ats && on_field(r)
                     && this.settings.undead_on && this.settings.undead !== NONE;
@@ -3087,7 +3150,11 @@ export class TurnCycle {
 
                 const idle_ms = this.settings.tele_idle_sec * 1000;
                 const max_ms = this.settings.tele_max_sec * 1000;
-                const idle = t - this.last_drop >= idle_ms && t - this.last_tele >= idle_ms;
+                // 턴사냥은 MP, ATS 매니저는 화살이 줄지 않으면 몬스터가 없다고 본다.
+                const quiet = !ats ? t - this.last_drop >= idle_ms
+                    : this.settings.arrow_on && arrow_left !== null
+                        && arrow_left > this.settings.arrow_min && t - arrow_idle_at >= idle_ms;
+                const idle = quiet && t - this.last_tele >= idle_ms;
                 const too_long = max_ms > 0 && Number.isFinite(this.last_tele)
                     && t - this.last_tele >= max_ms;
 

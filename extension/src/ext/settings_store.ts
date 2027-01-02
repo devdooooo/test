@@ -1,16 +1,18 @@
 import { schedule_change } from "../core/scheduled_stop.ts";
 import {
-    DEFAULT_TURN_SETTINGS
+    DEFAULT_TURN_SETTINGS,
+    is_product
 } from "../core/turn_settings.ts";
-import type { TurnSettings } from "../core/turn_settings.ts";
+import type { Product, TurnSettings } from "../core/turn_settings.ts";
 import {
     HUNT_STORAGE,
+    KEYS_VERSION,
     needs_keys_upgrade,
     read_hunt_settings,
     stored_hunt_settings,
     validate_hunt_settings
 } from "./hunt_settings.ts";
-import { lane_key, page_lane } from "./lane_id.ts";
+import { lane_key, page_lane, product_key } from "./lane_id.ts";
 import type { LaneId } from "./lane_id.ts";
 import { apply_profile, UNDO_STORAGE } from "../core/profile.ts";
 
@@ -36,8 +38,9 @@ export function settings_store(lane: LaneId): SettingsStore {
 }
 
 function create_store(lane: LaneId) {
-    const hunt_key = lane_key(HUNT_STORAGE, lane);
-    const undo_key = lane_key(UNDO_STORAGE, lane);
+    const choice_key = lane_key("hunt_product", lane);
+    const hunt_key = (product: Product) => product_key(HUNT_STORAGE, product, lane);
+    const undo_key = () => product_key(UNDO_STORAGE, value.product, lane);
     const listeners = new Set<Listener>();
     let value: TurnSettings = { ...DEFAULT_TURN_SETTINGS };
     let queue: Promise<void> = Promise.resolve();
@@ -62,18 +65,30 @@ function create_store(lane: LaneId) {
     }
 
     // 2번 화면을 처음 쓸 때는 1번 설정을 그대로 가져오고, 그 뒤로는 따로 쓴다.
-    async function read_raw(): Promise<unknown> {
-        const stored = await storage.get([hunt_key, HUNT_STORAGE]);
+    async function read_raw(copy = true): Promise<Record<string, unknown>> {
+        const choice = (await storage.get(choice_key))[choice_key];
+        const product = is_product(choice) ? choice : "turn";
+        const key = hunt_key(product);
+        const first_key = product_key(HUNT_STORAGE, product, 1);
+        const stored = await storage.get([key, first_key]);
+        const own = stored[key];
 
-        if (stored[hunt_key] !== undefined || lane === 1) {
-            return stored[hunt_key];
+        if (own !== undefined || lane === 1) {
+            return typeof own === "object" && own !== null
+                ? { ...own, product } : { product, keys_version: KEYS_VERSION };
         }
 
-        const first = read_hunt_settings(stored[HUNT_STORAGE]).settings;
+        const first = read_hunt_settings({
+            ...stored[first_key] as object | undefined, product
+        }).settings;
         first.stop_on = false;
         const copied = stored_hunt_settings(first);
-        await storage.set({ [hunt_key]: copied });
-        return copied;
+
+        if (copy) {
+            await storage.set({ [key]: copied });
+        }
+
+        return { ...copied };
     }
 
     async function read_current(): Promise<TurnSettings> {
@@ -94,14 +109,15 @@ function create_store(lane: LaneId) {
         return () => listeners.delete(listener);
     }
 
-    function load_settings(): Promise<TurnSettings> {
+    // copy가 꺼져 있으면 2번 화면을 아직 쓰지 않은 것으로 두고 읽기만 한다.
+    function load_settings(copy = true): Promise<TurnSettings> {
         return serial(async () => {
-            const raw = await read_raw();
+            const raw = await read_raw(copy);
             const checked = read_hunt_settings(raw);
 
             if (needs_keys_upgrade(raw)) {
                 await storage.set({
-                    [hunt_key]: stored_hunt_settings(checked.settings)
+                    [hunt_key(checked.settings.product)]: stored_hunt_settings(checked.settings)
                 });
             }
 
@@ -109,6 +125,12 @@ function create_store(lane: LaneId) {
             publish(checked.settings);
             return settings_value();
         });
+    }
+
+    // 프로그램을 바꾸면 그 프로그램에서 쓰던 설정을 그대로 불러온다.
+    async function choose_product(product: Product): Promise<TurnSettings> {
+        await serial(() => storage.set({ [choice_key]: product }));
+        return load_settings();
     }
 
     function change_settings(
@@ -120,6 +142,7 @@ function create_store(lane: LaneId) {
 
             const before = { ...next };
             change(next);
+            next.product = before.product;
             const require_valid = typeof strict === "function" ? strict() : strict;
             schedule_change(before, next, Date.now());
 
@@ -133,7 +156,7 @@ function create_store(lane: LaneId) {
             const saved = require_valid ? checked.settings : next;
 
             await storage.set({
-                [hunt_key]: stored_hunt_settings(saved)
+                [hunt_key(saved.product)]: stored_hunt_settings(saved)
             });
 
             initialized = true;
@@ -167,8 +190,8 @@ function create_store(lane: LaneId) {
             const next = apply_profile(now, incoming);
 
             await storage.set({
-                [undo_key]: { ...now },
-                [hunt_key]: stored_hunt_settings(next)
+                [undo_key()]: { ...now },
+                [hunt_key(next.product)]: stored_hunt_settings(next)
             });
 
             initialized = true;
@@ -181,8 +204,9 @@ function create_store(lane: LaneId) {
         allowed: () => boolean
     ): Promise<TurnSettings> {
         return serial(async () => {
-            const stored = await storage.get(undo_key);
-            const raw: unknown = stored[undo_key];
+            const key = undo_key();
+            const stored = await storage.get(key);
+            const raw: unknown = stored[key];
 
             if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
                 throw new RangeError("되돌릴 설정이 없어요");
@@ -196,8 +220,8 @@ function create_store(lane: LaneId) {
             const next = apply_profile(now, raw as TurnSettings);
 
             await storage.set({
-                [hunt_key]: stored_hunt_settings(next),
-                [undo_key]: null
+                [hunt_key(next.product)]: stored_hunt_settings(next),
+                [key]: null
             });
 
             initialized = true;
@@ -207,16 +231,30 @@ function create_store(lane: LaneId) {
     }
 
     async function can_undo(): Promise<boolean> {
-        const stored = await storage.get(undo_key);
-        return Boolean(stored[undo_key]);
+        const key = undo_key();
+        const stored = await storage.get(key);
+        return Boolean(stored[key]);
     }
 
     chrome.storage.onChanged.addListener((changes, area) => {
-        if (area !== "local" || !changes[hunt_key]) {
+        if (area !== "local") {
             return;
         }
 
-        const next = read_hunt_settings(changes[hunt_key].newValue).settings;
+        if (changes[choice_key]) {
+            void load_settings().catch(() => undefined);
+            return;
+        }
+
+        const change = changes[hunt_key(value.product)];
+
+        if (!change) {
+            return;
+        }
+
+        const next = read_hunt_settings({
+            ...change.newValue as object | undefined, product: value.product
+        }).settings;
 
         initialized = true;
         publish(next);
@@ -224,6 +262,7 @@ function create_store(lane: LaneId) {
 
     return {
         load: load_settings,
+        choose: choose_product,
         change: change_settings,
         idle: settings_idle,
         restore: restore_profile,

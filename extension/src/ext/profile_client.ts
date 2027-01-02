@@ -4,6 +4,7 @@ import {
     is_server_url,
     valid_integer
 } from "./license.ts";
+import type { AppId } from "./license.ts";
 
 import { is_profile_json } from "../core/profile_share.ts";
 import type { ProfileJson } from "../core/profile_share.ts";
@@ -20,6 +21,7 @@ export interface ProfileOptions {
     license: ProfileLicense;
     fetch: ClientFetch;
     version: string;
+    app?: AppId;
 }
 
 export interface ProfileItem {
@@ -252,7 +254,7 @@ export class ProfileClient {
                 ...fields,
                 op,
                 code,
-                app: "turnhunt",
+                app: this.options.app ?? "turnhunt",
                 v: version
             });
 

@@ -12,8 +12,10 @@ import {
     type ReportRange,
     report_summary
 } from "../core/report.ts";
+import { settings_value } from "./settings_store.ts";
+import type { Product } from "../core/turn_settings.ts";
 import { raw_log_text, summary_text } from "./round_store.ts";
-import { lane_key, page_lane } from "./lane_id.ts";
+import { page_lane, product_key } from "./lane_id.ts";
 import {
     button,
     by_id,
@@ -25,8 +27,7 @@ import {
     send
 } from "./ui.ts";
 
-const REPORT_KEY = lane_key(REPORT_STORAGE, page_lane);
-const UNDEAD_KEY = lane_key(UNDEAD_STORAGE, page_lane);
+const page_product = () => settings_value().product;
 
 const PHASES = {
     ready: "출발 준비 중",
@@ -35,7 +36,7 @@ const PHASES = {
     rest: "회복 중"
 } as const;
 
-function live_card(live: LiveTurn): HTMLElement[] {
+function live_card(live: LiveTurn, product: Product): HTMLElement[] {
     const name = el("strong", "", "지금 판");
     name.append(el("span", "live-phase", PHASES[live.phase]));
     const place = el("small", "", live.place ?? "사냥터 확인 중");
@@ -51,13 +52,21 @@ function live_card(live: LiveTurn): HTMLElement[] {
     rate.append(el("small", "", "턴성공률"),
         el("b", "", judged ? Math.round(100 * live.hit / judged) + "%" : "판정 없음"),
         el("small", "", "성공 " + live.hit + " · 실패 " + live.miss));
-    metrics.append(gain, rate);
+    metrics.append(gain);
+
+    if (product === "turn") {
+        metrics.append(rate);
+    }
 
     return [name, place, el("small", "", loot_text(live)), metrics, el("div", "report-rate", "사냥 " + report_duration(live.hunt_ms)
         + (live.phase === "rest" ? " + 회복 " + report_duration(live.rest_ms) : ""))];
 }
 
 async function open_report(): Promise<void> {
+    // 창을 연 동안에는 처음 고른 프로그램의 기록만 보여 준다.
+    const product = page_product();
+    const REPORT_KEY = product_key(REPORT_STORAGE, product, page_lane);
+    const UNDEAD_KEY = product_key(UNDEAD_STORAGE, product, page_lane);
     let list: ReturnType<typeof read_report> = [];
     let undead: ReturnType<typeof read_undead> = [];
 
@@ -96,7 +105,7 @@ async function open_report(): Promise<void> {
         }
         const now = Date.now();
         drawn = Math.floor(now / 60_000);
-        const summary = report_summary(list, now, undead);
+        const summary = report_summary(list, now, undead, product);
         // 같은 글이면 그대로 두어 드래그한 선택이 풀리지 않게 한다.
         if (text.textContent !== summary) text.textContent = summary;
         rows.replaceChildren();
@@ -122,7 +131,12 @@ async function open_report(): Promise<void> {
             rate.append(el("small", "", "턴성공률"),
                 el("b", "", percent === null ? "판정 없음" : percent + "%"),
                 el("small", "", "성공 " + hit + " · 실패 " + miss));
-            metrics.append(gain, rate);
+            metrics.append(gain);
+
+            if (product === "turn") {
+                metrics.append(rate);
+            }
+
             item.append(name, metrics);
             if (row.count) {
                 const track = el("div", "report-track");
@@ -165,7 +179,7 @@ async function open_report(): Promise<void> {
         try {
             const { live } = await send({ action: "report_live" });
             current.hidden = !live;
-            current.replaceChildren(...(live ? live_card(live) : []));
+            current.replaceChildren(...(live ? live_card(live, product) : []));
         } catch {
             current.hidden = true;
         } finally {

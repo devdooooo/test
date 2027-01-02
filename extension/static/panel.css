@@ -2399,3 +2399,27 @@ body.lane-two #reload-extension,
 body.lane-two #update-info {
     display: none;
 }
+
+/* 화면마다 고르는 프로그램 */
+body[data-product="ats"] [data-only="turn"],
+body:not([data-product="ats"]) [data-only="ats"] {
+    display: none !important;
+}
+
+#product {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin: 8px 14px 0;
+}
+
+#product button {
+    min-height: 36px;
+}
+
+/* 사냥 중 잠겨 있어도 고른 쪽이 보이게 한다. */
+#product button[aria-pressed="true"]:disabled {
+    color: #0e4a28 !important;
+    background: #d5ecdd !important;
+    border: 2px solid #1e8a4c !important;
+}

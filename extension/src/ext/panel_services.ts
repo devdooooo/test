@@ -1,6 +1,6 @@
 import { LicenseClient } from "./license_client.ts";
 import type { ClientFetch, ClientUrls } from "./license_client.ts";
-import type { LicenseState } from "./license.ts";
+import type { AppId, LicenseState } from "./license.ts";
 import { ProfileClient } from "./profile_client.ts";
 import { LogClient } from "./log_client.ts";
 import { InputBlocked } from "../core/guard.ts";
@@ -12,8 +12,9 @@ import {
     read_report
 } from "../core/report.ts";
 import type { Turn, UndeadTotal } from "../core/report.ts";
-import { lane_key } from "./lane_id.ts";
 import type { LaneId } from "./lane_id.ts";
+import { product_key } from "./lane_id.ts";
+import type { Product } from "../core/turn_settings.ts";
 import type { ProfileAction } from "./protocol.ts";
 
 declare const __DUDU_TEST_ORIGIN__: string;
@@ -40,94 +41,122 @@ const client_fetch: ClientFetch = origin
     }
     : (url, init) => fetch(url, init);
 
-export const license = new LicenseClient({
-    storage: {
-        get: (key) => chrome.storage.local.get(key),
-        set: (values) => chrome.storage.local.set(values)
-    },
-    fetch: client_fetch,
-    now: () => Date.now(),
-    version,
-    urls
-});
+// 인증은 프로그램마다 따로라서 턴사냥 키로 ATS 매니저를 쓸 수 없다.
+function create_service(app: AppId) {
+    const license = new LicenseClient({
+        app,
+        storage: {
+            get: (key) => chrome.storage.local.get(key),
+            set: (values) => chrome.storage.local.set(values)
+        },
+        fetch: client_fetch,
+        now: () => Date.now(),
+        version,
+        urls
+    });
 
-const profiles = new ProfileClient({
-    license,
-    fetch: client_fetch,
-    version
-});
+    const profiles = new ProfileClient({
+        app,
+        license,
+        fetch: client_fetch,
+        version
+    });
+
+    let loaded = false;
+    let last_check = 0;
+    let checking: Promise<boolean> | null = null;
+    async function load_license(): Promise<LicenseState> {
+        const state = await license.load();
+        loaded = true;
+        return state;
+    }
+
+    function current_license(): LicenseState | null {
+        return loaded ? license.state() : null;
+    }
+
+    async function check_license(force = false): Promise<boolean> {
+        const age = Date.now() - last_check;
+
+        if (!force && loaded && last_check > 0 && age >= 0 && age < 60000) {
+            return true;
+        }
+
+        if (!checking) {
+            checking = (async () => {
+                if (!loaded) {
+                    await load_license();
+                }
+
+                const ok = await license.check(true);
+
+                if (ok) {
+                    last_check = Date.now();
+                }
+
+                return ok;
+            })().finally(() => {
+                checking = null;
+            });
+        }
+
+        return checking;
+    }
+
+    function run_error(): string | null {
+        const state = current_license();
+
+        return state?.can_run
+            ? null
+            : state?.status_text || "인증 상태를 확인해 주세요";
+    }
+
+    async function profile_call(action: ProfileAction) {
+        const result = await profiles.call(action.op, action.fields);
+
+        if (!result.ok) {
+            throw new InputBlocked(result.msg);
+        }
+
+        return result;
+    }
+
+    return {
+        app,
+        license,
+        load_license,
+        current_license,
+        check_license,
+        run_error,
+        profile_call
+    };
+}
+
+const services = {
+    turn: create_service("turnhunt"),
+    ats: create_service("elfats")
+};
+
+export function service(product: Product) {
+    return services[product];
+}
 
 export const problem_client = new LogClient({
     fetch: client_fetch,
     urls
 });
 
-let loaded = false;
-let last_check = 0;
-let checking: Promise<boolean> | null = null;
-let report_queue: Promise<void> = Promise.resolve();
-
 export class LicenseRequired extends InputBlocked {}
 
-export async function load_license(): Promise<LicenseState> {
-    const state = await license.load();
-    loaded = true;
-    return state;
-}
+let report_queue: Promise<void> = Promise.resolve();
 
-export function current_license(): LicenseState | null {
-    return loaded ? license.state() : null;
-}
-
-export async function check_license(force = false): Promise<boolean> {
-    const age = Date.now() - last_check;
-
-    if (!force && loaded && last_check > 0 && age >= 0 && age < 60000) {
-        return true;
-    }
-
-    if (!checking) {
-        checking = (async () => {
-            if (!loaded) {
-                await load_license();
-            }
-
-            const ok = await license.check(true);
-
-            if (ok) {
-                last_check = Date.now();
-            }
-
-            return ok;
-        })().finally(() => {
-            checking = null;
-        });
-    }
-
-    return checking;
-}
-
-export function run_error(): string | null {
-    const state = current_license();
-
-    return state?.can_run
-        ? null
-        : state?.status_text || "인증 상태를 확인해 주세요";
-}
-
-export async function profile_call(action: ProfileAction) {
-    const result = await profiles.call(action.op, action.fields);
-
-    if (!result.ok) {
-        throw new InputBlocked(result.msg);
-    }
-
-    return result;
-}
-
-export function save_report(turn: Turn | UndeadTotal | null, lane: LaneId): Promise<void> {
-    const report_key = lane_key(REPORT_STORAGE, lane);
-    const undead_key = lane_key(UNDEAD_STORAGE, lane);
+export function save_report(
+    turn: Turn | UndeadTotal | null,
+    lane: LaneId,
+    product: Product
+): Promise<void> {
+    const report_key = product_key(REPORT_STORAGE, product, lane);
+    const undead_key = product_key(UNDEAD_STORAGE, product, lane);
     const task = report_queue.then(async () => {
         if (!turn) {
             await chrome.storage.local.set({ [report_key]: [], [undead_key]: [] });

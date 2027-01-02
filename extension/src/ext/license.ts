@@ -175,8 +175,14 @@ export function read_license(raw: unknown): LicenseData {
     };
 }
 
-export async function device_code(seed: string): Promise<string> {
-    const input = new TextEncoder().encode(`dudu-turnhunt-pc:${seed}`);
+// 프로그램마다 기기코드가 다르다.
+export type AppId = "turnhunt" | "elfats";
+
+export async function device_code(
+    seed: string,
+    app: AppId = "turnhunt"
+): Promise<string> {
+    const input = new TextEncoder().encode(`dudu-${app}-pc:${seed}`);
     const digest = new Uint8Array(
         await crypto.subtle.digest("SHA-256", input)
     );

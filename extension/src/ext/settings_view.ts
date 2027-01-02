@@ -10,6 +10,7 @@ import {
 import type {
     BooleanSetting,
     NumberSetting,
+    Product,
     TurnSettings
 } from "../core/turn_settings.ts";
 import {
@@ -830,8 +831,14 @@ export function install_settings_view(
     stock_item("순간이동 주문서 구매", "buy_tele", "tele_min", "tele_keep");
     stock_item("귀환 주문서 구매", "buy_home", "home_min", "home_keep");
 
+    // 한 프로그램에만 있는 설정은 다른 프로그램을 고르면 숨긴다.
+    function only(body: HTMLElement, product: Product): void {
+        body.closest<HTMLElement>("[data-card]")!.dataset.only = product;
+    }
+
     const meat = fold(prepare, "eat_meat", "배고프면 고기 먹기",
         s => s.eat_meat ? "19개" : "꺼짐", "eat_meat");
+    only(meat, "turn");
     meat.append(hint("배고픔이 100%가 아니면 출발 전에 고기 19개를 사서 다 먹어요."));
 
     const sell = fold(prepare, "sell", "자동 판매",
@@ -896,7 +903,10 @@ export function install_settings_view(
         (s) => join_summary(
             (s.hp_tele_on || s.tele_drop > 0 || s.tele_idle_sec > 0
                 || s.tele_max_sec > 0) && "텔레포트",
-            s.undead_on && "턴 언데드"
+            s.undead_on && "턴 언데드",
+            s.soul_on && "소울",
+            s.heal_on && "힐",
+            s.arrow_on && "화살"
         ) || "꺼짐");
 
     const danger = fold(hunt, "danger", "위험할 때 텔레포트",
@@ -918,16 +928,65 @@ export function install_settings_view(
 
     const tele = fold(hunt, "tele", "MP가 안 줄면 텔레포트",
         (s) => join_summary(
-            `MP 유지 ${s.tele_idle_sec}초`,
+            s.product === "ats"
+                ? s.arrow_on && `화살 유지 ${s.tele_idle_sec}초`
+                : `MP 유지 ${s.tele_idle_sec}초`,
             s.tele_max_sec > 0 && `최대 ${s.tele_max_sec}초`
-        ), undefined, true);
+        ) || "꺼짐", undefined, true);
 
     num(tele, "tele_idle_sec", "MP가", "초 동안 안 줄면 이동", "초");
     num(tele, "tele_max_sec", "길어도", "초마다 이동 (0 = 끔)", "초");
 
+    const tele_hint = hint("ATS 매니저는 화살이 안 줄면 몬스터가 없다고 봐요. 아래 [화살 잔량 확인]을 켜야 움직여요.");
+    tele_hint.dataset.only = "ats";
+    tele.append(tele_hint);
+
+    const tele_title = tele.closest("[data-card]")!.querySelector(".fold-head strong")!;
+    const tele_word = tele.querySelector(".sentence span")!;
+
+    draws.push((s) => {
+        tele_title.textContent = s.product === "ats"
+            ? "화살이 안 줄면 텔레포트" : "MP가 안 줄면 텔레포트";
+        tele_word.textContent = s.product === "ats" ? "화살이" : "MP가";
+    });
+
+    const soul = fold(hunt, "soul", "소울 후 힐",
+        (s) => `${s.soul_sec}초마다 · HP ${s.soul_hp}% 이상`, "soul_on");
+
+    only(soul, "ats");
+    num(soul, "soul_hp", "HP", "% 이상일 때만 소울", "%");
+    num(soul, "soul_sec", "보통", "초마다 소울", "초");
+    num(soul, "soul_low", "MP 50% 이하면", "초마다 소울", "초");
+    num(soul, "soul_high", "MP 80% 이상이면", "초마다 소울", "초");
+    num(soul, "heal_delay", "소울 뒤", "초 기다리고 힐", "초");
+    toggle(soul, "greater", "익힐 1회 (끄면 일반 힐 2회)");
+    soul.append(hint("단축키 탭에서 소울과 힐 칸을 먼저 정해 주세요. 익힐을 쓰면 힐 칸에 익힐을 정해요."));
+
+    const heal = fold(hunt, "heal", "주기 힐",
+        (s) => `HP ${s.heal_hp}% 이하 · ${s.heal_sec}초마다`, "heal_on");
+
+    only(heal, "ats");
+    num(heal, "heal_hp", "HP", "% 이하일 때 힐", "%");
+    num(heal, "heal_mp", "MP", "% 이상일 때만 힐", "%");
+    num(heal, "heal_sec", "", "초마다 힐", "초");
+
+    const arrow = fold(hunt, "arrow", "화살 잔량 확인",
+        (s) => `${s.arrow_min}발 이하면 귀환${s.buy_arrow ? ` · ${s.arrow_keep}발까지 구매` : ""}`,
+        "arrow_on");
+
+    only(arrow, "ats");
+    num(arrow, "arrow_min", "화살이", "발 이하면 귀환", "발");
+    toggle(arrow, "buy_arrow", "은 화살 자동 구매");
+    num(arrow, "arrow_keep", "", "발까지 채우기 (5발 단위)", "발");
+    arrow.append(hint(
+        "화살 칸은 누르지 않고 3초마다 읽어요. 자동 구매가 꺼져 있으면 귀환하고 멈춰요.\n"
+        + "자동 구매에는 말하는 두루마리 즐겨찾기에 '[하이네] 무기 방어구 상인'이 필요해요."
+    ));
+
     const undead = fold(hunt, "undead", "턴 언데드",
         (s) => `${s.undead_ring}범위 · ${ms_text(s.undead_spin_ms)}초`, "undead_on", true);
 
+    only(undead, "turn");
     undead.append(hint("내 주위를 돌아가며 턴 언데드를 써요."));
 
     const range_group = el("div");
@@ -1120,6 +1179,15 @@ export function install_settings_view(
     });
 
     watch_settings((settings) => {
+        if (settings.product !== saved.product) {
+            // 고치다 만 숫자를 다른 프로그램 설정으로 넘기지 않는다.
+            for (const field of numbers.values()) {
+                field.editing = false;
+                field.error.textContent = "";
+                field.input.setAttribute("aria-invalid", "false");
+            }
+        }
+
         saved = { ...settings };
         rebuild();
 

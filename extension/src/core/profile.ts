@@ -162,6 +162,15 @@ function profile_name(value: string): string {
     return Array.from(value.trim()).slice(0, PROFILE_NAME_MAX).join("");
 }
 
+// 나중에 생긴 항목은 옛 프로필에 없어도 된다.
+const LATER_FIELDS: ReadonlySet<keyof TurnSettings> = new Set([
+    "eat_meat", "stop_on", "stop_min", "stop_at", "product",
+    "soul", "heal", "arrow", "soul_tab", "heal_tab", "arrow_tab",
+    "soul_on", "soul_hp", "soul_sec", "soul_low", "soul_high", "heal_delay",
+    "greater", "heal_on", "heal_hp", "heal_mp", "heal_sec",
+    "arrow_on", "arrow_min", "buy_arrow", "arrow_keep"
+] as const);
+
 // 손상된 프로필을 기본 설정으로 덮어씌우지 않도록 검사한다.
 function profile_settings(raw: unknown): TurnSettings | null {
     if (!is_record(raw)) {
@@ -178,7 +187,7 @@ function profile_settings(raw: unknown): TurnSettings | null {
 
     for (const name of names) {
         if (!Object.hasOwn(raw, name)) {
-            if (name === "eat_meat" || name === "stop_on" || name === "stop_min" || name === "stop_at") continue;
+            if (LATER_FIELDS.has(name)) continue;
             return null;
         }
 
@@ -303,6 +312,7 @@ export function apply_profile(
     }
 
     next.eat_meat ??= now.eat_meat;
+    next.product = now.product;
     next.last_level = now.last_level;
     next.stop_on = now.stop_on;
     next.stop_min = now.stop_min;

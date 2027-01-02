@@ -77,10 +77,20 @@ export function range_message(name: keyof TurnSettings): string {
         undead_spin_ms: "턴 언데드 간격은 0.3초부터 1초까지 입력해 주세요.",
         buff_gap_ms: "세트·버프 간격은 300부터 10000ms까지 입력해 주세요.",
         talk_wait_ms: "두루마리 이동 대기는 1000부터 20000ms까지 입력해 주세요.",
-        last_level: "레벨은 0부터 200까지 입력해 주세요."
+        last_level: "레벨은 0부터 200까지 입력해 주세요.",
+        soul_hp: "소울 사용 HP는 10부터 100까지 입력해 주세요.",
+        soul_sec: "소울 간격은 5부터 600초까지 입력해 주세요.",
+        soul_low: "소울 간격은 5부터 600초까지 입력해 주세요.",
+        soul_high: "소울 간격은 5부터 600초까지 입력해 주세요.",
+        heal_delay: "소울 후 힐 대기는 0부터 30초까지 입력해 주세요.",
+        heal_hp: "힐 HP는 1부터 100까지 입력해 주세요.",
+        heal_mp: "힐 MP는 1부터 100까지 입력해 주세요.",
+        heal_sec: "힐 간격은 1부터 600초까지 입력해 주세요.",
+        arrow_keep: "화살 유지 수량은 5부터 30000까지 입력해 주세요.",
+        arrow_min: "화살 귀환 기준은 0부터 9999까지 입력해 주세요."
     };
 
-    return messages[name] ?? "턴사냥 설정을 확인해 주세요.";
+    return messages[name] ?? "사냥 설정을 확인해 주세요.";
 }
 
 export function validate_hunt_settings(raw: unknown): CheckedTurnSettings {
@@ -93,7 +103,7 @@ export function validate_hunt_settings(raw: unknown): CheckedTurnSettings {
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
         return {
             settings: checked.settings,
-            error: "턴사냥 설정을 확인해 주세요."
+            error: "사냥 설정을 확인해 주세요."
         };
     }
 

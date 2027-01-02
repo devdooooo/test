@@ -14,12 +14,14 @@ import {
     send
 } from "./ui.ts";
 
+let app_name = "턴사냥";
 let latest: LicenseState | null = null;
 let update_card: (() => void) | null = null;
 let update_dialog: (() => void) | null = null;
 
 export function render_license(state: PanelState): void {
     latest = state.license;
+    app_name = state.product === "ats" ? "PC ATS 매니저" : "턴사냥";
 
     by_id("admin-card").hidden = !state.admin_mode;
 
@@ -178,7 +180,7 @@ export function open_license(): void {
     const share = button("코드 보내기", () => {
         if (latest) {
             return copy_text(
-                `두두 턴사냥 인증 요청\n기기코드: ${latest.code}`,
+                `두두 ${app_name} 인증 요청\n기기코드: ${latest.code}`,
                 "인증 요청 글을 복사했어요"
             );
         }

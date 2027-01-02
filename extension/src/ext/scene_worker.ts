@@ -329,13 +329,19 @@ export class SceneWorker {
         let start = performance.now();
 
         for (let i = 0; i < 8; i++) {
-            const detail = tab === null || (tab - 1) * 8 + i === spellCell
+            let detail: import("../core/slots.ts").SlotDetail = tab === null || (tab - 1) * 8 + i === spellCell
                 ? { value: null, range: null }
                 : this.screen.slot_detail(crop, i + 5);
 
             if (tab !== null && cell === (tab - 1) * 8 + i) {
                 this.identity ??= new SlotIdentity(sheet, glow);
-                result.icon = { ...this.identity.read(crop, i), cell, sequence, at };
+                const { dx, dy, ...icon } = this.identity.read(crop, i);
+                result.icon = { ...icon, cell, sequence, at };
+
+                // 화살은 자릿수가 많아 그림 자리에 맞춰 여러 번 읽는다.
+                if (icon.id === "ARROW") {
+                    detail = this.screen.aligned_slot(crop, i + 5, dx, dy);
+                }
             }
             result.travel!.push(tab === null ? null : travel_icon(crop, i));
             result.slots.push(detail.value);

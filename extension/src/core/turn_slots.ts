@@ -1,4 +1,4 @@
-import { target } from "./slot_check.ts";
+import { descriptions, elf_icon, slot_cell, target, type ElfAction } from "./slot_check.ts";
 import type { Eyes, Look, SlotView } from "./eyes.ts";
 import type { Clock } from "./ports.ts";
 import type { SlotValue } from "./slots.ts";
@@ -290,6 +290,27 @@ export class TurnSlots {
         const position = this.position(action);
         const label = LABELS[action];
 
+        if (action === "soul" || action === "heal") {
+            if (value !== "none") {
+                throw new SlotFailure(`${position} ${label} 마법 칸을 확인해 주세요`, value === null);
+            }
+
+            this.options.log(`${position} ${label} · 마법 칸 확인`);
+            return;
+        }
+
+        if (action === "arrow") {
+            if (typeof value !== "number" || value <= this.settings.arrow_min) {
+                throw new SlotFailure(
+                    `${position} 화살 수량을 확인하고 ${this.settings.arrow_min}발보다 많이 준비해 주세요`,
+                    value === null
+                );
+            }
+
+            this.options.log(`${position} 화살 · ${value}발`);
+            return;
+        }
+
         if (action === "tele") {
             const kind = this.supply.confirm(value);
 
@@ -399,15 +420,17 @@ export class TurnSlots {
         departure: boolean
     ): Promise<void> {
         // 그림 판독은 한 화면에 한 칸만 요청한다.
-        if (actions.length > 1 && actions.some(count_required)) {
-            const rest = actions.filter(a => !count_required(a));
+        const alone = (a: TurnAction) => count_required(a) || a === "arrow";
+        if (actions.length > 1 && actions.some(alone)) {
+            const rest = actions.filter(a => !alone(a));
             if (rest.length) await this.stable_once(tab, rest, departure);
-            for (const a of actions.filter(count_required)) await this.stable_once(tab, [a], departure);
+            for (const a of actions.filter(alone)) await this.stable_once(tab, [a], departure);
             return;
         }
         const a = actions[0];
         const item = a === "home" || a === "scroll" || a === "tele"
             ? target(this.settings, a) : null;
+        const cell = item?.cell ?? (a === "arrow" ? slot_cell(this.settings, a) : undefined);
         const end = this.now() + COUNT_MS;
         let sequence = -1;
         let previous: SlotView | null = null;
@@ -432,7 +455,7 @@ export class TurnSlots {
 
             sequence = look.sequence;
 
-            const view = await this.sample(Math.min(SLOT_READ_MS, left), item?.cell);
+            const view = await this.sample(Math.min(SLOT_READ_MS, left), cell);
             icons.clear();
 
             if (!view || view.tab === null) {
@@ -574,6 +597,84 @@ export class TurnSlots {
             }
             this.validate(action, values.get(action) ?? null, departure);
         }
+    }
+
+    // 요정 단축키를 잘못 등록한 채로 출발하지 않도록 시작할 때 한 번 그림을 본다.
+    async check_icons(): Promise<void> {
+        for (const action of ["soul", "heal", "arrow"] as const) {
+            if (action_enabled(this.settings, action) && uses_tab(this.settings, action)) {
+                await this.check_icon(action);
+            }
+        }
+    }
+
+    private async check_icon(action: ElfAction): Promise<void> {
+        const expected = elf_icon(this.settings, action);
+        const cell = slot_cell(this.settings, action);
+        const end = this.now() + COUNT_MS;
+        let sequence = -1;
+        let previous: string | null = null;
+        let empty = 0;
+
+        await this.prepare(action);
+
+        while (this.now() < end) {
+            const r = await this.options.pause(100);
+
+            if (r.sequence === sequence) {
+                continue;
+            }
+
+            sequence = r.sequence;
+
+            const view = await this.sample(SLOT_READ_MS, cell);
+
+            if (!view || view.tab !== Math.floor(cell / 8) + 1 || view.icon?.cell !== cell) {
+                previous = null;
+                empty = 0;
+                continue;
+            }
+
+            const id = view.icon.id;
+            empty = !id && view.slots[cell % 8] === "empty" ? empty + 1 : 0;
+
+            // 다 쓴 화살 칸은 출발 전에 사서 채운다.
+            if (empty >= 2) {
+                if (action === "arrow" && this.settings.buy_arrow) {
+                    return;
+                }
+
+                throw new SlotFailure(`${this.position(action)}이 비어 있어요. ${LABELS[action]} 키 자리를 확인해 주세요`);
+            }
+
+            if (id && id === previous) {
+                if (id === expected) {
+                    this.options.log(`${this.position(action)} ${LABELS[action]} · 그림 확인`);
+                    return;
+                }
+
+                throw new SlotFailure(`${this.position(action)} 그림이 ${descriptions[id] ?? "다른 것"}이에요. ${LABELS[action]} 키 자리를 확인해 주세요`);
+            }
+
+            previous = id;
+        }
+
+        throw new SlotFailure(`${this.position(action)} ${LABELS[action]} 그림을 확인하지 못했어요`, true);
+    }
+
+    // 사냥 중에는 화살 칸을 누르지 않고 개수만 읽는다.
+    async arrow_count(): Promise<SlotValue> {
+        const cell = slot_cell(this.settings, "arrow");
+        const view = await this.sample(SLOT_READ_MS, cell);
+
+        if (!view || view.tab !== Math.floor(cell / 8) + 1) {
+            return null;
+        }
+
+        const value = view.slots[cell % 8] ?? null;
+        const id = view.icon?.cell === cell ? view.icon.id : null;
+
+        return value === "empty" && !id || id === "ARROW" ? value : null;
     }
 
     async departure(): Promise<void> {

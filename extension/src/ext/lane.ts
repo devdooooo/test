@@ -45,13 +45,8 @@ import type { VideoSide } from "../core/video_selection.ts";
 import type { VideoWorld } from "./video_world.ts";
 import { HuntRunner } from "./hunt_runner.ts";
 import {
-    license,
-    load_license,
-    current_license,
-    check_license,
-    run_error,
+    service,
     LicenseRequired,
-    profile_call,
     problem_client,
     save_report,
     version
@@ -68,6 +63,7 @@ import { RemoteEyes } from "./remote_eyes.ts";
 import { setup_turn } from "../core/ats_setup.ts";
 import { IMAGE_STORAGE, ImageCrop, page_templates } from "./page_images.ts";
 import type { SlotBook } from "../core/slot_scan.ts";
+import { PRODUCT_NAMES } from "../core/turn_settings.ts";
 import type { TurnSettings } from "../core/turn_settings.ts";
 import type {
     Halt,
@@ -407,6 +403,11 @@ function key_params(key: KeyDefinition, down: boolean): Record<string, unknown> 
 export function create_lane(lane: LaneId, hub: Hub): Lane {
     const settings = settings_store(lane);
     const hunting_key = lane_key("hunting", lane);
+
+    // 이 화면에서 고른 프로그램
+    const product = () => settings.value().product;
+    const account = () => service(product());
+    const hunt_name = () => product() === "ats" ? "ATS 사냥" : "턴사냥";
     const guard = new Guard();
     const stream_watch = new StreamWatch();
     let video_side: VideoSide = "left";
@@ -489,7 +490,7 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
         }
 
         if (hunt) {
-            void stop("원본 영상 읽기 연결이 끊겨 턴사냥을 멈췄습니다.", true);
+            void stop("원본 영상 읽기 연결이 끊겨 사냥을 멈췄습니다.", true);
         }
 
         const old = page_port;
@@ -708,7 +709,7 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
                 slot_scan = null;
 
                 if (hunt) {
-                    void stop("원본 영상 연결이 끊겨 턴사냥을 멈췄습니다.", true);
+                    void stop("원본 영상 연결이 끊겨 사냥을 멈췄습니다.", true);
                 }
 
                 // 새로고침과 정상 종료가 먼저 처리될 시간을 둔다.
@@ -802,7 +803,7 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
     }
 
     function panel_state(): PanelState {
-        const state = current_license();
+        const state = account().current_license();
 
         if (!state?.admin) {
             admin_mode = false;
@@ -810,6 +811,7 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
 
         return {
             state: guard.state,
+            product: product(),
             license: state,
             admin_mode,
             halt: halt ? { ...halt } : null,
@@ -1343,7 +1345,7 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
             notify(message);
         } else if (alert) {
             if (completed) {
-                notify(message, "턴사냥 완료");
+                notify(message, `${hunt_name()} 완료`);
             } else if (was_running) {
                 // 놓치지 않게 사용자가 닫을 때까지 남긴다.
                 notify(stop_notice(message), `멈춤 · ${stop_why(message).title}`, true);
@@ -1880,7 +1882,7 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
         guard.assert_current(token);
 
         if (testing || hunt) {
-            throw new InputBlocked("입력 시험이나 턴사냥이 진행 중입니다.");
+            throw new InputBlocked("입력 시험이나 사냥이 진행 중입니다.");
         }
 
         if (!capturing || target_id === null
@@ -1891,13 +1893,17 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
         const port = page_port;
 
         if (reader_mode !== "video" || !port) {
-            throw new InputBlocked("원본 영상 읽기에서만 턴사냥을 시작할 수 있습니다.");
+            throw new InputBlocked("원본 영상 읽기에서만 사냥을 시작할 수 있습니다.");
         }
 
         const checked = validate_hunt_settings(raw);
 
         if (checked.error !== null) {
             throw new InputBlocked(checked.error);
+        }
+
+        if (checked.settings.product !== product()) {
+            throw new InputBlocked("프로그램이 바뀌었어요. 설정을 확인하고 다시 시작해 주세요.");
         }
 
         const current_session = session;
@@ -1910,11 +1916,11 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
 
             events: {
                 pickup_done: row => {
-                    void save_report(row, lane).catch(() => log("획득 기록을 저장하지 못했어요."));
+                    void save_report(row, lane, checked.settings.product).catch(() => log("획득 기록을 저장하지 못했어요."));
                 },
                 undead_done: (total) => {
                     log(`턴 쿨타임 ${total.tries}회 · 성공 ${total.hit} 실패 ${total.miss} 미판정 ${total.tries-total.hit-total.miss}`);
-                    void save_report(total, lane).catch(() => log("턴 언데드 기록을 저장하지 못했어요."));
+                    void save_report(total, lane, checked.settings.product).catch(() => log("턴 언데드 기록을 저장하지 못했어요."));
                 },
                 turn_done: ({ turn, report }) => {
                     if (hunt !== runner || !guard.current(token)) {
@@ -1926,7 +1932,7 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
                     const at = Date.now();
                     end_round(at, turn, turn_line(at, version, turn, report ?? null));
 
-                    void license.turn().then((ok) => {
+                    void service(checked.settings.product).license.turn().then((ok) => {
                         if (!ok) {
                             log("이번 턴의 인증 서버 확인에 실패했어요.");
                         }
@@ -1940,7 +1946,7 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
                     void save_round(at, rest_line(at, version, turn, restMs, turnMs), null, lane)
                         .catch(() => log("회복 로그를 저장하지 못했어요."));
                     if (report) {
-                        void save_report(report, lane).catch(() => {
+                        void save_report(report, lane, checked.settings.product).catch(() => {
                             log("사냥 기록을 저장하지 못했어요.");
                         });
                     }
@@ -1959,7 +1965,7 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
                     });
                 },
 
-                can_run: () => run_error()
+                can_run: () => service(checked.settings.product).run_error()
             },
 
             current: () => hunt === runner
@@ -2013,9 +2019,9 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
                 }
 
                 const message = result.ok
-                    ? `턴사냥 완료 · ${result.turns}바퀴`
+                    ? `${hunt_name()} 완료 · ${result.turns}바퀴`
                         + (result.message ? ` · ${result.message}` : "")
-                    : result.message || "턴사냥을 멈췄습니다.";
+                    : result.message || "사냥을 멈췄습니다.";
 
                 void stop(message, true, false, "auto", result.ok);
             }
@@ -2031,7 +2037,7 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
         try {
             runner.start();
             void chrome.storage.session.set({ [hunting_key]: true });
-            log(`턴사냥 시작 · ${checked.settings.turns}바퀴`);
+            log(`${hunt_name()} 시작 · ${checked.settings.turns}바퀴`);
         } catch {
             hunt = null;
             runner.stop();
@@ -2098,6 +2104,7 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
     ): Promise<ExtraReply | null> {
         switch (action.action) {
             case "license": {
+                const { license, load_license, check_license } = account();
                 await load_license();
 
                 if (action.op === "register") {
@@ -2127,9 +2134,9 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
                 if (action.op === "off") {
                     admin_mode = false;
                 } else {
-                    await check_license(true);
+                    await account().check_license(true);
 
-                    if (!current_license()?.admin) {
+                    if (!account().current_license()?.admin) {
                         admin_mode = false;
                         return {};
                     }
@@ -2147,7 +2154,7 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
                     throw new InputBlocked("사냥을 멈춘 뒤 불러와 주세요");
                 }
 
-                return { profile: await profile_call(action) };
+                return { profile: await account().profile_call(action) };
 
             case "profile_apply":
             case "profile_undo": {
@@ -2170,6 +2177,23 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
                 } finally {
                     applying_profile = false;
                 }
+            }
+
+            case "product": {
+                if (hunt || checking_hunt || applying_profile || slot_scan || busy || testing) {
+                    throw new InputBlocked("사냥을 멈춘 뒤 프로그램을 바꿔 주세요.");
+                }
+
+                applying_profile = true;
+
+                try {
+                    await settings.choose(action.product);
+                    await account().load_license();
+                } finally {
+                    applying_profile = false;
+                }
+
+                return { message: `${PRODUCT_NAMES[action.product]}로 바꿨어요` };
             }
 
             case "live": {
@@ -2210,9 +2234,10 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
             }
 
             case "report_problem": {
-                const state = await load_license();
+                const state = await account().load_license();
 
                 const result = await problem_client.send(action.note, {
+                    app: account().app,
                     version,
                     code: state.code,
                     events: [hunt_status, reason].filter(Boolean),
@@ -2242,7 +2267,7 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
 
             case "report_clear":
                 hunt?.clear_pickups();
-                await save_report(null, lane);
+                await save_report(null, lane, product());
                 return { message: "기록을 지웠어요" };
 
             case "crop_image":
@@ -2259,6 +2284,10 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
     }
 
     async function prepare_ats(token: number): Promise<void> {
+        if (product() === "ats") {
+            throw new InputBlocked("턴스킬 초기화는 턴사냥에서만 쓸 수 있어요.");
+        }
+
         const port = page_port;
         const id = session;
         const device = input;
@@ -2273,9 +2302,9 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
             }
         }
         check();
-        await check_license();
+        await account().check_license();
         check();
-        const error = run_error();
+        const error = account().run_error();
         if (error) throw new LicenseRequired(error);
         if (!await restore_hunt_focus(token)) throw new InputBlocked(BLOCK.focus);
         check();
@@ -2379,7 +2408,7 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
         }
 
         if (hunt) {
-            throw new InputBlocked("턴사냥 중에는 다른 입력을 사용할 수 없습니다.");
+            throw new InputBlocked("사냥 중에는 다른 입력을 사용할 수 없습니다.");
         }
 
         if (action.action === "hunt" && testing) {
@@ -2467,7 +2496,7 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
 
             try {
                 try {
-                    await check_license();
+                    await account().check_license();
                 } catch {
                     throw new LicenseRequired("인증 정보를 확인하지 못했어요.");
                 }
@@ -2480,7 +2509,7 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
 
                 guard.assert_current(token);
 
-                const error = run_error();
+                const error = account().run_error();
 
                 if (error) {
                     throw new LicenseRequired(error);
@@ -2770,6 +2799,7 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
 
     async function recover(debugger_left: boolean): Promise<void> {
         guard.stop();
+        await settings.load(false);
 
         const stats_key = lane_key("last_stats", lane);
         const result_key = lane_key("last_result", lane);

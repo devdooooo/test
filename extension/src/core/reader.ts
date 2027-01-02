@@ -116,6 +116,41 @@ export class ScreenReader {
         return this.slots.read_detail(crop, k);
     }
 
+    // 아이콘 중심 기준으로 일의 자리 근처만 비교한다. 옆 숫자를 끝자리로 읽지 않는다.
+    aligned_slot(crop: Crop, k: number, dx: number, dy: number): SlotDetail {
+        const counts = new Map<number, number>();
+        const bias = (k - 5) % 4 === 3 ? 2 : 0;
+        let first: SlotDetail | undefined;
+
+        for (const offset of [0, -1, 1, 2, -2]) {
+            const detail = this.slot_detail(
+                (x, y, w, h) => crop(x + dx + bias + offset, y + dy, w, h), k
+            );
+
+            first ??= detail;
+
+            if (typeof detail.value === "number") {
+                const n = (counts.get(detail.value) ?? 0) + 1;
+                counts.set(detail.value, n);
+
+                if (n >= 3) {
+                    return detail;
+                }
+            }
+        }
+
+        if (counts.size === 1) {
+            for (const [value, n] of counts) {
+                if (n >= 2) {
+                    return { value, range: { lo: value, hi: value } };
+                }
+            }
+        }
+
+        return counts.size === 0 && first?.value === null
+            ? first : { value: null, range: null };
+    }
+
     meat(crop: Crop, sequence: number) {
         return meat_view(crop, this.pixel, sequence);
     }

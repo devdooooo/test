@@ -1,7 +1,7 @@
 import { names } from "./slot_identity.ts";
 import type { SlotValue } from "./slots.ts";
 import type { StockAction } from "./supply.ts";
-import { action_tab, type TurnSettings } from "./turn_settings.ts";
+import { action_tab, type TurnAction, type TurnSettings } from "./turn_settings.ts";
 
 export interface Icon {
     id: string | null;
@@ -27,10 +27,24 @@ export interface Sample extends Icon {
     cleared: boolean;
 }
 
+// 기능을 등록한 칸 번호. 세 탭을 이어 0부터 23까지다.
+export function slot_cell(s: TurnSettings, action: TurnAction): number {
+    return (Number(action_tab(s, action).slice(1)) - 1) * 8 + Number(s[action].slice(1)) - 5;
+}
+
+// 출발 전에 그림을 확인하는 요정 기능
+export type ElfAction = "soul" | "heal" | "arrow";
+
+export function elf_icon(s: TurnSettings, action: ElfAction): string {
+    return action === "soul" ? "SOUL"
+        : action === "arrow" ? "ARROW"
+        : s.greater ? "EXTRA" : "HEAL";
+}
+
 export function target(s: TurnSettings, action: StockAction) {
     const tab = action_tab(s, action);
     const key = s[action];
-    const cell = (Number(tab.slice(1)) - 1) * 8 + Number(key.slice(1)) - 5;
+    const cell = slot_cell(s, action);
     const name = action === "home" ? (s.home_clan ? "혈맹 귀환 주문서" : "귀환 주문서")
         : action === "tele" ? "순간이동 주문서" : "축순";
     const expected = action === "home" ? "RET" : action === "tele" ? "TP" : "TELE";

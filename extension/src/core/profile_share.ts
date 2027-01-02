@@ -3,7 +3,9 @@ import {
     LABELS,
     allowed_turn_key,
     check_turn_settings,
+    drop_foreign,
     is_turn_tab,
+    product_action,
     route_place,
     set_route_place,
     set_turn_route
@@ -200,6 +202,10 @@ export function to_buttons(settings: TurnSettings): ProfileJson {
     const buttons: ProfileJson = {};
 
     for (const action of ACTIONS) {
+        if (!product_action(settings.product, action)) {
+            continue;
+        }
+
         const field: TabSetting = `${action}_tab`;
         const key = settings[action];
         const tab = settings[field];
@@ -246,6 +252,10 @@ function read_buttons(
     skipped: Set<string>
 ): void {
     for (const action of ACTIONS) {
+        if (!product_action(settings.product, action)) {
+            continue;
+        }
+
         const key_name = `pc_key_${action}`;
         const tab_name = `pc_tab_${action}`;
         const field: TabSetting = `${action}_tab`;
@@ -377,6 +387,7 @@ export function from_shared(
         }
     }
 
+    drop_foreign(settings);
     const checked = check_turn_settings(settings);
 
     // 단축키 충돌 등은 화면에서 확인하기 전까지 적용하지 않는다.

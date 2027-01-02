@@ -15,6 +15,7 @@ import {
 } from "./license.ts";
 
 import type {
+    AppId,
     LicenseData,
     LicenseInfo,
     LicenseState,
@@ -30,6 +31,10 @@ export const DEFAULT_URLS = Object.freeze({
 });
 
 export const LICENSE_STORAGE_KEY = "turnhunt_license";
+
+export function license_key(app: AppId): string {
+    return `${app}_license`;
+}
 
 const URL_INTERVAL = 6 * 3600000;
 const BLOCK_INTERVAL = 12 * 3600000;
@@ -51,6 +56,7 @@ export interface LicenseOptions {
     fetch: ClientFetch;
     now(): number;
     version: string | number;
+    app?: AppId;
     urls?: ClientUrls;
     uuid?(): string;
     public_key?: CryptoKey;
@@ -157,6 +163,7 @@ export async function post_json(
 
 export class LicenseClient {
     private readonly options: LicenseOptions;
+    readonly app: AppId;
     private readonly urls: Record<keyof typeof DEFAULT_URLS, string>;
     private data: LicenseData | null = null;
     private info: LicenseInfo | null = null;
@@ -164,6 +171,7 @@ export class LicenseClient {
 
     constructor(options: LicenseOptions) {
         this.options = options;
+        this.app = options.app ?? "turnhunt";
         this.urls = {
             server: options.urls?.server ?? DEFAULT_URLS.server,
             blocklist: options.urls?.blocklist ?? DEFAULT_URLS.blocklist,
@@ -201,7 +209,7 @@ export class LicenseClient {
 
     private async save(next: LicenseData): Promise<void> {
         await this.options.storage.set({
-            [LICENSE_STORAGE_KEY]: { ...next }
+            [license_key(this.app)]: { ...next }
         });
 
         this.data = next;
@@ -212,8 +220,8 @@ export class LicenseClient {
             return this.data;
         }
 
-        const stored = await this.options.storage.get(LICENSE_STORAGE_KEY);
-        const raw = stored[LICENSE_STORAGE_KEY];
+        const stored = await this.options.storage.get(license_key(this.app));
+        const raw = stored[license_key(this.app)];
         const data = read_license(raw);
 
         if (!data.seed && !data.code) {
@@ -232,8 +240,8 @@ export class LicenseClient {
         }
 
         if (!data.code) {
-            data.code = await device_code(data.seed);
-        } else if (data.seed && await device_code(data.seed) !== data.code) {
+            data.code = await device_code(data.seed, this.app);
+        } else if (data.seed && await device_code(data.seed, this.app) !== data.code) {
             // 이미 시트에 등록됐을 수 있는 코드를 우선한다.
             data.seed = "";
         }
@@ -301,7 +309,7 @@ export class LicenseClient {
         url.searchParams.set("op", op);
         url.searchParams.set("code", d.code);
         url.searchParams.set("v", String(this.options.version));
-        url.searchParams.set("app", "turnhunt");
+        url.searchParams.set("app", this.app);
 
         let result: ServerResult | null;
 

@@ -85,6 +85,6 @@ export class SlotIdentity {
         const [name, match] = sorted[0]!;
         const sure = match.score >= 0.85 && match.score - sorted[1]![1].score >= 0.10;
         const id = !sure ? null : name === "TP" ? this.scroll(crop, x + match.dx - 1, y + match.dy - 2) : name;
-        return { id, score: match.score, tp: scores.get("TP")!.score, ret: scores.get("RET")!.score };
+        return { id, dx: match.dx, dy: match.dy, score: match.score, tp: scores.get("TP")!.score, ret: scores.get("RET")!.score };
     }
 }

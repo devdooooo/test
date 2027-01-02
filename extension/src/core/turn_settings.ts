@@ -4,7 +4,20 @@ import { PC_BAD_PLACE, PC_NO_TALK } from "./pc_route.ts";
 export type TurnRoute = "SCROLL" | "PC";
 export type TurnTab = "F1" | "F2" | "F3";
 
+// 화면마다 고르는 프로그램. turn은 턴사냥, ats는 요정용 ATS 매니저다.
+export type Product = "turn" | "ats";
+
+export const PRODUCT_NAMES: Readonly<Record<Product, string>> = {
+    turn: "턴사냥",
+    ats: "ATS 매니저"
+};
+
+export function is_product(value: unknown): value is Product {
+    return value === "turn" || value === "ats";
+}
+
 export interface TurnSettings {
+    product: Product;
     route: TurnRoute;
     scroll: string;
     talk: string;
@@ -18,6 +31,27 @@ export interface TurnSettings {
     buff2: string;
     buff3: string;
     potion: string;
+    soul: string;
+    heal: string;
+    arrow: string;
+    soul_tab: TurnTab;
+    heal_tab: TurnTab;
+    arrow_tab: TurnTab;
+    soul_on: boolean;
+    soul_hp: number;
+    soul_sec: number;
+    soul_low: number;
+    soul_high: number;
+    heal_delay: number;
+    greater: boolean;
+    heal_on: boolean;
+    heal_hp: number;
+    heal_mp: number;
+    heal_sec: number;
+    buy_arrow: boolean;
+    arrow_keep: number;
+    arrow_on: boolean;
+    arrow_min: number;
     undead: string;
     scroll_tab: TurnTab;
     talk_tab: TurnTab;
@@ -87,6 +121,7 @@ export function is_turn_tab(value: unknown): value is TurnTab {
 }
 
 export const DEFAULT_TURN_SETTINGS: Readonly<TurnSettings> = Object.freeze({
+    product: "turn",
     route: "SCROLL",
     scroll: "F6",
     talk: "F8",
@@ -100,6 +135,27 @@ export const DEFAULT_TURN_SETTINGS: Readonly<TurnSettings> = Object.freeze({
     buff2: NONE,
     buff3: NONE,
     potion: NONE,
+    soul: NONE,
+    heal: NONE,
+    arrow: NONE,
+    soul_tab: "F1",
+    heal_tab: "F1",
+    arrow_tab: "F1",
+    soul_on: false,
+    soul_hp: 60,
+    soul_sec: 40,
+    soul_low: 30,
+    soul_high: 50,
+    heal_delay: 1,
+    greater: false,
+    heal_on: false,
+    heal_hp: 80,
+    heal_mp: 80,
+    heal_sec: 20,
+    buy_arrow: false,
+    arrow_keep: 10000,
+    arrow_on: false,
+    arrow_min: 300,
     undead: "F5",
     scroll_tab: "F2",
     talk_tab: "F2",
@@ -162,7 +218,7 @@ export const DEFAULT_TURN_SETTINGS: Readonly<TurnSettings> = Object.freeze({
 
 export const ACTIONS = [
     "scroll", "talk", "ats", "tele", "home", "inn", "set", "medi",
-    "buff1", "buff2", "buff3", "potion", "undead"
+    "buff1", "buff2", "buff3", "potion", "undead", "soul", "heal", "arrow"
 ] as const;
 
 export type TurnAction = typeof ACTIONS[number];
@@ -181,6 +237,9 @@ export const LABELS: Record<TurnAction, string> = {
     buff2: "버프 2",
     buff3: "버프 3",
     potion: "파란물약",
+    soul: "소울",
+    heal: "힐 / 익힐",
+    arrow: "화살 (수량만 확인)",
     undead: "턴 언데드"
 };
 
@@ -196,12 +255,59 @@ export function uses_tab(settings: TurnSettings, action: TurnAction): boolean {
         && !(action === "ats" && settings.ats === "Alt+G");
 }
 
+// 그 프로그램에 있는 단축키인지 본다.
+export function product_action(product: Product, action: TurnAction): boolean {
+    return product === "ats"
+        ? action !== "undead"
+        : action !== "soul" && action !== "heal" && action !== "arrow";
+}
+
+const TURN_ONLY = ["undead_on", "eat_meat"] as const;
+const ATS_ONLY = ["soul_on", "greater", "heal_on", "arrow_on", "buy_arrow"] as const;
+
+// 다른 프로그램의 기능은 저장돼 있어도 켜지지 않는다.
+export function drop_foreign(settings: TurnSettings): void {
+    for (const name of settings.product === "ats" ? TURN_ONLY : ATS_ONLY) {
+        settings[name] = false;
+    }
+}
+
+// ATS 매니저는 처음에 장비 교체와 메디테이션을 쓰지 않고 시간마다 귀환한다.
+export function product_defaults(product: Product): TurnSettings {
+    return product === "ats"
+        ? {
+            ...DEFAULT_TURN_SETTINGS,
+            product,
+            medi: NONE,
+            set: NONE,
+            undead: NONE,
+            loop_on: true
+        }
+        : { ...DEFAULT_TURN_SETTINGS };
+}
+
 // 단축키 편집 여부와 실제 사용 여부를 구분한다.
 export function action_enabled(
     settings: TurnSettings,
     action: TurnAction
 ): boolean {
     if (action === "scroll" && settings.route === "PC") {
+        return false;
+    }
+
+    if (!product_action(settings.product, action)) {
+        return false;
+    }
+
+    if (action === "soul" && !settings.soul_on) {
+        return false;
+    }
+
+    if (action === "heal" && !settings.heal_on && !settings.soul_on) {
+        return false;
+    }
+
+    if (action === "arrow" && !settings.arrow_on) {
         return false;
     }
 
@@ -260,7 +366,7 @@ export function allowed_turn_key(action: TurnAction, key: string): boolean {
             || action === "set" || action === "medi"
             || action === "buff1" || action === "buff2"
             || action === "buff3" || action === "potion"
-            || action === "undead";
+            || action === "undead" || action === "soul" || action === "heal" || action === "arrow";
     }
 
     if (key === "Alt+G") {
@@ -282,13 +388,23 @@ export const BOOLEAN_SETTINGS = [
     "loop_on", "stop_on", "death_resume", "urgent_resume", "trouble_resume",
     "hp_tele_on", "tele_magic", "buy_scroll", "eat_meat", "buy_tele", "buy_home",
     "home_clan", "sell_nalppa", "sell_mamul", "undead_on",
-    "potion_on", "set_swap"
+    "soul_on", "greater", "heal_on", "arrow_on", "buy_arrow", "potion_on", "set_swap"
 ] as const satisfies readonly BooleanSetting[];
 
 export const LIMITS: Readonly<Record<
     NumberSetting,
     readonly [number, number]
 >> = {
+    soul_hp: [10, 100],
+    soul_sec: [5, 600],
+    soul_low: [5, 600],
+    soul_high: [5, 600],
+    heal_delay: [0, 30],
+    heal_hp: [1, 100],
+    heal_mp: [1, 100],
+    heal_sec: [1, 600],
+    arrow_keep: [5, 30000],
+    arrow_min: [0, 9999],
     place: [0, 4],
     other_place: [0, 4],
     hp_return: [0, 80],
@@ -333,7 +449,8 @@ export function check_turn_settings(raw: unknown): CheckedTurnSettings {
             ? raw as Record<string, unknown>
             : {};
 
-    const settings: TurnSettings = { ...DEFAULT_TURN_SETTINGS };
+    const product = is_product(source.product) ? source.product : "turn";
+    const settings = product_defaults(product);
     const used = new Map<string, TurnAction>();
     let error: string | null = null;
 
@@ -355,7 +472,13 @@ export function check_turn_settings(raw: unknown): CheckedTurnSettings {
         }
     }
 
+    drop_foreign(settings);
+
     for (const action of ACTIONS) {
+        if (!product_action(product, action)) {
+            continue;
+        }
+
         const value = source[action];
         const field: TabSetting = `${action}_tab`;
         const tab = source[field];
@@ -439,6 +562,23 @@ export function check_turn_settings(raw: unknown): CheckedTurnSettings {
                 || !allowed_turn_key("talk", source.talk))) {
             error = PC_NO_TALK;
         }
+    }
+
+    if (settings.soul_on && settings.soul === NONE) {
+        error = "소울 단축키를 지정해 주세요.";
+    }
+
+    if ((settings.soul_on || settings.heal_on) && settings.heal === NONE) {
+        error = "힐 또는 익힐 단축키를 지정해 주세요.";
+    }
+
+    if (settings.arrow_on && settings.arrow === NONE) {
+        error = "화살 수량을 확인할 칸을 지정해 주세요.";
+    }
+
+    if (settings.buy_arrow && (!settings.arrow_on || settings.talk === NONE
+        || settings.arrow_keep < settings.arrow_min + 5)) {
+        error = "자동 구매에는 화살 확인, 말하는 두루마리, 귀환 잔량보다 5발 이상 큰 목표가 필요해요.";
     }
 
     return { settings, error };

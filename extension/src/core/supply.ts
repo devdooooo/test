@@ -1,5 +1,5 @@
 import { BLOCK, InputBlocked } from "./guard.ts";
-import { descriptions, judge, target, type Sample } from "./slot_check.ts";
+import { descriptions, judge, slot_cell, target, type Sample } from "./slot_check.ts";
 import type { Look, SlotRange, SlotView } from "./eyes.ts";
 import type { TurnSettings } from "./turn_settings.ts";
 import { LABELS, NONE, action_tab } from "./turn_settings.ts";
@@ -16,7 +16,7 @@ export interface SupplyIo {
         set(action: StockAction, key: string | null): Promise<void>;
     };
     settings(): TurnSettings;
-    prepare(action: StockAction): Promise<void>;
+    prepare(action: StockAction | "arrow"): Promise<void>;
     slots(cell?: number): Promise<SlotView>;
     read(): Promise<Look>;
     pause(ms: number): Promise<Look>;
@@ -106,6 +106,33 @@ export function stock_range(
     }
 
     return { lo: range.lo, hi: range.hi };
+}
+
+// 화살은 그림이 확실할 때만 개수를 믿는다. 다 쓴 칸은 0발로 본다.
+export function arrow_range(view: SlotView, settings: TurnSettings): SlotRange | null {
+    const cell = slot_cell(settings, "arrow");
+
+    if (view.tab !== Math.floor(cell / 8) + 1) {
+        return null;
+    }
+
+    const value = view.slots[cell % 8];
+    const id = view.icon?.cell === cell ? view.icon.id : null;
+
+    if (value === "empty" && !id) {
+        return { lo: 0, hi: 0 };
+    }
+
+    return id === "ARROW" && typeof value === "number"
+        ? { lo: value, hi: value } : null;
+}
+
+// 다음 사냥이 끝날 때까지 귀환 잔량 위로 남을 만큼이 있어야 한다.
+export function arrow_threshold(s: TurnSettings): number {
+    const minutes = s.loop_on ? s.loop_min : 20;
+    const expected = Math.ceil(1950 * minutes * 105 / 1900);
+
+    return Math.min(s.arrow_keep, s.arrow_min + expected);
 }
 
 const ORDER: readonly StockAction[] = ["tele", "home", "scroll"];
@@ -220,7 +247,7 @@ export class Supply {
     }
 
     private async _stock(
-        action: StockAction,
+        action: StockAction | "arrow",
         settings: TurnSettings
     ): Promise<SlotRange | null> {
         const range = await this._read_stock(action, settings);
@@ -236,7 +263,7 @@ export class Supply {
     }
 
     private async _read_stock(
-        action: StockAction,
+        action: StockAction | "arrow",
         settings: TurnSettings
     ): Promise<SlotRange | null> {
         await this.io.prepare(action);
@@ -255,14 +282,16 @@ export class Supply {
             }
 
             sequence = r.sequence;
-            const view = await this.io.slots(this.io.icons ? target(settings, action).cell : undefined);
+            const view = await this.io.slots(action === "arrow" ? slot_cell(settings, action)
+                : this.io.icons ? target(settings, action).cell : undefined);
             await this.io.read();
 
             if (view.tab !== Number(action_tab(settings, action).slice(1))) {
                 return null;
             }
 
-            const value = stock_range(view, settings, action);
+            const value = action === "arrow"
+                ? arrow_range(view, settings) : stock_range(view, settings, action);
 
             if (!value) {
                 previous = null;
@@ -517,7 +546,60 @@ export class Supply {
             || (range.hi === 0 && this.empty_after_buy.has(goods));
     }
 
+    private async _silver(): Promise<void> {
+        const s = { ...this.io.settings() };
+
+        if (s.product !== "ats" || !s.arrow_on || !s.buy_arrow
+            || s.arrow === NONE || s.talk === NONE) {
+            return;
+        }
+
+        const start = await this._stock("arrow", s);
+
+        if (!start || start.lo !== start.hi) {
+            throw new Error("화살 수량이 불확실해 구매하지 않았어요. 화살 칸과 잔량을 확인해 주세요.");
+        }
+
+        if (start.lo >= arrow_threshold(s)) {
+            return;
+        }
+
+        let have = start.lo;
+
+        // 5발 단위. 결제 결과와 재고 증가가 일치해야 다음 묶음을 산다.
+        for (let n = 0; n < 7 && have + 5 <= s.arrow_keep; n++) {
+            const units = Math.min(999, Math.floor((s.arrow_keep - have) / 5));
+            const r = await this.io.read();
+
+            if (r.zone !== "SAFE" || r.town_combat) {
+                throw new Error("화살 구매 전 안전존을 확인해 주세요.");
+            }
+
+            const result = await this.io.shop.buy("row_silver", units);
+
+            if (result.result !== "OK" || result.actual < 1 || result.actual > units) {
+                throw new Error("은 화살 결제를 확인하지 못해 추가 구매를 멈췄어요.");
+            }
+
+            await this.io.pause(600);
+
+            const after = await this._stock("arrow", s);
+
+            if (!after || after.lo !== after.hi || after.lo !== have + result.actual * 5) {
+                throw new Error("은 화살 구매 후 잔량이 맞지 않아 추가 구매를 멈췄어요.");
+            }
+
+            have = after.lo;
+            this.io.log(`은 화살 ${result.actual * 5}발 구매 · 잔량 ${have}발`);
+
+            if (result.actual !== units) {
+                break;
+            }
+        }
+    }
+
     async run(): Promise<void> {
+        await this._silver();
         this.skipped.clear();
         if (this.first) {
             const s = { ...this.io.settings() };

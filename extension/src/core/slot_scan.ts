@@ -9,6 +9,7 @@ import type {
     TurnSettings,
     TurnTab
 } from "./turn_settings.ts";
+import { elf_icon } from "./slot_check.ts";
 import type { SlotValue } from "./slots.ts";
 
 export interface SlotIcons {
@@ -145,6 +146,8 @@ export function judge_slot(
     const value = page?.slots[index];
     const icon = page?.icons[index] ?? null;
     const id = page?.ids?.[index];
+    const elf = action === "soul" || action === "heal" || action === "arrow"
+        ? elf_icon(settings, action) : null;
     const single = value === "none" && ((action === "home" && id === "RET")
         || (action === "tele" && !settings.tele_magic && id === "TP")
         || (action === "scroll" && id === "TELE"));
@@ -201,7 +204,11 @@ export function judge_slot(
         };
     }
 
-    if (!single && value === "none" && (action === "scroll" || action === "home")) {
+    if (elf && id && id !== elf) {
+        return { level: "error", message: "다른 그림", icon, count };
+    }
+
+    if (!single && value === "none" && (action === "scroll" || action === "home" || action === "arrow")) {
         return {
             level: "warning",
             message: "개수가 안 보여요",

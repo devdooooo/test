@@ -17,7 +17,7 @@ import type {
     ImageName, Look, UserTemplateName, UserTemplates
 } from "../core/eyes.ts";
 import { is_image_name, is_user_template_name } from "../core/eyes.ts";
-import type { TurnSettings } from "../core/turn_settings.ts";
+import type { Product, TurnSettings } from "../core/turn_settings.ts";
 import type { SlotBook } from "../core/slot_scan.ts";
 import type { LicenseState } from "./license.ts";
 import type {
@@ -228,6 +228,7 @@ export interface Halt {
 
 export interface PanelState {
     state: RunState;
+    product: Product;
     license: LicenseState | null;
     admin_mode: boolean;
     halt: Halt | null;
@@ -266,6 +267,7 @@ export type PanelAction =
     | { action: "disconnect" }
     | { action: "live"; patch: Partial<TurnSettings> }
     | { action: "license"; op: "load" | "check" | "register"; key?: string }
+    | { action: "product"; product: Product }
     | { action: "admin"; op: "toggle" | "off" }
     | ProfileAction
     | { action: "profile_apply"; settings: TurnSettings; before: TurnSettings }

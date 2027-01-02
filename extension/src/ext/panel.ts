@@ -20,7 +20,9 @@ import {
 } from "./license_view.ts";
 import { install_reports } from "./report_view.ts";
 import { IMAGE_ENTRIES, install_images } from "./images_view.ts";
-import { card, failed, hint, notice } from "./ui.ts";
+import { card, failed, hint, notice, send } from "./ui.ts";
+import { settings_idle } from "./settings_store.ts";
+import { PRODUCT_NAMES, is_product } from "../core/turn_settings.ts";
 import type {
     PanelAction,
     PanelReply,
@@ -434,7 +436,10 @@ function clear_preview(): void {
     last_preview_at = 0;
 }
 
+let switching = false;
+
 function install_pages(): void {
+    install_product();
     const tabs = document.querySelectorAll<HTMLButtonElement>("#tabs button");
     const pages = document.querySelectorAll<HTMLElement>("main > .page");
 
@@ -478,7 +483,7 @@ function install_pages(): void {
         "1. 퍼플온 리니지 클래식 게임 탭에서 확장 아이콘을 눌러요.\n"
         + "2. [연결]을 누르고 단축키 탭에서 기능마다 탭과 키를 정해요.\n"
         + "3. 축순 기억 목록 첫 줄에 사냥터를 저장해요.\n"
-        + "4. 사냥 설정을 확인하고 [▶ 사냥 시작]을 눌러요.\n"
+        + "4. 사냥 설정을 확인하고 [▶ 사냥 시작]을 눌러요. ATS 매니저의 소울·힐과 화살 확인은 단축키를 정한 뒤 사냥 설정에서 켜요.\n"
         + "5. 사냥 중에도 사냥 설정에서 바로 바꿀 수 있어요.\n"
         + "6. 멈출 때는 [■ 긴급 정지] 또는 긴급 정지 단축키를 눌러요.\n\n"
         + "사냥 순서\nMP 회복 → 축순 이동 → 입장 → ATS 사냥 → 여관 귀환 → 반복"
@@ -571,6 +576,53 @@ function refresh_buttons(): void {
     }
 }
 
+function hunt_name(state: PanelState): string {
+    return state.product === "ats" ? "ATS 사냥" : "턴사냥";
+}
+
+function render_product(state: PanelState): void {
+    const name = PRODUCT_NAMES[state.product];
+    const locked = state.busy || state.testing || switching;
+
+    document.body.dataset.product = state.product;
+    text("brand-title", `두두 ${name}`);
+    text("brand-name", state.product === "ats" ? "요정 ATS 사냥" : "ATS 턴사냥");
+
+    for (const control of document.querySelectorAll<HTMLButtonElement>("#product button")) {
+        control.setAttribute("aria-pressed", String(control.value === state.product));
+        control.disabled = locked;
+    }
+}
+
+function install_product(): void {
+    for (const control of document.querySelectorAll<HTMLButtonElement>("#product button")) {
+        control.addEventListener("click", () => {
+            const product = control.value;
+
+            if (switching || !is_product(product) || product === current?.product) {
+                return;
+            }
+
+            switching = true;
+            render_product(current!);
+
+            // 저장 중인 설정이 다른 프로그램으로 넘어가지 않게 먼저 기다린다.
+            void settings_idle().then(() => send({ action: "product", product })).then((reply) => {
+                switching = false;
+                render(reply.state);
+                notice(reply.message ?? "프로그램을 바꿨어요");
+                return send({ action: "license", op: "check" });
+            }).then((reply) => render(reply.state)).catch(failed).finally(() => {
+                switching = false;
+
+                if (current) {
+                    render_product(current);
+                }
+            });
+        });
+    }
+}
+
 function render_halt(state: PanelState): void {
     const box = element("halt");
     const halt = state.halt;
@@ -581,7 +633,7 @@ function render_halt(state: PanelState): void {
     }
 
     const title = halt.ats_off ? ATS_TITLE
-        : halt.completed ? "턴사냥 완료"
+        : halt.completed ? `${hunt_name(state)} 완료`
         : halt.kind === "emergency" ? "긴급 정지됨" : "자동으로 멈춤";
 
     box.dataset.completed = String(halt.completed === true);
@@ -621,6 +673,7 @@ function render(state: PanelState): void {
     const previous = current;
     current = state;
     show_screens(state);
+    render_product(state);
     render_license(state);
     render_halt(state);
     update_halt_sound(state.halt);
@@ -643,7 +696,7 @@ function render(state: PanelState): void {
     status.dataset.state = state.state;
 
     status.textContent = state.hunting
-        ? "턴사냥 중"
+        ? `${hunt_name(state)} 중`
         : state.testing
             ? "입력 시험 중"
             : state.capturing && !state.attached && state.state !== "running"

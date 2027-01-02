@@ -5,7 +5,7 @@ import { list_moved } from "./shop_reading.ts";
 
 export class ShopCloseError extends Error {}
 
-export type Goods = "meat" | "row_tp" | "row_ret" | "row_cret" | "shop_row";
+export type Goods = "meat" | "row_silver" | "row_tp" | "row_ret" | "row_cret" | "shop_row";
 export type Bought = "OK" | "RETRY" | "UNSURE";
 
 export interface ShopIo {
@@ -36,6 +36,7 @@ const ROWS: Record<Goods, {
     label: string;
 }> = {
     meat: { dx: 253, dy: 49, label: "고기" },
+    row_silver: { dx: 262, dy: 49, label: "은 화살 (5발)" },
     row_tp: { dx: 263, dy: 50, label: "순간이동 주문서" },
     row_ret: { dx: 278, dy: 51, label: "귀환 주문서" },
     row_cret: { dx: 278, dy: 51, label: "혈맹 귀환 주문서" },
@@ -197,6 +198,7 @@ export class Shop {
                 && !await this._hit("sell_ok")
                 && !await this._hit("shop_search")
                 && !await this._hit("bius_title")
+                && !await this._hit("arrow_title")
                 && !await this._hit("filt_opt")
                 && !await this._hit("res_row")
                 && !await this._hit("yes_no")) {
@@ -375,6 +377,37 @@ export class Shop {
         } while (this.io.now() < end);
 
         return null;
+    }
+
+    // 하이네 무기 방어구 상인에게 가서 은 화살 줄을 찾는다.
+    private async _silver_row(): Promise<Hit | null> {
+        this.near_bius = false;
+
+        if (!await this._hit("arrow_title")) {
+            if (!await this.io.talk() || !await this._tap("talk_arrow", 4500)) {
+                return null;
+            }
+
+            await this.io.pause(this.io.talk_wait());
+
+            const npc = await this._hit("arrow_npc", 4000);
+            const r = await this.io.read();
+
+            if (!npc || r.zone !== "SAFE" || r.town_combat
+                || await this._hit("talk_arrow")) {
+                return null;
+            }
+
+            await this.io.click({ x: npc.left + 30, y: npc.top + 80 });
+        }
+
+        if (!await this._hit("arrow_title", 3000)
+            || !await this._tap("arrow_buy_btn")
+            || !await this._hit("arrow_buy_ok", 3000)) {
+            return null;
+        }
+
+        return this._stable_row("row_silver", 2400);
     }
 
     private async _open_bius_row(
@@ -795,7 +828,9 @@ export class Shop {
 
             const row = goods === "shop_row"
                 ? await this._open_market()
-                : await this._open_bius_row(goods);
+                : goods === "row_silver"
+                    ? await this._silver_row()
+                    : await this._open_bius_row(goods);
 
             if (!row) {
                 await this.close();
@@ -874,7 +909,8 @@ export class Shop {
                 await this._gone("buy_ok", 2500);
             }
 
-            if (await this._hit(button) || await this._hit("bius_title")) {
+            if (goods === "row_silver" || await this._hit(button)
+                || await this._hit("bius_title")) {
                 await this.close();
             }
 

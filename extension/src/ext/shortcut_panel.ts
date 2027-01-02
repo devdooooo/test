@@ -5,6 +5,7 @@ import {
     TURN_TABS,
     allowed_turn_key,
     is_turn_tab,
+    product_action,
     uses_tab
 } from "../core/turn_settings.ts";
 import type {
@@ -397,6 +398,13 @@ export function install_shortcut_panel(
         const verdict = make("span", "shortcut-verdict", "아직 안 읽음");
 
         row.dataset.action = action;
+
+        if (!product_action("ats", action)) {
+            row.dataset.only = "turn";
+        } else if (!product_action("turn", action)) {
+            row.dataset.only = "ats";
+        }
+
         name.type = "button";
         name.setAttribute("aria-pressed", "false");
 
