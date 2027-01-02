@@ -4478,11 +4478,11 @@ export class TurnCycle {
         let sent = -1;
         const arrived = () => {
             const r = this.eyes.look();
-            return sent >= 0 && this._fresh(r) && r.sequence > sent
+            return this._fresh(r) && r.sequence > sent
                 && r.zone_seen && r.zone === "SAFE" && !r.town_combat
                 && r.place !== null && TOWNS.has(r.place);
         };
-        const success = () => result(true, "예약 종료 · 귀환 후 마을 도착 확인");
+        const success = () => result(true, "예약 종료 · 마을 확인");
         for (let i = 1; i <= 5; i++) {
             this._check_stop();
             if (arrived()) return success();
@@ -4544,7 +4544,8 @@ export class TurnCycle {
         const r = this.eyes.look();
 
         if (r && r.zone !== "UNKNOWN") {
-            return r.zone !== "SAFE" || r.town_combat;
+            // 마을 안 전투존 이탈은 정상 절차에서만 처리한다.
+            return r.zone !== "SAFE";
         }
 
         // 존을 모르면 마을을 떠난 단계일 때만 밖으로 본다.

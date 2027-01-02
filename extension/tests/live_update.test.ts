@@ -274,6 +274,16 @@ test("지난 예약은 새 사냥보다 귀환이 먼저이며 마을 확인 후
     assert.equal(result.scheduled_at, 1);
 });
 
+test("지난 예약은 이미 마을이면 귀환을 누르지 않고 끝난다", async () => {
+    const { s, cycle } = fixture({ stop_on: true, stop_at: 1, home_tab: "F3" });
+    s.field = false;
+    s.town = true;
+    const result = await cycle.run();
+    assert.equal(result.ok, true);
+    assert.deepEqual(s.keys, []);
+    assert.equal(result.scheduled_at, 1);
+});
+
 test("예약 종료는 안전존만 보이면 3초마다 총 다섯 번 시도 후 알린다", async () => {
     const { s, cycle } = fixture({ stop_on: true, stop_at: 1 });
     const result = await cycle.run();

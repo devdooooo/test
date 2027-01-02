@@ -415,3 +415,12 @@ test("장비교환이 턴 언데드 칸이면 오류로 보이고 맞는 칸을 
     assert.deepEqual(slot_fixes(settings, icons, () => true), []);
     assert.deepEqual(slot_fixes(settings, null, () => true), []);
 });
+
+test("세 칸을 차례로 옮기다가 끝이 막히면 앞의 칸도 옮기지 않는다", () => {
+    const icons = book();
+    icons.F1.ids = [null, null, "EQUIP", null, "RED", null, null, null];
+    icons.F2.ids = ["MEDI", null, null, null, null, null, null, null];
+    const settings = { ...DEFAULT_TURN_SETTINGS, undead: "F5", undead_tab: "F2" as const };
+
+    assert.deepEqual(slot_fixes(settings, icons, () => true), []);
+});

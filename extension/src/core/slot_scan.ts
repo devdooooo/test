@@ -292,10 +292,18 @@ export function slot_fixes(
         }
     }
 
-    // 옮기지 못하는 물건이 아직 쓰는 칸으로는 옮기지 않는다.
-    return fixes.filter((fix) => !moving.some((action) =>
-        !fixes.some((item) => item.action === action)
-        && place(settings[`${action}_tab`], settings[action]) === place(fix.tab, fix.key)));
+    // 한 칸이 막히면 그 칸을 기다리는 이동도 차례로 제외한다.
+    let available = fixes;
+    while (available.length > 0) {
+        const next = available.filter((fix) => !moving.some((action) =>
+            !available.some((item) => item.action === action)
+            && place(settings[`${action}_tab`], settings[action]) === place(fix.tab, fix.key)));
+
+        if (next.length === available.length) break;
+        available = next;
+    }
+
+    return available;
 }
 
 export async function scan_slots(port: SlotScanPort): Promise<SlotBook> {

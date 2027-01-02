@@ -3717,6 +3717,23 @@ for (const elf of [false, true]) {
         assert.ok(game.count("F12") >= 1 && game.count("F12") <= 12, `${game.count("F12")}`);
     });
 
+    test(`${label}: 판독 오류 때 마을 안 전투존이면 비상 귀환을 누르지 않는다`, async () => {
+        const game = start();
+        const thumb = game.thumb.bind(game);
+        game.thumb = async () => {
+            if (game.first_tele !== null && game.r.zone === "COMBAT") {
+                Object.assign(game.r, { zone: "SAFE", town_combat: true });
+                throw new Error(READ_FAIL);
+            }
+            return thumb();
+        };
+
+        const result = await make(game, { turns: 1 }).run();
+
+        assert.match(result.message, /올바르지/);
+        assert.equal(game.count("F12"), 0);
+    });
+
     test(`${label}: 오류가 난 순간 사용자가 멈추면 귀환 키를 누르지 않는다`, async () => {
         const game = start();
         const thumb = game.thumb.bind(game);
