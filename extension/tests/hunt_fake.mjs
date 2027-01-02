@@ -300,7 +300,8 @@ function install_game(templates, token, size, twin = false) {
             stage: "inn",
             zone: "SAFE",
             hp: 100,
-            mp: 100,
+            mp: mode === "elf" ? 60 : 100,
+            arrows: 5000,
             ats: false,
             equip: 1,
             slot: 1,
@@ -515,6 +516,11 @@ function install_game(templates, token, size, twin = false) {
                 mark("mp_low");
                 break;
 
+            case "arrow":
+                state.arrows = 250;
+                mark("arrow_low");
+                break;
+
             case "hp":
                 state.hp = 20;
                 mark("hp_low");
@@ -613,6 +619,20 @@ function install_game(templates, token, size, twin = false) {
 
             if (i === 7 && state.slot === 1) {
                 value = state.home_remaining;
+            }
+
+            // 요정 단축키. slot_icons.ppm의 소울, 힐, 화살 줄이다.
+            const elf = state.mode === "elf"
+                ? { "1/0": 3, "1/3": 0, "3/2": 17 }[`${state.slot}/${i}`] : undefined;
+
+            if (elf !== undefined) {
+                context.imageSmoothingEnabled = false;
+                context.drawImage(pictures["slot_icons.ppm"], 0, elf * 20, 28, 20, x - 28, y - 28, 56, 40);
+                context.imageSmoothingEnabled = true;
+
+                if (elf === 17) {
+                    value = state.arrows;
+                }
             }
 
             if (state.slot === 2 && i === 1) {
@@ -1169,7 +1189,7 @@ function install_game(templates, token, size, twin = false) {
             return;
         }
 
-        state.mp = 20;
+        state.mp = state.mode === "elf" ? 60 : 20;
         state.hp = 100;
 
         change("inn", "SAFE");
@@ -1306,6 +1326,17 @@ function install_game(templates, token, size, twin = false) {
             }
 
             mark(event.code === "F5" ? "buff1" : "buff2");
+            draw();
+            return;
+        }
+
+        if (state.mode === "elf" && state.slot === 1 && ["F5", "F8"].includes(event.code)) {
+            if (state.stage !== "combat" || !state.ats) {
+                state.unexpected.push(item);
+                return;
+            }
+
+            mark(event.code === "F5" ? "soul" : "heal");
             draw();
             return;
         }

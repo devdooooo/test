@@ -99,6 +99,8 @@ const CASES = [
     ["two", "두 게임을 함께 사냥하고 위험이 겹쳐도 둘 다 귀환"],
     ["two_apart", "한쪽 정지와 한쪽 사라짐이 다른 쪽을 멈추지 않음"],
     ["two_late", "사냥 중 두 번째 게임이 켜지고 꺼져도 계속, 전체 멈춤"],
+    ["one_ats", "한 화면에서 ATS 매니저로 바꿔 한 바퀴, 다시 턴사냥"],
+    ["two_ats", "턴사냥과 ATS 매니저를 섞어 두 화면 동시 사냥"],
     ["jj", "HP 10% 비상 귀환 뒤 MP 100%에서 HP 90%까지 기다렸다가 재출발"]
 ];
 
@@ -516,7 +518,7 @@ async function prepare() {
 
     await wait_for(async () => panel.evaluate(`Boolean(
         document.getElementById("hunt-start")
-        && document.querySelectorAll("#hunt-keys select").length === 26
+        && document.querySelectorAll("#hunt-keys select").length === 32
     )`), "턴사냥 조작 창 준비");
 
     await wait_state(
@@ -571,7 +573,7 @@ async function prepare() {
     await delay(400);
 
     await wait_for(async () => panel.evaluate(`Boolean(
-        document.querySelectorAll("#hunt-keys select").length === 26
+        document.querySelectorAll("#hunt-keys select").length === 32
         && !document.getElementById("hunt-fields").disabled
     )`), "시험 설정 다시 읽기");
 }
@@ -750,7 +752,7 @@ async function start(mode = "normal", hunt = true) {
         (value) => value.video_reader
             && value.reading?.source === "video"
             && value.reading.hp_bar >= 95
-            && value.reading.mp_bar >= 97
+            && value.reading.mp_bar >= (mode === "elf" ? 55 : 97)
             && value.stream.live,
         "여관방 HP와 MP 판독",
         5000
@@ -945,7 +947,7 @@ async function write_turn_settings(settings) {
 
     await wait_for(async () => panel.evaluate(`Boolean(
         document.readyState === "complete"
-        && document.querySelectorAll("#hunt-keys select").length === 26
+        && document.querySelectorAll("#hunt-keys select").length === 32
         && !document.getElementById("hunt-fields").disabled
     )`), "변경한 시험 설정 다시 읽기");
 }
@@ -1235,7 +1237,7 @@ async function open_screens() {
     await wait_for(async () => panel.evaluate(`(() => {
         const frames = document.querySelectorAll("iframe");
         return frames.length === 2 && [...frames].every((frame) =>
-            frame.contentDocument.querySelectorAll("#hunt-keys select").length === 26
+            frame.contentDocument.querySelectorAll("#hunt-keys select").length === 32
             && !frame.contentDocument.getElementById("hunt-fields").disabled);
     })()`), "두 화면 나란히 보는 창", 8000);
 
@@ -1405,6 +1407,183 @@ async function run() {
         await delay(1200);
         assert.deepEqual([downs(await lane_game(1)).length,
             downs(await lane_game(2)).length], counts, "전체 멈춤 뒤 입력");
+    });
+
+    // ATS 매니저 설정. 모의 게임의 요정 단축키 자리와 같다.
+    const ELF = {
+        product: "ats", keys_version: 1,
+        scroll: "F6", scroll_tab: "F2", talk: "F8", talk_tab: "F2",
+        ats: "Alt+G", ats_tab: "F1", tele: "F11", tele_tab: "F2",
+        home: "F12", home_tab: "F1", inn: "F10", inn_tab: "F2",
+        medi: "없음", set: "없음", undead: "없음", potion: "없음",
+        soul: "F5", soul_tab: "F1", heal: "F8", heal_tab: "F1",
+        arrow: "F7", arrow_tab: "F3",
+        soul_on: true, soul_sec: 5, soul_low: 5, soul_high: 5,
+        arrow_on: true, arrow_min: 300, buy_arrow: false,
+        tele_magic: false, tele_idle_sec: 60, tele_max_sec: 0,
+        mp_full: 50, turns: 1, route: "SCROLL", place: 0, loop_on: false,
+        buy_tele: false, buy_home: false, buy_scroll: false, sell_nalppa: false,
+        urgent_resume: false, trouble_resume: false, death_resume: false
+    };
+
+    async function save_elf(lane) {
+        const key = lane === 1 ? "ats_turn_settings" : "ats_turn_settings@2";
+        await panel.evaluate(`chrome.storage.local.set(
+            { ${JSON.stringify(key)}: ${JSON.stringify(ELF)} })`);
+    }
+
+    async function choose(lane, product) {
+        await wait_for(() => lane_eval(lane,
+            `!document.querySelector('#product button[value="${product}"]').disabled`), "프로그램 단추");
+        await lane_eval(lane, `document.querySelector('#product button[value="${product}"]').click()`);
+        await lane_wait(lane, (value) => value.product === product && !value.busy, `${product} 선택`);
+        await wait_for(() => lane_eval(lane,
+            `document.body.dataset.product === ${JSON.stringify(product)}`), "화면 이름 바꾸기");
+    }
+
+    const marks = (value, name) => value.history.filter((item) => item.name === name).length;
+
+    await run_case("one_ats", async () => {
+        const choose_one = async (product) => {
+            await wait_for(() => panel.evaluate(
+                `!document.querySelector('#product button[value="${product}"]').disabled`), "프로그램 단추");
+            await panel.evaluate(`document.querySelector('#product button[value="${product}"]').click()`);
+            await wait_state((value) => value.product === product && !value.busy, `${product} 선택`);
+            await wait_for(() => panel.evaluate(
+                `document.body.dataset.product === ${JSON.stringify(product)}`), "화면 이름 바꾸기");
+        };
+        const shown = (selector) => panel.evaluate(
+            `getComputedStyle(document.querySelector('${selector}')).display !== "none"`);
+
+        const turn_before = await panel.evaluate('chrome.storage.local.get("turn_settings")');
+        await save_elf(1);
+        await choose_one("ats");
+
+        try {
+            assert.equal(await panel.evaluate('document.getElementById("brand-title").textContent'), "두두 ATS 매니저");
+            for (const id of ["eat_meat", "undead"]) assert.equal(await shown(`[data-card="${id}"]`), false, id);
+            for (const id of ["soul", "heal", "arrow"]) assert.equal(await shown(`[data-card="${id}"]`), true, id);
+            assert.equal(await shown('[data-action="undead"]'), false);
+            assert.equal(await shown("#ats-setup"), false);
+
+            const refused = await command({ action: "ats_setup", confirmed: true });
+            assert.equal(refused.ok, false);
+
+            await start("elf");
+            // 사냥 중에는 프로그램을 바꿀 수 없다.
+            const locked = await command({ action: "product", product: "turn" });
+            assert.equal(locked.ok, false);
+            assert.equal(locked.state.hunting, true);
+
+            await wait_game((value) => marks(value, "soul") >= 1 && marks(value, "heal") >= 2,
+                "소울 뒤 힐 두 번", 40000);
+            await trigger("arrow");
+            const done = await wait_state((value) => !value.hunting && value.halt, "화살 부족 정지", 15000);
+            assert.match(done.halt.reason, /화살/);
+            const value = await game();
+            assert.equal(value.zone, "SAFE");
+            assert.equal(keys(value, "F7").length, 0);
+            assert.deepEqual(value.unexpected, []);
+            assert.ok(fake_server.apps.includes("elfats:check"));
+        } catch (error) {
+            const value = await state();
+            console.log(error.message, value.reason, value.hunt_status, await panel.evaluate('document.getElementById("hunt-status").textContent'),
+                JSON.stringify(value.logs.slice(-20).map((item) => item.message)));
+            throw error;
+        } finally {
+            if ((await state()).hunting) {
+                await stop_if_running();
+            }
+
+            await choose_one("turn");
+        }
+
+        // 턴사냥 설정은 그대로 남아 있어야 한다.
+        assert.deepEqual(await panel.evaluate('chrome.storage.local.get("turn_settings")'), turn_before);
+        assert.equal(await shown('[data-card="undead"]'), true);
+        assert.equal(await shown('[data-card="soul"]'), false);
+    });
+
+    await two_case("two_ats", async () => {
+        await page.evaluate("window.add_twin()");
+        await open_screens();
+
+        // 모의 1번 게임은 순간이동해도 배경이 같아 오래 사냥하면 멈춘다. 이동을 드물게 한다.
+        await panel.evaluate(`(async () => {
+            const names = ["turn_settings", "turn_settings@2"];
+            const stored = await chrome.storage.local.get(names);
+
+            for (const name of names) {
+                await chrome.storage.local.set({
+                    [name]: { ...stored[name], tele_idle_sec: 60, tele_max_sec: 0 }
+                });
+            }
+        })()`);
+
+        for (const elf of [2, 1]) {
+            const turn = elf === 1 ? 2 : 1;
+            const games = { 1: "hunt_game", 2: "hunt_twin" };
+            await save_elf(elf);
+            await choose(elf, "ats");
+            await choose(turn, "turn");
+            await page.evaluate(`window.${games[elf]}.reset("elf")`);
+            await page.evaluate(`window.${games[turn]}.reset("normal")`);
+
+            for (const lane of [1, 2]) {
+                await lane_wait(lane, (item) => item.reading?.hp_bar >= 95, "HP 판독", 12000);
+            }
+
+            const since = Date.now();
+            await lane_hunt(1);
+            await lane_hunt(2);
+            await Promise.all([lane_combat(1), lane_combat(2)]);
+
+            if (process.env.SHOT_TWO && elf === 2) {
+                const shot = await panel.send("Page.captureScreenshot", { format: "png" });
+                await writeFile(process.env.SHOT_TWO, Buffer.from(shot.data, "base64"));
+            }
+
+            await wait_for(async () => {
+                const value = await lane_game(elf);
+                return marks(value, "soul") >= 1 && marks(value, "heal") >= 2;
+            }, `${elf}번 소울과 힐`, 25000);
+
+            for (const lane of [1, 2]) {
+                const value = await lane_state(lane);
+                assert.ok(value.hunting, `${lane} ${JSON.stringify(value.logs.slice(-25).map((item) => item.message))}`);
+            }
+
+            const at = await page.evaluate(`(() => {
+                const at = window.hunt_game.trigger("hp");
+                window.hunt_twin.trigger("hp");
+                return at;
+            })()`);
+
+            const late = await Promise.all([1, 2].map(async (lane) => await wait_for(async () =>
+                keys(await lane_game(lane), "F10").find((item) => item.at >= at)?.at,
+            `${lane}번 비상 귀환`, 4000, 50) - at));
+
+            console.log(`ATS ${elf}번 · 동시 위험 귀환 ${late.join("ms, ")}ms`);
+            assert.ok(Math.max(...late) < 1500, `귀환이 늦었습니다 ${late}`);
+            await delay(300);
+
+            for (const lane of [1, 2]) {
+                const value = await lane_inputs(lane, since);
+                assert.equal(value.stage, "inn");
+                assert.equal(marks(value, "soul") > 0, lane === elf);
+                await lane_wait(lane, (item) => !item.hunting && !item.attached, "정지", 15000);
+            }
+
+            await choose(elf, "turn");
+        }
+
+        // 뒤 시험이 쓰는 값으로 되돌린다.
+        await panel.evaluate(`(async () => {
+            const stored = await chrome.storage.local.get("turn_settings");
+            await chrome.storage.local.set({
+                turn_settings: { ...stored.turn_settings, tele_idle_sec: 1, tele_max_sec: 2 }
+            });
+        })()`);
     });
 
     await run_case("ats", async () => {
@@ -1752,7 +1931,7 @@ async function run() {
             const reply = await command(action);
 
             assert.equal(reply.ok, false);
-            assert.match(reply.error, /턴사냥 중/);
+            assert.match(reply.error, /사냥 중/);
             assert.equal(reply.state.hunting, true);
             assert.equal(reply.state.testing, false);
         }
@@ -2273,7 +2452,9 @@ async function run() {
         assert.equal(value.home_remaining, 20);
         assert.equal(keys(value, "F12").length, 0);
         assert.equal(value.history.some((item) => item.name === "ats_off"), false);
-        assert.deepEqual(value.unexpected, []);
+        // 빈 칸 확인은 그림 사이가 1초를 넘어야 끝난다. 몇 ms 모자라면 커서 치우기 클릭이 한 번 나온다.
+        assert.deepEqual(value.unexpected.filter((item) =>
+            item.type !== "mousedown" || Math.abs(item.x - 942) > 3 || Math.abs(item.y - 1005) > 3), []);
 
         ordered(value.history.map((item) => item.name), [
             "combat", "talk_key", "talk_town", "oren",

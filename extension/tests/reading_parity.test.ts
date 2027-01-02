@@ -165,6 +165,8 @@ test("상점 그림을 PC 좌표에서 찾는다", () => {
         buy_btn: [20, 590],
         buy_ok: [20, 930],
         ime_ko: [253, 1040],
+        arrow_npc: [550, 180],
+        arrow_title: [20, 20],
         arrow_buy_ok: [270, 590],
         sell_ok: [270, 590]
     };
@@ -726,4 +728,31 @@ test("새 판독의 잘못된 응답을 거절한다", async () => {
     });
 
     eyes.disconnect();
+});
+
+import { SlotIdentity } from "../src/core/slot_identity.ts";
+
+test("귀환과 화살 그림이 가로·세로로 밀려도 그림에 맞춰 수량을 판독한다", () => {
+    const atlas = file("slot_icons.ppm");
+    const ids = new SlotIdentity(atlas, file("slot_glow.pgm"));
+    const sheet = pgm(file("slotfont.pgm"));
+    for (const [index, kind, row, number] of [[7, "RET", 15, "6"], [2, "ARROW", 17, "2492"], [1, "RET", 16, "49"]] as const) {
+        for (const [dx, dy] of [[0, 0], [4, 2], [-4, -4], [5, -3], [-3, 3], [6, 4]] as const) {
+            const image = frame(25);
+            const x = 1140 + index % 4 * 76 + dx;
+            const y = 878 + Math.floor(index / 4) * 74 + dy;
+            for (let i = 0; i < 2240; i++) {
+                const p = atlas.length - 41 * 1680 + (row * 560 + Math.floor(i / 112) * 28 + Math.floor(i % 56 / 2)) * 3;
+                put(image, x + i % 56, y + Math.floor(i / 56), atlas[p]!, atlas[p+1]!, atlas[p+2]!);
+            }
+            const last = [50, 47.6, 46, 44.3, 50, 47, 46.2, 44.2][index]!;
+            Array.from(number).reverse().forEach((d, i) =>
+                paste(image, glyph(sheet, Number(d), 10), x - 1 + Math.round(last - i * 10.85), y + 41));
+            const crop = crop_of(image);
+            const m = ids.read(crop, index);
+            assert.equal(m.id, kind, JSON.stringify({ index, dx, dy, m }));
+            assert.equal(screen.aligned_slot(crop, index + 5, m.dx, m.dy).value,
+                Number(number), JSON.stringify({ index, dx, dy, m }));
+        }
+    }
 });

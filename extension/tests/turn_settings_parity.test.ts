@@ -27,11 +27,14 @@ import {
 test("새 단축키 기본값과 이름표가 맞는다", () => {
     const s = DEFAULT_TURN_SETTINGS;
 
-    assert.deepEqual(ACTIONS.slice(-5), [
+    const actions = ACTIONS.slice(-8, -3);
+
+    assert.deepEqual(ACTIONS.slice(-3), ["soul", "heal", "arrow"]);
+    assert.deepEqual(actions, [
         "buff1", "buff2", "buff3", "potion", "undead"
     ]);
 
-    assert.deepEqual(ACTIONS.slice(-5).map((id) => LABELS[id]), [
+    assert.deepEqual(actions.map((id) => LABELS[id]), [
         "버프 1", "버프 2", "버프 3", "파란물약", "턴 언데드"
     ]);
 
@@ -43,7 +46,7 @@ test("새 단축키 기본값과 이름표가 맞는다", () => {
     assert.equal(s.potion_tab, "F3");
     assert.equal(s.undead_tab, "F2");
 
-    for (const action of ACTIONS.slice(-5)) {
+    for (const action of ACTIONS.slice(-8)) {
         assert.equal(allowed_turn_key(action, NONE), true);
         assert.equal(allowed_turn_key(action, "F5"), true);
         assert.equal(allowed_turn_key(action, "F4"), false);
@@ -60,7 +63,8 @@ test("새 기능 기본값이 맞는다", () => {
     assert.deepEqual(BOOLEAN_SETTINGS.map((name) => s[name]), [
         false, false, true, true, false, true,
         false, true, false, true, true, false,
-        false, true, false, false, false
+        false, true, false,
+        false, false, false, false, false, false, false
     ]);
 
     assert.deepEqual([

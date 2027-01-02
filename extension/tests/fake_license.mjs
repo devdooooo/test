@@ -9,6 +9,7 @@ export async function fake_license() {
     const profiles = new Map();
     const reports = [];
     const calls = [];
+    const apps = [];
 
     let mode = "licensed";
     let admin = false;
@@ -126,6 +127,7 @@ export async function fake_license() {
                 const op = url.searchParams.get("op");
 
                 calls.push(op);
+                apps.push(`${url.searchParams.get("app")}:${op}`);
 
                 if (delay_ms) {
                     await new Promise((done) => setTimeout(done, delay_ms));
@@ -210,6 +212,7 @@ export async function fake_license() {
         dist: resolve(ROOT, "dist-test", process.env.DUDU_TEST_PART ?? ""),
         reports,
         calls,
+        apps,
         profiles,
         set_mode(value) {
             mode = value;

@@ -1,3 +1,4 @@
+import { product_action } from "../src/core/turn_settings.ts";
 import { test } from "node:test";
 import * as assert from "node:assert/strict";
 
@@ -162,6 +163,11 @@ test("PC 단축키는 버튼 객체에만 넣고 다시 읽는다", () => {
     const { shared, buttons } = to_profile(now);
 
     for (const action of ACTIONS) {
+        if (!product_action("turn", action)) {
+            assert.equal(Object.hasOwn(buttons, `pc_key_${action}`), false);
+            continue;
+        }
+
         assert.equal(buttons[`pc_key_${action}`], now[action]);
         assert.equal(buttons[`pc_tab_${action}`], now[`${action}_tab`]);
         assert.equal(Object.hasOwn(shared, `pc_key_${action}`), false);

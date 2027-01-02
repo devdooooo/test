@@ -2,7 +2,7 @@ import { BLOCK, InputBlocked } from "../src/core/guard.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-    Supply, stock_need, stock_range
+    Supply, arrow_threshold, stock_need, stock_range
 } from "../src/core/supply.ts";
 import type { SupplyIo } from "../src/core/supply.ts";
 import type { Goods } from "../src/core/shop.ts";
@@ -352,7 +352,7 @@ test("커서를 못 치운 흐린 그림은 여섯 번 읽어도 다른 물건�
         if (s.tab === 1) reads++;
         return {
             tab: s.tab, slots: Array(8).fill("none"),
-            icon: { cell: cell!, sequence: s.time, at: s.time, id: null, score: 0, ret: 0, tp: 0 }
+            icon: { cell, sequence: s.time, at: s.time, id: null, score: 0, ret: 0, tp: 0 }
         };
     };
     await supply.run();
@@ -394,7 +394,7 @@ for (const icons of [false, true]) {
                 ...view,
                 slots: visible ? view.slots : Array(8).fill(null),
                 ranges: visible ? view.ranges : undefined,
-                icon: icons ? { cell: cell!, sequence: s.time, at: s.time,
+                icon: icons ? { cell, sequence: s.time, at: s.time,
                     id: "RET", score: 1, ret: 1, tp: 0 } : undefined
             };
         };
@@ -403,3 +403,86 @@ for (const icons of [false, true]) {
         assert.equal(s.calls.length, 1);
     });
 }
+
+function arrow_fixture(arrows: number, id: string | null = "ARROW") {
+    const f = fixture();
+    const s = { arrows, id, uncertain: false, lost: false, calls: [] as number[] };
+
+    Object.assign(f.settings, {
+        product: "ats", arrow_on: true, buy_arrow: true, arrow: "F7", arrow_tab: "F1",
+        arrow_min: 300, arrow_keep: 10000, loop_on: true, loop_min: 20,
+        buy_tele: false, buy_home: false, buy_scroll: false
+    });
+
+    let sequence = 0;
+    const io: SupplyIo = {
+        ...f.io,
+        slots: async (cell) => {
+            const view = await f.io.slots(cell);
+
+            if (cell === 2 && view.tab === 1) {
+                view.slots[2] = s.arrows || "empty";
+                view.icon = {
+                    id: s.arrows ? s.id : null, score: 1, tp: 0, ret: 0,
+                    sequence: ++sequence, at: sequence, cell
+                };
+            }
+
+            return view;
+        },
+        shop: {
+            buy: async (goods, want) => {
+                assert.equal(goods, "row_silver");
+                s.calls.push(want);
+
+                if (!s.lost) {
+                    s.arrows += want * 5;
+                }
+
+                return { result: s.uncertain ? "UNSURE" : "OK", actual: want, mode: 0 };
+            }
+        } as SupplyIo["shop"]
+    };
+
+    return { s, settings: f.settings, supply: new Supply(io) };
+}
+
+test("은 화살을 5발 단위로 목표까지 나눠 사고 넉넉하면 사지 않는다", async () => {
+    const f = arrow_fixture(398);
+    await f.supply.run();
+    assert.deepEqual(f.s.calls, [999, 921]);
+    assert.equal(f.s.arrows, 9998);
+
+    await f.supply.run();
+    assert.equal(f.s.calls.length, 2);
+    assert.equal(arrow_threshold(f.settings), 2456);
+});
+
+test("화살을 다 써서 칸이 비어도 구매한다", async () => {
+    const f = arrow_fixture(0);
+    await f.supply.run();
+    assert.equal(f.s.arrows, 10000);
+});
+
+test("화살 그림이나 결제, 늘어난 개수가 불확실하면 사지 않거나 멈춘다", async () => {
+    const other = arrow_fixture(398, "RET");
+    await assert.rejects(other.supply.run(), /불확실/);
+    assert.equal(other.s.calls.length, 0);
+
+    const unsure = arrow_fixture(398);
+    unsure.s.uncertain = true;
+    await assert.rejects(unsure.supply.run(), /결제를 확인하지/);
+    assert.equal(unsure.s.calls.length, 1);
+
+    const lost = arrow_fixture(398);
+    lost.s.lost = true;
+    await assert.rejects(lost.supply.run(), /잔량이 맞지/);
+    assert.equal(lost.s.calls.length, 1);
+});
+
+test("턴사냥에서는 화살 설정이 남아 있어도 사지 않는다", async () => {
+    const f = arrow_fixture(398);
+    Object.assign(f.settings, { product: "turn" });
+    await f.supply.run();
+    assert.equal(f.s.calls.length, 0);
+});

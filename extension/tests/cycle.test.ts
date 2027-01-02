@@ -3181,3 +3181,91 @@ test("획득 판독 실패는 사냥을 계속하고 이름만 보인 안내는 
     assert.ok(reads >= 3);
     assert.equal(game.reports.filter(s => s.includes("‘획득’")).length, 1);
 });
+
+// 요정 단축키 그림까지 읽는 가짜 게임
+function elf_game(arrow_id = "ARROW"): FakeGame {
+    const game = new FakeGame();
+    const slots = game.slots.bind(game);
+    const pictures: Record<number, string> = { 0: "SOUL", 3: "HEAL", 18: arrow_id };
+
+    game.drain = false;
+    game.inventory[1][0] = "none";
+    game.inventory[1][3] = "none";
+    game.inventory[3][2] = 1000;
+
+    game.slots = async (timeout?: number, _spell?: number, cell?: number) => {
+        const view = await slots(timeout);
+
+        if (cell !== undefined && pictures[cell]) {
+            view.icon = {
+                id: pictures[cell]!, score: 1, tp: 0, ret: 0,
+                sequence: game.look()!.sequence, at: game.clock.now(), cell
+            };
+        }
+
+        return view;
+    };
+
+    return game;
+}
+
+const ELF = {
+    product: "ats" as const,
+    undead: "없음",
+    soul_on: true, soul: "F5", heal: "F8", soul_low: 5,
+    arrow_on: true, arrow: "F7", arrow_tab: "F3" as const, tele_idle_sec: 60
+};
+
+test("ATS 매니저는 소울과 힐을 쓰고 화살이 부족하면 화살 칸을 누르지 않고 귀환한다", async () => {
+    const game = elf_game();
+
+    game.on_tick = (g) => {
+        if (g.first_tele !== null && g.r.zone === "COMBAT") {
+            g.r.mp = 45;
+
+            if (g.clock.now() - g.first_tele >= 8500) {
+                g.inventory[3][2] = 290;
+            }
+        }
+    };
+
+    const result = await game.cycle(ELF).run();
+    assert.match(result.message, /화살.*귀환/);
+    assert.ok(game.count("F5") >= 1);
+    assert.ok(game.count("F8") >= 2);
+    assert.equal(game.inputs.filter((i) => i.zone === "COMBAT" && i.name === "F7").length, 0);
+    assert.equal(game.r.zone, "SAFE");
+});
+
+test("화살이 줄지 않으면 텔레포트하고 줄고 있으면 머문다", async () => {
+    for (const shooting of [true, false]) {
+        const game = elf_game();
+        let arrows = 5000;
+
+        game.on_tick = (g) => {
+            if (g.first_tele !== null && g.r.zone === "COMBAT") {
+                g.r.mp = 100;
+
+                if (shooting) {
+                    g.inventory[3][2] = --arrows;
+                }
+
+                if (g.clock.now() - g.first_tele >= 40_000) {
+                    g.inventory[3][2] = 290;
+                }
+            }
+        };
+
+        await game.cycle({ ...ELF, soul_on: false, tele_idle_sec: 7 }).run();
+        const moves = game.inputs.filter((i) => i.name === "F11" && i.zone === "COMBAT").length;
+        assert.ok(shooting ? moves <= 1 : moves >= 4, `${shooting} ${moves}`);
+    }
+});
+
+test("ATS 매니저 단축키 그림이 다르면 출발 전에 멈춘다", async () => {
+    const game = elf_game("RET");
+    const result = await game.cycle(ELF).run();
+    assert.equal(result.ok, false);
+    assert.match(result.message, /F3 탭 F7 그림이 귀환 주문서/);
+    for (const key of ["F5", "F7", "F8", "F6", "F12", "Alt+G"]) assert.equal(game.count(key), 0);
+});
