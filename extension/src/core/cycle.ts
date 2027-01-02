@@ -262,6 +262,8 @@ export class TurnCycle {
     private rescue_used = false;
     private talk_checked = false;
     private recovery: "start" | "rescue" | null = null;
+    // 존 글자도 없고 ATS 표시도 깜빡이면 마을 장식을 ATS로 잘못 본 것이다.
+    private false_ats = false;
     private started = false;
     private turns = 0;
     private away_ms = 0;
@@ -1049,7 +1051,7 @@ export class TurnCycle {
             throw new MeatFailure("마을 안전존 확인 실패");
         }
         if (!this.recovery) return;
-        if (this.recovery === "start" && (r.zone !== "UNKNOWN" || r.ats)) {
+        if (this.recovery === "start" && (r.zone !== "UNKNOWN" || (r.ats && !this.false_ats))) {
             throw new StartChanged();
         }
         if ((r.hp ?? 0) <= 3 || (this.recovery === "rescue" && !ats_off_outside(r))) {
@@ -1483,7 +1485,7 @@ export class TurnCycle {
         await this._close_start_windows();
 
         await this._wait_for(3000, (r) => r.zone !== "UNKNOWN");
-        let r = await this._read();
+        let r = await this._start_look();
 
         if (r.zone === "UNKNOWN" && !r.ats && (r.hp ?? 0) > 3) {
             this.report("시작 위치를 읽지 못했어요 · 새 화면 확인", "log");
@@ -1491,7 +1493,7 @@ export class TurnCycle {
                 this._check_stop();
                 throw new Finish("새 화면에서 시작 위치를 읽지 못했어요");
             }
-            r = await this._read();
+            r = this._without_false_ats(await this._read());
             if (r.zone === "UNKNOWN" && !r.ats && (r.hp ?? 0) > 3) {
                 try {
                     await this._recover_start();
@@ -1500,7 +1502,7 @@ export class TurnCycle {
                     if (!(error instanceof StartChanged)) throw error;
                     this._end_guard();
                     await this._close_start_windows();
-                    r = await this._read();
+                    r = this._without_false_ats(await this._read());
                 }
             }
         }
@@ -1550,6 +1552,45 @@ export class TurnCycle {
         }
 
         return "HUNT";
+    }
+
+    private _without_false_ats(r: Look): Look {
+        return this.false_ats && r.zone === "UNKNOWN"
+            ? { ...r, ats: false, ats_time: false } : r;
+    }
+
+    /**
+     * 시작 위치. ATS 매니저는 존 글자가 안 보이면 ATS 표시를 5초까지 더 본다.
+     * 진짜 ATS 표시는 계속 보이지만, 마을의 붉은 장식이나 사람은 보였다 안 보였다 한다.
+     */
+    private async _start_look(): Promise<Look> {
+        this.false_ats = false;
+        let r = await this._read();
+
+        if (this.settings.product !== "ats") {
+            return r;
+        }
+
+        const end = this._now() + 5000;
+        let sequence = r.sequence;
+        let missing = r.ats && r.ats_time ? 0 : 1;
+
+        while (r.zone === "UNKNOWN" && missing < 2 && this._now() < end) {
+            await this._pause(100);
+            r = await this._read();
+
+            if (r.sequence !== sequence) {
+                sequence = r.sequence;
+                missing += r.ats && r.ats_time ? 0 : 1;
+            }
+        }
+
+        if (missing >= 2 && r.zone === "UNKNOWN") {
+            this.false_ats = true;
+            this.report("존 글자와 ATS 표시가 계속 보이지 않아 시작 위치를 다시 확인", "log");
+        }
+
+        return this._without_false_ats(r);
     }
 
     private async _recover_start(): Promise<void> {

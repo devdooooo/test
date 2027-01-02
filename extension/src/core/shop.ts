@@ -79,7 +79,8 @@ export function same_row(a: Hit, b: Hit): boolean {
 export function entered_qty(
     total: number | null,
     price: number | null,
-    cell: number | null
+    cell: number | null,
+    want: number | null = null
 ): number | null {
     if (total === null || price === null || price <= 0) {
         return cell;
@@ -92,7 +93,8 @@ export function entered_qty(
 
     const value = total / price;
 
-    if (cell !== null && cell !== value) {
+    // 합계가 목표와 꼭 맞으면 칸 숫자를 잘못 읽은 것이다. 칸이 0이면 다른 줄에 들어간 것이라 사지 않는다.
+    if (cell !== null && cell !== value && (value !== want || cell === 0)) {
         return null;
     }
 
@@ -225,6 +227,9 @@ export class Shop extends ShopTools {
     private saved_mode = 0;
     private near_bius = false;
     private readonly uncertain = new Set<Goods>();
+
+    /** 마지막 구매가 안 된 이유. 멈춤 글과 기록에 쓴다. */
+    trouble: string | null = null;
 
     async close(): Promise<void> {
         for (let n = 0; n < 3; n++) {
@@ -701,11 +706,14 @@ export class Shop extends ShopTools {
     private async _count(
         box: Point,
         price: number,
-        moved: boolean
+        moved: boolean,
+        want: number
     ): Promise<number | null> {
         await this.io.pause(500);
 
         let seen_total = false;
+        this.trouble = "개수를 읽지 못함";
+
         const total = await this._twice(async () => {
             const value = await this.io.eyes.buy_total();
 
@@ -724,7 +732,8 @@ export class Shop extends ShopTools {
             () => this.io.eyes.shop_qty(box), 5, 260
         );
 
-        return entered_qty(total, price, cell);
+        this.trouble = `합계 ${total ?? "모름"} · 단가 ${price} · 칸 ${cell ?? "모름"}`;
+        return entered_qty(total, price, cell, want);
     }
 
     private async _fill(
@@ -738,27 +747,34 @@ export class Shop extends ShopTools {
         const price = await this._price(box);
 
         if (price === null || (goods === "meat" && price !== 1) || !await this._hit(window)) {
+            this.trouble = "단가를 읽지 못함";
             return null;
         }
 
         const fresh = await this._row(goods);
 
         if (!fresh || !same_row(row, fresh)) {
+            this.trouble = "누르기 전에 물건 줄이 움직임";
             return null;
         }
 
         const initial = await this.io.eyes.buy_total();
 
         if (initial !== null && initial !== 0) {
+            this.trouble = "넣기 전부터 합계가 0이 아님";
             return null;
         }
 
         await this.io.click({ x: box.x - 302, y: box.y - 21 });
         await this.io.pause(220);
 
-        const selected = await this._row(goods);
+        // 물약과 숫돌은 줄 그림에 아이콘이 들어 있어, 누르면 바탕색이 바뀌고 커서에 가려 못 찾을 수 있다.
+        // 방금 확인한 줄을 눌렀으니 폰처럼 그대로 넣고, 합계가 맞을 때만 산다.
+        const by_total = goods === "row_red" || goods === "row_whet";
+        const selected = await this._row(goods) ?? (by_total ? row : null);
 
         if (!selected) {
+            this.trouble = "누른 뒤 물건 줄을 찾지 못함";
             return null;
         }
 
@@ -768,12 +784,14 @@ export class Shop extends ShopTools {
             const stable = await this._stable_row(goods, 1000);
 
             if (!stable || !same_row(selected, stable)) {
+                this.trouble = "누른 뒤 물건 줄이 계속 움직임";
                 return null;
             }
 
             box = qty_box(goods, stable);
 
             if (await this._price(box) !== price) {
+                this.trouble = "움직인 줄의 단가가 다름";
                 return null;
             }
         }
@@ -784,14 +802,16 @@ export class Shop extends ShopTools {
             : mode === 2 ? [...digits.slice(0, -1)] : [...digits];
 
         if (!await this._type(keys, window)) {
+            this.trouble = "개수를 넣는 중 구매 창이 안 보임";
             return null;
         }
 
-        const got = await this._count(box, price, moved);
-        const final = await this._row(goods);
+        const got = await this._count(box, price, moved || by_total, target);
+        const final = await this._row(goods) ?? (by_total ? selected : null);
 
         if (!final || !same_row(selected, final)
             || !await this._hit(window)) {
+            this.trouble = "개수를 넣은 뒤 물건 줄을 찾지 못함";
             return null;
         }
 
@@ -839,6 +859,7 @@ export class Shop extends ShopTools {
                 : RETRY;
         }
 
+        this.trouble = null;
         const tried = new Set<number>();
         let tenfold = false;
         let last: number | null = null;
@@ -862,6 +883,7 @@ export class Shop extends ShopTools {
                     : await this._open_bius_row(goods);
 
             if (!row) {
+                this.trouble = "구매 목록에서 물건을 찾지 못함";
                 await this.close();
                 continue;
             }
@@ -872,6 +894,7 @@ export class Shop extends ShopTools {
             if (got === null || !qty_accepted(want, got, last, market)) {
                 this.io.log(
                     `${ROWS[goods].label} 개수 불일치 · 목표 ${want}개 · 확인 ${got ?? "모름"}`
+                    + (this.trouble ? ` (${this.trouble})` : "")
                 );
 
                 // 못 읽은 값은 입력 방식이 틀렸다는 근거가 아니다.
@@ -885,6 +908,7 @@ export class Shop extends ShopTools {
                 continue;
             }
 
+            this.trouble = null;
             const button = market ? "buy_btn" : "arrow_buy_ok";
 
             if (market && await this._hit("buy_ok")) {

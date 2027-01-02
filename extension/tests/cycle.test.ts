@@ -2746,6 +2746,27 @@ function unknown_start() {
     return { game, cycle };
 }
 
+// 마을 장식과 사람을 ATS 표시로 잘못 보고 사냥을 시작한 일이 있었다.
+for (const flicker of [true, false]) {
+    test(`ATS 매니저 시작 · 존 글자 없이 ATS 표시가 ${flicker ? "깜빡이면 마을 확인부터" : "계속 보이면 사냥"}`, async () => {
+        const game = new FakeGame();
+        Object.assign(game.r, {
+            zone: "UNKNOWN", zone_seen: false, place: null, black: 0, ats: true, ats_time: true
+        });
+        game.on_tick = (g) => {
+            g.r.ats = g.r.ats_time = !flicker || Math.floor(g.clock.now() / 300) % 2 === 0;
+        };
+        const cycle = game.cycle({ product: "ats", route: "SHRINE" });
+        let town = 0;
+        cycle["slots"].check_icons = async () => {};
+        cycle["slots"].field_start = async () => {};
+        cycle["shop"].to_oren = async () => { town++; return true; };
+        cycle["_town_start"] = async () => "REST";
+        assert.equal(await cycle["_start"](), flicker ? "REST" : "HUNT");
+        assert.equal(town, flicker ? 1 : 0);
+    });
+}
+
 for (const mode of ["오렌", "이동 실패", "빈 칸", "키 없음", "귀환 실패"]) {
     test("PC 시작 위치 미확인 · " + mode, async () => {
         const { game, cycle } = unknown_start();

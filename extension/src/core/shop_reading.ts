@@ -12,6 +12,10 @@ export const LIST_SIZE = LIST_W * LIST_H;
 export const QTY_W = 120;
 export const QTY_H = 30;
 
+// 개수 칸 숫자 한 글자의 간격. 44처럼 넓은 숫자가 이어지면 한 덩어리로 붙어 보인다.
+const QTY_PITCH = 11.25;
+const QTY_WIDE = 15;
+
 interface Segment {
     x0: number;
     x1: number;
@@ -151,13 +155,22 @@ function quantity_groups(g: Gray): Segment[][] {
             continue;
         }
 
-        const segment = { x0, x1: x, y0, y1 };
-        const previous = groups.at(-1);
+        const count = x - x0 <= QTY_WIDE
+            ? 1 : Math.max(2, Math.round((x - x0) / QTY_PITCH));
+        const width = (x - x0) / count;
+        const segments = Array.from({ length: count }, (_, i) => ({
+            x0: Math.round(x0 + i * width),
+            x1: Math.round(x0 + (i + 1) * width),
+            y0, y1
+        }));
+        const last = groups.at(-1)?.at(-1);
 
-        if (previous && x0 - previous.at(-1)!.x1 <= 5) {
-            previous.push(segment);
+        // 11처럼 좁은 숫자는 사이가 넓어서 글자 간격으로도 이어 준다.
+        if (last && (x0 - last.x1 <= 5
+            || segments[0]!.x0 + segments[0]!.x1 - last.x0 - last.x1 <= 25)) {
+            groups.at(-1)!.push(...segments);
         } else {
-            groups.push([segment]);
+            groups.push(segments);
         }
     }
 

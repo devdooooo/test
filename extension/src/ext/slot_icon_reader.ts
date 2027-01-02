@@ -1,6 +1,8 @@
 import type { Raster } from "../core/pixels.ts";
 import { valid_slot_icon } from "../core/slot_scan.ts";
 
+const SIZE = 70;
+
 export class SlotIconReader {
     private readonly source = document.createElement("canvas");
     private readonly output = document.createElement("canvas");
@@ -8,8 +10,8 @@ export class SlotIconReader {
     private readonly output_context: CanvasRenderingContext2D;
 
     constructor() {
-        this.source.width = 74;
-        this.source.height = 73;
+        this.source.width = SIZE;
+        this.source.height = SIZE;
         this.output.width = 56;
         this.output.height = 56;
 
@@ -31,18 +33,19 @@ export class SlotIconReader {
         }
 
         const icons: string[] = [];
-        const pixels = this.source_context.createImageData(74, 73);
+        const pixels = this.source_context.createImageData(SIZE, SIZE);
 
         for (let i = 0; i < 8; i++) {
-            const x = Math.round(1127 + 75.3 * (i % 4));
-            const y = Math.round(867 + 74.5 * Math.floor(i / 4));
+            // 칸 사이 테두리를 빼고 안쪽 그림만 자른다. 실제 게임 화면에서 잰 자리다.
+            const x = 1130 + 75 * (i % 4);
+            const y = 866 + 75 * Math.floor(i / 4);
 
-            for (let row = 0; row < 73; row++) {
+            for (let row = 0; row < SIZE; row++) {
                 const start = ((y + row) * image.width + x) * 4;
 
                 pixels.data.set(
-                    image.data.subarray(start, start + 74 * 4),
-                    row * 74 * 4
+                    image.data.subarray(start, start + SIZE * 4),
+                    row * SIZE * 4
                 );
             }
 
@@ -60,7 +63,7 @@ export class SlotIconReader {
                 this.output_context.imageSmoothingQuality = "high";
                 this.output_context.drawImage(
                     this.source,
-                    0, 0, 74, 73,
+                    0, 0, SIZE, SIZE,
                     0, 0, size, size
                 );
 

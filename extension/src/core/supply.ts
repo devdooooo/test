@@ -31,7 +31,7 @@ export interface SupplyIo {
     log(message: string): void;
     /** 채팅창을 눌러 마우스 커서를 퀵슬롯에서 치운다 */
     clear?(): Promise<void>;
-    shop: Pick<Shop, "buy" | "refuge">;
+    shop: Pick<Shop, "buy" | "refuge"> & { trouble?: string | null };
     ware?: Pick<Warehouse, "take">;
 }
 
@@ -455,7 +455,10 @@ export class Supply {
         throw new Error(
             (paid ? `${stock_name(action)}를 샀는데 개수가 늘지 않아 마을에서 멈췄어요.`
                 : `${stock_name(action)}가 0개인데 사지 못해 마을에서 멈췄어요.`)
-            + (paid ? " 아데나와 단축키 칸을 확인해 주세요" : " 아데나를 확인해 주세요")
+            + (paid ? " 아데나와 단축키 칸을 확인해 주세요"
+                : this.io.shop.trouble
+                    ? ` 구매 창 확인 실패: ${this.io.shop.trouble}`
+                    : " 아데나를 확인해 주세요")
         );
     }
 
@@ -640,7 +643,9 @@ export class Supply {
             const result = await this.io.shop.buy("row_silver", units);
 
             if (result.result !== "OK" || result.actual < 1 || result.actual > units) {
-                throw new Error("은 화살 결제를 확인하지 못해 추가 구매를 멈췄어요.");
+                throw new Error(result.result === "RETRY" && this.io.shop.trouble
+                    ? `은 화살 ${units}개를 사지 못해 멈췄어요. 구매 창 확인 실패: ${this.io.shop.trouble}`
+                    : "은 화살 결제를 확인하지 못해 추가 구매를 멈췄어요.");
             }
 
             await this.io.pause(600);

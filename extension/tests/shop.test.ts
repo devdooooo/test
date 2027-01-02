@@ -25,6 +25,8 @@ function fixture() {
     const s = {
         time: 0,
         silver: false,
+        /** 누르면 물약 줄 그림을 못 찾는다 */
+        red: false,
         stage: "dialog",
         keys: [] as string[],
         clicks: [] as Point[],
@@ -108,6 +110,10 @@ function fixture() {
         if (s.stage === "list") {
             if (name === "arrow_buy_ok") {
                 return [hit(200, 620)];
+            }
+
+            if (s.red && name === "row_red") {
+                return s.clicks.some((p) => p.x === 60) ? [] : [hit(28, 130)];
             }
 
             if (name === "row_ret") {
@@ -235,6 +241,11 @@ test("합계와 개수 칸이 다르면 확정하지 않는다", () => {
     assert.equal(entered_qty(1000, 10, 10), null);
     assert.equal(entered_qty(1001, 10, 100), null);
     assert.equal(entered_qty(null, 10, 100), 100);
+
+    // 합계가 목표와 같으면 칸을 잘못 읽어도 산다. 칸이 0이면 다른 줄이다.
+    assert.equal(entered_qty(9440, 10, 94, 944), 944);
+    assert.equal(entered_qty(9440, 10, 0, 944), null);
+    assert.equal(entered_qty(9430, 10, 94, 944), null);
 });
 
 test("틀린 개수로는 구매하지 않고 Enter도 보내지 않는다", async () => {
@@ -247,6 +258,24 @@ test("틀린 개수로는 구매하지 않고 Enter도 보내지 않는다", asy
     assert.equal(s.bought, 0);
     assert.equal(s.keys.includes("Enter"), false);
     assert.ok(s.keys.includes("Escape"));
+});
+
+test("물약 줄은 누른 뒤 그림이 안 보여도 합계로 확인하고 산다", async () => {
+    const { s, shop } = fixture();
+    s.red = true;
+    const result = await shop.buy("row_red", 100);
+    assert.equal(result.result, "OK");
+    assert.equal(result.actual, 100);
+
+    // 합계를 못 읽거나 개수가 다르면 사지 않는다.
+    for (const key of ["no_total", "wrong"] as const) {
+        const bad = fixture();
+        bad.s.red = true;
+        bad.s[key] = true;
+        assert.equal((await bad.shop.buy("row_red", 100, 1)).result, "RETRY");
+        assert.equal(bad.s.bought, 0);
+        assert.ok(bad.shop.trouble);
+    }
 });
 
 test("10배로 입력되면 창을 닫고 끝 0을 빼서 다시 넣는다", async () => {
