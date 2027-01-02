@@ -1066,6 +1066,39 @@ async function split_test() {
     await panel.evaluate('localStorage.setItem("last-page", "settings")');
     await open();
     await wait_for(() => panel.evaluate('document.querySelector("aside").innerText.includes("오른쪽 턴사냥 로그")'), "같은 프로그램 제목");
+    // 로그 내용과 프로그램은 그대로 두고 읽는 쪽만 바꾼다.
+    await frame(`(() => {
+        const send = w.chrome.runtime.sendMessage.bind(w.chrome.runtime);
+        w.chrome.runtime.sendMessage = async message => {
+            if (message.action !== "state") return send(message);
+            if (w.freeze) return new Promise(() => {});
+            const reply = await send(message);
+            reply.state.video_side = "right";
+            if (w.late) {
+                reply.state.product = "ats";
+                reply.state.slot_counts = Object.fromEntries(Array.from({length: 24}, (_, i) => [i, 100 + i]));
+                w.freeze = true;
+            }
+            return reply;
+        };
+    })()`);
+    await wait_for(() => panel.evaluate('document.querySelector("aside span").textContent === "오른쪽 턴사냥 로그"'), "읽는 쪽 변경");
+    await frame("w.late = true");
+    await wait_for(() => frame('d.body.dataset.product === "ats"'), "상태 먼저 도착");
+    assert.equal(await frame('q(".items").childElementCount'), 0);
+    await frame('w.chrome.storage.local.set({ hunt_product: "ats" })');
+    await wait_for(() => frame('q(".items").textContent.includes("화살")'), "다음 상태 없이 설정 반영");
+    await frame(`(async () => {
+        const storage = w.chrome.storage.local;
+        const { ats_turn_settings } = await storage.get("ats_turn_settings");
+        w.saved_ats = ats_turn_settings;
+        await storage.set({ ats_turn_settings: {
+            ...ats_turn_settings, arrow_tab: "F2", arrow: "F7", tele_magic: true
+        } });
+    })()`);
+    await wait_for(() => frame('q(".items b")?.textContent === "110" && !q(".items").textContent.includes("순간이동")'), "단축키와 사냥 설정 반영");
+    await frame('w.chrome.storage.local.set({ hunt_product: "turn", ats_turn_settings: w.saved_ats })');
+    await open();
     await frame(`(() => {
         w.sample_logs = count => window.dispatchEvent(new MessageEvent("message", {
             origin: w.location.origin, source: w, data: {
@@ -1083,7 +1116,32 @@ async function split_test() {
     assert.equal(await scroll(), 20);
     await frame('q("#product [value=ats]").click()');
     await wait_for(() => panel.evaluate('document.querySelector("aside").innerText.includes("ATS 매니저 로그")'), "다른 프로그램 제목");
+    await wait_for(() => frame('q(".items").textContent.includes("화살")'), "ATS 물품");
     await capture("open");
+    await frame('q("[data-group=hunt] .group-head").click()');
+    await capture("settings-open");
+    await frame('q("[data-group=hunt] .group-head").click()');
+    for (const page of ["reports", "images", "home", "settings"]) {
+        await frame(`q("[data-page=${page}]").click()`);
+        if (page !== "settings") await capture(page === "home" ? "more" : page);
+    }
+    await frame(`(() => {
+        const send = w.chrome.runtime.sendMessage.bind(w.chrome.runtime);
+        const at = Date.now();
+        w.chrome.runtime.sendMessage = async message => {
+            const reply = await send(message);
+            if (message.action === "state") {
+                reply.state.halt = { kind: "auto", at, reason: "게임 화면이 사라졌습니다." };
+            }
+            return reply;
+        };
+    })()`);
+    await wait_for(() => frame('!q("#halt").hidden'), "자동 멈춤 안내");
+    await capture("halt");
+    await frame('q("#halt").click()');
+    await capture("halt-open");
+    await open();
+    await wait_for(() => frame('q(".items").textContent.includes("화살")'), "ATS 설정 복원");
     assert.equal(await frame('[...d.querySelectorAll(".items b")].every(b => b.textContent === "—")'), true);
     assert.equal(await frame('q("#ats-setup").offsetWidth'), 0);
     assert.equal(await frame('q("[data-group=finish]").getBoundingClientRect().bottom <= 580'), true);
@@ -1094,6 +1152,7 @@ async function split_test() {
     await size(960, 720);
     await open();
     assert.equal(await panel.evaluate('document.querySelector("aside").hidden'), true);
+    await wait_for(() => frame('q(".items").textContent.includes("화살")'), "다시 연 ATS 물품");
     await capture("closed");
     await frame('q("#product [value=turn]").click()');
     await wait_for(() => frame('d.body.dataset.product === "turn" && !q("#shortcut-fields").disabled'), "턴사냥 전환");
