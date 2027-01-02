@@ -6,9 +6,6 @@ import java.io.File
 import java.util.Calendar
 import java.util.concurrent.Executors
 
-private const val SOUL_WINDOW = 4000L
-private const val SOUL_DROP = 20
-
 internal data class Attack(
     val at: Long, val why: String, val before: Int, val hp: Int, val home: Boolean,
     val place: String, val pc: Boolean, val elapsed: Long, val soul: Boolean = false
@@ -16,33 +13,10 @@ internal data class Attack(
     val action get() = if (home) "귀환" else "텔레포트"
 }
 
-internal fun possibleSoul(a: Attack, pending: Boolean) =
-    !pending && !a.home && (a.why == "HP 급감" || a.why == "HP 기준") &&
-        a.elapsed in 0..SOUL_WINDOW && a.before - a.hp in 1 until SOUL_DROP
-
-// 소울 직전 수치까지 돌아오면 다음 감소는 공격으로 본다.
-internal class SoulPeriod {
-    private var at = -1L
-    private var base = 0
-    private var fell = false
-    var recovered = false
-        private set
-
-    fun tap(time: Long, hp: Int) {
-        at = time
-        base = hp
-        fell = false
-        recovered = false
-    }
-
-    fun sample(time: Long, hp: Int) {
-        if (at < 0 || time - at !in 0..SOUL_WINDOW || hp <= 0) return
-        if (hp < base) fell = true
-        if (fell && hp >= base) recovered = true
-    }
-
-    fun elapsed(time: Long) = if (at < 0) -1L else time - at
-}
+/** [soul] = 텔레포트 판단이 소울로 깎인 HP를 봐주던 중 (회복 전, 최대 4초). 기준은 [SoulDrop] 과 같이 씀 */
+internal fun possibleSoul(a: Attack, pending: Boolean, soul: Boolean) =
+    soul && !pending && !a.home && (a.why == "HP 급감" || a.why == "HP 기준") &&
+        a.before - a.hp in 1 until SoulDrop.DROP_PCT
 
 internal class SoulWatch(private var high: Int, val until: Long) {
     var safe = true

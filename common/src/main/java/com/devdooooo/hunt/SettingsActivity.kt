@@ -1342,7 +1342,7 @@ abstract class SettingsActivity : Activity() {
     }
 
     /** 문제 신고 카드 (기록 탭) */
-    private val directReport by lazy { ReportSend() }
+    private val directReport by lazy { ReportSend(again = true) }
     internal var sendReport: (String, (Boolean) -> Unit) -> Unit = { note, done -> uploadReport(this, note, done) }
 
     protected fun addReportCard(okLabel: String) {

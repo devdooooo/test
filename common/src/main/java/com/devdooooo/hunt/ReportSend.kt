@@ -8,7 +8,8 @@ import android.widget.TextView
 internal const val GENERAL_NOTE = "특정 오류를 선택하지 않은 문제 신고"
 
 // 상태 변경과 버튼 연결은 메인 스레드에서만 한다.
-internal class ReportSend {
+// [again] = 보낸 뒤 10초가 지나면 다시 보낼 수 있음 (설정 화면: 오류마다 버튼이 있는 것이 아니라 하나뿐)
+internal class ReportSend(private val again: Boolean = false) {
     var label = "문제 신고"
         private set
     private var button: java.lang.ref.WeakReference<TextView>? = null
@@ -32,6 +33,7 @@ internal class ReportSend {
             if (finished) return
             finished = true
             display(if (ok) "보냈어요" else "다시 보내기")
+            if (ok && again) Handler(Looper.getMainLooper()).postDelayed({ display("문제 신고") }, 10_000L)
         }
         runCatching { send(::finish) }.onFailure { finish(false) }
     }

@@ -59,6 +59,17 @@ internal data class ErrorGuide(val task: String, val reason: String, val fix: St
             Regex("🔑") to ErrorGuide("이용 확인", "", "앱의 이용 상태를 확인해 주세요"),
         )
 
+        private val cause = Regex("^입장[^(]*실패[^(]* \\((.+?)(?:, 연속 \\d+번)?\\)$")
+        private val outcome = Regex("^(정지|사냥은 계속|마을|손상도)|해 주세요$")
+
+        /** 기록에 적힌 이유만 뽑음: 앞의 그림글자, 뒤의 할 일과 결과는 뺌 */
+        private fun reasonOf(msg: String): String {
+            val line = msg.lineSequence().first().replace("O.K.", "OK").trim()
+            val text = cause.find(line)?.groupValues?.get(1)
+                ?: line.split(" · ").let { p -> p.drop(1).firstOrNull { !outcome.containsMatchIn(it) } ?: p[0] }
+            return text.substringBefore(". ").trim().dropWhile { !it.isLetterOrDigit() && it !in "'(" }.trim()
+        }
+
         fun of(msg: String): ErrorGuide {
             var s = msg.substringAfterLast("마지막 오류:").substringAfterLast("마지막 문제:").trim().removePrefix("정지: ")
             if (s.startsWith("30초 동안 오류") && '(' in s && s.endsWith(')')) {
@@ -75,7 +86,7 @@ internal data class ErrorGuide(val task: String, val reason: String, val fix: St
             }
             val guide = rules.firstOrNull { it.first.containsMatchIn(s) }?.second
                 ?: return ErrorGuide("모름", "원인을 아직 몰라요", "문제 신고로 보내 주세요")
-            return if (guide.reason.isEmpty()) guide.copy(reason = s.substringAfter(" · ").substringBefore(". ").trim()) else guide
+            return if (guide.reason.isEmpty()) guide.copy(reason = reasonOf(s)) else guide
         }
     }
 }

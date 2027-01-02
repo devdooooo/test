@@ -570,8 +570,7 @@ abstract class TapService : AccessibilityService() {
     /** 화면을 읽느라 잠깐 숨김, 퍼플이 아님, 다른 두두 앱의 바가 보임. [끄기]로 닫은 바는 아예 없으므로 여기서 다시 뜨지 않음 */
     private val hideNow get() = barHidden || front.hidesBar || other.hidesBar
     internal var errorReportPending = false
-    internal val reportAllowed get() = bar != null && !hideNow && !front.blocksTap() &&
-        !editor.isOpen && !Prefs(this).let { if (compact) it.runLogHidden else it.barFolded }
+    internal val reportAllowed get() = bar != null && !hideNow && !front.blocksTap() && !editor.isOpen
     internal val liveHidden get() = hideNow || !compact || bar == null
     /** 지금 바가 맞춰진 (왼쪽 여백, 화면 짧은 쪽) — 바뀌면 다시 만듦 */
     private var builtFor = 0 to 0

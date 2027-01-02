@@ -205,11 +205,10 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     }
 
     private val watches = java.util.concurrent.CopyOnWriteArrayList<SoulWatch>()
-    private val reportSoul = SoulPeriod()
+    private var soulTapAt = -1L
     private var savedHunt = 0L
 
     override fun reportHp(at: Long, hp: Int) {
-        reportSoul.sample(at, hp)
         for (watch in watches) watch.sample(at, hp)
     }
 
@@ -234,9 +233,9 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             val now = realNow()
             val a = Attack(System.currentTimeMillis(), why, u.before, u.hp, u.home,
                 enteredPlace?.first ?: "이동 중", enteredPlace?.second == true,
-                reportSoul.elapsed(now))
+                if (soulTapAt < 0) -1L else now - soulTapAt)
             AttackLog.save(svc, a)
-            if (possibleSoul(a, u.pending || reportSoul.recovered)) {
+            if (possibleSoul(a, u.pending, u.soul)) {
                 val watch = SoulWatch(a.hp, now + 3000)
                 watches.add(watch)
                 android.os.Handler(android.os.Looper.getMainLooper()).postAtTime({
@@ -1026,7 +1025,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             return false
         }
         if (s == Spot.SOUL) {
-            reportSoul.tap(realNow(), CaptureService.reading?.hp ?: 0)
+            soulTapAt = realNow()
             watches.forEach { it.soul() }
         }
         if (attack != null) recordAttack(attack)
@@ -1343,6 +1342,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         setStatus("${turn + 1}사이클 · HP 감소(${hp}%) → 마을로 피신")
         DLog.i("  이동 중 HP ${hp}% → 마을로 피신"); DLog.shot("escape", force = true)
         EventLog.add(svc, EventLog.Kind.HIT, "이동 중 공격받음 (HP ${hp}%) → 마을로 피신")
+        svc.front.beforeDanger()
         goTown(urgent = true)
     }
 

@@ -40,7 +40,9 @@ class AttackReportTest {
         val log = data.mapIndexed { i, a ->
             val watch = SoulWatch(a.hp, a.at + 3000)
             data.getOrNull(i + 1)?.let { watch.sample(it.at, it.hp) }
-            a.copy(soul = possibleSoul(a, false) && watch.safe)
+            val drop = SoulDrop(0, a.before) {}
+            drop.update(a.elapsed, a.hp)
+            a.copy(soul = possibleSoul(a, false, !drop.ended) && watch.safe)
         }
         val result = summarize(log, mapOf(9 to 599999L, 10 to 3600000L, 11 to 600000L))
         check(result.souls == 11 && result.total.tele == 12 && result.total.groups == 7) { result }
@@ -49,19 +51,22 @@ class AttackReportTest {
     }
 
     @Test fun recovery() {
-        val period = SoulPeriod()
-        period.tap(100, 85)
-        period.sample(200, 75)
-        check(!period.recovered)
-        period.sample(300, 85)
-        period.sample(400, 74)
-        check(period.recovered)
+        // 실제 판단기: 소울 중 HP 기준 텔레포트는 소울 표시, 회복된 뒤의 감소는 표시 없음
+        fun fire(vararg hp: Pair<Long, Int>): Urgent? {
+            val guard = HuntGuard(35, 2, DangerTele(70, 50, false)) { true }
+            guard.checkHpValue(0, 80, false) { true }
+            guard.beginSoulDrop(100) {}
+            return hp.firstNotNullOfOrNull { (t, v) -> guard.checkHpValue(t, v, false) { true } }
+        }
+        check(fire(1300L to 69, 1500L to 69)!!.let { it.soul && it.before == 80 && it.hp == 69 })
+        check(!fire(1300L to 72, 2000L to 80, 2600L to 69, 2800L to 69)!!.soul)
+        check(!fire(4200L to 80, 4300L to 69, 4500L to 69)!!.soul)
     }
 
     @Test fun boundaries() {
         val a = Attack(0, "HP 기준", 90, 71, false, "", false, 4000)
-        check(possibleSoul(a, false) && !possibleSoul(a, true))
-        check(!possibleSoul(a.copy(hp = 70), false) && !possibleSoul(a.copy(elapsed = 4001), false))
+        check(possibleSoul(a, false, true) && !possibleSoul(a, true, true))
+        check(!possibleSoul(a.copy(hp = 70), false, true) && !possibleSoul(a, false, false))
         val w = SoulWatch(71, 3000)
         w.soul()
         w.sample(1000, 61)

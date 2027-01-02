@@ -3,6 +3,8 @@ package com.devdooooo.hunt
 internal const val SOUL_REST_MS = 800L
 
 internal class SoulDrop(private val start: Long, private val before: Int?, private val log: (String) -> Unit) {
+    companion object { const val MAX_MS = 4000L; const val DROP_PCT = 20 }
+
     private var fell = false
     private var logged = false
     var ended = false
@@ -11,7 +13,7 @@ internal class SoulDrop(private val start: Long, private val before: Int?, priva
     fun update(t: Long, hp: Int) {
         if (t < start) return
         if (before != null && hp <= before - 5) fell = true
-        ended = t - start >= 4000L || (before != null && fell && hp >= before - 3)
+        ended = t - start >= MAX_MS || (before != null && fell && hp >= before - 3)
     }
 
     fun report(t: Long, top: Int, hp: Int) {
@@ -71,6 +73,9 @@ class DangerTele(
 ) {
     private val hist = ArrayDeque<Pair<Long, Int>>()
     internal var before = 0
+        private set
+    /** 마지막으로 위험하다고 본 때가 소울로 깎인 HP를 봐주는 동안이었음 (공격 리포트용) */
+    internal var atSoul = false
         private set
     private var lowBefore = 0
     private var low = 0
@@ -226,7 +231,7 @@ class DangerTele(
         val lowHp = hpPct > 0 && hp <= limit
         // 세트 중이나 만료 경계를 건너뛴 판독도 두 번 확인한다.
         val oldGap = afterGap && pass == null
-        val gapTrigger = oldGap && (relaxed == null || prev!!.hp - hp >= 20)
+        val gapTrigger = oldGap && (relaxed == null || prev!!.hp - hp >= SoulDrop.DROP_PCT)
         if (pass?.ended == true) soulPass = null
         if (lowHp) {
             if (low == 0) {
@@ -240,7 +245,7 @@ class DangerTele(
         // 기록용으로 기존 조건의 연속 판독 시간도 따로 센다.
         val first = originalAt
         originalAt = if (relaxed != null && oldDrop) first ?: t else null
-        val dropped = oldDrop && (relaxed == null || top - hp >= 20)
+        val dropped = oldDrop && (relaxed == null || top - hp >= SoulDrop.DROP_PCT)
         if (dropped) {
             if (dropHits == 0) dropAt = t
             dropHits++
@@ -270,6 +275,7 @@ class DangerTele(
                 return null
             }
         }
+        atSoul = relaxed != null
         before = when {
             why.startsWith("1초") -> top
             why.contains("뒤에도") -> fallTop
@@ -306,7 +312,8 @@ class DangerTele(
 
 /** 사냥 중 위험함 → 하던 일(손상도 확인·힐·개수 읽기 등)을 그 자리에서 그만두고 바로 귀환([home]) 또는 텔레포트 */
 class Urgent(val why: String, val home: Boolean, val since: Long = 0,
-    val before: Int = 0, val hp: Int = 0, val pending: Boolean = false) : Exception(why)
+    val before: Int = 0, val hp: Int = 0, val pending: Boolean = false,
+    val soul: Boolean = false) : Exception(why)
 
 /**
  * 사냥하는 동안 새 판독마다 위험한지 봄 (두 앱 공통, Doo 12/25: 위험할 때 텔레포트·귀환이 모든 조건보다 먼저).
@@ -421,7 +428,7 @@ class HuntGuard(
             return Urgent("HP 위험 $hp%", true, lowAt, homeBefore, hp, attack)
         }
         return tele.feed(t, hp, !danger && canTeleport(), attack)?.let {
-            Urgent(it, false, tele.since, tele.before, hp, attack)
+            Urgent(it, false, tele.since, tele.before, hp, attack, tele.atSoul)
         }
     }
 

@@ -39,6 +39,9 @@ class ReportPanel(private val svc: TapService, private val area: () -> IntArray)
         val TAG = 0xFF52697F.toInt(); val NOW_ROW = 0xFF254A6C.toInt(); val NOW_BAR = 0xFF2A5F8F.toInt(); val BAR = 0xFF2C4058.toInt()
         val reader = java.util.concurrent.Executors.newSingleThreadExecutor()
         const val REFRESH_MS = 1000L
+        /** 공격·오류 탭은 기록 파일을 읽으므로 덜 자주 */
+        const val FILE_MS = 5000L
+        const val ROWS = 20
     }
 
     private val wm get() = svc.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -93,7 +96,7 @@ class ReportPanel(private val svc: TapService, private val area: () -> IntArray)
         val view = root ?: return
         if (view.visibility != View.VISIBLE) { drawn = null; drawnAt = 0L; view.visibility = View.VISIBLE }
         val t = SystemClock.uptimeMillis()
-        if (drawnAt != 0L && t - drawnAt < REFRESH_MS) return
+        if (drawnAt != 0L && t - drawnAt < (if (page == Page.EXP) REFRESH_MS else FILE_MS)) return
         drawnAt = t
         draw()
     }
@@ -257,7 +260,8 @@ class ReportPanel(private val svc: TapService, private val area: () -> IntArray)
             view.addView(line(g.reason), lineParams(3))
             view.addView(line(g.fix, GAIN), lineParams(2))
             if (item.today >= 3) view.addView(line("계속되면 문제 신고로 보내 주세요", SUB), lineParams(2))
-            if (open) for (row in item.rows) view.addView(line("${stamp(row.at)}  ${row.raw}", SUB), lineParams(4))
+            if (open) for (row in item.rows.take(ROWS)) view.addView(line("${stamp(row.at)}  ${row.raw}", SUB), lineParams(4))
+            if (open && item.rows.size > ROWS) view.addView(line("이전 기록 ${item.rows.size - ROWS}건 더 있어요", SUB), lineParams(4))
             view.setOnClickListener {
                 if (!expanded.add(item.key)) expanded.remove(item.key)
                 render(box, data)
