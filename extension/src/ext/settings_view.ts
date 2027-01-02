@@ -156,6 +156,7 @@ export function install_settings_view(
     fields.className = "settings-groups";
     by_id("settings").append(fields);
 
+    const split = document.body.classList.contains("split");
     const wide = window.matchMedia("(min-width: 760px)");
     let selected = recall("hunt-group") ?? "hunt";
 
@@ -1354,8 +1355,9 @@ export function install_settings_view(
     sound.addEventListener("change", draw);
     sound.addEventListener("sound-loaded", draw);
 
-    const advanced = group("advanced", "", "고급", "바꾸면 바로 적용",
-        (s) => s.product === "ats" ? "이동 대기" : "세트 · 버프 간격 · 이동 대기");
+    const advanced_summary: Summary = s => s.product === "ats" ? "이동 대기" : "세트 · 버프 간격 · 이동 대기";
+    const advanced = split ? fold(prepare, "advanced", "고급", advanced_summary)
+        : group("advanced", "", "고급", "바꾸면 바로 적용", advanced_summary);
 
     const gear = fold(advanced, "gear", "장비 세트",
         (s) => s.set_swap ? "지능 2번 · MP 회복 1번" : "지능 1번 · MP 회복 2번");
@@ -1375,7 +1377,14 @@ export function install_settings_view(
     num(buff_gap, "buff_gap_ms", "세트·버프 간격", "초", "초");
     num(intervals, "talk_wait_ms", "말하는 두루마리 이동 대기", "초", "초");
 
-    show_group(selected, false);
+    if (split) {
+        for (const group of groups.values()) {
+            group.head.setAttribute("aria-expanded", "false");
+            group.body.hidden = true;
+        }
+    } else {
+        show_group(selected, false);
+    }
 
     wide.addEventListener("change", () => {
         show_group(selected, false);
@@ -1383,6 +1392,7 @@ export function install_settings_view(
 
     function setup_result(text: string, bad = false): void {
         setup_info.textContent = text;
+        if (split) setup.title = text;
         setup_info.classList.toggle("bad", bad);
     }
 
@@ -1549,7 +1559,7 @@ export function install_settings_view(
 
         const error = shortcuts.render(draft) || validate_hunt_settings(draft).error;
 
-        start.textContent = "▶ 사냥 시작";
+        start.textContent = split ? "▶ 시작" : "▶ 사냥 시작";
         start.className = "primary";
         start.disabled = locked || scanning || setting_up || Boolean(error)
             || invalid() || pending > 0 || (save_failed && !queue.length)

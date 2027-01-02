@@ -16,6 +16,7 @@ import type { PageCommand } from "./protocol.ts";
 
 export interface HuntOptions {
     lane?: LaneId;
+    observed?: RemoteEyes["observed"];
     warn?(message: string): void;
     clock: Clock;
     settings: TurnSettings;
@@ -46,6 +47,8 @@ export class HuntRunner {
             this.check();
             options.post(message);
         });
+
+        this.eyes.observed = options.observed;
 
         const retry = (action: () => Promise<void>) => retry_hunt_input({
             clock: options.clock,

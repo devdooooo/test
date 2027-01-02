@@ -1,3 +1,7 @@
+import sheet from "../../static/reader/slot_icons.ppm";
+import { names } from "../core/slot_identity.ts";
+import { ELF_ICONS } from "../core/slot_check.ts";
+import { pnm } from "../core/pixels.ts";
 import {
     ACTIONS,
     ATS_ACTIONS,
@@ -6,6 +10,7 @@ import {
     action_label,
     TURN_TABS,
     allowed_turn_key,
+    action_tab,
     is_turn_tab,
     is_ware,
     product_action,
@@ -362,6 +367,26 @@ export function install_shortcut_panel(
     grid.id = "slot-grid";
 
     fields.append(scan, hint, scan_status, keys, error, guide, selection, grid);
+    const split = document.body.classList.contains("split");
+    const picker = make("div");
+    const choices = make("div");
+    let chosen: HTMLButtonElement | null = null;
+    let signature = "";
+    if (split) {
+        scan.textContent = "게임에서 아이콘 불러오기";
+        scan.title = hint.textContent;
+        picker.id = "slot-picker";
+        picker.hidden = true;
+        picker.append(selection, choices);
+        const more = make("details");
+        more.append(make("summary", "", "전체 키 설정 · Alt+G"), keys);
+        const labels = make("div", "key-labels");
+        for (let i = 5; i <= 12; i++) labels.append(make("small", "", "F" + i));
+        grid.append(make("span"), labels);
+        const bar = make("div", "scan-bar");
+        bar.append(scan_status, scan);
+        fields.replaceChildren(bar, grid, picker, error, more);
+    }
     section.append(heading, fields);
     details.remove();
     hunt.before(section);
@@ -489,7 +514,7 @@ export function install_shortcut_panel(
         group.setAttribute("role", "group");
         group.setAttribute("aria-label", `${tab} 단축키`);
 
-        grid.append(make("p", "shortcut-tab-title", tab), group);
+        grid.append(make("p", "shortcut-tab-title", split ? tab + " 탭" : tab), group);
 
         for (let index = 0; index < 8; index++) {
             const key = `F${index + 5}`;
@@ -508,6 +533,13 @@ export function install_shortcut_panel(
             button.append(make("span", "", key), image, count);
 
             button.addEventListener("click", () => {
+                if (split && settings_value && !fields.disabled && !scanning) {
+                    chosen = button;
+                    signature = "";
+                    render(settings_value);
+                    picker.scrollIntoView({ block: "nearest" });
+                    return;
+                }
                 if (!selected || !book || fields.disabled || scanning) {
                     return;
                 }
@@ -559,6 +591,8 @@ export function install_shortcut_panel(
 
         if (shown !== settings.product) {
             shown = settings.product;
+            chosen = null;
+            picker.hidden = true;
             selected = null;
             selection.textContent = "물건을 먼저 골라 주세요.";
 
@@ -609,6 +643,27 @@ export function install_shortcut_panel(
 
             show_image(cell.image, page?.icons[cell.index] ?? null);
 
+            if (split) {
+                const actions = occupants(settings, cell.tab, key);
+                const first = actions[0];
+                const label = actions.map(action => short_name(settings, action)).join("/");
+                const result = first && judge_slot(settings, first, book);
+                cell.button.disabled = scanning;
+                cell.button.dataset.selected = String(chosen === cell.button);
+                if (first) cell.button.dataset.action = first;
+                else delete cell.button.dataset.action;
+                if (page && result) cell.button.dataset.level = result.level;
+                else delete cell.button.dataset.level;
+                cell.count.textContent = label || "—";
+                const reason = actions.map(action => action_label(settings.product, action)
+                    + " · " + judge_slot(settings, action, book).message).join(", ");
+                cell.button.title = [cell.tab, key, reason || "미지정",
+                    typeof value === "number" ? value + "개" : ""].join(" ");
+                cell.button.setAttribute("aria-label", cell.button.title);
+                if (chosen === cell.button) show_picker(settings, cell.tab, key, actions);
+                continue;
+            }
+
             cell.button.disabled = !page || !selected || scanning;
             cell.button.dataset.selected = String(
                 selected !== null
@@ -634,6 +689,91 @@ export function install_shortcut_panel(
 
         error.textContent = message;
         return message;
+    }
+
+    function occupants(s: TurnSettings, tab: TurnTab, key: string): TurnAction[] {
+        return ACTIONS.filter(action => product_action(s.product, action)
+            && uses_tab(s, action) && s[action] === key && action_tab(s, action) === tab);
+    }
+
+    function short_name(s: TurnSettings, action: TurnAction): string {
+        const short: Partial<Record<TurnAction, string>> = {
+            talk: "말두", home: "귀환", red: "회복제", medi: "메디", set: "세트",
+            party: "파티", undead: "턴", potion: "파물"
+        };
+        return short[action] ?? action_label(s.product, action).replaceAll(" ", "");
+    }
+
+    const icons = new Map<string, string>();
+    function default_icon(s: TurnSettings, action: TurnAction): string | null {
+        const ids: Partial<Record<TurnAction, string>> = {
+            home: "RET", talk: "TALK", tele: s.tele_magic ? "TELEPORT" : "TP",
+            inn: "KEY", set: "EQUIP", medi: "MEDI", undead: "TURN"
+        };
+        const id = ELF_ICONS[action]?.[0] ?? ids[action];
+        if (!id || !names.includes(id)) return null;
+        if (!icons.has(id)) {
+            const pixels = pnm(sheet);
+            if (!("data" in pixels)) return null;
+            const canvas = make("canvas");
+            canvas.width = 28;
+            canvas.height = 20;
+            const ctx = canvas.getContext("2d")!;
+            const image = ctx.createImageData(28, 20);
+            const offset = names.indexOf(id) * 560;
+            for (let i = 0; i < 560; i++) {
+                const p = (offset + i) * 3;
+                image.data.set([pixels.data[p]!, pixels.data[p+1]!, pixels.data[p+2]!, 255], i * 4);
+            }
+            ctx.putImageData(image, 0, 0);
+            icons.set(id, canvas.toDataURL());
+        }
+        return icons.get(id)!;
+    }
+
+    function show_picker(s: TurnSettings, tab: TurnTab, key: string, used: TurnAction[]): void {
+        const next = JSON.stringify([revision, Boolean(book), tab, key, s]);
+        if (signature === next) return;
+        signature = next;
+        picker.hidden = false;
+        selection.textContent = chosen!.title;
+        choices.replaceChildren();
+        function option(action: TurnAction, clear: boolean) {
+            const row = rows.get(action)!;
+            const control = make("button");
+            control.type = "button";
+            control.dataset.action = clear ? "clear" : action;
+            const name = action_label(s.product, action);
+            control.title = clear ? name + " 비우기" : name;
+            control.setAttribute("aria-pressed", String(!clear && used.includes(action)));
+            if (!clear) {
+                const icon = judge_slot(s, action, book).icon ?? default_icon(s, action);
+                if (icon) {
+                    const image = make("img");
+                    image.src = icon;
+                    image.alt = "";
+                    control.append(image);
+                }
+            }
+            control.append(clear ? (used.length > 1 ? name + " 비우기" : "비우기") : short_name(s, action));
+            control.onclick = () => {
+                if (fields.disabled || scanning) return;
+                if (!clear && used.some(other => other !== action)) {
+                    selection.textContent = chosen!.title + " · 이미 쓰는 칸입니다. 먼저 옮겨 주세요.";
+                    return;
+                }
+                row.key.value = clear ? NONE : key;
+                if (!clear) row.tab.value = tab;
+                changed();
+            };
+            choices.append(control);
+        }
+        for (const action of s.product === "ats" ? ATS_ACTIONS : ACTIONS) {
+            if (!rows.has(action) || !product_action(s.product, action)) continue;
+            if (allowed_turn_key(action, key)) option(action, false);
+            if (used.includes(action) && allowed_turn_key(action, NONE)
+                && !(s.product === "ats" && action === "talk")) option(action, true);
+        }
     }
 
     function clear_book(): void {

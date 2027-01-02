@@ -33,3 +33,82 @@ void (async () => {
         await chrome.windows.update(window_info.id, { width: 960 });
     }
 })().catch(() => undefined);
+
+const aside = document.querySelector("aside")!;
+const toggle = document.querySelector<HTMLButtonElement>("#toggle-log")!;
+const rail = document.querySelector<HTMLButtonElement>("#rail")!;
+const logs = Array.from(document.querySelectorAll("iframe"), frame => {
+    const section = document.createElement("section");
+    const head = document.createElement("h4");
+    const title = document.createElement("span");
+    const copy = document.createElement("button");
+    const box = document.createElement("pre");
+    copy.textContent = "복사";
+    copy.onclick = async () => {
+        try {
+            await navigator.clipboard.writeText([...box.children].map(row => row.textContent).join("\n"));
+            copy.textContent = "복사됨";
+        } catch {
+            copy.textContent = "복사 실패";
+        }
+        setTimeout(() => copy.textContent = "복사", 1600);
+    };
+    head.append(title, copy);
+    section.append(head, box);
+    aside.append(section);
+    const log = { frame, title, box, product: "", follow: true };
+    box.onscroll = () => {
+        if (!aside.hidden) log.follow = box.scrollHeight - box.scrollTop - box.clientHeight <= 2;
+    };
+    return log;
+});
+
+function display_logs(open: boolean): void {
+    aside.hidden = !open;
+    rail.hidden = open;
+    toggle.textContent = open ? "로그 접기" : "로그 펼치기";
+    toggle.setAttribute("aria-expanded", String(open));
+    for (const log of logs) {
+        if (open && log.follow) log.box.scrollTop = log.box.scrollHeight;
+    }
+}
+
+display_logs(innerWidth >= 1180 && localStorage.getItem("logs-folded") !== "1");
+toggle.onclick = rail.onclick = async () => {
+    const open = Boolean(aside.hidden);
+    display_logs(open);
+    localStorage.setItem("logs-folded", open ? "0" : "1");
+    if (open && innerWidth < 1180 && screen.availWidth >= 1200) {
+        const win = await chrome.windows.getCurrent();
+        if (win.type === "popup" && win.id !== undefined) {
+            await chrome.windows.update(win.id, { width: 1200 }).catch(() => undefined);
+        }
+    }
+};
+
+window.addEventListener("message", event => {
+    const log = logs.find(item => item.frame.contentWindow === event.source);
+    if (!log || event.origin !== location.origin || event.data?.kind !== "lane-log") return;
+    log.product = event.data.product;
+    const same = logs.every(item => item.product === log.product);
+    logs.forEach((item, index) => {
+        item.title.textContent = (same ? (index ? "오른쪽 " : "왼쪽 ") : "") + item.product + " 로그";
+    });
+    const box = log.box;
+    if (!aside.hidden) log.follow = box.scrollHeight - box.scrollTop - box.clientHeight <= 2;
+    box.replaceChildren(...event.data.lines.split("\n").map((line: string) => {
+        const row = document.createElement("div");
+        row.className = /멈춤|정지|중단|실패|오류/.test(line) ? "error"
+            : /주의|경고|부족|못했|확인 필요/.test(line) ? "warn" : "";
+        const match = /^(\d+시 \d+분 \d+초|\d+:\d+:\d+)  /.exec(line);
+        if (match) {
+            const time = document.createElement("time");
+            time.textContent = match[1]!.replace(/시 |분 /g, ":").replace("초", "");
+            row.append(time, "  ", line.slice(match[0].length));
+        } else {
+            row.textContent = line;
+        }
+        return row;
+    }));
+    if (log.follow) box.scrollTop = box.scrollHeight;
+});

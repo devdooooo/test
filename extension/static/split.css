@@ -1,0 +1,229 @@
+body.split {
+    display: block;
+    height: 100dvh;
+    overflow: auto;
+    padding: 8px 10px;
+    background: white;
+    color: #17231d;
+    font: 13px/1.35 "Malgun Gothic", sans-serif;
+    --accent: #14663b;
+}
+body.split header {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    background: white;
+    box-shadow: none;
+    position: static;
+    overflow: visible;
+    max-height: none;
+}
+body.split .brand, body.split .control-strip, body.split #lane-log,
+body.split #video-selector span, body.split header [hidden],
+body.split #halt:not([hidden]) + #hunt-status,
+body.split .lane-top:has(#video-selector:not([hidden])) > span:not(body.lane-two span) {
+    display: none !important;
+}
+body.split #home #shortcut { display: block; }
+.lane-top, body.split .controls, body.split #video-selector .row {
+    display: flex;
+    gap: 5px;
+    align-items: center;
+    margin: 0;
+    padding: 0;
+    flex-wrap: wrap;
+}
+.lane-top { color: #46564d; font-size: 12px; }
+body.split #product {
+    display: flex;
+    border: 1px solid #14663b;
+    border-radius: 6px;
+    overflow: hidden;
+    padding: 0;
+    margin: 0 auto 0 0;
+    flex-wrap: nowrap;
+    gap: 0;
+    width: auto;
+}
+body.split header :is(.controls, .lane-top, #tabs) button {
+    border: 0 !important;
+    min-height: 0;
+    height: 26px;
+    padding: 0 7px;
+    width: auto;
+    margin: 0;
+    font: bold 12px "Malgun Gothic", sans-serif;
+    background: white;
+    color: #14663b;
+    border-radius: 6px;
+    box-shadow: none;
+    white-space: nowrap;
+}
+body.split header #product button { flex: auto; border-radius: 0; padding: 0 10px; height: 23px; }
+body.split header #product button[aria-pressed="true"],
+body.split header #video-selector button[aria-pressed="true"],
+body.split header .controls :is(#start,#hunt-start):enabled {
+    background: #14663b !important;
+    color: white !important;
+    border: none !important;
+}
+body.split header .controls button {
+    flex: 1;
+    height: 28px;
+    min-width: max-content;
+    font-size: 13px;
+    color: #6b7a72;
+    background: #e3e9e6;
+    opacity: 1;
+}
+body.split header .controls #stop:enabled { background: #c22a2a; color: white; }
+body.split header .controls :is(#disconnect,#ats-setup) {
+    flex: 0 0 auto;
+    background: white;
+    border: 1px solid #b9c8c0 !important;
+    color: #14663b;
+    font-size: 12px;
+}
+body.split .controls:has(#disconnect:not([hidden])) #start { display: none; }
+body.split #hunt-status, body.split #halt {
+    margin: 0;
+    padding: 6px 9px;
+    border-radius: 6px;
+    background: #e2f2e8;
+    font: bold 13px/18px "Malgun Gothic", sans-serif;
+    min-height: 50px;
+}
+body.split #hunt-status { display: flex; align-items: center; gap: 7px; overflow-wrap: anywhere; }
+body.split #hunt-status::before { content: ""; background: #1d9a56; flex: 0 0 8px; height: 8px; border-radius: 50%; }
+body.split #halt { background: #fdeaea; cursor: pointer; border: 1px solid #e9a9a9; }
+body.split #halt p, body.split #halt-title { font-size: 12px; margin: 0; line-height: 18px; }
+#halt[aria-expanded="false"] :is(#halt-why,#halt-guide) { display: none; }
+body.split #halt[aria-expanded="false"] #halt-reason {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+#halt-title::after { content: " ›"; }
+.bars{display:grid;grid-template-columns:20px 1fr 20px 1fr;gap:6px;align-items:center;font-size:12px;font-weight:700}
+.bar{height:16px;background:#dfe6e2;border-radius:4px;position:relative;overflow:hidden}
+.bar u{position:absolute;inset:0 auto 0 0}
+.hp u{background:#d65151}
+.mp u{background:#4b82cf}
+.bar em{position:absolute;inset:0;text-align:center;font-style:normal;font-size:11px;line-height:16px;color:#fff;text-shadow:0 0 3px #000a}
+
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid #d6e0da;border-radius:6px}
+.metrics div{padding:5px 8px;border-left:1px solid #d6e0da}
+.metrics div:first-child{border:0}
+.metrics span,.items span{display:block;color:#5d6b64;font-size:11px}
+.metrics b{font-size:15px}
+
+header h3{margin:0;font-size:12px;color:#46564d;margin-bottom:-4px}
+.items{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.items div{background:#f3f6f4;border-radius:5px;padding:4px 8px;display:flex;justify-content:space-between;align-items:center}
+.items .bad{background:#fdeaea}
+.items .bad b{color:#b02020}
+
+
+.metrics div { min-width: 0; overflow-wrap: anywhere; }
+body.split #tabs {
+    display: flex;
+    padding: 0;
+    position: static;
+    background: white;
+    border: 0;
+    border-bottom: 1px solid #d6e0da;
+    gap: 0;
+}
+body.split header #tabs button { flex: 1; color: #5d6b64; border-radius: 0; padding: 0; }
+body.split header #tabs button[aria-selected="true"] { color: #14663b; box-shadow: inset 0 -2px #14663b; }
+body.split main, body.split #hunt-fields, body.split .page, body.split .setting-group,
+body.split #shortcut-settings, body.split #shortcut-fields {
+    margin: 0;
+    padding: 0;
+    border: none;
+    background: white;
+    border-radius: 0;
+    box-shadow: none;
+    gap: 0;
+    min-width: 0;
+    overflow: visible;
+}
+body.split #hunt-fields .group-head {
+    display: flex;
+    align-items: center;
+    margin: 0;
+    padding: 6px 4px;
+    min-height: 0;
+    background: white;
+    border: 0;
+    border-radius: 0;
+    border-bottom: 1px solid #edf1ef;
+    gap: 8px;
+}
+body.split .group-number { display: none; }
+body.split .group-labels { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; }
+body.split .group-labels strong { flex: 0 0 88px; font: bold 12.5px/17px "Malgun Gothic"; color: #17231d; }
+body.split .group-summary {
+    flex: 1;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    font: 12px/17px "Malgun Gothic";
+    color: #46564d;
+    margin: 0;
+}
+body.split .group-arrow { font-size: 0; }
+body.split .group-arrow::after { content: "›"; color: #8b9a92; font: 16px/17px sans-serif; }
+body.split #shortcut-settings .shortcut-heading h2 { display: none; }
+body.split #shortcut-settings .shortcut-heading { margin: 0; }
+body.split #slot-scan { width: auto; min-height: 26px; padding: 0 9px; font-size: 12px; }
+body.split #slot-scan-status { display: inline; margin-left: 6px; }
+#slot-grid { display: grid; grid-template-columns: 32px minmax(0, 1fr); align-items: center; gap: 3px; }
+#slot-grid .shortcut-grid, .key-labels { display: grid; gap: 3px; grid-template-columns: repeat(8,minmax(0,1fr)); }
+#slot-grid .shortcut-tab-title { margin: 0; text-align: center; }
+#slot-grid .shortcut-cell, #slot-picker button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    height: 58px;
+    padding: 2px 0;
+    border: 1px solid #cfdad4;
+    background: white;
+    border-radius: 5px;
+    color: #17231d;
+    font: bold 10px/15px "Malgun Gothic";
+    overflow-wrap: anywhere;
+}
+#slot-grid .shortcut-cell img { width: min(36px,100%); height: 35px; }
+#slot-grid .shortcut-cell:has(img[hidden])::before { content: ""; width: 85%; height: 35px; background: #eef2f0; border: 1px dashed #c6d2cb; border-radius: 3px; }
+#slot-grid .shortcut-cell > span:first-child { display: none; }
+#slot-grid .shortcut-cell:not([data-action]) { opacity: .45; }
+#slot-grid [data-level="normal"] { background: #e9f5ee; border-color: #a9d3ba; }
+#slot-grid [data-level="warning"] { background: #fff4cf; border-color: #e0b93c; }
+#slot-grid [data-level="error"] { background: #fde0e0; border-color: #d25a5a; color: #a01818; }
+#slot-grid [data-selected="true"] { outline: 2px solid #14663b; }
+#slot-picker { border: 1px solid #14663b; padding: 6px; border-radius: 7px; margin: 6px 0; }
+#slot-picker div { display: flex; flex-wrap: wrap; gap: 4px; }
+body.split #shortcut-fields #slot-picker button { background: white; color: #17231d; border: 1px solid #cfdad4; box-shadow: none; width: 52px; height: auto; min-height: 30px; justify-content: center; }
+#slot-picker img { width: 32px; height: 31px; object-fit: contain; }
+body.split #shortcut-fields #slot-picker button[aria-pressed="true"] { background: #14663b; color: white; }
+body.split #shortcut-fields details { margin-top: 6px; }
+body.split #shortcut-fields summary { cursor: pointer; color: #14663b; }
+
+body.split #halt { max-height: none; }
+body.split #hunt-status { white-space: normal; max-height: none; }
+body.split #tabs { box-shadow: none; }
+body.split header .controls #ats-setup { padding: 0 7px; }
+body.split #slot-grid .shortcut-cell:not([data-action]) { opacity: .45 !important; }
+body.split #slot-grid small { text-align: center; color: #5d6b64; }
+body.split #slot-grid { margin-top: 4px; }
+body.split #slot-picker #slot-selection { margin: 0 0 4px; }
+body.split #slot-scan { border-radius: 6px; white-space: nowrap; }
+.scan-bar { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-top: 6px; }
+body.split #slot-scan-status { margin: 0; }
+body.split #slot-grid .shortcut-tab-title { font-size: 11px; }
+body.split #slot-grid .shortcut-cell-count { white-space: nowrap; letter-spacing: -.35px; }
+body.split #slot-scan:disabled { border: 1px solid #b9c8c0 !important; }
+body.split #notice { bottom: 12px; }
+body.split #product button { min-width: max-content; }

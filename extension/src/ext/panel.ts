@@ -1,3 +1,4 @@
+import { install_dashboard } from "./split_view.ts";
 import { install_updates, reload_reason } from "./updates.ts";
 import { KEYS } from "../core/keys.ts";
 import { halt_beeps } from "../core/halt_sound.ts";
@@ -94,8 +95,9 @@ function text(id: string, value: string): void {
     element(id).textContent = value;
 }
 
-// 두 화면 창 안에 들어 있으면 번호와 아래쪽 로그를 보인다.
+// 두 화면 창에서는 바깥 창이 두 로그를 모아서 보여 준다.
 const split = window.parent !== window;
+let last_product = "";
 
 if (split) {
     document.body.classList.add("split");
@@ -468,10 +470,10 @@ function install_pages(): void {
         tab.addEventListener("click", () => select_page(tab.dataset.page!));
     }
 
-    let saved = "home";
+    let saved = split ? "settings" : "home";
 
     try {
-        saved = localStorage.getItem(lane_key("last-page", page_lane)) ?? "home";
+        saved = localStorage.getItem(lane_key("last-page", page_lane)) ?? saved;
     } catch {
         // 처음에는 홈을 연다.
     }
@@ -514,6 +516,7 @@ function install_pages(): void {
 install_pages();
 
 const refresh_hunt = install_settings_view(request, refresh_buttons);
+const dashboard = split ? install_dashboard() : null;
 
 function refresh_buttons(): void {
     const activity = refresh_hunt(current, pending);
@@ -659,6 +662,7 @@ function render_halt(state: PanelState): void {
         || box.dataset.kind !== halt.kind
         || element("halt-reason").textContent !== halt.reason
         || element("halt-guide").textContent !== guide) {
+        if (split) box.setAttribute("aria-expanded", "false");
         box.dataset.at = String(halt.at);
         box.dataset.kind = halt.kind;
         text("halt-title", title);
@@ -737,6 +741,8 @@ function render(state: PanelState): void {
         `HP ${vital(reading?.hp, reading?.hp_bar)} · MP ${vital(reading?.mp, reading?.mp_bar)}`
     );
 
+    dashboard?.(state, vital(reading?.hp, reading?.hp_bar), vital(reading?.mp, reading?.mp_bar));
+
     text("fps", `${state.stats.fps.toFixed(1)}장`);
     text("gap", `${Math.round(state.stats.longest_gap_ms)}ms`);
     text("frames", String(state.stats.frame_count));
@@ -804,18 +810,14 @@ function render(state: PanelState): void {
         return `${time}  ${entry.message}`;
     }).join("\n");
 
-    if (lines !== last_log) {
+    if (lines !== last_log || (split && last_product !== state.product)) {
+        last_product = state.product;
         last_log = lines;
 
         if (split) {
-            const box = element("lane-logs");
-            const bottom = box.scrollHeight - box.scrollTop - box.clientHeight < 30;
-            box.textContent = lines || "기록이 없습니다.";
-
-            // 지난 기록을 올려 보는 중이면 그대로 둔다.
-            if (bottom) {
-                box.scrollTop = box.scrollHeight;
-            }
+            window.parent.postMessage({
+                kind: "lane-log", product: PRODUCT_NAMES[state.product], lines: lines || "기록이 없습니다."
+            }, location.origin);
         }
 
         const log_box = element("logs");

@@ -54,6 +54,7 @@ const main = await build({
     absWorkingDir: root,
     define,
     minifySyntax: true,
+    loader: { ".ppm": "binary" },
     entryPoints: {
         background: "src/ext/background.ts",
         offscreen: "src/ext/offscreen.ts",

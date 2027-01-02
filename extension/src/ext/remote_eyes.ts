@@ -292,6 +292,7 @@ function read_bytes(value: unknown, length: number): Uint8Array | null {
 let request_id = 0;
 
 export class RemoteEyes implements Eyes {
+    observed?: (view: SlotView) => void;
     private readonly send: Sender;
     private readonly pending = new Map<number, Pending>();
     private readonly waiting = new Set<Waiting>();
@@ -541,6 +542,7 @@ export class RemoteEyes implements Eyes {
                         range ? { lo: range.lo, hi: range.hi } : null);
                 }
 
+                this.observed?.(result);
                 return result;
             },
             timeout

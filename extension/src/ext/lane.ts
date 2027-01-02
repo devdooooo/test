@@ -465,10 +465,23 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
     let reader_revision = 0;
     let reader_timeout: ReturnType<typeof setTimeout> | null = null;
 
+    // 표시 전용으로 이미 읽은 칸만 기억한다.
+    let slot_counts: Record<number, number> = {};
+
+    function remember_slots(tab: number | null, slots: ReadingReport["slots"]): void {
+        if (!tab) return;
+        slots.forEach((value, index) => {
+            const cell = (tab - 1) * 8 + index;
+            if (typeof value === "number") slot_counts[cell] = value;
+            if (value === "empty") slot_counts[cell] = 0;
+        });
+    }
+
     function save_reading(value: ReadingReport | null): void {
         reading = value;
 
         if (value) {
+            remember_slots(value.tab, value.slots);
             reading_history.push(value);
 
             if (reading_history.length > 30) {
@@ -824,6 +837,7 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
             hunting: hunt !== null,
             hunt_status,
             hunt_turns,
+            slot_counts: { ...slot_counts },
             video_reader: reader_mode === "video" && page_port !== null,
             video_count,
             video_side,
@@ -1035,6 +1049,7 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
             if (video_identity !== value.video_identity) {
                 reading = null;
                 reading_history.length = 0;
+                slot_counts = {};
 
                 // 화면이 없어진 동안은 멈춤 시간을 계속 센다.
                 if (value.video) {
@@ -1391,6 +1406,7 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
                 video_revision++;
                 reading = null;
                 reading_history.length = 0;
+                slot_counts = {};
                 applied_inspection = inspect_sequence;
             }
 
@@ -1914,6 +1930,15 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
             warn: message => notify(message),
             clock,
             settings: checked.settings,
+            observed: view => {
+                if (hunt !== runner || !guard.current(token)) return;
+                remember_slots(view.tab, view.slots);
+                const icon = view.icon;
+                if (icon && view.slots[icon.cell % 8] === "none"
+                    && ["TP", "RET", "TELE", "WHET", "RED"].includes(icon.id ?? "")) {
+                    slot_counts[icon.cell] = 1;
+                }
+            },
 
             events: {
                 pickup_done: row => {
@@ -2382,6 +2407,7 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
         applied_inspection = inspect_sequence;
         reading = null;
         reading_history.length = 0;
+        slot_counts = {};
         snapshot = null;
         stream_watch.reset();
         source_stalled = false;
@@ -2751,6 +2777,7 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
             last_monitor_at = 0;
             reading = null;
             reading_history.length = 0;
+            slot_counts = {};
 
             let initial_layout: Layout | null = null;
 
@@ -2980,6 +3007,15 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
 
             if (action.action === "read_slots" && slot_book) {
                 guard.assert_current(received_token);
+                for (const [tab, page] of Object.entries(slot_book)) {
+                    const number = Number(tab.slice(1));
+                    remember_slots(number, page.slots);
+                    page.ids?.forEach((id, index) => {
+                        if (page.slots[index] === "none" && ["TP", "RET", "TELE"].includes(id ?? "")) {
+                            slot_counts[(number - 1) * 8 + index] = 1;
+                        }
+                    });
+                }
                 reply.slot_book = slot_book;
             }
 

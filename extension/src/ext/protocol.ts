@@ -246,6 +246,7 @@ export interface PanelState {
     hunting: boolean;
     hunt_status: string;
     hunt_turns: number;
+    slot_counts?: Record<number, number>;
     video_reader: boolean;
     video_count: number;
     video_side: VideoSide;
