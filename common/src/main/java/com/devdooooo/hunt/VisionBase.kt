@@ -885,6 +885,23 @@ abstract class VisionBase {
         return teleportCount(count, seen)
     }
 
+    internal fun scrollStock(ctx: Context, k: Int, stock: ScrollStock): SlotNum {
+        if (k !in 5..12 || !init(ctx)) return SlotNum.NONE
+        val b = slotBox(k)
+        // 숫자와 그림은 같은 전체 화면 복사본에서만 짝짓는다.
+        val seq = CaptureService.seq
+        val num = grayAt(b[0] - SlotFont.PAD.toFloat(), b[1].toFloat(), SlotFont.W, SlotFont.H,
+            bitmapOnly = true) ?: return SlotNum.NONE
+        val digits = slotFont(ctx).inspect(num, k)
+        if (digits.text.isNotEmpty()) return stock.feed(seq, digits, null, false)
+        val full = grayAt(b[0] - 2f, b[1] - 36f, SlotFont.FW, SlotFont.FH, max = true,
+            bitmapOnly = true) ?: return SlotNum.NONE
+        val px = colorAt(ctx, SlotEye.X, SlotEye.Y, SlotEye.W, SlotEye.H) ?: return SlotNum.NONE
+        if (seq != CaptureService.seq) return SlotNum.NONE
+        val seen = SlotEye.of(ctx).read(SlotEye.Rgb(SlotEye.W, SlotEye.H, px), seq)[k - 5]
+        return stock.feed(seq, digits, seen, SlotFont.isEmpty(full, slotEdge))
+    }
+
     fun readSlot(ctx: Context, k: Int): SlotNum {
         if (!init(ctx)) return SlotNum.NONE
         Cuts.need(Cuts.SLOTS)
@@ -948,10 +965,11 @@ abstract class VisionBase {
         font ?: PixelFont.load(ctx.assets.open("pixelfont.pgm").use { it.readBytes() }).also { font = it }
 
     /** 지금 화면에서 기준 좌표 ([cx],[cy]) 부터 [srcW]×[srcH] 를 [cw]×[ch] 크기의 min(R,G,B) 밝기로 ([max] = max(R,G,B)) */
-    private fun grayAt(cx: Float, cy: Float, cw: Int, ch: Int, srcW: Int = cw, srcH: Int = ch, max: Boolean = false): PixelFont.Gray? {
+    private fun grayAt(cx: Float, cy: Float, cw: Int, ch: Int, srcW: Int = cw, srcH: Int = ch, max: Boolean = false, bitmapOnly: Boolean = false): PixelFont.Gray? {
         fun box(lm: Layout.M) = intArrayOf(Math.round(lm.x(cx)), Math.round(lm.y(cy)), Math.round(srcW * lm.s), Math.round(srcH * lm.s))
         // 퀵슬롯은 HP와 같은 화면에서 잘라 둔 것이 있으면 그것으로
-        val px = rgba(Cuts.piece(Cuts.SLOTS, ::box) ?: bitmapPiece(::box) ?: return null, cw, ch)
+        val cut = if (bitmapOnly) null else Cuts.piece(Cuts.SLOTS, ::box)
+        val px = rgba(cut ?: bitmapPiece(::box) ?: return null, cw, ch)
         return pixelGray(px, cw, ch, max)
     }
 

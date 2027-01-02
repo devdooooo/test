@@ -1196,6 +1196,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     /** 턴사냥은 정한 탭 하나([Prefs.slotTab])만 씀. [시간 필요] 0.3초: 다른 탭이었으면 칸이 바뀌는 시간 */
     override suspend fun readTab(tab: Int, slots: List<Pair<Int, String>>): List<SlotNum.Range> { openTab(); pause(300); return readSlotRanges(slots) }
 
+    internal override fun scrollStock(label: String) = turnScrollStock(label)
+
     private suspend fun checkResumeStocks() {
         val pr = p
         val scrollSlot = pr.key(Spot.TELEPORT).slot.takeIf { pr.autoBuy && !pr.pcRoom }
@@ -1216,7 +1218,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                     "귀환" -> pr.retMin to pr.retKeep
                     else -> pr.scrollMin to pr.buyCount
                 }
-                val n = counts.getOrNull(i)?.let { buyCount(it, min - 1, keep) }
+                val n = counts.getOrNull(i)?.let { resumeNeed(name, it, min, keep) }
                 if (n == null) DLog.i("  재개 점검 · $name 개수를 못 읽음")
                 if ((n ?: 0) > 0) name else null
             }
