@@ -8,6 +8,7 @@ export interface RetryOptions {
     current(): boolean;
     sent(): number;
     focus(): Promise<boolean>;
+    still_open?: (() => Promise<boolean>) | undefined;
 }
 
 export async function retry_hunt_input(
@@ -39,6 +40,13 @@ export async function retry_hunt_input(
 
     for (;;) {
         check();
+
+        if (previous && options.still_open) {
+            if (!await options.still_open()) {
+                throw new InputBlocked("상점 입력 창이 닫혀 키 입력을 중단했어요");
+            }
+            check();
+        }
 
         try {
             await action();

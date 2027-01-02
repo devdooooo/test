@@ -15,7 +15,7 @@ export interface ShopIo {
     now(): number;
     read(): Promise<Look>;
     pause(ms: number): Promise<Look>;
-    key(name: string): Promise<void>;
+    key(name: string, still_open?: () => Promise<boolean>): Promise<void>;
     click(point: Point, times?: 1 | 2): Promise<void>;
     talk(): Promise<boolean>;
     status(message: string): void;
@@ -527,7 +527,7 @@ export class Shop extends ShopTools {
                 return false;
             }
 
-            await this.io.key(key);
+            await this.io.key(key, async () => Boolean(await this._hit(window)));
             await this.io.pause(150);
         }
 

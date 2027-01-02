@@ -196,3 +196,15 @@ test("다른 기기 연결과 입력 오류는 재시도하지 않는다", async
         assert.equal(state.attempts, 1);
     }
 });
+
+test("포커스 복구 중 구매·검색 창이 닫히면 키를 다시 보내지 않는다", async () => {
+    const { state, options } = fixture();
+    options.still_open = async () => state.focuses === 0;
+    await assert.rejects(retry_hunt_input(options, async () => {
+        if (++state.attempts === 1) throw new InputBlocked(BLOCK.focus);
+        state.sent++;
+    }), /상점 입력 창/);
+    assert.equal(state.focuses, 1);
+    assert.equal(state.attempts, 1);
+    assert.equal(state.sent, 0);
+});

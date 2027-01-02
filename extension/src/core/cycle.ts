@@ -58,7 +58,7 @@ export interface HuntEvents {
 }
 
 export interface Hands {
-    press(key_name: string): Promise<void>;
+    press(key_name: string, still_open?: () => Promise<boolean>): Promise<void>;
     click(point: Point, times?: 1 | 2): Promise<void>;
 }
 
@@ -337,7 +337,7 @@ export class TurnCycle {
             now: () => this._now(),
             read: () => this._read(),
             pause: (ms) => this._pause(ms),
-            key: (key) => this._key(key),
+            key: (key, still_open) => this._key(key, still_open),
             click: (point, times) => this._click(point, times),
             talk: () => this._slot("talk"),
             status: (message) => this._status(message),
@@ -1073,10 +1073,10 @@ export class TurnCycle {
         }
     }
 
-    private async _key(key: string): Promise<void> {
+    private async _key(key: string, still_open?: () => Promise<boolean>): Promise<void> {
         this._check_recovery(await this._read());
         this._check_stop();
-        await this.hands.press(key);
+        await this.hands.press(key, still_open);
         this._check_stop();
     }
 

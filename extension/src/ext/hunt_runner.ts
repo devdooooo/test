@@ -49,15 +49,16 @@ export class HuntRunner {
 
         this.eyes.observed = options.observed;
 
-        const retry = (action: () => Promise<void>) => retry_hunt_input({
+        const retry = (action: () => Promise<void>, still_open?: () => Promise<boolean>) => retry_hunt_input({
             clock: options.clock,
             current: () => !this.stopped && options.current(),
             sent: options.sent,
+            still_open,
             focus: options.focus
         }, action);
 
         const hands: Hands = {
-            press: async (name) => {
+            press: async (name, still_open) => {
                 // Enter는 게임 채팅을 연다.
                 if (/Enter|Return/i.test(name)) {
                     throw new InputBlocked("Enter 입력은 보내지 않아요");
@@ -69,7 +70,7 @@ export class HuntRunner {
                 await retry(async () => {
                     this.check();
                     await options.press(name);
-                });
+                }, still_open);
             },
 
             click: async (point, times = 1) => {
