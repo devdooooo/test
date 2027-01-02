@@ -2,6 +2,25 @@ package com.devdooooo.hunt
 
 internal const val SOUL_REST_MS = 800L
 
+internal class SoulDrop(private val start: Long, private val before: Int?, private val log: (String) -> Unit) {
+    private var fell = false
+    private var logged = false
+    var ended = false
+        private set
+
+    fun update(t: Long, hp: Int) {
+        if (t < start) return
+        if (before != null && hp <= before - 5) fell = true
+        ended = t - start >= 4000L || (before != null && fell && hp >= before - 3)
+    }
+
+    fun report(t: Long, top: Int, hp: Int) {
+        if (logged) return
+        logged = true
+        log("소울 뒤 ${t - start}ms · HP $top% → $hp% · 급감 기준 20%로 봐줌")
+    }
+}
+
 internal class SoulPass(
     private val startAt: Long,
     delayMs: Long,
@@ -63,6 +82,20 @@ class DangerTele(
     private var fallAt = 0L
     private var dropRestUntil = Long.MIN_VALUE
 
+    private var originalAt: Long? = null
+    internal var soulDrop: SoulDrop? = null
+        set(value) {
+            if (field === value) return
+            field = value
+            clearDrop()
+        }
+
+    internal fun cancelSoul() {
+        soulDrop = null
+        soulPass = null
+        dropRestUntil = Long.MIN_VALUE
+    }
+
     internal var soulPass: SoulPass? = null
     var since = 0L
         private set
@@ -91,6 +124,7 @@ class DangerTele(
     }
 
     private fun clearDrop() {
+        originalAt = null
         hist.clear()
         dropHits = 0
         dropAt = 0L
@@ -126,12 +160,17 @@ class DangerTele(
         val gap = if (prev == null) 0L else t - prev.at
         val resting = t < dropRestUntil
         // 끊김 뒤 감소도 소울 휴식이 끝난 뒤의 두 판독 사이에서만 비교
-        val afterGap = !resting && minMs > 0 && prev != null &&
+        soulDrop?.update(t, hp)
+        val ended = soulDrop?.ended == true
+        if (ended) soulDrop = null
+        val relaxed = soulDrop
+        val afterGap = !ended && !resting && minMs > 0 && prev != null &&
             prev.at >= dropRestUntil &&
             gap > 500L && gap <= 5000L && prev.hp - hp > 10
 
         // 화면이 뜸하게 와도 서로 다른 화면 두 장이 모두 낮으면 위험으로 봄. 5초 넘은 값은 이어진 것으로 보지 않음
         if (minMs > 0 && gap > 500L) {
+            originalAt = null
             dropHits = 0
             fallHits = 0
         }
@@ -183,14 +222,19 @@ class DangerTele(
         val limit = if (active) hpPct - 10 else hpPct
         val lowHp = hpPct > 0 && hp <= limit
         // 세트 중이나 만료 경계를 건너뛴 판독도 두 번 확인한다.
-        val gapTrigger = afterGap && pass == null
+        val oldGap = afterGap && pass == null
+        val gapTrigger = oldGap && (relaxed == null || prev!!.hp - hp >= 20)
         if (pass?.ended == true) soulPass = null
         if (lowHp) {
             if (low == 0) lowAt = t
             low++
         } else low = 0
 
-        val dropped = !resting && dropPct > 0 && top - hp >= dropPct
+        val oldDrop = !resting && dropPct > 0 && top - hp >= dropPct
+        // 기록용으로 기존 조건의 연속 판독 시간도 따로 센다.
+        val first = originalAt
+        originalAt = if (relaxed != null && oldDrop) first ?: t else null
+        val dropped = oldDrop && (relaxed == null || top - hp >= 20)
         if (dropped) {
             if (dropHits == 0) dropAt = t
             dropHits++
@@ -211,7 +255,14 @@ class DangerTele(
                 since = fallAt
                 "HP $hp% (기준 $hpPct%) · 텔레포트 뒤에도 $fallTop% → $hp%"
             }
-            else -> return null
+            else -> {
+                if (oldDrop && (minMs <= 0 || (first != null && t - first >= minMs))) {
+                    relaxed?.report(t, top, hp)
+                } else if (oldGap && lowHp && firedHp < 0) {
+                    relaxed?.report(t, prev!!.hp, hp)
+                }
+                return null
+            }
         }
         fired(hp, t)
         return why
@@ -258,6 +309,17 @@ class HuntGuard(
     private val minMs: Long = 0,
     private val canTele: (Reading) -> Boolean
 ) {
+    internal fun beginSoulDrop(t: Long, log: (String) -> Unit): SoulDrop {
+        val before = lastHp.takeIf { it in 4..100 && (lastAt ?: Long.MAX_VALUE) <= t }
+        return SoulDrop(t, before, log).also { tele.soulDrop = it }
+    }
+
+    internal fun restoreSoulDrop(drop: SoulDrop?) {
+        tele.soulDrop = drop?.takeUnless { it.ended }
+    }
+
+    internal fun cancelSoul() = tele.cancelSoul()
+
     internal fun setSoulPass(pass: SoulPass?) {
         tele.soulPass = pass
     }

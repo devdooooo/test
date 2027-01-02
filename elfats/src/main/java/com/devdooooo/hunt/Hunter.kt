@@ -967,11 +967,18 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         if (k == Key.NONE) return false
         if (s in Spot.SLOT_TAB && (k.slot != null || k == Key.POS)) openTab(p.tab(s))
         if (s == Spot.SOUL) noteSoulTap(soulDelayMs)
-        if (!tapKey(s)) {
+        val pressed = try {
+            tapKey(s)
+        } catch (e: Exception) {
+            if (s == Spot.SOUL) cancelSoulPass()
+            throw e
+        }
+        if (!pressed) {
             if (s == Spot.SOUL) cancelSoulPass()
             if (!stay) tabReset()
             return false
         }
+        if (s == Spot.TELE) cancelSoulPass()
         if (tabDirty && !stay && s !in pickAfter) { pause(TAB_GAP); tabReset(); pause((after - 420).coerceAtLeast(0)) }
         else pause(after)
         return true
