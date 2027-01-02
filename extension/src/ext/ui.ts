@@ -125,8 +125,15 @@ export function card(
 
     const head = button("", () => show(!open), "fold-head");
 
-    head.append(el("strong", "", title), arrow);
-    box.append(head, line, body);
+    // 두 화면 조작 창에서는 제목 옆에 요약을 적어 한 줄로 만든다.
+    const inline = document.body.classList.contains("split");
+
+    head.append(el("strong", "", title));
+    if (inline) head.append(line);
+    head.append(arrow);
+    box.append(head);
+    if (!inline) box.append(line);
+    box.append(body);
     parent.append(box);
 
     function show(next: boolean, remember = true): void {
@@ -145,7 +152,7 @@ export function card(
         }
     }
 
-    line.addEventListener("click", () => show(true));
+    if (!inline) line.addEventListener("click", () => show(true));
     show(open, false);
 
     return {

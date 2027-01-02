@@ -1137,6 +1137,23 @@ async function split_test() {
     await wait_for(() => panel.evaluate('document.querySelector("aside").innerText.includes("ATS 매니저 로그")'), "다른 프로그램 제목");
     await wait_for(() => frame('q(".items").textContent.includes("화살")'), "ATS 물품");
     await capture("open");
+    // 기록이 맨 앞 탭이고 사냥 효율이 창 없이 바로 보인다. 문제 신고는 더보기에 있다.
+    assert.equal(await frame('q("#tabs").firstElementChild.dataset.page'), "reports");
+    await frame('q("[data-page=reports]").click()');
+    await wait_for(() => frame('q("#reports").firstElementChild.id === "report-inline" && Boolean(q("#report-inline .report-places"))'), "기록 바로 보기");
+    await frame(`(async () => {
+        const now = Date.now();
+        const turn = (place, minute, gain) => ({ place, end: now - minute * 60000, gain,
+            turn_ms: 1260000, hunt_ms: 1080000, rest_ms: 90000, nalppa: 2, mamul: 1 });
+        await w.chrome.storage.local.set({ ats_turn_report: [
+            turn("그림자 신전 1층", 90, 0.21), turn("그림자 신전 1층", 60, 0.24),
+            turn("버림받은 자들의 땅", 35, 0.17), turn("그림자 신전 2층", 5, 0.31)
+        ] });
+    })()`);
+    await wait_for(() => frame('q("#report-inline .report-place strong")?.textContent.startsWith("그림자 신전 2층")'), "사냥터별 효율");
+    assert.equal(await frame('d.querySelectorAll("#report-inline .report-places .report-place").length'), 3);
+    assert.equal(await frame('d.querySelectorAll("dialog[open]").length + d.querySelectorAll("#report-open").length'), 0);
+    assert.equal(await frame('q("#problem-open").closest(".page").id'), "home");
     await frame('q("[data-page=shortcuts]").click()');
     assert.equal(await frame('q("#slot-grid").getBoundingClientRect().bottom <= w.innerHeight'), true);
     await frame('q("[data-page=settings]").click()');
@@ -1181,6 +1198,10 @@ async function split_test() {
     await frame('q("[data-page=shortcuts]").click()');
     await frame('q(".shortcut-cell:not([data-action])").click()');
     await frame("w.scrollTo(0, 0)");
+    // 전체 키 설정은 한 줄에 두 개씩 작게 나온다.
+    await frame('q("#shortcut-fields details").open = true');
+    assert.equal(await frame('[...d.querySelectorAll(".shortcut-item")].filter(row => row.offsetHeight).every(row => row.offsetHeight <= 42)'), true);
+    await frame('q("#shortcut-fields details").open = false');
     await capture("keys-preview");
     // 사용자가 본 배치: 장비교환이 턴 언데드 칸에 있고 진짜 장비교환은 지정되지 않았다.
     await frame(`(async () => {

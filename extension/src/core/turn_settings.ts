@@ -468,6 +468,13 @@ export function product_defaults(product: Product): TurnSettings {
         : { ...DEFAULT_TURN_SETTINGS };
 }
 
+/** 지금 몇 번째인지 붙인 상태 글. ATS 매니저는 턴 대신 "1번째 사냥"이라고 쓴다. */
+export function turn_status(product: Product, turn: number, message: string): string {
+    return product === "ats"
+        ? `${turn}번째 사냥 · ${message.replace(/^사냥 · /, "")}`
+        : `${turn}턴 · ${message}`;
+}
+
 // 소울 뒤에 쓸 힐. 고른 힐의 키가 없으면 다른 일반 힐을 쓰고, 둘 다 없으면 소울만 쓴다.
 export function soul_heal(s: TurnSettings): "gheal" | "heal" | null {
     return s.greater && s.gheal !== NONE ? "gheal" : s.heal !== NONE ? "heal" : null;

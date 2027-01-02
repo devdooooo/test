@@ -60,7 +60,7 @@ export function install_dashboard() {
     rate.title = "오늘 기록 기준";
     const items = el("div", "items");
     const tabs = by_id("tabs");
-    for (const id of ["settings", "shortcuts", "reports", "images", "home"]) {
+    for (const id of ["reports", "settings", "shortcuts", "images", "home"]) {
         const tab = tabs.querySelector<HTMLElement>('[data-page="' + id + '"]')!;
         tab.textContent = id === "home" ? "더보기" : tab.lastChild!.textContent;
         tabs.append(tab);
@@ -141,7 +141,7 @@ export function install_dashboard() {
         auth.textContent = state.license?.licensed ? "인증 " + state.license.days_left + "일" : "인증 —";
         meters[0]!(hp);
         meters[1]!(mp);
-        turn.previousElementSibling!.textContent = state.product === "ats" ? "바퀴" : "턴";
+        turn.previousElementSibling!.textContent = state.product === "ats" ? "사냥 횟수" : "턴";
         turn.textContent = String(state.hunt_turns);
         draw_items();
     };

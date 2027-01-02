@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ElfSkills, ArrowGuard } from "../src/core/elf.ts";
+import { ElfSkills, ArrowGuard, ArrowPace } from "../src/core/elf.ts";
 import {
     ATS_ACTIONS, DEFAULT_TURN_SETTINGS, NONE, action_label, check_turn_settings,
-    product_action, product_defaults
+    product_action, product_defaults,
+    turn_status
 } from "../src/core/turn_settings.ts";
 import { read_hunt_settings } from "../src/ext/hunt_settings.ts";
 
@@ -154,4 +155,26 @@ test("프로그램마다 없는 기능은 저장돼 있어도 켜지지 않는�
         ["turn", false, false, false, false, true]
     );
     assert.deepEqual(turn.settings, { ...DEFAULT_TURN_SETTINGS, undead_on: true });
+});
+
+test("다른 탭의 화살은 줄어드는 속도에 맞춰 5~30초마다 본다", () => {
+    const pace = new ArrowPace();
+
+    assert.equal(pace.next(null, 0, 300), 30_000);
+    assert.equal(pace.next(5000, 1000, 300), 30_000);
+    assert.equal(pace.next(330, 31_000, 300), 5000);
+    assert.equal(new ArrowPace().next(330, 0, 300), 16_000);
+
+    // 일부 숫자만 읽어도 기준보다 많은 것이 확실하면 못 읽은 것으로 세지 않는다.
+    const guard = new ArrowGuard();
+    assert.equal(guard.check(null, 300, 0, { lo: 9990, hi: 9999 }), null);
+    assert.equal(guard.unread, 0);
+    guard.check(null, 300, 1000, { lo: 100, hi: 9999 });
+    assert.equal(guard.unread, 1);
+});
+
+test("ATS 매니저 상태는 턴이 아니라 몇 번째 사냥인지 쓴다", () => {
+    assert.equal(turn_status("ats", 1, "사냥 · MP 92%"), "1번째 사냥 · MP 92%");
+    assert.equal(turn_status("ats", 2, "오렌으로 이동"), "2번째 사냥 · 오렌으로 이동");
+    assert.equal(turn_status("turn", 2, "사냥 · MP 92%"), "2턴 · 사냥 · MP 92%");
 });

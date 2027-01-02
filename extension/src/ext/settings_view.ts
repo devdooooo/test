@@ -8,7 +8,8 @@ import {
     set_route_place,
     WARE_ACTIONS,
     WARE_ITEMS,
-    LABELS
+    LABELS,
+    turn_status
 } from "../core/turn_settings.ts";
 import {
     COMBO_GOALS, COMBO_KINDS, COMBO_POLYS,
@@ -1207,7 +1208,7 @@ export function install_settings_view(
 
     only(arrow_idle, "ats");
     num(arrow_idle, "arrow_idle_sec", "화살이", "초 동안 안 줄면 텔레포트 (0 = 끔)", "초");
-    arrow_idle.append(hint("화살이 F1 탭에 있으면 1초마다, 다른 탭에 있으면 3초마다 개수를 읽어요."));
+    arrow_idle.append(hint("화살과 순간이동이 같은 탭에 있을 때만 써요. 다른 탭이면 화살은 5~30초마다 개수만 봐요."));
 
     const undead = fold(hunt, "undead", "턴 언데드",
         (s) => `${s.undead_ring}범위 · ${ms_text(s.undead_spin_ms)}초`, "undead_on", true);
@@ -1562,8 +1563,8 @@ export function install_settings_view(
             || state.busy || state.testing;
 
         status.textContent = hunting && state
-            ? /^\d+턴/.test(state.hunt_status) ? state.hunt_status
-                : `${Math.max(1, state.hunt_turns + 1)}턴 · ${state.hunt_status}`
+            ? /^\d+(턴|번째 사냥)/.test(state.hunt_status) ? state.hunt_status
+                : turn_status(draft.product, Math.max(1, state.hunt_turns + 1), state.hunt_status)
             : setting_up ? "턴스킬을 초기화하고 있어요."
             : starting ? queue.length ? "설정을 저장하고 있어요." : "시작을 확인하고 있어요."
                 : scanning ? "단축키 칸을 읽고 있어요."

@@ -14,7 +14,7 @@ import {
     NormalStay, StrayNormal, TownFight, TeleGate, town_fight
 } from "./zone_rules.ts";
 import {
-    ACTIONS, LABELS, check_turn_settings, NONE
+    ACTIONS, LABELS, check_turn_settings, NONE, turn_status
 } from "./turn_settings.ts";
 import type { TurnAction, TurnSettings } from "./turn_settings.ts";
 import { HomeEmpty, NO_TELE, SlotFailure, TurnSlots } from "./turn_slots.ts";
@@ -569,7 +569,7 @@ export class TurnCycle {
     }
 
     private _status(message: string): void {
-        this.report(`${this.turns + 1}턴 · ${message}`, "status");
+        this.report(turn_status(this.settings.product, this.turns + 1, message), "status");
         this._check_stop();
     }
 
@@ -3330,6 +3330,7 @@ export class TurnCycle {
         const arrow_pace = new ArrowPace();
         let arrow_at = -Infinity;
         let arrow_wait = 0;
+        let arrow_range_logged = false;
         let arrow_left: number | null = null;
         let arrow_idle_at = this._now();
         const started = this._now();
@@ -3460,6 +3461,13 @@ export class TurnCycle {
                         // 못 읽은 동안에는 몬스터가 없다고 보지 않는다.
                         if (left === null || arrow_left === null || left !== arrow_left) {
                             arrow_idle_at = this._now();
+                        }
+
+                        const range = this.slots.arrow_range;
+
+                        if (left === null && range && !arrow_range_logged) {
+                            arrow_range_logged = true;
+                            this.report(`화살 ${range.lo}~${range.hi}발로 보여요 (일부 숫자를 못 읽음)`, "log");
                         }
 
                         arrow_left = left;
@@ -4779,7 +4787,8 @@ export class TurnCycle {
 
             return {
                 ok: true,
-                message: `목표 ${this.turns}턴 완료`,
+                message: this.settings.product === "ats"
+                    ? `목표 사냥 ${this.turns}번 완료` : `목표 ${this.turns}턴 완료`,
                 turns: this.turns
             };
         } catch (error) {

@@ -12,7 +12,7 @@ import {
     type ReportRange,
     report_summary
 } from "../core/report.ts";
-import { settings_value } from "./settings_store.ts";
+import { settings_value, watch_settings } from "./settings_store.ts";
 import { open_attacks } from "./attack_view.ts";
 import type { Product } from "../core/turn_settings.ts";
 import { raw_log_text, summary_text } from "./round_store.ts";
@@ -63,9 +63,60 @@ function live_card(live: LiveTurn, product: Product): HTMLElement[] {
         + (live.phase === "rest" ? " + 회복 " + report_duration(live.rest_ms) : ""))];
 }
 
-async function open_report(): Promise<void> {
-    // 창을 연 동안에는 처음 고른 프로그램의 기록만 보여 준다.
-    const product = page_product();
+/** 두 화면 조작 창에서는 한 사냥터를 두세 줄로 줄여 탭 안에 바로 보여 준다 */
+function compact_place(row: ReturnType<typeof report_places>[number], product: Product, best: boolean, width: number): HTMLElement {
+    const item = el("div", "report-place");
+    const head = el("div", "place-head");
+    const name = el("strong", "", row.place ?? "");
+    const parts = [];
+
+    if (best) name.append(el("span", "best", "최고"));
+    head.append(name, el("b", "", row.count ? "시간당 " + hourly_text(row) : "—"));
+
+    if (row.count) {
+        parts.push("경험치 " + pct(row.gain), row.count + "회");
+        if (row.count > 1) parts.push("1회 평균 " + pct(row.average_gain));
+    }
+
+    if (product === "turn") {
+        const { percent, hit, miss } = row.rate;
+        parts.push("턴성공률 " + (percent === null ? "판정 없음" : percent + "% (" + hit + "/" + (hit + miss) + ")"));
+    }
+
+    const { count, hunt, rest, corrected } = row.hourly;
+
+    if (count) {
+        parts.push("사냥 " + report_duration(Math.floor(hunt / count))
+            + " + 회복 " + report_duration(Math.floor(rest / count)));
+    }
+
+    if (corrected) parts.push("회복 시간 " + corrected + "판 보정");
+    parts.push(loot_text(row));
+    item.append(head);
+
+    if (row.count) {
+        const track = el("div", "report-track");
+        const bar = el("div", "report-bar");
+
+        bar.style.width = width + "%";
+        track.append(bar);
+        item.append(track);
+    }
+
+    item.append(el("small", "", parts.join(" · ")));
+    return item;
+}
+
+interface ReportView {
+    current: HTMLElement;
+    places: HTMLElement;
+    text: HTMLElement;
+    clear: HTMLButtonElement;
+    close(): void;
+}
+
+/** [visible]이 false인 동안에는 실시간 값을 묻지 않는다 */
+async function report_view(product: Product, compact: boolean, visible: () => boolean): Promise<ReportView> {
     const REPORT_KEY = product_key(REPORT_STORAGE, product, page_lane);
     const UNDEAD_KEY = product_key(UNDEAD_STORAGE, product, page_lane);
     let list: ReturnType<typeof read_report> = [];
@@ -78,14 +129,12 @@ async function open_report(): Promise<void> {
     }
 
     await load();
-    const popup = modal("📊 사냥 기록");
     const text = el("pre", "report-text");
     const current = el("section", "report-place report-live");
     current.hidden = true;
 
     let armed = false;
 
-    popup.dialog.id = "report-dialog";
     const places = el("section", "report-places");
     const filters = el("div", "report-filters");
     const rows = el("div");
@@ -121,6 +170,12 @@ async function open_report(): Promise<void> {
                 rows.append(hint("이전 기록 (사냥터 정보 없음) · " + row.count + "회"));
                 continue;
             }
+            if (compact) {
+                rows.append(compact_place(row, product, ranked.length > 1 && row === ranked[0],
+                    best > 0 && ranked.includes(row) ? 100 * row.per_hour / best : 0));
+                continue;
+            }
+
             const item = el("div", "report-place");
             const name = el("strong", "", row.place);
             if (ranked.length > 1 && row === ranked[0]) name.append(el("span", "best", "최고"));
@@ -160,7 +215,6 @@ async function open_report(): Promise<void> {
     places.append(el("h3", "", "사냥터별 효율"), filters, rows,
         hint("레벨이 다르면 %만으로 비교하기 어려워요"),
         hint("시간당은 사냥 + 회복 시간 기준이에요. 회복 시간이 평균에서 크게 벗어난 판은 평균으로 계산해요."));
-    popup.body.append(current, places, text);
     render();
 
     // 판이 저장되면 고른 기간, 스크롤, 지우기 확인 상태를 둔 채 숫자만 다시 그린다.
@@ -173,6 +227,7 @@ async function open_report(): Promise<void> {
 
     async function tick(): Promise<void> {
         // 날짜와 최근 60분 기준이 넘어가도 맞게 1분마다 다시 계산한다.
+        if (!visible()) return;
         if (Math.floor(Date.now() / 60_000) !== drawn) render();
         if (asking) return;
         asking = true;
@@ -190,10 +245,6 @@ async function open_report(): Promise<void> {
 
     chrome.storage.onChanged.addListener(changed);
     const timer = setInterval(() => void tick(), 1000);
-    popup.dialog.addEventListener("close", () => {
-        clearInterval(timer);
-        chrome.storage.onChanged.removeListener(changed);
-    }, { once: true });
     void tick();
 
     const clear = button("기록 지우기", async () => {
@@ -216,7 +267,54 @@ async function open_report(): Promise<void> {
     clear.id = "report-clear";
     clear.style.color = "#D93636";
 
-    popup.footer.prepend(clear);
+    return {
+        current, places, text, clear,
+        close() {
+            clearInterval(timer);
+            chrome.storage.onChanged.removeListener(changed);
+        }
+    };
+}
+
+async function open_report(): Promise<void> {
+    // 창을 연 동안에는 처음 고른 프로그램의 기록만 보여 준다.
+    const view = await report_view(page_product(), false, () => true);
+    const popup = modal("📊 사냥 기록");
+
+    popup.dialog.id = "report-dialog";
+    popup.body.append(view.current, view.places, view.text);
+    popup.dialog.addEventListener("close", view.close, { once: true });
+    popup.footer.prepend(view.clear);
+}
+
+/** 기록 탭 맨 위에 사냥 효율을 바로 보여 준다. 프로그램을 바꾸면 다시 그린다. */
+function inline_report(page: HTMLElement): void {
+    const box = el("section", "report-inline");
+    let product: Product | null = null;
+    let view: ReportView | null = null;
+
+    box.id = "report-inline";
+    page.prepend(box);
+
+    watch_settings((value) => {
+        if (value.product === product) return;
+        product = value.product;
+
+        const wanted = value.product;
+
+        void report_view(wanted, true, () => !page.hidden).then((next) => {
+            if (wanted !== product) {
+                next.close();
+                return;
+            }
+
+            view?.close();
+            view = next;
+            box.replaceChildren(next.places, next.current, next.text, next.clear);
+        }).catch(() => {
+            if (wanted === product) product = null;
+        });
+    });
 }
 
 function open_problem(): void {
@@ -264,8 +362,9 @@ async function save_file(name: string, read: () => Promise<string>): Promise<voi
 
 export function install_reports(): void {
     const page = by_id("reports");
+    const split = document.body.classList.contains("split");
     const report = card(page, "사냥 기록", true);
-    const problem = card(page, "문제 신고", true);
+    const problem = card(split ? by_id("home") : page, "문제 신고", true);
 
     const open = button("📊 사냥 기록 보기", open_report, "primary");
     const send_problem = button("📤 문제 신고", open_problem, "primary");
@@ -306,4 +405,9 @@ export function install_reports(): void {
     report.box.after(attack.box);
 
     page.append(by_id("copy-card"), by_id("admin-card"));
+
+    if (split) {
+        report.box.remove();
+        inline_report(page);
+    }
 }

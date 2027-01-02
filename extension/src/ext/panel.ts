@@ -477,7 +477,7 @@ function install_pages(): void {
         tab.addEventListener("click", () => select_page(tab.dataset.page!));
     }
 
-    let saved = split ? "settings" : "home";
+    let saved = split ? "reports" : "home";
 
     try {
         saved = localStorage.getItem(lane_key("last-page", page_lane)) ?? saved;

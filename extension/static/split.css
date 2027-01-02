@@ -297,6 +297,137 @@ body.split main input.switch[type="checkbox"]::after { inset: 0 4px 0 17px; }
 body.split main input.switch[type="checkbox"]:checked::before { transform: translateX(36px); }
 body.split main input.switch[type="checkbox"]:checked::after { inset: 0 17px 0 4px; }
 
+/* 사냥 설정: 묶음마다 상자로 나누고, 펼친 묶음은 초록 제목과 왼쪽 줄로 구분한다. */
+body.split #hunt-fields .setting-group { margin-bottom: 4px; }
+body.split #hunt-fields .group-head {
+    padding: 5px 8px;
+    background: #edf3f0;
+    border: 1px solid #c9d6cf;
+    border-radius: 6px;
+}
+body.split #hunt-fields .group-head:hover { border-color: #14663b; }
+body.split .group-arrow { transform: none !important; }
+body.split .group-arrow::after { content: "펼치기 ▾"; }
+body.split [aria-expanded="true"] > .group-arrow::after { content: "접기 ▴"; }
+body.split .group-arrow::after, body.split main #settings .fold-head .fold-arrow {
+    display: inline-block;
+    padding: 0 6px;
+    border: 1px solid #b9c8c0;
+    border-radius: 9px;
+    background: white;
+    color: #14663b;
+    font: bold 11px/17px "Malgun Gothic", sans-serif;
+    white-space: nowrap;
+}
+body.split .fold-arrow { flex: none; }
+body.split #hunt-fields .group-head[aria-expanded="true"] {
+    background: #14663b;
+    border-color: #14663b;
+    border-radius: 6px 6px 0 0;
+}
+body.split #hunt-fields .group-head[aria-expanded="true"] :is(strong, .group-summary) { color: white; }
+body.split main #settings .group-body {
+    margin: 0 0 6px;
+    padding: 6px;
+    border: 1px solid #14663b;
+    border-left-width: 4px;
+    border-radius: 0 0 6px 6px;
+    background: #f7faf8;
+}
+/* 안쪽 설정은 제목, 요약, 켜짐을 한 줄에 둔다. */
+body.split main #settings [data-card] { margin: 3px 0; padding: 2px 7px; border-radius: 5px; background: white; }
+body.split main #settings [data-card]:has(.fold-head[aria-expanded="true"]) { background: white; border-color: #36915a; padding-bottom: 6px; }
+body.split main #settings .fold-head { display: flex; align-items: center; gap: 7px; min-height: 24px; padding: 0; }
+body.split main #settings .fold-head strong { flex: none; font-size: 12px; }
+body.split main #settings .fold-head .fold-summary {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: left;
+    font-size: 11.5px;
+    font-weight: normal;
+    color: #5d6b64;
+}
+body.split .fold-head { gap: 7px; }
+body.split .fold-head .fold-arrow { margin-left: auto; }
+/* 숫자와 켜기는 넓으면 두 줄로 나란히 놓는다. */
+body.split #settings :is(.card-body, .card-body > div:has(> .number-box, > .setting-line)) {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+    gap: 2px 14px;
+}
+body.split #settings [hidden] { display: none !important; }
+body.split #settings .card-body > :not(.number-box, .setting-line) { grid-column: 1 / -1; }
+body.split main #settings .card-body :is(.number-box, .setting-line, .sentence) { margin: 0; padding: 1px 0; border: 0 !important; }
+body.split #settings .card-body :is(.small-title, .hint) { grid-column: 1 / -1; margin: 3px 0 1px; }
+body.split main #settings input.number { width: 60px; height: 24px; min-height: 24px; padding: 1px 4px; }
+/* 사냥터 목록 */
+body.split #settings .place-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 3px; }
+body.split main #settings .place-option {
+    min-width: 0;
+    margin: 0;
+    padding: 3px 7px;
+    gap: 6px;
+    border: 1px solid #cfdad4;
+    border-radius: 5px;
+    background: white;
+}
+body.split #settings .place-option input { width: 14px; height: 14px; min-height: 0; margin: 0; padding: 0; }
+body.split #settings .place-option:has(:checked) { background: #e2f2e8; border-color: #14663b; }
+
+/* 전체 키 설정: 한 줄에 그림, 이름, 탭, 키, 개수. 확인 결과는 이름 아래 작게 쓴다. */
+body.split #hunt-keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 3px; margin: 4px 0 0; }
+body.split #shortcut-settings .shortcut-item {
+    grid-template-columns: 24px minmax(0, 1fr) 46px 58px 34px;
+    grid-template-areas: "p n t k c" "p v t k c";
+    gap: 0 4px;
+    min-height: 32px;
+    margin: 0;
+    padding: 2px 5px;
+    border: 1px solid #dbe4df;
+    border-radius: 5px;
+}
+body.split .shortcut-item .shortcut-picture { grid-area: p; }
+body.split .shortcut-item .shortcut-title { grid-area: n; }
+body.split .shortcut-item select:first-of-type { grid-area: t; }
+body.split .shortcut-item select:last-of-type { grid-area: k; }
+body.split .shortcut-item .shortcut-count { grid-area: c; font-size: 11px; text-align: right; }
+body.split .shortcut-item .shortcut-verdict { grid-area: v; justify-self: start; margin: 0; padding: 0 2px; font-size: 10px; line-height: 13px; }
+body.split .shortcut-item :is(.shortcut-picture, .shortcut-picture img) { width: 24px; height: 24px; }
+body.split #shortcut-settings .shortcut-item .shortcut-title { min-height: 0; height: auto; padding: 0 2px; font-size: 12px; line-height: 15px; text-align: left; }
+body.split .shortcut-item .hunt-unused { display: none; }
+body.split #shortcut-settings .shortcut-item select { min-height: 24px; height: 24px; padding: 0 1px; border-radius: 5px; font-size: 11.5px; }
+
+body.split #reports .card-body { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+body.split #reports .card-body > .hint { flex: 1 1 100%; }
+body.split main #reports .card-body > button { flex: none; width: auto; padding: 3px 12px; }
+
+/* 기록: 사냥 효율을 탭 안에서 작은 글자로 바로 본다. */
+body.split #report-inline { font-size: 11.5px; line-height: 1.4; }
+body.split main :is(#report-inline, #report-inline .report-places) { margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; background: none; }
+body.split main #report-inline h3 { display: inline-block; margin: 0 8px 0 0; }
+body.split #report-inline .report-places { position: relative; }
+body.split #report-inline .report-filters { position: absolute; top: 0; right: 0; gap: 3px; }
+body.split main #report-inline .report-filters button { flex: none; width: auto; min-height: 20px; padding: 0 9px; font-size: 11px; line-height: 18px; color: #14663b; background: white; border: 1px solid #b9c8c0; box-shadow: none; }
+body.split main #report-inline .report-filters [aria-pressed="true"] { color: white; background: #14663b; }
+body.split main #report-inline .report-place { margin: 4px 0; padding: 4px 8px; border-radius: 5px; }
+#report-inline .place-head { display: flex; justify-content: space-between; gap: 8px; }
+body.split main #report-inline :is(.place-head strong, .place-head b) { font-size: 12.5px; }
+body.split main #report-inline small { font-size: 11px; }
+body.split main #report-inline :is(.best, .live-phase) { padding: 0 5px; margin-left: 5px; font-size: 10px; }
+#report-inline .report-track { margin: 2px 0; }
+body.split #report-inline .report-live { border-width: 1px; }
+body.split #report-inline .report-live:not([hidden]) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+#report-inline .report-live :is(.report-metrics, .report-metrics > div) { display: flex; gap: 5px; margin: 0; padding: 0; border: 0; align-items: baseline; }
+#report-inline .report-live :is(.report-metrics b, .report-rate) { font-size: 12px; }
+body.split main #report-inline .hint { margin: 1px 0; font-size: 10.5px; }
+body.split #report-inline .report-text { margin: 4px 0; padding: 6px 8px; font-size: 11px; line-height: 1.5; border-radius: 5px; white-space: pre-wrap; background: #f3f6f4; columns: 230px auto; }
+body.split main #report-inline #report-clear { width: auto; min-height: 22px; padding: 0 9px; font-size: 11px; }
+
+
 @media (max-height: 640px) {
     body.split header { gap: 3px; }
     body.split header .items { max-height: 66px; gap: 2px; }
