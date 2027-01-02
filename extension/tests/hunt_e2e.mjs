@@ -99,6 +99,7 @@ const CASES = [
     ["hh", "오른쪽 화면 선택과 HP 40% 판독"],
     ["ii", "사냥 중 선택한 화면이 사라지면 다른 화면 입력 없이 정지"],
     ["two", "두 게임을 함께 사냥하고 위험이 겹쳐도 둘 다 귀환"],
+    ["two_chat", "오른쪽 구매 뒤 빈 채팅칸을 닫고 사냥"],
     ["two_apart", "한쪽 정지와 한쪽 사라짐이 다른 쪽을 멈추지 않음"],
     ["two_late", "사냥 중 두 번째 게임이 켜지고 꺼져도 계속, 전체 멈춤"],
     ["one_ats", "한 화면에서 ATS 매니저로 바꿔 한 바퀴, 다시 턴사냥"],
@@ -1018,6 +1019,7 @@ async function wait_hunting(description) {
 }
 
 const ONLY = process.env.HUNT_CASES?.split(",");
+if (ONLY?.includes("two") && !ONLY.includes("two_chat")) ONLY.push("two_chat");
 
 async function run_case(id, execute) {
     // 고칠 때는 HUNT_CASES=u,v 처럼 일부만 돌린다.
@@ -1360,6 +1362,31 @@ async function run() {
 
         for (const lane of [1, 2]) {
             assert.equal((await lane_game(lane)).stage, "inn");
+        }
+    });
+
+    await two_case("two_chat", async () => {
+        const saved = await panel.evaluate('chrome.storage.local.get("turn_settings@2")');
+        const settings = {
+            ...await read_turn_settings(), buy_home: true, home_min: 5,
+            home_keep: 20, home_clan: false, talk_wait_ms: 1000
+        };
+        await panel.evaluate(`chrome.storage.local.set({"turn_settings@2": ${JSON.stringify(settings)}})`);
+        try {
+            await page.evaluate("window.add_twin(); window.hunt_twin.reset('buy_chat')");
+            await open_screens();
+            await lane_wait(2, (item) => item.reading?.hp_bar >= 95, "HP 판독", 12000);
+            await lane_hunt(2);
+            const value = await lane_combat(2);
+            assert.deepEqual(value.buy_qty, [16]);
+            assert.equal(value.leaked_digits, 0);
+            assert.ok(value.chat_steals >= 2 && value.chat_closed >= 1);
+            assert.ok(!value.chat_sent && !value.chat_nonempty);
+            assert.equal(await page.evaluate('!!document.getElementById("chat-input-two")'), false);
+        } finally {
+            await panel.evaluate(`chrome.storage.local.set(${JSON.stringify(
+                saved["turn_settings@2"] ? saved : { "turn_settings@2": await read_turn_settings() }
+            )})`);
         }
     });
 
@@ -2729,9 +2756,8 @@ async function run() {
 
             if (mode === "buy_chat") {
                 assert.ok(value.chat_steals >= 2, "채팅 입력칸이 포커스를 가져가지 않았습니다.");
-                assert.equal(await page.evaluate(
-                    'document.getElementById("chat-input").value'), "");
-                await page.evaluate('document.getElementById("chat-input").remove()');
+                assert.ok(value.chat_closed >= 1 && !value.chat_sent && !value.chat_nonempty);
+                assert.equal(await page.evaluate('!!document.getElementById("chat-input")'), false);
             }
 
             if (mode !== "buy_wrong") {

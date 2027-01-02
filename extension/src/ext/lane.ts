@@ -42,6 +42,7 @@ import {
 } from "./protocol.ts";
 import { valid_video_report } from "./reading_validation.ts";
 import type { VideoSide } from "../core/video_selection.ts";
+import { close_purple_chat } from "./purple_chat.ts";
 import type { VideoWorld } from "./video_world.ts";
 import { HuntRunner } from "./hunt_runner.ts";
 import {
@@ -1516,7 +1517,12 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
             return;
         }
 
-        await click_ratio(FOCUS_POINT, token, true);
+        try {
+            await click_ratio(FOCUS_POINT, token, true);
+        } catch (error) {
+            if (!(error instanceof InputBlocked) || error.message !== BLOCK.covered
+                || !await restore_hunt_focus(token)) throw error;
+        }
         await clock.wait(120);
         guard.assert_current(token);
         await inspect_for_input(token, "key");
@@ -1893,6 +1899,38 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
         }
     }
 
+    async function close_chat(token: number): Promise<void> {
+        try {
+            await take_turn(async () => {
+                const id = attached_id;
+                if (id === null || !video_locked || !hunt) return;
+                try {
+                    await inspect_for_input(token, "focus", FOCUS_POINT);
+                } catch (error) {
+                    if (!(error instanceof InputBlocked) || error.message !== BLOCK.covered) throw error;
+                }
+                if (id !== attached_id || !hub.arbiter.holds(lane)) return;
+                const result = await with_timeout(chrome.scripting.executeScript({
+                    target: { tabId: id, frameIds: [0] },
+                    world: "ISOLATED",
+                    func: close_purple_chat,
+                    args: [lane, session, video_revision, video_identity]
+                }), clock, DEBUGGER_TIMEOUT_MS, PAGE_TIMEOUT_MESSAGE);
+                guard.assert_current(token);
+                const status = result[0]?.result;
+                if (status === "typing") log("채팅 입력 내용이 있어 닫지 않았어요");
+                if (status === "blocked") log("채팅 입력칸 닫기 또는 영상 초점 확인 실패");
+                if (status !== "closed") return;
+                await clock.wait(120);
+                const checked = await inspect_for_input(token, "click", FOCUS_POINT);
+                if (!checked.video_focused) throw new InputBlocked(BLOCK.focus);
+                log("빈 채팅 입력칸을 닫고 영상 초점을 확인했어요");
+            });
+        } catch {
+            if (guard.current(token)) log("채팅 입력칸 정리 미확인 · 다음 입력 전에 다시 검사해요");
+        }
+    }
+
     function start_hunt(raw: TurnSettings): void {
         const token = guard.token;
 
@@ -2021,6 +2059,7 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
 
             click: (ratio, times) => click_ratio(ratio, token, false, times),
 
+            close_chat: () => close_chat(token),
             focus: () => restore_hunt_focus(token),
 
             report: (message, kind) => {

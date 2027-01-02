@@ -1634,17 +1634,33 @@ function install_game(templates, token, size, twin = false) {
     }, true);
 
     function steal_focus() {
-        let input = document.getElementById("chat-input");
+        const id = twin ? "chat-input-two" : "chat-input";
+        let input = document.getElementById(id);
 
         if (!input) {
-            input = document.createElement("input");
-            input.id = "chat-input";
-            input.placeholder = "대화를 입력해 주세요";
-            Object.assign(input.style, {
-                position: "fixed", zIndex: "9999", left: "0", bottom: "0",
-                width: "120px", height: "12px"
+            const rect = video.getBoundingClientRect();
+            const bar = document.createElement("div");
+            Object.assign(bar.style, {
+                position: "fixed", zIndex: "9999", display: "flex",
+                left: rect.left + "px", top: rect.top + rect.height * 0.84 + "px",
+                width: rect.width + "px", height: rect.height * 0.16 + "px"
             });
-            document.body.append(input);
+            input = document.createElement("input");
+            input.id = id;
+            input.style.flex = "1";
+            input.placeholder = "대화를 입력해 주세요.";
+            const send = document.createElement("button");
+            send.textContent = "보내기";
+            send.onclick = () => { state.chat_sent = true; };
+            const close = document.createElement("button");
+            close.textContent = "닫기";
+            close.onclick = () => {
+                state.chat_nonempty ||= input.value !== "";
+                state.chat_closed = (state.chat_closed ?? 0) + 1;
+                bar.remove();
+            };
+            bar.append(input, send, close);
+            document.body.append(bar);
         }
 
         input.focus();

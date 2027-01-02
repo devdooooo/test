@@ -9,6 +9,7 @@ export type Goods = "meat" | "row_red" | "row_whet" | "row_silver" | "row_tp" | 
 export type Bought = "OK" | "RETRY" | "UNSURE";
 
 export interface ShopIo {
+    finish_purchase?(): Promise<void>;
     eyes: Pick<Eyes,
         "meat" | "find" | "unit_price" | "shop_qty" | "buy_total" | "shop_list"
     >;
@@ -859,6 +860,16 @@ export class Shop extends ShopTools {
                 : RETRY;
         }
 
+        try {
+            return await this._purchase(goods, want, attempts);
+        } finally {
+            await this.io.finish_purchase?.();
+        }
+    }
+
+    private async _purchase(goods: Goods, want: number, attempts: number): Promise<BuyResult> {
+        const market = goods === "shop_row";
+        const max = market ? 9999 : 999;
         this.trouble = null;
         const tried = new Set<number>();
         let tenfold = false;

@@ -38,6 +38,26 @@ function fixture() {
     return { state, options };
 }
 
+test("선택 클릭이 가려지면 기다리거나 다시 보내지 않는다", async () => {
+    const { state, options } = fixture();
+    await retry_hunt_input({ ...options, skip_covered: () => undefined }, async () => {
+        state.attempts++;
+        throw new InputBlocked(BLOCK.covered);
+    });
+    assert.equal(state.attempts, 1);
+    assert.equal(state.now, 10000);
+});
+
+test("필수 클릭은 가림 정리를 한 번만 하고 위치를 다시 검사한다", async () => {
+    const { state, options } = fixture();
+    let closes = 0;
+    await retry_hunt_input({ ...options, covered: async () => { closes++; } }, async () => {
+        if (++state.attempts <= 2) throw new InputBlocked(BLOCK.covered);
+    });
+    assert.equal(closes, 1);
+    assert.equal(state.attempts, 3);
+});
+
 test("화면이 잠깐 쉬면 입력을 보내기 전에 다시 확인한다", async () => {
     const { state, options } = fixture();
 

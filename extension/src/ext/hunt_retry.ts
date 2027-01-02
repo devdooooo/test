@@ -7,6 +7,8 @@ export interface RetryOptions {
     clock: Clock;
     current(): boolean;
     sent(): number;
+    skip_covered?: (() => void) | undefined;
+    covered?: (() => Promise<void>) | undefined;
     focus(): Promise<boolean>;
     still_open?: (() => Promise<boolean>) | undefined;
 }
@@ -19,6 +21,7 @@ export async function retry_hunt_input(
     const initial = options.sent();
     const started = clock.now();
     const deadline = started + HUNT_RETRY_MS;
+    let checked_cover = false;
     let focused = false;
     let previous: InputBlocked | null = null;
 
@@ -52,13 +55,22 @@ export async function retry_hunt_input(
             await action();
             return;
         } catch (error) {
-            if (!(error instanceof InputBlocked)
-                || !options.current()
-                || options.sent() !== initial) {
-                throw error;
+            if (!(error instanceof InputBlocked) || !options.current()) throw error;
+
+            // 선택 클릭은 마지막 전송 검사에서 막혀도 다시 보내지 않는다.
+            if (error.message === BLOCK.covered && options.skip_covered) {
+                options.skip_covered();
+                return;
             }
 
+            if (options.sent() !== initial) throw error;
+
             previous = error;
+
+            if (error.message === BLOCK.covered && options.covered && !checked_cover) {
+                checked_cover = true;
+                await options.covered();
+            }
 
             if (error.message === BLOCK.focus) {
                 if (focused) {

@@ -58,6 +58,7 @@ export interface HuntEvents {
 }
 
 export interface Hands {
+    finish_purchase?(): Promise<void>;
     press(key_name: string, still_open?: () => Promise<boolean>): Promise<void>;
     click(point: Point, times?: 1 | 2): Promise<void>;
 }
@@ -333,6 +334,7 @@ export class TurnCycle {
         });
 
         const shop_io: ShopIo = {
+            finish_purchase: async () => this.hands.finish_purchase?.(),
             eyes: this.eyes,
             now: () => this._now(),
             read: () => this._read(),
@@ -1083,7 +1085,7 @@ export class TurnCycle {
     private async _click(point: Point, times: 1 | 2 = 1): Promise<void> {
         this._check_recovery(await this._read());
         this._check_stop();
-        await this.hands.click({ x: point.x, y: point.y }, times);
+        await this.hands.click(point, times);
         this._check_stop();
     }
 
