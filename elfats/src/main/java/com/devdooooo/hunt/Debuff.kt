@@ -114,11 +114,14 @@ object Debuff {
     }
 
     /** 지금 화면에 디버프가 보이면 이름, 없으면 null. [only] = 볼 디버프 번호 (null = 전부) */
-    @Synchronized fun detect(ctx: Context, only: Set<Int>? = null): String? {
-        if (!load(ctx)) return null
-        val t = tpl ?: return null
+    fun detect(ctx: Context, only: Set<Int>? = null): String? = detectAll(ctx, only).firstOrNull()
+
+    /** [detect]와 같은 판독 한 번으로 보이는 디버프 이름 전부 */
+    @Synchronized fun detectAll(ctx: Context, only: Set<Int>? = null): List<String> {
+        if (!load(ctx)) return emptyList()
+        val t = tpl ?: return emptyList()
         val best = DoubleArray(TYPES.size) { -1.0 }
-        val strips = Vision.colorAreas(ctx, Cuts.BUFF_TOP, Cuts.BUFF_SIDE) ?: return null
+        val strips = Vision.colorAreas(ctx, Cuts.BUFF_TOP, Cuts.BUFF_SIDE) ?: return emptyList()
         try {
             org.opencv.core.Mat().releasing { res ->
             for (strip in strips) {
@@ -139,7 +142,6 @@ object Debuff {
             }
         } finally { strips.forEach { it.release() } }
         last = TYPES.indices.joinToString(" ") { "%s %.2f".format(TYPES[it].second, best[it]) }
-        for (i in TYPES.indices) if (best[i] >= TYPES[i].third) return TYPES[i].second
-        return null
+        return TYPES.indices.filter { best[it] >= TYPES[it].third }.map { TYPES[it].second }
     }
 }

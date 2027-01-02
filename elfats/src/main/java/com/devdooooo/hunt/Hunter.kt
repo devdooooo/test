@@ -221,6 +221,8 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         runCatching { AttackLog.time(svc, end - ms, end) }
     }
 
+    private val debuffs = DebuffTrack({ System.currentTimeMillis() }) { AttackLog.debuff(svc, it) }
+
     private fun recordAttack(u: Urgent, moving: Boolean = false) {
         runCatching {
             val why = when {
@@ -1011,7 +1013,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
      * 행동 실행: 퀵슬롯에 넣은 행동이면 [탭 → 단축키 → F1 탭], 아니면 단축키만. 키가 '안 씀'이면 false.
      * [stay] = F1 탭으로 되돌리지 않음 (부른 쪽에서 [tabReset])
      */
-    internal suspend fun press(s: Spot, after: Long = 700, stay: Boolean = false, soulDelayMs: Long? = null, attack: Urgent? = null): Boolean {
+    internal suspend fun press(s: Spot, after: Long = 700, stay: Boolean = false, soulDelayMs: Long? = null, attack: Urgent? = null, tapped: (() -> Unit)? = null): Boolean {
         val k = p.key(s)
         if (k == Key.NONE) return false
         if (s in Spot.SLOT_TAB && (k.slot != null || k == Key.POS)) openTab(p.tab(s))
@@ -1032,6 +1034,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             watches.forEach { it.soul() }
         }
         if (attack != null) recordAttack(attack)
+        tapped?.invoke()
         if (tabDirty && !stay && s !in pickAfter) { pause(TAB_GAP); tabReset(); pause((after - 420).coerceAtLeast(0)) }
         else pause(after)
         return true
@@ -1257,6 +1260,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 }
                 Phase.HUNT -> {
                     debuffBack = false
+                    debuffs.end()
                     huntLoopBack = false
                     huntStartAt = now()
                     resetComboRecord()
@@ -1305,7 +1309,7 @@ class Hunter(svc: TapService) : HunterBase(svc) {
                 Phase.BACK -> {
                     debugHome { goTown(urgent = urgentBack) }
                     urgentBack = false
-                    if (debuffBack) waitDebuffGone()
+                    if (debuffBack) { debuffs.home(); waitDebuffGone() }
                     turn++
                     debugRoundEnd(turn, (huntEndAt - huntStartAt).coerceAtLeast(0L))
                     if (Recorder.on && Recorder.armed) { Recorder.armed = false; Recorder.stop(); DLog.i("  🎥 한 사이클 완료 → 녹화 끝") }
@@ -1507,8 +1511,11 @@ class Hunter(svc: TapService) : HunterBase(svc) {
         val end = now() + p.debuffWaitMin.coerceIn(1, 60) * 60_000L
         var clear = 0
         while (true) {
-            val d = withContext(Dispatchers.Default) { Debuff.detect(svc) }
-            if (d == null) { if (++clear >= 3) { EventLog.add(svc, EventLog.Kind.DEBUFF, "디버프 풀림 → 마을 준비부터 다시"); return } } else clear = 0
+            val found = withContext(Dispatchers.Default) { Debuff.detectAll(svc) }
+            val d = found.firstOrNull()
+            debuffs.still(found)
+            if (d == null) { if (++clear >= 3) { debuffs.gone(); EventLog.add(svc, EventLog.Kind.DEBUFF, "디버프 풀림 → 마을 준비부터 다시"); return } } else clear = 0
+            if (now() > end) debuffs.stuck()
             if (now() > end) throw Stop("귀환 후 ${p.debuffWaitMin}분이 지나도 디버프($d)가 안 풀려요")
             setStatus("마을 · 디버프${d?.let { "($it)" } ?: ""} 해제 대기")
             pause(1000)
@@ -2446,23 +2453,26 @@ class Hunter(svc: TapService) : HunterBase(svc) {
             val maybe = if (fullDebuff) emptySet() else withContext(Dispatchers.Default) { Debuff.likely(svc, now()) }
             if (!fullDebuff && maybe.isEmpty()) return DebuffResult.NONE
             if (fullDebuff) lastFullDebuff = now()
-            val d = withContext(Dispatchers.Default) { Debuff.detect(svc, if (fullDebuff) null else maybe) }
-                ?: return DebuffResult.NONE
+            val found = withContext(Dispatchers.Default) { Debuff.detectAll(svc, if (fullDebuff) null else maybe) }
+            val d = found.firstOrNull() ?: return DebuffResult.NONE
+            debuffs.seen(found, enteredPlace?.first ?: "이동 중", enteredPlace?.second == true)
             if (pr.debuffMode == 1 && fixOn) {
                 EventLog.add(svc, EventLog.Kind.DEBUFF, "$d 걸림 → 텔레포트 → 리무브")
                 if (teleOn) {
-                    if (press(Spot.TELE, 300)) combo?.teleported()
+                    if (press(Spot.TELE, 300, tapped = { debuffs.tele() })) combo?.teleported()
                     lastTele = now(); lastDrop = now(); arrowMoveAt = now(); teles++
                 }
-                val still = Debuff.remove({ selfCast(Spot.DEBUFF_FIX) }) {
+                val still = Debuff.remove({ selfCast(Spot.DEBUFF_FIX, tapped = { debuffs.remove() }) }) {
                     CaptureService.wantAt = realNow(); pause(350)
-                    withContext(Dispatchers.Default) { Debuff.detect(svc) }
+                    withContext(Dispatchers.Default) { Debuff.detectAll(svc) }.also { debuffs.still(it) }.firstOrNull()
                 }
                 if (still == null) {
+                    debuffs.gone()
                     EventLog.add(svc, EventLog.Kind.DEBUFF, "$d 풀림 → 사냥 계속")
                     lastMp = -1
                     return DebuffResult.CONTINUE
                 }
+                debuffs.stuck()
                 EventLog.add(svc, EventLog.Kind.DEBUFF, "$still 안 풀림 → 귀환")
             } else EventLog.add(svc, EventLog.Kind.DEBUFF, "$d 걸림 → 바로 귀환" + if (pr.debuffMode == 1) " (리무브 키가 없음)" else "")
             debuffBack = true
@@ -2972,12 +2982,13 @@ class Hunter(svc: TapService) : HunterBase(svc) {
     /**
      * 자기에게 마법 한 번(힐·익힐·리무브): 퀵슬롯 탭 → 더블 터치 → F1 탭. 한 번만 누르면 대상을 고르는 상태라 자기에게 안 들어감 (Doo 12/25)
      */
-    internal suspend fun selfCast(s: Spot, after: Long = 500, soulSet: Boolean = false) {
+    internal suspend fun selfCast(s: Spot, after: Long = 500, soulSet: Boolean = false, tapped: (() -> Unit)? = null) {
         val k = p.key(s)
         if (k == Key.NONE) return
         if (s in Spot.SLOT_TAB && (k.slot != null || k == Key.POS)) openTab(p.tab(s))
         if (soulSet) noteSoulHeal()
-        if (k == Key.POS) svc.doubleTapSpot(s) else keyButton(k, s.label).let { DLog.i("  [${s.short}] 퍼플 ${k.label} 더블 터치"); svc.doubleTap(it.x, it.y) }
+        val ok = if (k == Key.POS) svc.doubleTapSpot(s) else keyButton(k, s.label).let { DLog.i("  [${s.short}] 퍼플 ${k.label} 더블 터치"); svc.doubleTap(it.x, it.y) }
+        if (ok) tapped?.invoke()
         pause(250)   // 두 번째 터치가 끝날 때까지 (0.19초)
         if (tabDirty) tabReset()
         pause((after - 250).coerceAtLeast(0))

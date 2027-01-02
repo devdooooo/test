@@ -509,6 +509,7 @@ class Prefs(ctx: Context) : PrefsBase(ctx) {
     fun healNow(hp: Int, mp: Int, since: Long) = healOn && mp >= healMp && hp < healHp && since >= healSec * 1000L
     /** 디버프 아이콘(사일런스·커스 패럴라이즈·디케이 포션) 감시 */
     var debuffOn: Boolean get() = b("debuffOn", true); set(v) = pb("debuffOn", v)
+    override val debuffOff: Boolean get() = !debuffOn
     /** 사냥 중 무기(인벤토리 첫 칸) 손상도 확인 → 손상되면 귀환 → 비우스 숫돌 구매 → 수리 */
     var dmgOn: Boolean get() = b("dmgOn", true); set(v) = pb("dmgOn", v)
     /** 몇 초에 한 번 확인할지. 30초보다 자주는 안 함 (Doo 12/22) — 예전에 15초로 저장된 값도 30초가 됨 */

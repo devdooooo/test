@@ -77,10 +77,10 @@ class LiveReportTest {
             time(754_000L); pick(Picked(1, 2))
         }
     }
-    private fun save(name: String, v: View = panel()!!) {
+    private fun save(name: String, v: View = panel()!!, long: Boolean = false) {
         val w = v.layoutParams as WindowManager.LayoutParams
         fun spec(n: Int) = if (n > 0) View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY) else View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-        v.measure(spec(w.width), spec(w.height)); v.layout(0, 0, v.measuredWidth, v.measuredHeight)
+        v.measure(spec(w.width), spec(if (long) w.height * 5 / 2 else w.height)); v.layout(0, 0, v.measuredWidth, v.measuredHeight)
         val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
         v.draw(Canvas(b))
         (System.getenv("REPORT_IO")?.let { File(it, "shots") } ?: File("build/preview")).apply { mkdirs() }.resolve("$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -144,6 +144,17 @@ class LiveReportTest {
         click("공격 리포트")
         awaitText("소울로 보이는 텔레포트 1번")
         save("${size}_공격")
+        Prefs(s).debuffOn = false
+        val debuff = DebuffTrack({ now }) { AttackLog.debuff(s, it) }
+        debuff.seen(listOf("커스 패럴라이즈", "사일런스"), "버림받은 자들의 땅:심연", true)
+        debuff.tele(); debuff.remove(); debuff.stuck(); debuff.home(); debuff.gone()
+        debuff.seen(listOf("디케이 포션"), "그림자 신전 1층", false)
+        awaitText("디버프 2건")
+        t = texts(panel()!!)
+        for (w in listOf("디버프 감지가 꺼져 있어요", "공격 2건 · 디버프 2건", "버림받은 자들의 땅:심연 · PC방")) check(w in t) { "$w 없음: $t" }
+        check(t.any { it.endsWith("커스·사일런스  텔레포트 → 리무브 → 귀환 · 마을에서 풀림") } && t.any { it.endsWith("디케이 포션  결과 모름") }) { "$t" }
+        save("${size}_디버프", long = true)
+        Prefs(s).debuffOn = true
         click("오류 분석")
         awaitText("어스 받기")
         check(texts(panel()!!).none { "모름" in it })

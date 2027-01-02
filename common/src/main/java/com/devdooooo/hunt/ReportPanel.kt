@@ -42,6 +42,8 @@ class ReportPanel(private val svc: TapService, private val area: () -> IntArray)
         /** 공격·오류 탭은 기록 파일을 읽으므로 덜 자주 */
         const val FILE_MS = 5000L
         const val ROWS = 20
+        val DEBUFF = 0xFFFFC46B.toInt()
+        val DEBUFFS = listOf("커스 패럴라이즈", "사일런스", "디케이 포션")
     }
 
     private val wm get() = svc.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -192,7 +194,7 @@ class ReportPanel(private val svc: TapService, private val area: () -> IntArray)
         runCatching { wm.addView(panel, lp) }.onFailure { DLog.i("실시간 리포트 창 열기 실패: $it"); remove() }
     }
 
-    private data class Data(val attacks: AttackSummary?, val disabled: Boolean, val cards: List<ErrorCard>)
+    private data class Data(val attacks: AttackSummary?, val disabled: Boolean, val cards: List<ErrorCard>, val debuffOff: Boolean = false)
 
     private fun load(box: LinearLayout) {
         if (loading) return
@@ -205,7 +207,7 @@ class ReportPanel(private val svc: TapService, private val area: () -> IntArray)
                 val today = Report.dayStart(System.currentTimeMillis())
                 val from = if (seven) today - 6 * 86400000L else today
                 if (current == Page.ATTACK) Data(AttackLog.read(svc, from),
-                    !Prefs(svc).attackTele || !AttackNoti.allowed(svc), emptyList())
+                    !Prefs(svc).attackTele || !AttackNoti.allowed(svc), emptyList(), Prefs(svc).debuffOff)
                 else Data(null, false, errors(App.failures(svc, from), today))
             }
             svc.h.post {
@@ -274,45 +276,67 @@ class ReportPanel(private val svc: TapService, private val area: () -> IntArray)
 
     private fun attackRows(box: LinearLayout, a: AttackSummary, disabled: Boolean, data: Data) {
         if (disabled) box.addView(line("공격 알림이 꺼져 있어 HP로만 판단해요", SUB), lineParams(3))
-        if (a.log.isEmpty()) {
-            box.addView(note("아직 공격받은 기록이 없어요", "이 버전부터 기록해요"), lineParams(4))
+        if (data.debuffOff) box.addView(line("디버프 감지가 꺼져 있어요", SUB), lineParams(3))
+        if (a.log.isEmpty() && a.debuffs.isEmpty()) {
+            box.addView(note("아직 공격·디버프 기록이 없어요", "이 버전부터 기록해요"), lineParams(4))
             return
         }
         fun low(n: AttackCount) = n.low?.let { "$it%" } ?: "–"
         val n = a.total
         box.addView(note("공격 ${n.groups}회   텔레포트 ${n.tele}회", "위험 귀환 ${n.home}회   최저 HP ${low(n)}",
             "소울로 보이는 텔레포트 ${a.souls}번"), lineParams(4))
-        a.peak?.let { box.addView(heading("가장 위험한 시간대", "${it}시 ~ ${(it + 1) % 24}시")) }
-        fun table(title: String, rows: List<Pair<String, AttackCount>>) {
-            if (rows.isEmpty()) return
-            fun rowOf(values: List<String>, header: Boolean) = row().apply {
-                background = round(if (header) BUTTON else CARD, 4)
-                for ((index, text) in values.withIndex()) {
-                    val weight = listOf(1.6f, 1f, 1.6f, 1f, 1.45f)[index]
-                    addView(label(text, if (wide) 13f else 10f, if (header) SUB else Color.WHITE).apply {
-                        gravity = Gravity.CENTER
-                        setSingleLine(false)
-                        setPadding(0, dp(4), 0, dp(4))
-                    }, LinearLayout.LayoutParams(0, -2, weight))
-                }
+        // 칸 너비 비율. 디버프 칸은 시간 표에만
+        val five = listOf(1.6f, 1f, 1.6f, 1f, 1.45f)
+        val six = listOf(1.1f, 1f, 1.55f, 1f, 1.3f, 1.45f)
+        fun rowOf(values: List<String>, header: Boolean, weights: List<Float>) = row().apply {
+            background = round(if (header) BUTTON else CARD, 4)
+            for ((index, text) in values.withIndex()) {
+                addView(label(text, if (wide) 13f else 10f, if (header) SUB else Color.WHITE).apply {
+                    gravity = Gravity.CENTER
+                    setSingleLine(false)
+                    setPadding(0, dp(4), 0, dp(4))
+                }, LinearLayout.LayoutParams(0, -2, weights[index]))
             }
-            box.addView(rowOf(listOf(title, "공격", "텔레포트", "귀환", "최저 HP"), true), lineParams(5))
-            for ((key, value) in rows) box.addView(rowOf(listOf(key, value.groups.toString(),
-                value.tele.toString(), value.home.toString(), low(value)), false), lineParams(1))
         }
-        table("시간", a.hours.map { "${it.key}시" to it.value })
-        table("사냥터", a.places.toList())
-        box.addView(heading("로그", "${a.log.size}건"))
-        for (hit in a.log.take(limit)) {
+        if (a.debuffs.isNotEmpty()) {
+            val kinds = DEBUFFS + (a.debuffCounts.keys - DEBUFFS.toSet())
+            box.addView(rowOf(listOf("디버프") + kinds.map(::shortDebuff), true, listOf(1.2f) + kinds.map { 1.2f }), lineParams(5))
+            box.addView(rowOf(listOf("횟수") + kinds.map { "${a.debuffCounts[it] ?: 0}" }, false, listOf(1.2f) + kinds.map { 1.2f }), lineParams(1))
+        }
+        a.peak?.let { box.addView(heading("가장 위험한 시간대", "${it}시 ~ ${(it + 1) % 24}시")) }
+        fun cells(v: AttackCount) = listOf(v.groups.toString(), v.tele.toString(), v.home.toString(), low(v))
+        val hours = (a.hours.keys + a.debuffHours.keys).sorted()
+        if (hours.isNotEmpty()) box.addView(rowOf(listOf("시간", "공격", "텔레포트", "귀환", "디버프", "최저 HP"), true, six), lineParams(5))
+        for (hour in hours) {
+            val v = cells(a.hours[hour] ?: AttackCount(0, 0, 0, null))
+            box.addView(rowOf(listOf("${hour}시") + v.take(3) + "${a.debuffHours[hour] ?: 0}" + v.last(), false, six), lineParams(1))
+        }
+        if (a.places.isNotEmpty()) box.addView(rowOf(listOf("사냥터", "공격", "텔레포트", "귀환", "최저 HP"), true, five), lineParams(5))
+        for ((place, v) in a.places) box.addView(rowOf(listOf(place) + cells(v), false, five), lineParams(1))
+        val count = listOfNotNull("공격 ${a.log.size}건".takeIf { a.log.isNotEmpty() }, "디버프 ${a.debuffs.size}건".takeIf { a.debuffs.isNotEmpty() })
+        box.addView(heading("로그", count.joinToString(" · ")))
+        // 공격과 디버프를 최근 것부터 한 줄로
+        val merged = (a.log.map { it.at to it } + a.debuffs.map { it.at to it }).sortedByDescending { it.first }
+        for ((_, hit) in merged.take(limit)) {
+            if (hit is DebuffHit) {
+                val at = stamp(hit.at).let { if (week) it else it.takeLast(8) }
+                val name = hit.names.joinToString("·", transform = ::shortDebuff)
+                box.addView(line("$at  $name  " + listOf(hit.action, hit.result).filter { it.isNotEmpty() }.joinToString(" · "), DEBUFF), lineParams(4))
+                box.addView(line(hit.place + if (hit.pc) " · PC방" else "", SUB), lineParams(1))
+                continue
+            }
+            hit as Attack
             val hp = if (hit.before == hit.hp) "${hit.hp}%" else "${hit.before}→${hit.hp}%"
             val date = stamp(hit.at).let { if (week) it else it.takeLast(8) }
             val hint = if (hit.soul) " · 소울 추정" else ""
             box.addView(line("$date  ${hit.why}  $hp  ${hit.action}$hint", if (hit.soul) SUB else Color.WHITE), lineParams(4))
         }
-        if (a.log.size > limit) box.addView(action("더 보기").apply {
+        if (merged.size > limit) box.addView(action("더 보기").apply {
             setOnClickListener { limit += 30; render(box, data) }
         }, lineParams(5))
     }
+
+    private fun shortDebuff(name: String) = name.removeSuffix(" 패럴라이즈")
 
     private fun headers() {
         val first = top ?: return

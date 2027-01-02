@@ -415,11 +415,11 @@ abstract class TapService : AccessibilityService() {
         }
     }
 
-    /** 더블 터치: 한 동작 안에 두 번 (50ms 누름, 140ms 뒤 다시) */
-    fun doubleTap(x: Float, y: Float) {
+    /** 더블 터치: 한 동작 안에 두 번 (50ms 누름, 140ms 뒤 다시). 누를 수 없는 때면 false */
+    fun doubleTap(x: Float, y: Float): Boolean {
         if (!canTapNow()) {
             DLog.i("  더블터치 안 함 (%.0f,%.0f)".format(x, y))
-            return
+            return false
         }
         live.gesture(x, y, x, y) {
             if (!canTapNow()) return@gesture
@@ -431,6 +431,7 @@ abstract class TapService : AccessibilityService() {
                 .build()
             dispatchGesture(g, null, null)
         }
+        return true
     }
 
     /** 마커 위치 (실제 화면 px) */
@@ -439,10 +440,10 @@ abstract class TapService : AccessibilityService() {
         return p.px(s, scr.x) to p.py(s, scr.y)
     }
 
-    fun doubleTapSpot(s: Spot) {
+    fun doubleTapSpot(s: Spot): Boolean {
         val scr = Util.screenSize(this)
         val p = Prefs(this)
-        doubleTap(p.px(s, scr.x), p.py(s, scr.y))
+        return doubleTap(p.px(s, scr.x), p.py(s, scr.y))
     }
 
     // ---------- 사냥 상태 ----------

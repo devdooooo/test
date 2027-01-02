@@ -147,6 +147,8 @@ abstract class PrefsBase(ctx: Context) {
     /** 1초 안에 HP가 이 % 이상 줄면 hpTelePct 까지 기다리지 않고 텔레포트 (0 = 끔). 기본 10 (Doo 12/25), 직접 바꾼 값은 그대로 */
     var teleHpDrop: Int get() = i("teleHpDrop2", i("teleHpDrop", 10)); set(v) = pi("teleHpDrop2", v)
     /** 퍼플의 공격 알림이 오면 텔레포트 (처음부터 켜짐, Doo 12/25). '알림 접근' 권한이 없으면 홈의 권한 상태에 빨갛게 보임 */
+    /** 디버프를 보는 앱인데 감지를 꺼 둠 (공격 리포트 안내용) */
+    open val debuffOff: Boolean get() = false
     var attackTele: Boolean get() = b("attackTele", true); set(v) = pb("attackTele", v)
     /** 에틴이 보이면 텔레포트 (EttinTele). 실제 폰에서 확인하기 전이라 처음에는 꺼짐, 관리자만 */
     var ettinTele: Boolean get() = b("ettinTele", false); set(v) = pb("ettinTele", v)
