@@ -46,7 +46,7 @@ const TOKEN = randomUUID();
 const VIDEO = (process.env.HUNT_VIDEO ?? "1440x1080").split("x").map(Number);
 
 const STARTED = Date.now();
-const TOTAL_MS = 355000 + 16 * 40000 + 120000;
+const TOTAL_MS = 355000 + 16 * 40000 + 120000 + 3 * 110000;
 const DEADLINE = STARTED + TOTAL_MS;
 let case_deadline = Infinity;
 
@@ -96,6 +96,9 @@ const CASES = [
     ["gg", "두 화면에서 왼쪽 HP 판독과 한 바퀴 완료"],
     ["hh", "오른쪽 화면 선택과 HP 40% 판독"],
     ["ii", "사냥 중 선택한 화면이 사라지면 다른 화면 입력 없이 정지"],
+    ["two", "두 게임을 함께 사냥하고 위험이 겹쳐도 둘 다 귀환"],
+    ["two_apart", "한쪽 정지와 한쪽 사라짐이 다른 쪽을 멈추지 않음"],
+    ["two_late", "사냥 중 두 번째 게임이 켜지고 꺼져도 계속, 전체 멈춤"],
     ["jj", "HP 10% 비상 귀환 뒤 MP 100%에서 HP 90%까지 기다렸다가 재출발"]
 ];
 
@@ -523,6 +526,9 @@ async function prepare() {
         "원본 영상 읽기 시작",
         8000
     );
+
+    // 예전 두 화면 시험은 한 화면 창에서 그대로 본다.
+    await panel.evaluate('sessionStorage.setItem("one-screen", "1")');
 
     // 사냥 중 순간이동 대기 시간만 줄인다.
     await panel.evaluate(`(async () => {
@@ -1138,8 +1144,268 @@ async function dual_case(id, side, execute) {
     });
 }
 
+// 두 번째 게임과 2번 화면을 다루는 함수. 번호는 1과 2다.
+const GAMES = { 1: "hunt_game", 2: "hunt_twin" };
+
+function lane_eval(lane, expression) {
+    return panel.evaluate(`(async () => {
+        const frame = document.querySelectorAll("iframe")[${lane - 1}];
+        return ((document, chrome) => (${expression}))(
+            frame.contentDocument, frame.contentWindow.chrome);
+    })()`);
+}
+
+async function lane_state(lane) {
+    const reply = await lane_eval(lane,
+        'chrome.runtime.sendMessage({ to: "background", action: "state" })');
+    return reply.state;
+}
+
+async function lane_wait(lane, predicate, description, timeout = 8000) {
+    let value = null;
+
+    try {
+        return await wait_for(async () => {
+            value = await lane_state(lane);
+            return predicate(value) ? value : null;
+        }, `${lane}번 ${description}`, timeout);
+    } catch (error) {
+        console.log(lane, value?.reason, value?.hunt_status, value?.halt?.reason,
+            JSON.stringify(value?.logs.slice(-15).map((item) => item.message)));
+        throw error;
+    }
+}
+
+async function lane_game(lane) {
+    return page.evaluate(`window.${GAMES[lane]}.snapshot()`);
+}
+
+async function lane_click(lane, id) {
+    await wait_for(() => lane_eval(lane,
+        `!document.getElementById(${JSON.stringify(id)}).disabled`),
+    `${lane}번 ${id} 버튼`, 5000);
+    await lane_eval(lane, `document.getElementById(${JSON.stringify(id)}).click()`);
+}
+
+async function lane_hunt(lane) {
+    await lane_click(lane, "start");
+    await lane_wait(lane, (value) => value.attached && !value.busy, "입력 연결");
+    await lane_click(lane, "hunt-start");
+    await lane_wait(lane, (value) => value.hunting, "사냥 시작");
+}
+
+async function lane_combat(lane) {
+    return wait_for(async () => {
+        const value = await lane_game(lane);
+
+        if (value.stage === "combat" && value.ats) {
+            return value;
+        }
+
+        const current = await lane_state(lane);
+        assert.equal(current.hunting, true,
+            `${lane}번 정지 ${current.reason} ${JSON.stringify(current.logs.slice(-12))}`);
+        return null;
+    }, `${lane}번 전투존`, 45000, 150);
+}
+
+// 프로그램이 보냈다고 적은 키와 게임이 받은 키가 화면마다 같아야 한다.
+async function lane_inputs(lane, since) {
+    const value = await lane_game(lane);
+    const current = await lane_state(lane);
+    const got = value.inputs.filter((item) => item.type === "keydown"
+        && item.at >= since).map((item) => item.code);
+    const sent = current.logs.filter((item) => item.at >= since - 200
+        && item.message.startsWith("키 입력 "))
+        .map((item) => item.message.slice(5));
+
+    assert.deepEqual(got, sent.slice(-got.length), `${lane}번 화면 키 순서`);
+    assert.ok(Math.abs(got.length - sent.length) <= 1, `${lane}번 화면 키 개수`);
+    assert.deepEqual(value.unexpected, [], `${lane}번 화면 엉뚱한 입력`);
+
+    for (const item of value.inputs) {
+        assert.equal(item.video, true);
+        assert.equal(item.trusted, true);
+    }
+
+    return value;
+}
+
+async function open_screens() {
+    await wait_for(async () => panel.evaluate(`(() => {
+        const frames = document.querySelectorAll("iframe");
+        return frames.length === 2 && [...frames].every((frame) =>
+            frame.contentDocument.querySelectorAll("#hunt-keys select").length === 26
+            && !frame.contentDocument.getElementById("hunt-fields").disabled);
+    })()`), "두 화면 나란히 보는 창", 8000);
+
+    // 새 창 안의 소리도 내지 않는다.
+    await silence(panel);
+}
+
+async function two_case(id, execute) {
+    await run_case(id, async () => {
+        case_deadline = Date.now() + 110000;
+
+        try {
+            await command({ action: "license", op: "check" });
+            const before = await state();
+
+            if (before.attached || before.hunting) {
+                await stop_if_running();
+            }
+
+            await page.evaluate('window.hunt_game.reset("normal")');
+            await panel.evaluate('sessionStorage.removeItem("one-screen")');
+            await execute();
+        } finally {
+            try {
+                await panel.evaluate(`(async () => {
+                    await chrome.runtime.sendMessage({
+                        to: "background", action: "stop_all"
+                    }).catch(() => undefined);
+                    sessionStorage.setItem("one-screen", "1");
+
+                    if (!location.pathname.endsWith("panel.html")) {
+                        location.replace("panel.html");
+                    }
+                })()`).catch(() => undefined);
+                await delay(700);
+                await page.evaluate("window.remove_twin()");
+                await wait_state((value) => value.video_count === 1
+                    && !value.attached && !value.busy, "단일 화면 복구", 8000);
+            } finally {
+                case_deadline = Infinity;
+            }
+        }
+    });
+}
+
 async function run() {
     await prepare();
+
+    await two_case("two", async () => {
+        await page.evaluate("window.add_twin()");
+        await open_screens();
+
+        // 2번 설정은 처음에 1번 것을 가져온다.
+        const saved = await panel.evaluate(
+            'chrome.storage.local.get(["turn_settings", "turn_settings@2"])');
+        assert.equal(saved["turn_settings@2"].turns, 1);
+        assert.equal(saved["turn_settings@2"].scroll_tab, "F2");
+
+        for (const lane of [1, 2]) {
+            const value = await lane_wait(lane, (item) => item.video_reader
+                && item.reading?.hp_bar >= 95, "HP 판독", 12000);
+            assert.equal(value.video_side, lane === 1 ? "left" : "right");
+        }
+
+        const since = Date.now();
+        await lane_hunt(1);
+        await lane_hunt(2);
+
+        if (process.env.SHOT_TWO) {
+            const shot = await panel.send("Page.captureScreenshot", { format: "png" });
+            await writeFile(process.env.SHOT_TWO, Buffer.from(shot.data, "base64"));
+        }
+
+        await Promise.all([lane_combat(1), lane_combat(2)]);
+        await lane_inputs(1, since);
+        await lane_inputs(2, since);
+
+        // 같은 순간에 두 게임 모두 위험해진다. 둘 다 빨리 귀환해야 한다.
+        const at = await page.evaluate(`(() => {
+            const at = window.hunt_game.trigger("hp");
+            window.hunt_twin.trigger("hp");
+            return at;
+        })()`);
+
+        const times = await Promise.all([1, 2].map((lane) => wait_for(async () => {
+            const value = await lane_game(lane);
+            return keys(value, "F10").find((item) => item.at >= at)?.at;
+        }, `${lane}번 비상 귀환`, 4000, 50)));
+
+        const late = times.map((time) => time - at);
+        console.log(`동시 위험 귀환 ${late.join("ms, ")}ms · 차이 ${Math.abs(late[0] - late[1])}ms`);
+        assert.ok(Math.max(...late) < 1500, `귀환이 늦었습니다 ${late}`);
+        await delay(300);
+        await lane_inputs(1, since);
+        await lane_inputs(2, since);
+
+        for (const lane of [1, 2]) {
+            assert.equal((await lane_game(lane)).stage, "inn");
+        }
+    });
+
+    await two_case("two_apart", async () => {
+        await page.evaluate("window.add_twin()");
+        await open_screens();
+        await lane_wait(1, (item) => item.reading?.hp_bar >= 95, "HP 판독", 12000);
+        await lane_wait(2, (item) => item.reading?.hp_bar >= 95, "HP 판독", 12000);
+        await lane_hunt(1);
+        await lane_hunt(2);
+        await Promise.all([lane_combat(1), lane_combat(2)]);
+
+        // 1번만 멈춘다. 2번은 입력 연결까지 그대로여야 한다.
+        await lane_click(1, "stop");
+        await lane_wait(1, (value) => !value.attached && !value.hunting
+            && value.halt?.kind === "emergency", "정지");
+        const count = downs(await lane_game(1)).length;
+        const other = downs(await lane_game(2)).length;
+        await wait_for(async () => downs(await lane_game(2)).length > other,
+            "2번 순간이동 계속", 9000);
+        assert.equal(downs(await lane_game(1)).length, count, "멈춘 1번에 입력");
+        assert.equal((await lane_state(2)).hunting, true);
+
+        // 1번을 다시 시작하고 2번 게임을 없앤다.
+        await page.evaluate('window.hunt_game.reset("normal")');
+        await delay(700);
+        await lane_hunt(1);
+        await lane_combat(1);
+        await page.evaluate("window.hunt_twin.remove()");
+        const gone = await lane_wait(2, (value) => !value.hunting && !value.attached,
+            "사라짐 정지", 5000);
+        assert.match(gone.halt.reason, /게임 화면/,
+            JSON.stringify(gone.logs.slice(-25).map((item) => `${item.at % 100000} ${item.message}`), null, 1));
+        await delay(1500);
+        assert.equal((await lane_state(1)).hunting, true);
+        await trigger("mp");
+        await lane_wait(1, (value) => value.halt?.completed, "한 바퀴 완료", 18000);
+    });
+
+    await two_case("two_late", async () => {
+        await panel.evaluate('sessionStorage.setItem("one-screen", "1")');
+        await start();
+        await delay(1000);
+        await page.evaluate("window.add_twin()");
+        await wait_state((value) => value.video_count === 2 && value.hunting,
+            "사냥 중 두 번째 게임");
+        await wait_hunting("두 번째 게임이 켜진 뒤 전투존");
+        await page.evaluate("window.remove_twin()");
+        await wait_state((value) => value.video_count === 1, "두 번째 게임 종료");
+        await delay(3500);
+        assert.equal((await state()).hunting, true);
+
+        // 다시 켜고 둘 다 사냥하다가 전체 멈춤 한 번으로 함께 멈춘다.
+        await page.evaluate("window.add_twin()");
+        await panel.evaluate('sessionStorage.removeItem("one-screen")');
+        await open_screens();
+        await lane_wait(2, (item) => item.reading?.hp_bar >= 95, "HP 판독", 12000);
+        await lane_hunt(2);
+        await lane_wait(2, (value) => value.hunting, "사냥");
+        await panel.evaluate('document.getElementById("stop-all").click()');
+
+        for (const lane of [1, 2]) {
+            const value = await lane_wait(lane, (item) => !item.hunting
+                && !item.attached, "전체 멈춤");
+            assert.equal(value.halt.kind, "emergency");
+        }
+
+        const counts = [downs(await lane_game(1)).length, downs(await lane_game(2)).length];
+        await delay(1200);
+        assert.deepEqual([downs(await lane_game(1)).length,
+            downs(await lane_game(2)).length], counts, "전체 멈춤 뒤 입력");
+    });
 
     await run_case("ats", async () => {
         await start("normal", false);

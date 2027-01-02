@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
     choose_video,
-    same_video_layout,
     video_candidates
 } from "../src/core/video_selection.ts";
 import type { VideoCandidate } from "../src/core/video_selection.ts";
@@ -91,54 +90,4 @@ test("1078×808과 일부만 보이는 영상도 후보로 센다", () => {
 
     assert.equal(items.length, 1);
     assert.equal(choose_video(items)!.element, "작은 영상");
-});
-
-test("원본 화질 변경은 같은 요소와 배치를 유지한다", () => {
-    const before = collect([candidate("게임", 0)]);
-    const after = collect([
-        candidate("게임", 0, 0, {
-            source_width: 1078,
-            source_height: 808
-        })
-    ]);
-
-    assert.equal(same_video_layout(before, after), true);
-});
-
-test("연결한 요소의 삭제, 교체, 이동, 크기 변경을 구별한다", () => {
-    const left = {};
-    const right = {};
-    const before = collect([
-        candidate(left, 0),
-        candidate(right, 500)
-    ]);
-
-    assert.equal(same_video_layout(before, collect([
-        candidate(right, 500)
-    ])), false);
-
-    assert.equal(same_video_layout(before, collect([
-        candidate({}, 0),
-        candidate(right, 500)
-    ])), false);
-
-    assert.equal(same_video_layout(before, collect([
-        candidate(right, 0),
-        candidate(left, 500)
-    ])), false);
-
-    assert.equal(same_video_layout(before, collect([
-        candidate(left, 1),
-        candidate(right, 500)
-    ])), false);
-
-    assert.equal(same_video_layout(before, collect([
-        candidate(left, 0, 0, { width: 479 }),
-        candidate(right, 500)
-    ])), false);
-
-    assert.equal(same_video_layout(before, collect([
-        candidate(right, 500),
-        candidate(left, 0)
-    ])), true);
 });

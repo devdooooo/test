@@ -46,20 +46,3 @@ export function choose_video<T>(
         ? candidates[candidates.length - 1]!
         : candidates[0]!;
 }
-
-export function same_video_layout<T>(
-    before: readonly VideoCandidate<T>[],
-    after: readonly VideoCandidate<T>[]
-): boolean {
-    return before.length === after.length
-        && before.every((item, index) => {
-            const next = after[index];
-
-            return next !== undefined
-                && item.element === next.element
-                && item.x === next.x
-                && item.y === next.y
-                && item.width === next.width
-                && item.height === next.height;
-        });
-}

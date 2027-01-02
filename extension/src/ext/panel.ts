@@ -8,6 +8,7 @@ import { place_label } from "../core/place.ts";
 import type { Amount } from "../core/font.ts";
 import type { ReadingReport } from "../core/reader.ts";
 import type { SlotValue } from "../core/slots.ts";
+import { lane_key, ONE_SCREEN, page_lane } from "./lane_id.ts";
 import { PREVIEW_CHANNEL } from "./protocol.ts";
 import { install_settings_view } from "./settings_view.ts";
 import { install_profiles } from "./profile_view.ts";
@@ -89,6 +90,32 @@ function text(id: string, value: string): void {
     }
 
     element(id).textContent = value;
+}
+
+// 두 화면 창 안에 들어 있으면 번호와 아래쪽 로그를 보인다.
+const split = window.parent !== window;
+
+if (split) {
+    document.body.classList.add("split");
+    document.body.classList.toggle("lane-two", page_lane === 2);
+    document.querySelector(".brand h1")!.textContent = `${page_lane}번 화면`;
+    text("lane-log-title", `${page_lane}번 화면 로그`);
+}
+
+element("two-screens").addEventListener("click", () => {
+    sessionStorage.removeItem(ONE_SCREEN);
+    location.replace("screens.html");
+});
+
+// 게임이 둘이 되면 나란히 보는 창으로 바꾼다. 쓰던 입력은 모두 저장돼 있다.
+function show_screens(state: PanelState): void {
+    const two = !split && state.capturing && state.video_count >= 2;
+
+    element("two-screens").style.display = two ? "block" : "none";
+
+    if (two && pending === 0 && sessionStorage.getItem(ONE_SCREEN) === null) {
+        location.replace("screens.html");
+    }
 }
 
 text("version", `v${chrome.runtime.getManifest().version}`);
@@ -424,7 +451,7 @@ function install_pages(): void {
         }
 
         try {
-            localStorage.setItem("last-page", id);
+            localStorage.setItem(lane_key("last-page", page_lane), id);
         } catch {
             // 화면 전환에는 저장 권한이 필요하지 않다.
         }
@@ -437,7 +464,7 @@ function install_pages(): void {
     let saved = "home";
 
     try {
-        saved = localStorage.getItem("last-page") ?? "home";
+        saved = localStorage.getItem(lane_key("last-page", page_lane)) ?? "home";
     } catch {
         // 처음에는 홈을 연다.
     }
@@ -593,6 +620,7 @@ function render_halt(state: PanelState): void {
 function render(state: PanelState): void {
     const previous = current;
     current = state;
+    show_screens(state);
     render_license(state);
     render_halt(state);
     update_halt_sound(state.halt);
@@ -624,7 +652,9 @@ function render(state: PanelState): void {
 
     text("reason", state.hunting
         ? state.hunt_status
-        : state.reason || "연결됨. 직접 입력과 입력 시험을 사용할 수 있습니다.");
+        : page_lane === 2 && state.video_count < 2 && !state.halt
+            ? "퍼플온에서 게임을 하나 더 켜면 여기서 따로 사냥할 수 있어요."
+            : state.reason || "연결됨. 직접 입력과 입력 시험을 사용할 수 있습니다.");
     render_reading(state.reading ?? null);
 
     // 영상은 있는데 못 읽으면 크기를 보여서 원인을 알 수 있게 한다.
@@ -719,6 +749,18 @@ function render(state: PanelState): void {
 
     if (lines !== last_log) {
         last_log = lines;
+
+        if (split) {
+            const box = element("lane-logs");
+            const bottom = box.scrollHeight - box.scrollTop - box.clientHeight < 30;
+            box.textContent = lines || "기록이 없습니다.";
+
+            // 지난 기록을 올려 보는 중이면 그대로 둔다.
+            if (bottom) {
+                box.scrollTop = box.scrollHeight;
+            }
+        }
+
         const log_box = element("logs");
         log_box.textContent = lines || "기록이 없습니다.";
         log_box.scrollTop = log_box.scrollHeight;
@@ -952,7 +994,10 @@ preview_channel.onmessage = (event: MessageEvent) => {
     const data = event.data;
 
     if (data?.clear) {
-        clear_preview();
+        if ((data.lane ?? 1) === page_lane) {
+            clear_preview();
+        }
+
         return;
     }
 
@@ -963,7 +1008,8 @@ preview_channel.onmessage = (event: MessageEvent) => {
     }
 
     try {
-        if (current !== null && data.session === current.session && current.capturing) {
+        if (current !== null && data.session === current.capture_session
+            && (data.lane ?? 1) === page_lane && current.capturing) {
             preview_context?.drawImage(bitmap, 0, 0, 320, 240);
             last_preview_at = Date.now();
         }
@@ -989,7 +1035,10 @@ refresh_buttons();
 void poll();
 setInterval(() => void poll(), 500);
 
-install_updates();
+if (page_lane === 1) {
+    install_updates();
+}
+
 element("reload-extension").addEventListener("click", (event) => {
     if (event.isTrusted && !reload_reason(current, pending > 0)) {
         void request({ action: "reload" });

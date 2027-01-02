@@ -156,6 +156,7 @@ export interface Lane {
     active(): boolean;
     stop(message: string, alert?: boolean, close_capture?: boolean): Promise<void>;
     can_swap(): boolean;
+    games(): number;
     testing(): boolean;
     hunting(): boolean;
     capturing(): boolean;
@@ -2591,7 +2592,7 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
             }
 
             // 2번 화면은 두 번째 게임이 보일 때부터 읽는다.
-            if (lane === 2 && value.video && reader_mode === "off") {
+            if (lane === 2 && reader_mode === "off" && hub.other(lane).games() >= 2) {
                 void start_reader();
             }
 
@@ -3009,6 +3010,7 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
         can_swap: () => attached_id === null && !video_locked && !testing
             && !slot_scan && !image_crop && !changing_video && !busy
             && guard.state !== "running",
+        games: () => video_count,
         testing: () => testing,
         hunting: () => hunt !== null || checking_hunt,
         capturing: () => capturing,

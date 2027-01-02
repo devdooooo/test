@@ -103,13 +103,25 @@ export async function load_templates() {
     return templates;
 }
 
-function install_game(templates, token, size) {
+function install_game(templates, token, size, twin = false) {
     const canvas = document.createElement("canvas");
     canvas.width = 1440;
     canvas.height = 1080;
 
     const context = canvas.getContext("2d", { alpha: false });
-    const video = document.querySelector("video");
+    let video = document.querySelector("video");
+
+    // 두 번째 게임은 상태, 그림, 입력 기록을 모두 따로 가진다.
+    if (twin) {
+        const first = video;
+        video = first.cloneNode();
+        first.style.cssText = "width:600px;height:450px";
+        video.style.cssText
+            = "position:absolute;left:610px;top:0;width:600px;height:450px";
+        video.muted = true;
+        document.getElementById("activity").style.pointerEvents = "none";
+        document.body.append(video);
+    }
 
     context.imageSmoothingEnabled = false;
 
@@ -928,7 +940,8 @@ function install_game(templates, token, size) {
             fill(420, 180, 600, 380, "#373048");
             fill(520, 230, 400, 280, "#57422f");
         } else {
-            fill(0, 0, 1440, 790, "#314554");
+            // 오래 사냥하는 두 번째 게임은 순간이동마다 배경도 바뀐다.
+            fill(0, 0, 1440, 790, twin && state.tele_count % 2 ? "#4a3a30" : "#314554");
             fill(120, 120, 1200, 520, "#364c61");
         }
 
@@ -1090,8 +1103,10 @@ function install_game(templates, token, size) {
             context.drawImage(pattern, 0, 0, 1, 1, 0, 0, 1, 1);
         }
 
-        window.draw_ats?.(context);
-        window.draw_count = draw_count;
+        if (!twin) {
+            window.draw_ats?.(context);
+            window.draw_count = draw_count;
+        }
     }
 
     function record(event, extra = {}) {
@@ -1174,8 +1189,18 @@ function install_game(templates, token, size) {
         }, state.slow_rest ? 15000 : 900);
     }
 
+    // 다른 게임 영상에 들어간 키는 그 게임이 기록한다.
+    function for_other(event) {
+        return event.target !== video && event.target?.tagName === "VIDEO"
+            && window.hunt_twin;
+    }
+
     window.addEventListener("keydown", (event) => {
         event.preventDefault();
+
+        if (for_other(event)) {
+            return;
+        }
 
         const item = record(event);
 
@@ -1489,7 +1514,10 @@ function install_game(templates, token, size) {
 
     window.addEventListener("keyup", (event) => {
         event.preventDefault();
-        record(event);
+
+        if (!for_other(event)) {
+            record(event);
+        }
     }, true);
 
     video.addEventListener("mousedown", (event) => {
@@ -1969,8 +1997,20 @@ function install_game(templates, token, size) {
         record(event, { count: event.detail });
     });
 
+    function remove() {
+        clearInterval(drawing_timer);
+
+        for (const track of video.srcObject.getTracks()) {
+            track.stop();
+        }
+
+        video.remove();
+        return Date.now();
+    }
+
     window.test_token = token;
-    window.hunt_game = {
+    window[twin ? "hunt_twin" : "hunt_game"] = {
+        remove,
         reset,
         snapshot,
         trigger,
@@ -1994,7 +2034,7 @@ function install_game(templates, token, size) {
     video.srcObject = (small ? output : canvas).captureStream(30);
     video.play().catch(() => undefined);
 
-    setInterval(() => {
+    const drawing_timer = setInterval(() => {
         draw();
 
         if (small) {
@@ -2052,11 +2092,22 @@ export function fake_html(templates, token, size = [1440, 1080]) {
     <video tabindex="0" muted autoplay playsinline></video>
     <div id="activity"></div>
     <script>
-        (${install_game.toString()})(
-            ${JSON.stringify(templates)},
-            ${JSON.stringify(token)},
-            ${JSON.stringify(size)}
-        );
+        {
+            const install = ${install_game.toString()};
+            const data = [
+                ${JSON.stringify(templates)},
+                ${JSON.stringify(token)},
+                ${JSON.stringify(size)}
+            ];
+            install(...data);
+            window.add_twin = () => install(...data, true);
+            window.remove_twin = () => {
+                window.hunt_twin?.remove();
+                delete window.hunt_twin;
+                const first = document.querySelector("video");
+                first.removeAttribute("style");
+            };
+        }
     </script>
 </body>
 </html>`;

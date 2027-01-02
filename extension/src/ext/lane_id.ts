@@ -8,3 +8,6 @@ export function lane_key(key: string, lane: LaneId): string {
 // 조작 창 주소의 번호. 서비스 워커에서는 언제나 1이다.
 export const page_lane: LaneId = typeof location !== "undefined"
     && new URLSearchParams(location.search).get("lane") === "2" ? 2 : 1;
+
+// 사용자가 [한 화면으로 보기]를 눌렀다는 표시. 조작 창을 닫으면 사라진다.
+export const ONE_SCREEN = "one-screen";

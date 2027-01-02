@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ko">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>두두 PC 매니저 · 두 화면</title>
+    <link rel="stylesheet" href="screens.css">
+</head>
+<body>
+    <header>
+        <strong>두두 PC 매니저</strong>
+        <div id="lanes" role="group" aria-label="화면 선택">
+            <button type="button" data-lane="1" aria-pressed="true">1번 화면</button>
+            <button type="button" data-lane="2" aria-pressed="false">2번 화면</button>
+        </div>
+        <button id="one-screen" type="button">한 화면으로 보기</button>
+        <button id="stop-all" type="button">■ 전체 멈춤</button>
+    </header>
+    <main data-lane="1">
+        <iframe title="1번 화면" src="panel.html?lane=1"></iframe>
+        <iframe title="2번 화면" src="panel.html?lane=2"></iframe>
+    </main>
+    <script type="module" src="screens.js"></script>
+</body>
+</html>

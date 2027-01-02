@@ -57,7 +57,8 @@ const main = await build({
     entryPoints: {
         background: "src/ext/background.ts",
         offscreen: "src/ext/offscreen.ts",
-        panel: "src/ext/panel.ts"
+        panel: "src/ext/panel.ts",
+        screens: "src/ext/screens.ts"
     },
     outdir: output,
     bundle: true,

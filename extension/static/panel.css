@@ -2352,3 +2352,50 @@ body input.switch[type="checkbox"]:disabled {
     outline: 2px solid var(--dark);
     outline-offset: 1px;
 }
+
+/* 두 화면을 나란히 볼 때: 위는 설정, 아래는 기록 */
+#lane-log,
+#two-screens {
+    display: none;
+}
+
+body.split {
+    max-width: none;
+    grid-template-rows: auto minmax(0, 1fr) auto 24dvh;
+}
+
+body.split .brand p,
+body.split #version,
+body.split #shortcut {
+    display: none;
+}
+
+body.split #lane-log {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: 6px 10px 8px;
+    border-top: 1px solid var(--line, #d5e2d8);
+}
+
+body.split #lane-log h2 {
+    margin: 0 0 4px;
+    font-size: 13px;
+}
+
+body.split #lane-log pre {
+    flex: 1;
+    min-height: 0;
+    margin: 0;
+    overflow: auto;
+    font-size: 12px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+}
+
+body.lane-two #video-selector,
+body.lane-two #check-version,
+body.lane-two #reload-extension,
+body.lane-two #update-info {
+    display: none;
+}

@@ -320,7 +320,7 @@ const hub: Hub = {
         const own = lanes[lane - 1]!;
         const state = own.panel_state();
         const error = reload_reason(state, launching || reloading)
-            ?? reload_reason(other_lane(lane).panel_state(), false);
+            || reload_reason(other_lane(lane).panel_state(), false);
 
         if (error) {
             respond({ ok: false, state, error });
@@ -537,6 +537,14 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
         }
 
         respond({ ok: true });
+        return false;
+    }
+
+    if (own_sender(sender, "screens.html")) {
+        if (message.action === "stop_all") {
+            hub.stop_all();
+        }
+
         return false;
     }
 
