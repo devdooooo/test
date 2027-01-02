@@ -1323,12 +1323,12 @@ export function install_settings_view(
 
     const finish = group("finish", "6", "종료 · 알림", "바꾸면 바로 적용",
         (s) => `예약 종료 ${s.stop_on ? `${s.stop_min}분` : "꺼짐"}`
-            + ` · 반복 ${s.turns === 0 ? "무제한" : `${s.turns}바퀴`}`);
+            + ` · 반복 ${s.turns === 0 ? "무제한" : `${s.turns}번`}`);
 
     const turns = fold(finish, "turns", "반복 횟수",
-        (s) => s.turns === 0 ? "무제한" : `${s.turns}바퀴 후 종료`);
+        (s) => s.turns === 0 ? "무제한" : `${s.turns}번 사냥 후 종료`);
 
-    num(turns, "turns", "", "바퀴 돌고 종료 (0 = 무제한)", "바퀴");
+    num(turns, "turns", "", "번 사냥하고 종료 (0 = 무제한)", "번");
 
     const longest = fold(finish, "hunt_max", "사냥 최대 시간",
         (s) => s.hunt_max_min === 0 ? "꺼짐" : `${s.hunt_max_min}분`);

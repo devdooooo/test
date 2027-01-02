@@ -2048,7 +2048,7 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
                 }
 
                 const message = result.ok
-                    ? `${hunt_name()} 완료 · ${result.turns}바퀴`
+                    ? `${hunt_name()} 완료 · ${result.turns}번`
                         + (result.message ? ` · ${result.message}` : "")
                     : result.message || "사냥을 멈췄습니다.";
 
@@ -2066,7 +2066,7 @@ export function create_lane(lane: LaneId, hub: Hub): Lane {
         try {
             runner.start();
             void chrome.storage.session.set({ [hunting_key]: true });
-            log(`${hunt_name()} 시작 · ${checked.settings.turns}바퀴`);
+            log(`${hunt_name()} 시작 · ${checked.settings.turns}번`);
         } catch {
             hunt = null;
             runner.stop();

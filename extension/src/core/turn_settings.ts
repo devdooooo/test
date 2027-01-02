@@ -447,6 +447,7 @@ export function product_defaults(product: Product): TurnSettings {
             red: "F5",
             whet: "F12",
             party: "F5",
+            death_wait_min: 15,
             soul_on: true,
             heal_on: true,
             arrow_on: true,
