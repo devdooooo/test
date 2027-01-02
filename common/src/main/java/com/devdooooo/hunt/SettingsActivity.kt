@@ -1342,11 +1342,19 @@ abstract class SettingsActivity : Activity() {
     }
 
     /** 문제 신고 카드 (기록 탭) */
+    private val directReport by lazy { ReportSend() }
+    internal var sendReport: (String, (Boolean) -> Unit) -> Unit = { note, done -> uploadReport(this, note, done) }
+
     protected fun addReportCard(okLabel: String) {
         // ---- 문제 신고 (모두) — 로그 관리 서버로 글자 로그만 (이미지·영상 X, 7일 보관) ----
         run {
             val fb = fold("문제 신고", open = true)
             fb.addView(sub("최근 기록(글자)만 관리자에게 보내요. 화면·영상은 보내지 않고, 7일 뒤 지워져요."))
+            if (App.liveReport) {
+                val view = button(fb, "문제 신고", primary = true) {}
+                directReport.bind(view) { done -> sendReport(GENERAL_NOTE, done) }
+                return
+            }
             button(fb, "📤 문제 신고", primary = true) {
                 reportWindow(okLabel) { message ->
                     Notice.show(this, "보내는 중…")
