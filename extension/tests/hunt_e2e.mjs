@@ -81,6 +81,7 @@ const CASES = [
     ["slot_empty", "구매 후 빈 칸이면 재시작해도 결제 차단"],
     ["covered", "채팅창이 가려져도 구매 없이 사냥 시작"],
     ["u", "비우스 귀환 주문서 16개 구매"],
+    ["u_chat", "개수를 넣을 때 채팅 입력칸이 포커스를 가져가도 구매"],
     ["kk", "사냥터에서 귀환 주문서 없이 시작하면 오렌에서 사고 다시 사냥"],
     ["v", "구매 합계 불일치 시 결제 없이 사냥"],
     ["w", "무게 50% 이상이면 날빠 두 줄만 판매"],
@@ -2670,7 +2671,7 @@ async function run() {
         }
     });
 
-    for (const [id, mode] of [["u", "buy"], ["v", "buy_wrong"]]) {
+    for (const [id, mode] of [["u", "buy"], ["u_chat", "buy_chat"], ["v", "buy_wrong"]]) {
         await new_case(id, {
             buy_home: true,
             home_min: 5,
@@ -2719,7 +2720,14 @@ async function run() {
             assert.ok(digits.length >= 2);
             assert.ok(digits.every((item) => item.stage === "buy_list"));
 
-            if (mode === "buy") {
+            if (mode === "buy_chat") {
+                assert.ok(value.chat_steals >= 2, "채팅 입력칸이 포커스를 가져가지 않았습니다.");
+                assert.equal(await page.evaluate(
+                    'document.getElementById("chat-input").value'), "");
+                await page.evaluate('document.getElementById("chat-input").remove()');
+            }
+
+            if (mode !== "buy_wrong") {
                 assert.equal(value.buy_clicks, 1);
                 assert.deepEqual(value.buy_qty, [16]);
                 assert.equal(value.shop_total, 2112);

@@ -339,14 +339,14 @@ function install_game(templates, token, size, twin = false) {
                 : mode === "two_tele" ? 2 : 14,
             scroll_remaining: mode === "pc_empty" ? 0
                 : mode === "no_number" ? 1 : mode === "market" ? 3 : 28,
-            shop_mode: ["elf", "buy", "buy_wrong", "sell", "market", "field_buy", "slot_empty", "slot_wrong"].includes(mode),
+            shop_mode: ["elf", "buy", "buy_chat", "buy_wrong", "sell", "market", "field_buy", "slot_empty", "slot_wrong"].includes(mode),
             market_ime: false,
             market_query: "",
             market_focused: false,
             market_result_clicks: 0,
             leaked_letters: 0,
             home_remaining: ["field_buy", "slot_empty"].includes(mode) ? 0
-                : ["buy", "buy_wrong"].includes(mode) ? 4 : 7,
+                : ["buy", "buy_chat", "buy_wrong"].includes(mode) ? 4 : 7,
             price: 132,
             shop_scrolled: false,
             shop_selected: false,
@@ -1369,6 +1369,10 @@ function install_game(templates, token, size, twin = false) {
                 mark("shop_digit");
             }
 
+            if (state.mode === "buy_chat") {
+                setTimeout(steal_focus, 60);
+            }
+
             draw();
             return;
         }
@@ -1629,6 +1633,24 @@ function install_game(templates, token, size, twin = false) {
         }
     }, true);
 
+    function steal_focus() {
+        let input = document.getElementById("chat-input");
+
+        if (!input) {
+            input = document.createElement("input");
+            input.id = "chat-input";
+            input.placeholder = "대화를 입력해 주세요";
+            Object.assign(input.style, {
+                position: "fixed", zIndex: "9999", left: "0", bottom: "0",
+                width: "120px", height: "12px"
+            });
+            document.body.append(input);
+        }
+
+        input.focus();
+        state.chat_steals = (state.chat_steals ?? 0) + 1;
+    }
+
     video.addEventListener("mousedown", (event) => {
         const rect = video.getBoundingClientRect();
 
@@ -1867,6 +1889,12 @@ function install_game(templates, token, size, twin = false) {
                 state.shop_digits = "";
                 state.shop_total = 0;
                 mark("buy_icon");
+
+                // 퍼플온처럼 채팅 입력칸이 열리며 포커스를 가져간다.
+                if (state.mode === "buy_chat") {
+                    setTimeout(steal_focus, 160);
+                }
+
                 draw();
                 return;
             }

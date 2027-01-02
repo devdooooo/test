@@ -2,7 +2,6 @@ import { AtsWarning } from "../core/ats_off.ts";
 import type { LiveTurn } from "../core/report.ts";
 import { TurnCycle } from "../core/cycle.ts";
 import type { CycleResult, Hands, HuntEvents } from "../core/cycle.ts";
-import { TYPE_KEYS } from "../core/keys.ts";
 import type { Clock, Point } from "../core/ports.ts";
 import type { TurnSettings } from "../core/turn_settings.ts";
 import { BLOCK, InputBlocked } from "../core/guard.ts";
@@ -64,14 +63,9 @@ export class HuntRunner {
                     throw new InputBlocked("Enter 입력은 보내지 않아요");
                 }
 
-                // 글자 입력은 포커스를 잃은 뒤 이전 입력을 다시 보내지 않는다.
-                if (TYPE_KEYS.some((key) => key.name === name)) {
-                    this.check();
-                    await options.press(name);
-                    this.check();
-                    return;
-                }
-
+                // 개수 칸을 누르면 퍼플온 채팅 입력칸이 열리며 포커스를 가져간다.
+                // 글자도 보내기 전에 막혔을 때만 포커스를 되돌려 한 번 더 누른다.
+                // 이미 보낸 글자는 retry가 다시 보내지 않고, 개수는 합계로 확인한다.
                 await retry(async () => {
                     this.check();
                     await options.press(name);
