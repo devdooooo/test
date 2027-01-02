@@ -1396,7 +1396,7 @@ async function run() {
             const home = await page.evaluate("window.hunt_twin.trigger('hp')");
             await key_after("F10", home);
             await lane_combat(1);
-            await lane_wait(1, s => s.logs.some(l => l.message.includes("포탈 이동 ")
+            await lane_wait(1, s => s.logs.some(l => l.at >= home && l.message.includes("포탈 이동 ")
                 && l.message.includes("첫 텔")), "포탈 시간");
             assert.ok(keys(await lane_game(1), "F11").some(k => k.at >= home));
             await lane_inputs(1, since);
